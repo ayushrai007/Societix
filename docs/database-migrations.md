@@ -68,7 +68,7 @@ The backend uses three database roles on `jdbc:postgresql://localhost:5432/socie
 |---|---|---|
 | `societix` (owner) | Flyway, to run migrations; owns the schema and tables | `SPRING_FLYWAY_USER`, `SPRING_FLYWAY_PASSWORD` |
 | `societix_app` (runtime) | The application's own queries | `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` |
-| `societix_outbox_queue_reader` | Owns a narrowly scoped `SECURITY DEFINER` function that returns due outbox tenant UUIDs | Provisioned by Flyway's `beforeMigrate.sql` callback; `NOLOGIN`, `NOSUPERUSER`, `BYPASSRLS`, `SELECT` on `outbox` only |
+| `societix_outbox_queue_reader` | Owns narrowly scoped `SECURITY DEFINER` functions for RLS-bypassing maintenance | Provisioned by Flyway's `beforeMigrate.sql` callback; `NOLOGIN`, `NOSUPERUSER`, `BYPASSRLS`, normally `SELECT` on `outbox` only |
 
 The runtime role is not a superuser, cannot bypass row-level security and owns no tables, so the
 tenant RLS policies apply to every query the application makes; a query without a valid
@@ -83,6 +83,10 @@ this also covers existing data volumes where PostgreSQL init scripts do not reru
 reader exists with unsafe attributes, startup fails closed. V5 grants it `SELECT` only on `outbox`
 and uses it only for the function that returns pending tenant IDs. The application runtime role
 remains `NOBYPASSRLS`.
+
+SOC-100 temporarily grants the queue reader only the society and ledger privileges needed by a
+security-definer fund backfill, then drops the helper and revokes those grants. It does not make the
+application runtime or Flyway migration role a `BYPASSRLS` role.
 
 Creating a `BYPASSRLS` role requires a PostgreSQL superuser; `CREATEROLE` alone is not enough.
 The local Compose owner is the PostgreSQL bootstrap superuser. Production must run this callback
@@ -112,4 +116,3 @@ cd backend
 ```
 
 To point at a different database, also set `SPRING_DATASOURCE_URL`.
-
