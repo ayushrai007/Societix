@@ -85,7 +85,8 @@ and uses it only for the function that returns pending tenant IDs. The applicati
 remains `NOBYPASSRLS`.
 
 SOC-100 temporarily grants the queue reader only the society and ledger privileges needed by a
-security-definer fund backfill, then drops the helper and revokes those grants. It does not make the
+security-definer fund backfill (including `CREATE` on schema `public`, so the migration role must own
+the schema or database), then drops the helper and revokes those grants. It does not make the
 application runtime or Flyway migration role a `BYPASSRLS` role.
 
 Creating a `BYPASSRLS` role requires a PostgreSQL superuser; `CREATEROLE` alone is not enough.
