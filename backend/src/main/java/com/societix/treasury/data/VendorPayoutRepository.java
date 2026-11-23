@@ -1,0 +1,130 @@
+package com.societix.treasury.data;
+
+import com.societix.treasury.domain.PayoutStatus;
+import com.societix.treasury.domain.VendorPayout;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class VendorPayoutRepository {
+
+    private static final String SELECT_COLUMNS = """
+            id, tenant_id, vendor_reference, payout_date, base_amount_minor,
+            gst_input_tax_minor, tds_withheld_minor, net_amount_minor, status,
+            maker_id, checker_id, ledger_transaction_id, idempotency_key,
+            requested_at, approved_at, executed_at
+            """;
+
+    private final JdbcTemplate jdbcTemplate;
+    private final RowMapper<VendorPayout> rowMapper = this::map;
+
+    public VendorPayoutRepository(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    public boolean insert(VendorPayout payout) {
+        return jdbcTemplate.update(
+                        """
+                        INSERT INTO vendor_payout(
+                            id, tenant_id, vendor_reference, payout_date, base_amount_minor,
+                            gst_input_tax_minor, tds_withheld_minor, maker_id, idempotency_key,
+                            requested_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
+                        """,
+                        payout.id(),
+                        payout.tenantId(),
+                        payout.vendorReference(),
+                        payout.payoutDate(),
+                        payout.baseAmountMinor(),
+                        payout.gstInputTaxMinor(),
+                        payout.tdsWithheldMinor(),
+                        payout.makerId(),
+                        payout.idempotencyKey(),
+                        payout.requestedAt())
+                == 1;
+    }
+
+    public Optional<VendorPayout> findByIdempotencyKey(String idempotencyKey) {
+        return one("SELECT " + SELECT_COLUMNS + " FROM vendor_payout WHERE idempotency_key = ?", idempotencyKey);
+    }
+
+    public Optional<VendorPayout> findForUpdate(UUID payoutId) {
+        return one("SELECT " + SELECT_COLUMNS + " FROM vendor_payout WHERE id = ? FOR UPDATE", payoutId);
+    }
+
+    public void saveApproval(VendorPayout payout) {
+        jdbcTemplate.update(
+                """
+                UPDATE vendor_payout
+                SET status = 'APPROVED', checker_id = ?, approved_at = ?
+                WHERE id = ? AND status = 'REQUESTED'
+                """,
+                payout.checkerId(),
+                payout.approvedAt(),
+                payout.id());
+    }
+
+    public void saveExecution(VendorPayout payout) {
+        jdbcTemplate.update(
+                """
+                UPDATE vendor_payout
+                SET status = 'EXECUTED', ledger_transaction_id = ?, executed_at = ?
+                WHERE id = ? AND status = 'APPROVED'
+                """,
+                payout.ledgerTransactionId(),
+                payout.executedAt(),
+                payout.id());
+    }
+
+    public void appendAction(VendorPayout payout, String action, UUID actorId, String idempotencyKey, Instant actedAt) {
+        jdbcTemplate.update(
+                """
+                INSERT INTO payout_action(tenant_id, payout_id, action, actor_id, idempotency_key, acted_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                payout.tenantId(),
+                payout.id(),
+                action,
+                actorId,
+                idempotencyKey,
+                actedAt);
+    }
+
+    private Optional<VendorPayout> one(String sql, Object argument) {
+        List<VendorPayout> payouts = jdbcTemplate.query(sql, rowMapper, argument);
+        return payouts.stream().findFirst();
+    }
+
+    private VendorPayout map(ResultSet result, int rowNumber) throws SQLException {
+        return new VendorPayout(
+                result.getObject("id", UUID.class),
+                result.getObject("tenant_id", UUID.class),
+                result.getString("vendor_reference"),
+                result.getObject("payout_date", java.time.LocalDate.class),
+                result.getLong("base_amount_minor"),
+                result.getLong("gst_input_tax_minor"),
+                result.getLong("tds_withheld_minor"),
+                result.getLong("net_amount_minor"),
+                PayoutStatus.valueOf(result.getString("status")),
+                result.getObject("maker_id", UUID.class),
+                result.getObject("checker_id", UUID.class),
+                result.getObject("ledger_transaction_id", UUID.class),
+                result.getString("idempotency_key"),
+                result.getTimestamp("requested_at").toInstant(),
+                instant(result, "approved_at"),
+                instant(result, "executed_at"));
+    }
+
+    private Instant instant(ResultSet result, String column) throws SQLException {
+        var value = result.getTimestamp(column);
+        return value == null ? null : value.toInstant();
+    }
+}

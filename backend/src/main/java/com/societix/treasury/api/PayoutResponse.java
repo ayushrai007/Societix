@@ -1,0 +1,42 @@
+package com.societix.treasury.api;
+
+import com.societix.treasury.domain.PayoutStatus;
+import com.societix.treasury.domain.VendorPayout;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.UUID;
+
+public record PayoutResponse(
+        UUID id,
+        String vendorReference,
+        LocalDate payoutDate,
+        long baseAmountMinor,
+        long gstInputTaxMinor,
+        long tdsWithheldMinor,
+        long netAmountMinor,
+        PayoutStatus status,
+        UUID makerId,
+        UUID checkerId,
+        UUID ledgerTransactionId,
+        Instant requestedAt,
+        Instant approvedAt,
+        Instant executedAt) {
+
+    static PayoutResponse from(VendorPayout payout) {
+        return new PayoutResponse(
+                payout.id(),
+                payout.vendorReference(),
+                payout.payoutDate(),
+                payout.baseAmountMinor(),
+                payout.gstInputTaxMinor(),
+                payout.tdsWithheldMinor(),
+                payout.netAmountMinor(),
+                payout.status(),
+                payout.makerId(),
+                payout.checkerId(),
+                payout.ledgerTransactionId(),
+                payout.requestedAt(),
+                payout.approvedAt(),
+                payout.executedAt());
+    }
+}
