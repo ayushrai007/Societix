@@ -12,7 +12,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * SOC-100: V10 must deploy under a non-superuser, non-BYPASSRLS, database-owner migration role and
+ * SOC-100: V11 must deploy under a non-superuser, non-BYPASSRLS, database-owner migration role and
  * back-fill the statutory funds of an already existing society through its SECURITY DEFINER helper.
  */
 @Testcontainers
