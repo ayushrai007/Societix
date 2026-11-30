@@ -181,10 +181,10 @@ class FlywayMigrationTest {
     @Test
     void residentNotificationMigrationCreatesForcedRlsAndInboxIndex() {
         List<Map<String, Object>> history = jdbcTemplate.queryForList(
-                "select version, script, success from flyway_schema_history where version = '8'");
+                "select version, script, success from flyway_schema_history where version = '10'");
         assertThat(history).singleElement().satisfies(row -> {
-            assertThat(row).containsEntry("version", "8");
-            assertThat(row).containsEntry("script", "V8__create_resident_notifications.sql");
+            assertThat(row).containsEntry("version", "10");
+            assertThat(row).containsEntry("script", "V10__create_resident_notifications.sql");
             assertThat(row).containsEntry("success", true);
         });
         assertThat(jdbcTemplate.queryForObject(

@@ -29,7 +29,7 @@ never the membership ID or a phone number.
 - `backend/src/main/java/com/societix/platform/notification/internal/MembershipResidentContactResolver.java`
 - `backend/src/main/java/com/societix/platform/notification/internal/ResidentContactConfiguration.java`
 - `backend/src/main/resources/application.yml`
-- `backend/src/main/resources/db/migration/V8__create_resident_notifications.sql`
+- `backend/src/main/resources/db/migration/V10__create_resident_notifications.sql`
 - `backend/src/test/java/com/societix/NotificationServiceIT.java`
 - `backend/src/test/java/com/societix/NotificationRequestedHandlerTest.java`
 - `backend/src/test/java/com/societix/NotificationServiceTest.java`
@@ -72,9 +72,9 @@ credentials and an approved Meta template.
   SOC-30. `MembershipResidentContactResolver` joins SOC-11's `society_membership` and
   `identity_account`, requires an approved resident membership under the active tenant, and decrypts
   `phone_number_cipher` in memory. No phone number is copied into an event or new table.
-- The notification migration is V8 because an open concurrent PR adds V7. If this PR merges before
-  that PR, the later PR must rebase and move its migration above V8 to avoid an out-of-order Flyway
-  upgrade; see [database migrations](../database-migrations.md).
+- The notification migration is V10, following SOC-11 migration V9 on master. Open PR #17 currently
+  also uses V10 for its ledger migration; that PR must renumber its migration to V11 before both
+  changes are merged to avoid a Flyway version collision. See [database migrations](../database-migrations.md).
 
 ## Local run and verification
 
@@ -101,9 +101,9 @@ and template payload format are documented in the [WhatsApp Business Platform ov
 
 ## Migration rollout and rollback
 
-V8 is additive: it creates the inbox table, forced RLS policy, grants, and lookup index. Deploy the
-application with Flyway enabled so V8 applies before notification requests are accepted. Roll back
-by reverting the application release while leaving V8 in place; do not drop the table or roll back
+V10 is additive: it creates the inbox table, forced RLS policy, grants, and lookup index. Deploy the
+application with Flyway enabled so V10 applies before notification requests are accepted. Roll back
+by reverting the application release while leaving V10 in place; do not drop the table or roll back
 the migration, because a later version may already have written inbox rows.
 
 ## Evidence
