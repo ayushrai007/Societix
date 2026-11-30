@@ -207,6 +207,27 @@ class FlywayMigrationTest {
                                 + "and indexname = 'resident_notification_inbox_idx'",
                         Integer.class))
                 .isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                        "select count(*) from information_schema.columns where table_name = 'whatsapp_delivery_attempt' "
+                                + "and column_name in ('tenant_id', 'event_id', 'state', 'provider_message_id', 'created_at', 'updated_at')",
+                        Integer.class))
+                .isEqualTo(6);
+        assertThat(jdbcTemplate.queryForObject(
+                        "select relrowsecurity and relforcerowsecurity from pg_class "
+                                + "where oid = 'whatsapp_delivery_attempt'::regclass",
+                        Boolean.class))
+                .isTrue();
+        assertThat(jdbcTemplate.queryForObject(
+                        "select count(*) from pg_policies where tablename = 'whatsapp_delivery_attempt' "
+                                + "and policyname = 'whatsapp_delivery_attempt_tenant_isolation'",
+                        Integer.class))
+                .isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                        "select has_table_privilege('societix_app', 'whatsapp_delivery_attempt', 'SELECT') "
+                                + "and has_table_privilege('societix_app', 'whatsapp_delivery_attempt', 'INSERT') "
+                                + "and has_table_privilege('societix_app', 'whatsapp_delivery_attempt', 'UPDATE')",
+                        Boolean.class))
+                .isTrue();
     }
 
     @Test

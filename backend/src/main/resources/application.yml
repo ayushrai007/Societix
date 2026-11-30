@@ -70,3 +70,7 @@ societix:
       access-token: ${SOCIETIX_WHATSAPP_ACCESS_TOKEN:}
       template-name: ${SOCIETIX_WHATSAPP_TEMPLATE_NAME:}
       template-language: ${SOCIETIX_WHATSAPP_TEMPLATE_LANGUAGE:en_US}
+      webhook:
+        verify-token: ${SOCIETIX_WHATSAPP_WEBHOOK_VERIFY_TOKEN:}
+        # Meta App Secret; used to authenticate raw webhook payloads via X-Hub-Signature-256.
+        app-secret: ${SOCIETIX_WHATSAPP_WEBHOOK_APP_SECRET:}

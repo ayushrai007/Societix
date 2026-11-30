@@ -10,6 +10,9 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Sends an approved two-variable WhatsApp template through Meta's Cloud API. */
@@ -19,6 +22,7 @@ class WhatsAppCloudApiGateway implements WhatsAppGateway {
 
     private static final String GRAPH_API_ROOT = "https://graph.facebook.com";
     private final ResidentContactResolver contactResolver;
+    private final WhatsAppDeliveryStateStore deliveryStateStore;
     private final RestClient restClient;
     private final JsonMapper jsonMapper;
     private final String graphApiVersion;
@@ -29,6 +33,7 @@ class WhatsAppCloudApiGateway implements WhatsAppGateway {
 
     WhatsAppCloudApiGateway(
             ResidentContactResolver contactResolver,
+            WhatsAppDeliveryStateStore deliveryStateStore,
             JsonMapper jsonMapper,
             RestClient whatsappRestClient,
             @Value("${societix.notifications.whatsapp.graph-api-version:}") String graphApiVersion,
@@ -37,6 +42,7 @@ class WhatsAppCloudApiGateway implements WhatsAppGateway {
             @Value("${societix.notifications.whatsapp.template-name:}") String templateName,
             @Value("${societix.notifications.whatsapp.template-language:}") String templateLanguage) {
         this.contactResolver = contactResolver;
+        this.deliveryStateStore = deliveryStateStore;
         this.jsonMapper = jsonMapper;
         this.restClient = whatsappRestClient;
         this.graphApiVersion = require(graphApiVersion, "graph-api-version");
@@ -49,9 +55,32 @@ class WhatsAppCloudApiGateway implements WhatsAppGateway {
 
     @Override
     public void send(UUID societyId, UUID residentId, String title, String body, UUID eventId) {
+        var existingState = deliveryStateStore.findState(societyId, eventId);
+        if (existingState.isPresent()) {
+            WhatsAppDeliveryState existing = existingState.get();
+            if (existing.isResolved()) {
+                return;
+            }
+            if (existing != WhatsAppDeliveryState.RETRYABLE) {
+                throw new IllegalStateException(
+                        "WhatsApp delivery is awaiting provider status; duplicate send suppressed");
+            }
+        }
+
+        // Do local validation before persisting SUBMITTING; contact-resolution failures have not
+        // called Meta and must remain retryable rather than becoming ambiguous submissions.
         String recipient = contactResolver.resolveWhatsAppNumber(societyId, residentId);
         if (recipient == null || !recipient.matches("\\+[1-9][0-9]{7,14}")) {
             throw new IllegalStateException("Resident WhatsApp contact is missing or invalid");
+        }
+
+        WhatsAppDeliveryStateStore.SubmissionDecision decision =
+                deliveryStateStore.beginSubmission(societyId, eventId);
+        if (decision == WhatsAppDeliveryStateStore.SubmissionDecision.ALREADY_RESOLVED) {
+            return;
+        }
+        if (decision == WhatsAppDeliveryStateStore.SubmissionDecision.WAIT_FOR_PROVIDER_STATUS) {
+            throw new IllegalStateException("WhatsApp delivery is awaiting provider status; duplicate send suppressed");
         }
 
         CloudApiMessage request = new CloudApiMessage(
@@ -63,21 +92,58 @@ class WhatsAppCloudApiGateway implements WhatsAppGateway {
                         new Language(templateLanguage),
                         List.of(new Component("body", List.of(
                                 new Parameter("text", title), new Parameter("text", body))))),
-                eventId.toString());
+                societyId + ":" + eventId);
         URI endpoint = URI.create(GRAPH_API_ROOT + "/" + graphApiVersion + "/" + phoneNumberId + "/messages");
         try {
-            restClient.post()
+            String responseBody = restClient.post()
                     .uri(endpoint)
                     .contentType(MediaType.APPLICATION_JSON)
                     .header("Authorization", "Bearer " + accessToken)
                     .body(jsonMapper.writeValueAsString(request))
                     .retrieve()
-                    .toBodilessEntity();
+                    .body(String.class);
+            deliveryStateStore.markAccepted(societyId, eventId, providerMessageId(responseBody));
+        } catch (RestClientResponseException exception) {
+            if (isDefinitiveRejection(exception)) {
+                deliveryStateStore.markRetryable(societyId, eventId);
+            }
+            // Only known Graph API rejection statuses are safe to retry. Timeouts, unusual 4xx
+            // responses, and 5xx responses may follow provider acceptance; keep SUBMITTING and
+            // wait for the signed status callback instead of risking a duplicate send.
+            throw new IllegalStateException("WhatsApp Cloud API delivery failed");
         } catch (RestClientException exception) {
             // Provider exceptions can contain request/response details. Do not propagate them into
-            // application logs, where they could expose a recipient or message body.
+            // application logs. SUBMITTING remains durable so an outbox retry cannot duplicate a
+            // request whose response was lost; a signed provider status callback resolves it.
             throw new IllegalStateException("WhatsApp Cloud API delivery failed");
+        } catch (JacksonException exception) {
+            // The POST may already have been accepted even if its response cannot be decoded.
+            // Preserve SUBMITTING and suppress any retry until a callback resolves the outcome.
+            throw new IllegalStateException("WhatsApp Cloud API response could not be confirmed");
         }
+    }
+
+    private String providerMessageId(String responseBody) {
+        if (responseBody == null || responseBody.isBlank()) {
+            throw new IllegalStateException("WhatsApp Cloud API response did not include a message id");
+        }
+        try {
+            JsonNode response = jsonMapper.readTree(responseBody);
+            String messageId = response.path("messages").path(0).path("id").asString();
+            if (messageId == null || messageId.isBlank()) {
+                throw new IllegalStateException("WhatsApp Cloud API response did not include a message id");
+            }
+            return messageId;
+        } catch (JacksonException exception) {
+            throw new IllegalStateException("WhatsApp Cloud API response could not be confirmed");
+        }
+    }
+
+    private boolean isDefinitiveRejection(RestClientResponseException exception) {
+        return switch (exception.getStatusCode().value()) {
+            case 400, 401, 403, 404, 422, 429 -> true;
+            default -> false;
+        };
     }
 
     private void validateConfiguration() {

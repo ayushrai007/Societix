@@ -8,6 +8,8 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.societix.platform.notification.ResidentContactResolver;
 import java.util.UUID;
@@ -56,10 +58,11 @@ class WhatsAppCloudApiGatewayTest {
                               {"type": "text", "text": "Private notification body"}
                             ]}]
                           },
-                          "biz_opaque_callback_data": "%s"
+                          "biz_opaque_callback_data": "%s:%s"
                         }
-                        """.formatted(eventId)))
-                .andRespond(withSuccess());
+                        """.formatted(societyId, eventId)))
+                .andRespond(withSuccess("{\"messages\":[{\"id\":\"wamid.test-123\"}]}",
+                        org.springframework.http.MediaType.APPLICATION_JSON));
 
         gateway(resolver, builder.build()).send(societyId, residentId, "Committee notice", BODY, eventId);
 
@@ -103,8 +106,12 @@ class WhatsAppCloudApiGatewayTest {
     }
 
     private WhatsAppCloudApiGateway gateway(ResidentContactResolver resolver, RestClient restClient) {
+        WhatsAppDeliveryStateStore stateStore = mock(WhatsAppDeliveryStateStore.class);
+        when(stateStore.beginSubmission(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(WhatsAppDeliveryStateStore.SubmissionDecision.SEND);
         return new WhatsAppCloudApiGateway(
                 resolver,
+                stateStore,
                 JsonMapper.builder().build(),
                 restClient,
                 "v27.0",
