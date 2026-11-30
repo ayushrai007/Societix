@@ -62,7 +62,8 @@ class ScheduledJobsIT {
         ownerJdbc.update("DELETE FROM societix_scheduled_job_it_work");
         ownerJdbc.update(
                 "INSERT INTO shedlock (name, lock_until, locked_at, locked_by) "
-                        + "VALUES (?, now() - interval '1 second', now() - interval '2 seconds', 'test-reset') "
+                        + "VALUES (?, timezone('utc', now()) - interval '1 second', "
+                        + "timezone('utc', now()) - interval '2 seconds', 'test-reset') "
                         + "ON CONFLICT (name) DO UPDATE SET lock_until = EXCLUDED.lock_until, "
                         + "locked_at = EXCLUDED.locked_at, locked_by = EXCLUDED.locked_by",
                 DAILY_LOCK);
@@ -185,13 +186,13 @@ class ScheduledJobsIT {
 
     private boolean lockIsHeld(String name) {
         return ownerJdbc.queryForObject(
-                "SELECT lock_until > localtimestamp FROM shedlock WHERE name = ?", Boolean.class, name);
+                "SELECT lock_until > timezone('utc', now()) FROM shedlock WHERE name = ?", Boolean.class, name);
     }
 
     private void expireLock(String name) {
         ownerJdbc.update(
-                "UPDATE shedlock SET lock_until = now() - interval '1 second', "
-                        + "locked_at = now() - interval '2 seconds' WHERE name = ?",
+                "UPDATE shedlock SET lock_until = timezone('utc', now()) - interval '1 second', "
+                        + "locked_at = timezone('utc', now()) - interval '2 seconds' WHERE name = ?",
                 name);
     }
 }
