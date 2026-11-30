@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.societix.platform.notification.NotificationRequest;
 import com.societix.platform.notification.NotificationService;
+import com.societix.platform.identity.domain.PhoneNumberProtector;
 import com.societix.platform.notification.internal.InAppNotificationChannel;
+import com.societix.platform.notification.internal.MembershipResidentContactResolver;
 import com.societix.platform.outbox.internal.OutboxEventProcessor;
 import com.societix.platform.society.api.CreateSocietyRequest;
 import com.societix.platform.society.domain.Society;
@@ -30,6 +32,8 @@ class NotificationServiceIT {
     private final JdbcTemplate jdbcTemplate;
     private final TransactionTemplate transactions;
     private final InAppNotificationChannel inAppChannel;
+    private final MembershipResidentContactResolver contactResolver;
+    private final PhoneNumberProtector phoneNumberProtector;
 
     @Autowired
     NotificationServiceIT(
@@ -38,12 +42,16 @@ class NotificationServiceIT {
             SocietyOnboardingService onboarding,
             JdbcTemplate jdbcTemplate,
             InAppNotificationChannel inAppChannel,
+            MembershipResidentContactResolver contactResolver,
+            PhoneNumberProtector phoneNumberProtector,
             PlatformTransactionManager transactionManager) {
         this.notificationService = notificationService;
         this.processor = processor;
         this.onboarding = onboarding;
         this.jdbcTemplate = jdbcTemplate;
         this.inAppChannel = inAppChannel;
+        this.contactResolver = contactResolver;
+        this.phoneNumberProtector = phoneNumberProtector;
         this.transactions = new TransactionTemplate(transactionManager);
     }
 
@@ -145,6 +153,64 @@ class NotificationServiceIT {
             assertThat(currentTenant()).isEqualTo(societyA.getId().toString());
             status.setRollbackOnly();
         });
+    }
+
+    @Test
+    void whatsappContactLookupDecryptsOnlyAnApprovedResidentInTheActiveSociety() {
+        Society societyA = createSociety("WhatsApp contact tenant A");
+        Society societyB = createSociety("WhatsApp contact tenant B");
+        UUID residentUserIdA = createApprovedResident(societyA.getId(), "+919876543210");
+        UUID residentUserIdB = createApprovedResident(societyB.getId(), "+919876543211");
+
+        assertThat(inTenant(societyA.getId(), () ->
+                        contactResolver.resolveWhatsAppNumber(societyA.getId(), residentUserIdA)))
+                .isEqualTo("+919876543210");
+        assertThatThrownBy(() -> inTenant(societyA.getId(), () ->
+                        contactResolver.resolveWhatsAppNumber(societyB.getId(), residentUserIdB)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("does not match");
+        assertThatThrownBy(() -> inTenant(societyA.getId(), () ->
+                        contactResolver.resolveWhatsAppNumber(societyA.getId(), residentUserIdB)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("was not found");
+    }
+
+    @Test
+    void whatsappContactLookupRejectsPendingMemberships() {
+        Society society = createSociety("WhatsApp pending contact");
+        UUID residentUserId = createResidentMembership(society.getId(), "+919876543212", "PENDING");
+
+        assertThatThrownBy(() -> inTenant(society.getId(), () ->
+                        contactResolver.resolveWhatsAppNumber(society.getId(), residentUserId)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("was not found");
+    }
+
+    private UUID createApprovedResident(UUID societyId, String phoneNumber) {
+        return createResidentMembership(societyId, phoneNumber, "APPROVED");
+    }
+
+    private UUID createResidentMembership(UUID societyId, String phoneNumber, String status) {
+        UUID identityId = UUID.randomUUID();
+        UUID membershipId = UUID.randomUUID();
+        inTenant(societyId, () -> {
+            jdbcTemplate.update(
+                    "INSERT INTO identity_account (id, firebase_uid, phone_number_cipher) VALUES (?, ?, ?)",
+                    identityId,
+                    "whatsapp-test-" + UUID.randomUUID(),
+                    phoneNumberProtector.encrypt(phoneNumber));
+            jdbcTemplate.update(
+                    """
+                    INSERT INTO society_membership (id, tenant_id, identity_id, membership_type, status)
+                    VALUES (?, ?, ?, 'RESIDENT', ?)
+                    """,
+                    membershipId,
+                    societyId,
+                    identityId,
+                    status);
+            return null;
+        });
+        return identityId;
     }
 
     private Society createSociety(String prefix) {

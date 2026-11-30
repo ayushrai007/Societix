@@ -61,3 +61,12 @@ societix:
   outbox:
     poll-delay-ms: ${SOCIETIX_OUTBOX_POLL_DELAY_MS:3000}
     batch-size: ${SOCIETIX_OUTBOX_BATCH_SIZE:100}
+  notifications:
+    whatsapp:
+      enabled: ${SOCIETIX_WHATSAPP_ENABLED:false}
+      graph-api-version: ${SOCIETIX_WHATSAPP_GRAPH_API_VERSION:}
+      phone-number-id: ${SOCIETIX_WHATSAPP_PHONE_NUMBER_ID:}
+      # Inject from a secret manager in deployed environments; never commit a real token.
+      access-token: ${SOCIETIX_WHATSAPP_ACCESS_TOKEN:}
+      template-name: ${SOCIETIX_WHATSAPP_TEMPLATE_NAME:}
+      template-language: ${SOCIETIX_WHATSAPP_TEMPLATE_LANGUAGE:en_US}

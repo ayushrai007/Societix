@@ -4,7 +4,7 @@ import com.societix.platform.notification.NotificationChannel;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
-/** SOC-30 adapter seam for WhatsApp. Provider transport is intentionally a stub until configured. */
+/** SOC-30 adapter that routes WhatsApp deliveries through the configured provider gateway. */
 @Component
 public class WhatsAppNotificationChannel implements NotificationChannel {
 

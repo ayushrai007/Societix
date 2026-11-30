@@ -1,10 +1,13 @@
 package com.societix.platform.notification.internal;
 
 import java.util.UUID;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /** No-provider local stub. It fails delivery so the outbox retries and eventually parks the event. */
 @Component
+@ConditionalOnProperty(
+        name = "societix.notifications.whatsapp.enabled", havingValue = "false", matchIfMissing = true)
 class StubWhatsAppGateway implements WhatsAppGateway {
 
     @Override

@@ -3,7 +3,11 @@ package com.societix.platform.notification;
 import java.util.Objects;
 import java.util.UUID;
 
-/** A request from a module to notify one resident. Message content is kept out of logs. */
+/**
+ * A request from a module to notify one resident. {@code residentId} is SOC-11's identity ID / JWT
+ * {@code userId}; the event never contains the resident's phone number. Message content is kept out
+ * of logs.
+ */
 public record NotificationRequest(UUID societyId, UUID residentId, String channelKey, String title, String body) {
 
     public NotificationRequest {
