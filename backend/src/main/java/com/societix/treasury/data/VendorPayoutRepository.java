@@ -4,6 +4,7 @@ import com.societix.treasury.domain.PayoutStatus;
 import com.societix.treasury.domain.VendorPayout;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -48,7 +49,7 @@ public class VendorPayoutRepository {
                         payout.tdsWithheldMinor(),
                         payout.makerId(),
                         payout.idempotencyKey(),
-                        payout.requestedAt())
+                        timestamp(payout.requestedAt()))
                 == 1;
     }
 
@@ -68,7 +69,7 @@ public class VendorPayoutRepository {
                 WHERE id = ? AND status = 'REQUESTED'
                 """,
                 payout.checkerId(),
-                payout.approvedAt(),
+                timestamp(payout.approvedAt()),
                 payout.id());
     }
 
@@ -80,7 +81,7 @@ public class VendorPayoutRepository {
                 WHERE id = ? AND status = 'APPROVED'
                 """,
                 payout.ledgerTransactionId(),
-                payout.executedAt(),
+                timestamp(payout.executedAt()),
                 payout.id());
     }
 
@@ -95,7 +96,7 @@ public class VendorPayoutRepository {
                 action,
                 actorId,
                 idempotencyKey,
-                actedAt);
+                timestamp(actedAt));
     }
 
     private Optional<VendorPayout> one(String sql, Object argument) {
@@ -121,6 +122,10 @@ public class VendorPayoutRepository {
                 result.getTimestamp("requested_at").toInstant(),
                 instant(result, "approved_at"),
                 instant(result, "executed_at"));
+    }
+
+    private static Timestamp timestamp(Instant value) {
+        return value == null ? null : Timestamp.from(value);
     }
 
     private Instant instant(ResultSet result, String column) throws SQLException {
