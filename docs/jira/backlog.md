@@ -177,11 +177,13 @@ _Sending in-app / WhatsApp / SMS messages, with fallback._
 
 - **Points:** 3  |  **Priority:** High  |  **Sprint:** W2  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,notify`
 
-**Description:** A service that sends a message to a resident via a channel (in-app, WhatsApp, SMS). Start with in-app + one real channel behind an interface so others slot in. Driven by outbox events. Where to start: an interface + in-app impl + a WhatsApp stub.
+**Description:** A service that sends a message to a resident via an outbox event. Support in-app delivery and a WhatsApp Cloud API adapter behind a channel interface. The WhatsApp adapter resolves an approved resident's encrypted contact through the SOC-11 identity and society-membership records in the active tenant, sends only an approved configured template, and treats provider failures as retryable. Missing configuration, unavailable contacts, and provider errors fail visibly and remain eligible for outbox retry/parking. Keep credentials in secret configuration and never log recipient or message content.
 
 **Acceptance criteria:**
 - a module can request 'notify resident X'
-- at least in-app + one external channel work
+- in-app delivery works and is idempotent
+- configured WhatsApp delivery decrypts the resident phone through SOC-11 within the society boundary and sends the configured approved template; missing configuration, an unapproved/non-resident membership, or provider failure is visible to the outbox retry/parking path
+- WhatsApp request construction uses the event ID for delivery correlation and tests verify provider errors and that credentials, recipient, and message content are not logged
 - sending is triggered by an outbox event (decoupled)
 
 ### SOC-31 — Channel fallback and delivery logging

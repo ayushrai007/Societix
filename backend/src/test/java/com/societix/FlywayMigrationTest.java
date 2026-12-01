@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
 import org.flywaydb.core.api.MigrationState;
@@ -61,40 +60,15 @@ class FlywayMigrationTest {
 
     @Test
     void baselineV1MigrationAppliesCleanly() {
-        List<MigrationInfo> applied = Arrays.asList(flyway.info().applied());
-        assertThat(applied)
-                .filteredOn(migration -> migration.getVersion() != null
-                        && migration.getVersion().getVersion().equals("1"))
-                .singleElement()
-                .satisfies(migration -> {
-                    assertThat(migration.getVersion().getVersion()).isEqualTo("1");
-                    assertThat(migration.getDescription()).isEqualTo("baseline");
-                    assertThat(migration.getState()).isEqualTo(MigrationState.SUCCESS);
-                });
-
-        List<Map<String, Object>> history = jdbcTemplate.queryForList(
-                "select version, script, success from flyway_schema_history where version is not null");
-        assertThat(history)
-                .filteredOn(row -> "1".equals(row.get("version")))
-                .singleElement()
-                .satisfies(row -> {
-                    assertThat(row).containsEntry("version", "1");
-                    assertThat(row).containsEntry("script", "V1__baseline.sql");
-                    assertThat(row).containsEntry("success", true);
-                });
+        MigrationInfo baseline = appliedMigration("1", "V1__baseline.sql");
+        assertThat(baseline.getDescription()).isEqualTo("baseline");
 
         assertThat(flyway.validateWithResult().validationSuccessful).isTrue();
     }
 
     @Test
     void societyMigrationAppliesCleanly() {
-        List<Map<String, Object>> history = jdbcTemplate.queryForList(
-                "select version, script, success from flyway_schema_history where version = '2'");
-        assertThat(history).singleElement().satisfies(row -> {
-            assertThat(row).containsEntry("version", "2");
-            assertThat(row).containsEntry("script", "V2__create_society.sql");
-            assertThat(row).containsEntry("success", true);
-        });
+        appliedMigration("2", "V2__create_society.sql");
         assertThat(jdbcTemplate.queryForObject(
                         "select count(*) from information_schema.columns where table_name = 'society' and column_name in ('id', 'tenant_id', 'name', 'address', 'state')",
                         Integer.class))
@@ -107,13 +81,7 @@ class FlywayMigrationTest {
 
     @Test
     void outboxMigrationAppliesCleanly() {
-        List<Map<String, Object>> history = jdbcTemplate.queryForList(
-                "select version, script, success from flyway_schema_history where version = '4'");
-        assertThat(history).singleElement().satisfies(row -> {
-            assertThat(row).containsEntry("version", "4");
-            assertThat(row).containsEntry("script", "V4__create_outbox.sql");
-            assertThat(row).containsEntry("success", true);
-        });
+        appliedMigration("4", "V4__create_outbox.sql");
         assertThat(jdbcTemplate.queryForObject(
                         "select count(*) from information_schema.columns where table_name = 'outbox' "
                                 + "and column_name in ('id', 'tenant_id', 'event_type', 'payload', 'created_at', 'processed_at', 'attempts')",
@@ -132,13 +100,7 @@ class FlywayMigrationTest {
 
     @Test
     void outboxDispatchMigrationAppliesCleanly() {
-        List<Map<String, Object>> history = jdbcTemplate.queryForList(
-                "select version, script, success from flyway_schema_history where version = '5'");
-        assertThat(history).singleElement().satisfies(row -> {
-            assertThat(row).containsEntry("version", "5");
-            assertThat(row).containsEntry("script", "V5__configure_outbox_dispatch.sql");
-            assertThat(row).containsEntry("success", true);
-        });
+        appliedMigration("5", "V5__configure_outbox_dispatch.sql");
         assertThat(jdbcTemplate.queryForObject(
                         "select count(*) from information_schema.columns where table_name = 'outbox' "
                                 + "and column_name = 'next_attempt_at'",
@@ -196,6 +158,52 @@ class FlywayMigrationTest {
     }
 
     @Test
+    void residentNotificationMigrationCreatesForcedRlsAndInboxIndex() {
+        appliedMigration("10", "V10__create_resident_notifications.sql");
+        assertThat(jdbcTemplate.queryForObject(
+                        "select count(*) from information_schema.columns where table_name = 'resident_notification' "
+                                + "and column_name in ('id', 'tenant_id', 'event_id', 'resident_id', 'title', 'body', 'created_at')",
+                        Integer.class))
+                .isEqualTo(7);
+        assertThat(jdbcTemplate.queryForObject(
+                        "select count(*) from pg_policies where tablename = 'resident_notification' "
+                                + "and policyname = 'resident_notification_tenant_isolation'",
+                        Integer.class))
+                .isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                        "select relrowsecurity and relforcerowsecurity from pg_class "
+                                + "where oid = 'resident_notification'::regclass",
+                        Boolean.class))
+                .isTrue();
+        assertThat(jdbcTemplate.queryForObject(
+                        "select count(*) from pg_indexes where tablename = 'resident_notification' "
+                                + "and indexname = 'resident_notification_inbox_idx'",
+                        Integer.class))
+                .isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                        "select count(*) from information_schema.columns where table_name = 'whatsapp_delivery_attempt' "
+                                + "and column_name in ('tenant_id', 'event_id', 'state', 'provider_message_id', 'created_at', 'updated_at')",
+                        Integer.class))
+                .isEqualTo(6);
+        assertThat(jdbcTemplate.queryForObject(
+                        "select relrowsecurity and relforcerowsecurity from pg_class "
+                                + "where oid = 'whatsapp_delivery_attempt'::regclass",
+                        Boolean.class))
+                .isTrue();
+        assertThat(jdbcTemplate.queryForObject(
+                        "select count(*) from pg_policies where tablename = 'whatsapp_delivery_attempt' "
+                                + "and policyname = 'whatsapp_delivery_attempt_tenant_isolation'",
+                        Integer.class))
+                .isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                        "select has_table_privilege('societix_app', 'whatsapp_delivery_attempt', 'SELECT') "
+                                + "and has_table_privilege('societix_app', 'whatsapp_delivery_attempt', 'INSERT') "
+                                + "and has_table_privilege('societix_app', 'whatsapp_delivery_attempt', 'UPDATE')",
+                        Boolean.class))
+                .isTrue();
+    }
+
+    @Test
     void outboxMigrationFailsWhenQueueReaderHasRoleCreationPrivileges() {
         String guardTestDatabase = "societix_outbox_attr_guard_test";
         jdbcTemplate.execute("ALTER ROLE societix_outbox_queue_reader CREATEROLE");
@@ -241,6 +249,18 @@ class FlywayMigrationTest {
             jdbcTemplate.execute("ALTER ROLE societix_outbox_queue_reader NOSUPERUSER");
             jdbcTemplate.execute("DROP DATABASE IF EXISTS " + guardTestDatabase);
         }
+    }
+
+    private MigrationInfo appliedMigration(String version, String script) {
+        List<MigrationInfo> matching = Arrays.stream(flyway.info().applied())
+                .filter(migration -> migration.getVersion() != null
+                        && migration.getVersion().getVersion().equals(version))
+                .toList();
+        assertThat(matching).singleElement().satisfies(migration -> {
+            assertThat(migration.getScript()).isEqualTo(script);
+            assertThat(migration.getState()).isEqualTo(MigrationState.SUCCESS);
+        });
+        return matching.getFirst();
     }
 
 }
