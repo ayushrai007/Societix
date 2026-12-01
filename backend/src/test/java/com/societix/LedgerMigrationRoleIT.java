@@ -23,7 +23,7 @@ class LedgerMigrationRoleIT {
 
     @Test
     void nonSuperuserMigrationRoleBackfillsExistingSocietyAndDropsHelper() throws Exception {
-        flyway(POSTGRES.getUsername(), POSTGRES.getPassword(), "9").migrate();
+        flyway(POSTGRES.getUsername(), POSTGRES.getPassword(), "6").migrate();
         String society = "11111111-1111-1111-1111-111111111111";
         try (Connection c = DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
                 var s = c.createStatement()) {
