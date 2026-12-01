@@ -74,3 +74,6 @@ societix:
         verify-token: ${SOCIETIX_WHATSAPP_WEBHOOK_VERIFY_TOKEN:}
         # Meta App Secret; used to authenticate raw webhook payloads via X-Hub-Signature-256.
         app-secret: ${SOCIETIX_WHATSAPP_WEBHOOK_APP_SECRET:}
+  jobs:
+    daily-cron: ${SOCIETIX_JOBS_DAILY_CRON:0 0 2 * * *}
+    zone: ${SOCIETIX_JOBS_ZONE:UTC}
