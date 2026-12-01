@@ -1,12 +1,13 @@
 package com.societix.treasury.api;
 
-import com.societix.platform.BadRequestException;
 import com.societix.treasury.internal.FinancialStatementService;
 import java.time.LocalDate;
 import java.util.UUID;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -15,6 +16,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/ledger")
 public class FinancialStatementController {
 
+    private static final String STATEMENT_READERS =
+            "hasAnyRole(T(com.societix.platform.identity.domain.Role).TREASURER.name(), "
+                    + "T(com.societix.platform.identity.domain.Role).SECRETARY.name(), "
+                    + "T(com.societix.platform.identity.domain.Role).AUDITOR.name())";
+
     private final FinancialStatementService statements;
 
     public FinancialStatementController(FinancialStatementService statements) {
@@ -22,37 +28,33 @@ public class FinancialStatementController {
     }
 
     @GetMapping("/trial-balance")
+    @PreAuthorize(STATEMENT_READERS)
     public TrialBalanceResponse trialBalance(
-            @RequestHeader("X-Tenant-Id") String tenant,
+            @AuthenticationPrincipal Jwt jwt,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return TrialBalanceResponse.from(statements.trialBalance(tenantId(tenant), from, to));
+        return TrialBalanceResponse.from(statements.trialBalance(tenantId(jwt), from, to));
     }
 
     @GetMapping("/reports/pnl")
+    @PreAuthorize(STATEMENT_READERS)
     public ProfitAndLossResponse profitAndLoss(
-            @RequestHeader("X-Tenant-Id") String tenant,
+            @AuthenticationPrincipal Jwt jwt,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return ProfitAndLossResponse.from(statements.profitAndLoss(tenantId(tenant), from, to));
+        return ProfitAndLossResponse.from(statements.profitAndLoss(tenantId(jwt), from, to));
     }
 
     @GetMapping("/reports/balance-sheet")
+    @PreAuthorize(STATEMENT_READERS)
     public BalanceSheetResponse balanceSheet(
-            @RequestHeader("X-Tenant-Id") String tenant,
+            @AuthenticationPrincipal Jwt jwt,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return BalanceSheetResponse.from(statements.balanceSheet(tenantId(tenant), from, to));
+        return BalanceSheetResponse.from(statements.balanceSheet(tenantId(jwt), from, to));
     }
 
-    private UUID tenantId(String tenant) {
-        try {
-            return UUID.fromString(tenant);
-        } catch (IllegalArgumentException exception) {
-            throw new BadRequestException(
-                    "Invalid financial statement request",
-                    "X-Tenant-Id must be a UUID",
-                    "SOC-400-FINANCIAL-STATEMENT");
-        }
+    private UUID tenantId(Jwt jwt) {
+        return UUID.fromString(jwt.getClaimAsString("tenantId"));
     }
 }

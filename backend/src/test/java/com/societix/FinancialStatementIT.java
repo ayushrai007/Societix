@@ -1,6 +1,9 @@
 package com.societix;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -13,14 +16,20 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import tools.jackson.databind.ObjectMapper;
 
 /** Acceptance-level SOC-105 coverage against PostgreSQL with forced row-level security. */
@@ -32,22 +41,45 @@ class FinancialStatementIT {
     private static final LocalDate FROM = LocalDate.of(2026, 2, 1);
     private static final LocalDate TO = LocalDate.of(2026, 2, 28);
 
+    private static final List<String> STATEMENT_PATHS = List.of(
+            "/api/v1/ledger/trial-balance",
+            "/api/v1/ledger/reports/pnl",
+            "/api/v1/ledger/reports/balance-sheet");
+    private static final UUID PLATFORM_ADMIN_ID = UUID.fromString("5f0c3a8e-4d2b-4b8e-9a11-1c05a0f10105");
+    private static final String PLATFORM_ADMIN_UID = "societix-soc105-platform-admin";
+
     private final MockMvc mockMvc;
     private final ObjectMapper objectMapper;
     private final DataSource dataSource;
+    private final JdbcTemplate jdbcTemplate;
 
     @Autowired
-    FinancialStatementIT(MockMvc mockMvc, ObjectMapper objectMapper, DataSource dataSource) {
+    FinancialStatementIT(
+            MockMvc mockMvc, ObjectMapper objectMapper, DataSource dataSource, JdbcTemplate jdbcTemplate) {
         this.mockMvc = mockMvc;
         this.objectMapper = objectMapper;
         this.dataSource = dataSource;
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @BeforeEach
+    void ensureCurrentPlatformAdminExists() {
+        jdbcTemplate.update(
+                "INSERT INTO identity_account (id, firebase_uid, phone_number_cipher) VALUES (?, ?, decode('00', 'hex')) "
+                        + "ON CONFLICT (id) DO NOTHING",
+                PLATFORM_ADMIN_ID,
+                PLATFORM_ADMIN_UID);
+        jdbcTemplate.update(
+                "INSERT INTO platform_admin_account (identity_id, status, authorization_version) VALUES (?, 'ACTIVE', 1) "
+                        + "ON CONFLICT (identity_id) DO UPDATE SET status = 'ACTIVE', authorization_version = 1",
+                PLATFORM_ADMIN_ID);
     }
 
     @Test
     void trialBalanceEndpointReturnsEqualDebitAndCreditTotals() throws Exception {
         UUID tenant = societyWithLedger("Trial Court", 10_000, 2_500);
 
-        mockMvc.perform(statementGet("/api/v1/ledger/trial-balance", tenant))
+        mockMvc.perform(statementGet("/api/v1/ledger/trial-balance", member(tenant, "TREASURER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.statement").value("TRIAL_BALANCE"))
                 .andExpect(jsonPath("$.from").value("2026-02-01"))
@@ -64,8 +96,9 @@ class FinancialStatementIT {
     @Test
     void profitAndLossAndBalanceSheetGenerateForDateRange() throws Exception {
         UUID tenant = societyWithLedger("Statements Court", 10_000, 2_500);
+        RequestPostProcessor treasurer = member(tenant, "TREASURER");
 
-        mockMvc.perform(statementGet("/api/v1/ledger/reports/pnl", tenant))
+        mockMvc.perform(statementGet("/api/v1/ledger/reports/pnl", treasurer))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.statement").value("PROFIT_AND_LOSS"))
                 .andExpect(jsonPath("$.income").isEmpty())
@@ -74,7 +107,7 @@ class FinancialStatementIT {
                 .andExpect(jsonPath("$.totalExpensesMinor").value(2_500))
                 .andExpect(jsonPath("$.surplusMinor").value(-2_500));
 
-        mockMvc.perform(statementGet("/api/v1/ledger/reports/balance-sheet", tenant))
+        mockMvc.perform(statementGet("/api/v1/ledger/reports/balance-sheet", treasurer))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.statement").value("BALANCE_SHEET"))
                 .andExpect(jsonPath("$.assets[0].code").value("1000"))
@@ -97,11 +130,11 @@ class FinancialStatementIT {
         int tenantAEntriesBefore = entryCount(tenantA);
         int tenantBEntriesBefore = entryCount(tenantB);
 
-        mockMvc.perform(statementGet("/api/v1/ledger/trial-balance", tenantA))
+        mockMvc.perform(statementGet("/api/v1/ledger/trial-balance", member(tenantA, "TREASURER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalDebitMinor").value(2_500))
                 .andExpect(jsonPath("$.totalCreditMinor").value(2_500));
-        mockMvc.perform(statementGet("/api/v1/ledger/trial-balance", tenantB))
+        mockMvc.perform(statementGet("/api/v1/ledger/trial-balance", member(tenantB, "TREASURER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalDebitMinor").value(1_000))
                 .andExpect(jsonPath("$.totalCreditMinor").value(1_000));
@@ -113,14 +146,51 @@ class FinancialStatementIT {
         mockMvc.perform(get("/api/v1/ledger/trial-balance")
                         .param("from", FROM.toString())
                         .param("to", TO.toString()))
-                .andExpect(status().isBadRequest());
-        mockMvc.perform(get("/api/v1/ledger/trial-balance")
-                        .header("X-Tenant-Id", "not-a-uuid")
-                        .param("from", FROM.toString())
-                        .param("to", TO.toString()))
-                .andExpect(status().isBadRequest())
-                .andExpect(content().contentType("application/problem+json"))
-                .andExpect(jsonPath("$.code").value("SOC-400-FINANCIAL-STATEMENT"));
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void memberOfTenantACannotReadTenantBStatements() throws Exception {
+        UUID tenantA = societyWithLedger("Attacker Court", 10_000, 2_500);
+        UUID tenantB = societyWithLedger("Victim Court", 90_000, 1_000);
+        Member treasurerOfA = approvedMember(tenantA, "TREASURER");
+
+        for (String path : STATEMENT_PATHS) {
+            mockMvc.perform(statementGet(path, treasurerOfA.token(tenantB)))
+                    .andExpect(status().isForbidden())
+                    .andExpect(content().string(not(containsString("Minor"))));
+        }
+
+        mockMvc.perform(statementGet("/api/v1/ledger/trial-balance", treasurerOfA.token(tenantA))
+                        .header("X-Tenant-Id", tenantB))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalDebitMinor").value(2_500))
+                .andExpect(jsonPath("$.totalCreditMinor").value(2_500));
+        mockMvc.perform(statementGet("/api/v1/ledger/reports/balance-sheet", treasurerOfA.token(tenantA))
+                        .header("X-Tenant-Id", tenantB))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalAssetsMinor").value(7_500));
+    }
+
+    @Test
+    void onlyTreasurerSecretaryAndAuditorCanReadStatements() throws Exception {
+        UUID tenant = societyWithLedger("Roles Court", 10_000, 2_500);
+
+        for (String role : List.of("TREASURER", "SECRETARY", "AUDITOR")) {
+            RequestPostProcessor reader = member(tenant, role);
+            for (String path : STATEMENT_PATHS) {
+                mockMvc.perform(statementGet(path, reader)).andExpect(status().isOk());
+            }
+        }
+        for (String role : List.of("OWNER", "TENANT", "GUARD", "COMMITTEE_MEMBER")) {
+            RequestPostProcessor denied = member(tenant, role);
+            for (String path : STATEMENT_PATHS) {
+                mockMvc.perform(statementGet(path, denied)).andExpect(status().isForbidden());
+            }
+        }
+        for (String path : STATEMENT_PATHS) {
+            mockMvc.perform(statementGet(path, platformAdminToken())).andExpect(status().isForbidden());
+        }
     }
 
     @Test
@@ -128,7 +198,7 @@ class FinancialStatementIT {
         UUID tenant = societyWithLedger("Date Court", 10_000, 2_500);
 
         mockMvc.perform(get("/api/v1/ledger/reports/pnl")
-                        .header("X-Tenant-Id", tenant)
+                        .with(member(tenant, "TREASURER"))
                         .param("from", "2026-03-01")
                         .param("to", "2026-02-28"))
                 .andExpect(status().isBadRequest())
@@ -137,12 +207,71 @@ class FinancialStatementIT {
                 .andExpect(jsonPath("$.code").value("SOC-400-FINANCIAL-STATEMENT"));
     }
 
-    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder statementGet(
-            String path, UUID tenant) {
+    private MockHttpServletRequestBuilder statementGet(String path, RequestPostProcessor token) {
         return get(path)
-                .header("X-Tenant-Id", tenant)
+                .with(token)
                 .param("from", FROM.toString())
                 .param("to", TO.toString());
+    }
+
+    private RequestPostProcessor member(UUID tenant, String role) throws SQLException {
+        return approvedMember(tenant, role).token(tenant);
+    }
+
+    private Member approvedMember(UUID tenant, String role) throws SQLException {
+        UUID identity = UUID.randomUUID();
+        String firebaseUid = "soc105-" + identity;
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "INSERT INTO identity_account (id, firebase_uid, phone_number_cipher) "
+                                + "VALUES (?, ?, decode('00', 'hex'))")) {
+                    statement.setObject(1, identity);
+                    statement.setString(2, firebaseUid);
+                    statement.executeUpdate();
+                }
+                setTenant(connection, tenant);
+                try (PreparedStatement statement = connection.prepareStatement(
+                        """
+                        INSERT INTO society_membership
+                            (id, tenant_id, identity_id, membership_type, status, roles, authorization_version)
+                        VALUES (?, ?, ?, 'RESIDENT', 'APPROVED', jsonb_build_array(?::text), 1)
+                        """)) {
+                    statement.setObject(1, UUID.randomUUID());
+                    statement.setObject(2, tenant);
+                    statement.setObject(3, identity);
+                    statement.setString(4, role);
+                    statement.executeUpdate();
+                }
+                connection.commit();
+            } catch (SQLException exception) {
+                connection.rollback();
+                throw exception;
+            }
+        }
+        return new Member(firebaseUid, identity, role);
+    }
+
+    private record Member(String firebaseUid, UUID identity, String role) {
+        RequestPostProcessor token(UUID tenantClaim) {
+            return jwt().jwt(token -> token
+                            .subject(firebaseUid)
+                            .claim("userId", identity.toString())
+                            .claim("authorizationVersion", 1)
+                            .claim("tenantId", tenantClaim.toString())
+                            .claim("roles", List.of(role)))
+                    .authorities(new SimpleGrantedAuthority("ROLE_" + role));
+        }
+    }
+
+    private RequestPostProcessor platformAdminToken() {
+        return jwt().jwt(token -> token
+                        .subject(PLATFORM_ADMIN_UID)
+                        .claim("userId", PLATFORM_ADMIN_ID.toString())
+                        .claim("authorizationVersion", 1)
+                        .claim("roles", List.of("PLATFORM_ADMIN")))
+                .authorities(new SimpleGrantedAuthority("ROLE_PLATFORM_ADMIN"));
     }
 
     private UUID societyWithLedger(String name, long januaryIncome, long februaryExpense)
@@ -169,7 +298,7 @@ class FinancialStatementIT {
 
     private UUID createSociety(String name) throws Exception {
         String response = mockMvc.perform(post("/api/v1/societies")
-                        .header("X-Admin-Role", "PLATFORM_ADMIN")
+                        .with(platformAdminToken())
                         .contentType("application/json")
                         .content("{\"name\":\"" + name + "\",\"address\":\"1 Test Road\",\"state\":\"MH\"}"))
                 .andExpect(status().isCreated())
