@@ -200,10 +200,11 @@ log.info("paid by {} ({})", resident.name(), resident.phone());   // ❌ never
 
 - Put `@Transactional` on the **application service method** (the use-case boundary), not on
   controllers or repositories. Keep transactions short.
-- The tenancy filter opens the request transaction and runs `SET LOCAL app.tenant_id = :tid`
-  (see [`../archive/01-architecture.md`](../archive/01-architecture.md) §6). `SET LOCAL` is scoped to that
-  transaction — so **every DB-touching use case must run inside a transaction**, or RLS has no GUC
-  and fails closed.
+- The request filter binds the society from the verified token, and every transaction the request
+  starts runs `set_config('app.tenant_id', :tid, true)` (the same as `SET LOCAL`) as its first
+  statement (see [`../api/request-tenancy.md`](../api/request-tenancy.md)). The setting is scoped to
+  that transaction — so **every DB-touching use case must run inside a transaction**, or RLS has no
+  GUC and fails closed.
 - The app DB role is **not** `BYPASSRLS`. Never query a tenant table outside a tenant-scoped tx.
 - Publish domain events with `@ApplicationModuleListener` (runs **after commit**) or via the
   transactional **outbox** for anything that must be dispatched reliably and atomically with the DB
