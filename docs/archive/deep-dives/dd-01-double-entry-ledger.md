@@ -376,6 +376,17 @@ accounting equation holds at all times.
 
 ## 7. Period close
 
+> **Superseded by the SOC-100 part 2 plan.** The authoritative rules are in
+> [`delivery/tasks/SOC-100-accounting-periods.md`](../../delivery/tasks/SOC-100-accounting-periods.md).
+> They differ from this section in four ways:
+> - `CLOSING` accepts adjustment entries.
+> - `CLOSING → CLOSED` needs a second person (Secretary or Auditor).
+> - The most recent closed period may be reopened, to `CLOSING`, until financial-year close.
+> - No closing journal is posted for now, because the statements derive retained surplus instead.
+>
+> Still in force: step 1 (lock the row), the trial-balance proof in step 2 (the unmatched-payment
+> check follows with SOC-103), and step 4's rule that corrections go into the current open period.
+
 An `accounting_period` has states `OPEN → CLOSING → CLOSED`. Posting into a `CLOSED` period is
 rejected at the application layer (and defensively by a trigger checking the referenced period's
 status). Close procedure:
