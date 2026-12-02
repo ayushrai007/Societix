@@ -173,7 +173,7 @@ public class MembershipService {
     @Transactional(readOnly = true)
     public List<PendingMembershipResponse> firstSecretaryCandidates(UUID societyId) {
         requirePhoneProtectionConfigured();
-        tenantSql.setTenant(societyId);
+        tenantSql.setOperatorTenant(societyId);
         if (jdbcTemplate.queryForObject(
                         "SELECT count(*) FROM society WHERE id = ? AND initial_secretary_assigned_at IS NULL",
                         Integer.class,
@@ -200,7 +200,7 @@ public class MembershipService {
     @Transactional
     public MembershipResponse appointFirstSecretary(UUID societyId, UUID membershipId, String platformAdminUid) {
         requireFirebaseClaimsSyncConfigured();
-        tenantSql.setTenant(societyId);
+        tenantSql.setOperatorTenant(societyId);
         MembershipType type = requirePendingMembership(societyId, membershipId);
         if (type != MembershipType.RESIDENT) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "The first secretary must be a resident applicant");

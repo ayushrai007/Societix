@@ -1,0 +1,59 @@
+# Request society context (tenancy)
+
+Every society-scoped API request runs against the database as exactly one society: the one named by
+the verified sign-in token. PostgreSQL row-level security (RLS) then hides every other society's
+rows, even if application code forgets a `WHERE tenant_id = ?` filter. See
+[SOC-13](../tasks/SOC-13.md).
+
+## Where the society comes from
+
+1. Spring Security validates the Firebase ID token.
+2. `MembershipAuthorizationFilter` checks the token's `userId`, `tenantId`, and
+   `membershipAuthorizationVersion` (or `authorizationVersion`) claims against the current
+   `society_membership` row. The membership must be `APPROVED` and the version must match.
+3. Only after that check passes, the filter binds the `tenantId` claim as the request's society.
+4. Every database transaction the request starts sets `app.tenant_id` to that society as its first
+   statement (`set_config('app.tenant_id', <society>, true)`, the same as `SET LOCAL`).
+5. When the request ends, successfully or not, the binding is removed. PostgreSQL discards the
+   transaction-local setting at commit or rollback, so a pooled connection carries no society into
+   its next use.
+
+The society is never read from a request body, path, query parameter, or header on a
+society-scoped request.
+
+## Responses
+
+| Situation | Result |
+|---|---|
+| Valid, current society token | The request sees only that society's rows. |
+| Request names another society in its body or path | `403 Forbidden` (`application/problem+json`); no other society's rows are read or changed. |
+| Request addresses another society's record by ID (for example a membership ID) | Not found (`404`) or conflict (`409`), as for a record that does not exist; the record is not changed. |
+| Token with a missing, malformed, stale, or unapproved society | `403 Forbidden` before any handler runs. |
+| Authenticated request with no society (for example a platform administrator without a society membership) | Tenant tables return zero rows (fail-closed). |
+
+## Requests without a token society
+
+These requests have no society bound by the filter, so they choose the society explicitly:
+
+- Onboarding (`/api/v1/onboarding/**`): the applicant has no approved society yet and names the
+  society they are applying to. See [membership onboarding](membership-onboarding.md).
+- Platform-administrator operations that name a society, such as creating a society or appointing a
+  first secretary. A platform administrator who is also a member of one society can still act on the
+  society these endpoints name; any other caller asking for a different society is refused.
+- The WhatsApp delivery-status webhook, which is authenticated by its signature, not a user token.
+- Health endpoints, which read no tenant data.
+
+Background work (scheduled jobs and outbox handlers) never runs inside a request. It sets
+`app.tenant_id` explicitly in each transaction, one society at a time.
+
+## Rules for backend code
+
+- Read the request's society with `RequestTenantContext.require()`, never from the token claim or
+  request input directly.
+- Do database work inside a transaction (`@Transactional` on the service method). Work outside a
+  transaction has no `app.tenant_id` and sees no tenant rows.
+- `TenantSql.setTenant(societyId)` only confirms the society during a society-scoped request and
+  refuses a different one. It binds explicitly only where no request society exists (jobs, outbox
+  handlers, onboarding).
+- `TenantSql.setOperatorTenant(societyId)` is reserved for platform-administrator operations that
+  target a named society.

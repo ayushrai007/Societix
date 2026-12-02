@@ -45,7 +45,9 @@ records that the initial appointment has happened; later platform-admin attempts
 
 ## Secretary operations
 
-The current society `SECRETARY` can:
+The current society `SECRETARY` can use the endpoints below. They act on the society in the
+secretary's verified token only; none of them accepts a society ID. See
+[request society context](request-tenancy.md).
 
 - `GET /api/v1/membership-requests/pending`
 - `GET /api/v1/memberships` to list approved and suspended users with their membership IDs and
