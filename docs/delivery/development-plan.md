@@ -89,7 +89,7 @@ payments, ledger) end-to-end before any feature breadth.
 | Repo & build | Maven project configured by a root `pom.xml`; Spring Modulith package boundaries for `treasury`, `governance`, `copilot`, `gate`, `privacy`, `migration`, and `platform`; `ArchUnit`/Modulith verification in CI |
 | CI/CD skeleton | GitHub Actions: build + unit test on PR, Testcontainers integration lane, SAST/secret/dependency scan, image build to registry, deploy-to-dev — see [`../archive/delivery/cicd-devops.md`](../archive/delivery/cicd-devops.md) |
 | Auth | Firebase Phone Auth, Firebase ID-token validation in the Spring resource server, and Societix claims (`userId`, `tenantId`, `roles`, `authorizationVersion`) |
-| Tenancy / RLS | `tenant_id` on every table; `OncePerRequestFilter` sets `SET LOCAL app.tenant_id`; Flyway baseline with RLS policies; a tenancy isolation test that fails a cross-tenant read |
+| Tenancy / RLS | `tenant_id` on every tenant table; the authorization filter binds the verified token society and a transaction listener sets `app.tenant_id` transaction-locally; Flyway migrations enforce forced, fail-closed RLS; request-level isolation tests cover cross-tenant reads and writes |
 | Eventing | Transactional **outbox** table in PostgreSQL + `@TransactionalEventListener` + a ShedLock-guarded `@Scheduled` poller; one event (`billing.invoice.raised`) wired producer→consumer. No broker in v1 — see [ADR-0008](../adr/0008-postgres-outbox-no-broker.md) |
 | M5 guardrails | No-third-party-SDK lint gate; consent model stub; purge scheduler skeleton (`privacy.purge.due`) |
 | Walking skeleton | **One vertical slice**: raise invoice → pay via PA sandbox (Razorpay/Cashfree) → webhook matched → double-entry ledger posting, all tenant-scoped and audited |
