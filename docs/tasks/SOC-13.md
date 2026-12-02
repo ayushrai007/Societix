@@ -1,0 +1,72 @@
+# SOC-13 — Data isolation with Row-Level Security (RLS)
+
+Prompt: [SOC-13](../codegen/prompts/backend/SOC-13-data-isolation-with-row-level-security-r.md).
+Delivery record: [delivery/tasks/SOC-13.md](../delivery/tasks/SOC-13.md).
+API contract: [request society context](../api/request-tenancy.md).
+
+## What SOC-13 requires
+
+Tenant-owned tables carry `tenant_id` and PostgreSQL RLS policies that filter by the current society,
+and that society is set from the JWT on each request. If code forgets to filter, the database still
+hides other societies' rows.
+
+Acceptance criteria:
+
+1. A request for society A returns zero rows from society B.
+2. A query with no society set returns zero rows (fail-closed).
+3. An automated test proves cross-society reads are blocked.
+
+## What already existed
+
+- SOC-10 ([PR #13](https://github.com/ayushrai007/Societix/pull/13)): `tenant_id` and enabled, forced
+  RLS on `society`, with a regex-guarded policy so a missing or malformed `app.tenant_id` exposes no
+  rows. The application connects as `societix_app`, which is not a superuser, has no `BYPASSRLS`,
+  and owns no tables, so the policies apply to the application's own queries.
+- Later migrations (outbox V4/V5, membership V9, notifications V10, ledger V11) use the same
+  fail-closed policy on every tenant table, each with its own cross-tenant tests.
+- SOC-11/SOC-12: `MembershipAuthorizationFilter` checks each token's `tenantId` and authorization
+  version against the current membership row.
+
+What was missing: nothing bound the verified `tenantId` to the request's database work. Each service
+method called `TenantSql.setTenant(societyId)` by hand, and controllers parsed the claim themselves.
+Any code path that took a society ID from request input could have set a different society.
+
+## What this task adds
+
+- `RequestTenantContext` (`platform.tenancy`): the request's verified society. Only
+  `MembershipAuthorizationFilter` binds it, after the membership check passes, and the filter
+  removes it in a `finally` block when the request ends.
+- `RequestTenantTransactionListener`: Spring Boot registers it on the transaction manager. Every
+  transaction that starts during a society-scoped request runs
+  `set_config('app.tenant_id', <society>, true)` first. If that fails, the transaction is rolled
+  back and the request fails.
+- `TenantSql.setTenant` now only confirms the transaction's society during a society-scoped request
+  and throws `AccessDeniedException` (403) for any other society. Outside a request (jobs, outbox
+  handlers, onboarding) it binds explicitly as before.
+- `TenantSql.setOperatorTenant` is used by platform-administrator operations that name a society
+  (society creation, first-secretary candidates and appointment). A platform administrator who is
+  also a member of one society can still act on the named society. Any other caller asking for a
+  different society is refused.
+- `MembershipAdministrationController` reads the society from `RequestTenantContext.require()`
+  instead of parsing the token claim.
+- No Flyway migration: every tenant table on `master` (V2–V11) already has `tenant_id` with forced,
+  fail-closed RLS.
+
+## Acceptance criteria to verification
+
+| Criterion | Verification |
+|---|---|
+| 1. Request for society A returns zero rows from B | `RequestTenantIsolationIT.requestForSocietyAReturnsZeroRowsFromSocietyB` (unfiltered SQL through the real filter chain), `RequestTenantIsolationIT.societyAEndpointsCannotReadOrChangeSocietyBMembers` (production `/api/v1/memberships` and suspension endpoints) |
+| 2. No society set returns zero rows | `RequestTenantIsolationIT.requestWithoutAVerifiedSocietyReturnsZeroTenantRows`, `RequestTenantTransactionListenerTest.transactionWithoutARequestSocietyIsLeftUnboundSoRlsFailsClosed`, existing `SocietyMembershipRlsIT` (empty and malformed context) |
+| 3. Automated cross-society test | `RequestTenantIsolationIT`, run by `./mvnw verify` in CI |
+| Body or path society cannot override the token | `RequestTenantIsolationIT.societyInRequestPathCannotOverrideVerifiedToken`, `RequestTenantIsolationIT.societyInRequestBodyCannotOverrideVerifiedToken`, `TenantSqlTest` |
+| No leak across requests or pooled connections | `RequestTenantIsolationIT.societyContextDoesNotLeakAcrossRequestsOrPooledConnections` (single-connection pool, same backend PID), `MembershipAuthorizationFilterTest.verifiedSocietyIsUnboundEvenWhenTheRequestFails`, `RequestTenantContextTest` |
+| Invalid, stale, or missing society fails closed | `MembershipAuthorizationFilterTest.staleSocietyTokenIsDeniedBeforeAnyTenantIsBound`, `MembershipAuthorizationFilterTest.malformedTenantClaimIsDenied`, `TenantSqlTest.inASocietyRequestAnUnboundTransactionIsDenied` |
+| Platform-administrator operations keep working | `RequestTenantIsolationIT.platformAdminWithOwnSocietyCanStillOperateOnTheSocietyItNames`, existing `SocietyOnboardingIT`, `MembershipServiceIT` |
+
+The prompt's privacy test (data that must auto-delete is gone) has no subject here: SOC-13 adds no
+stored data. The change logs nothing; no society IDs or personal data are written to logs.
+
+## Out of scope
+
+SOC-40, SOC-31, SOC-140, SOC-105, and SOC-106 are separate tasks and are not touched.
