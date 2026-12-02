@@ -147,6 +147,17 @@ stateDiagram-v2
 Each transition emits `defaulter.stage.advanced`; a `payment.settled` for the unit resets state to
 `Current` and halts further escalation (idempotent — late/duplicate webhooks do not re-charge).
 
+### 4.3 Accounting periods (SOC-100 part 2)
+
+Every posting belongs to an `accounting_period`. Societies choose `MONTHLY` (the default),
+`ANNUAL` (1 April to 31 March), or `MANUAL` ranges. Periods are generated at onboarding and kept one
+period ahead by a daily job. They never overlap and leave no gaps. Each period moves
+`OPEN → CLOSING → CLOSED` under maker-checker: a Treasurer starts the close and a different
+Secretary or Auditor confirms it. `CLOSING` accepts adjustment entries only. Only the latest
+`CLOSED` period can be reopened, and only before financial-year close, which locks the year for
+good. The full requirements are in
+[`delivery/tasks/SOC-100-accounting-periods.md`](../../delivery/tasks/SOC-100-accounting-periods.md).
+
 ## 5. APIs
 
 Full conventions and schemas in [`../04-api-specification.md`](../04-api-specification.md).

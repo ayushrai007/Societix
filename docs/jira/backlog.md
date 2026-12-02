@@ -1,6 +1,6 @@
 # Societix — Jira Backlog (readable mirror)
 **What this is:** every epic and task for the whole project, mirroring `societix-backlog.csv` exactly (same IDs). Import the CSV into Jira, or read here to plan.
-**Totals:** 11 epics · 45 tasks · 125 story points (~1 point ≈ 1 developer-day).
+**Totals:** 11 epics · 45 tasks · 130 story points (~1 point ≈ 1 developer-day).
 > Task size target: 1–3 days. A few genuinely bigger items are 5 points and marked **PAIR TASK** where two of us should build together.
 > Sprints W1–W8 are 1-week calendar sprints (Mon 9 Nov 2026 – Fri 1 Jan 2027) from the backend time plan in [05-building-it.md](../05-building-it.md); mobile tasks are scheduled for Post-1-Jan.
 
@@ -229,18 +229,22 @@ _Tamper-proof audit log + basic health/metrics._
 
 _Billing, auto payment collection, defaulter chasing, ledger._
 
-**7 tasks · 23 points**
+**7 tasks · 28 points**
 
 ### SOC-100 — Chart of accounts and double-entry ledger tables
 
-- **Points:** 3  |  **Priority:** Highest  |  **Sprint:** W3  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury`
+- **Points:** 8 (part 1: 3, merged; part 2: 5)  |  **Priority:** Highest  |  **Sprint:** W3 (part 2: W4–W6)  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury`
 
-**Description:** Create the accounting foundation: account types and a ledger where every transaction records matching debits and credits (so books always balance). Include the statutory fund accounts (sinking/repair/reserve/maintenance). See docs/04-the-6-modules.md#m1 and the archived ledger deep-dive.
+**Description:** Create the accounting foundation: account types and a ledger where every transaction records matching debits and credits (so books always balance). Include the statutory fund accounts (sinking/repair/reserve/maintenance). See docs/04-the-6-modules.md#m1 and the archived ledger deep-dive. Part 2 adds accounting periods: MONTHLY by default, ANNUAL (April-March), or MANUAL; generated at onboarding and kept ahead by a daily job; OPEN -> CLOSING -> CLOSED with maker-checker, a restricted reopen, and financial-year close. Spec: docs/delivery/tasks/SOC-100-accounting-periods.md.
 
 **Acceptance criteria:**
 - ledger tables exist via migration
 - a posting must have equal debits and credits or it is rejected
 - the standard fund accounts are seeded
+- (part 2) onboarding creates the current financial year's periods (12 monthly or 1 annual) and a daily job keeps the next period created; existing societies are backfilled
+- (part 2) periods never overlap or leave gaps, and a MONTHLY/ANNUAL switch affects future financial years only
+- (part 2) postings need an OPEN period (CLOSING accepts adjustments only) or fail with 409
+- (part 2) close, reopen, financial-year close and manual periods are maker-checker, audited, and tenant-isolated
 
 ### SOC-101 — Multi-formula billing engine
 
@@ -290,7 +294,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 - **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W3  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury`
 
-**Description:** Generate the standard financial reports from the ledger automatically. Where to start: aggregation queries over the ledger; a report endpoint per statement. See the archived ledger deep-dive for the exact math.
+**Description:** Generate the standard financial reports from the ledger automatically. Where to start: aggregation queries over the ledger; a report endpoint per statement. See the archived ledger deep-dive for the exact math. Later follow-up after SOC-100 part 2: statements by accounting period (provisional until the period is CLOSED).
 
 **Acceptance criteria:**
 - trial balance always balances (debits = credits)
@@ -301,7 +305,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 - **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W3  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury`
 
-**Description:** Pay vendors safely: one user requests a payout, a different user approves it before it executes. Track TDS (tax withheld) and GST input credit. See glossary (maker-checker, TDS/GST).
+**Description:** Pay vendors safely: one user requests a payout, a different user approves it before it executes. Track TDS (tax withheld) and GST input credit. See glossary (maker-checker, TDS/GST). Execution posts into the OPEN accounting period that contains the payout date and returns 409 otherwise; periods exist in production once SOC-100 part 2 lands.
 
 **Acceptance criteria:**
 - a payout needs a different approver than the requester

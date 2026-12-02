@@ -14,6 +14,13 @@ Automatic chasing of unpaid bills: day 1 gentle in-app/WhatsApp nudge, day 10 SM
 SOC-22, SOC-30, SOC-40, SOC-103.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
+> **Accounting periods (SOC-100 part 2):** ledger postings need an accounting period that accepts
+> them. Once SOC-100 part 2A has merged, resolve it through SOC-100's shared period method rather
+> than querying `accounting_period` directly. This is an automated posting, so follow rule R7.5 in
+> [`SOC-100-accounting-periods.md`](../../../delivery/tasks/SOC-100-accounting-periods.md): if the
+> event's date is in a period that is not `OPEN`, post on the processing date in the current `OPEN`
+> period instead of failing.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

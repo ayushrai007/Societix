@@ -16,6 +16,11 @@ Generate the standard financial reports from the ledger automatically. Where to 
 SOC-100.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
+> **Accounting periods (SOC-100 part 2):** date-range reports need no change. Statements by period
+> (`periodId` or `financialYear`, provisional unless every covered period is `CLOSED`) are a later
+> follow-up. No closing journal is posted, so keep deriving retained surplus. See
+> [`SOC-100-accounting-periods.md`](../../../delivery/tasks/SOC-100-accounting-periods.md).
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy
