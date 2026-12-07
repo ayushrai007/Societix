@@ -332,6 +332,9 @@ class FinancialStatementIT {
                 """
                 INSERT INTO ledger_account (tenant_id, code, name, type, normal_side)
                 VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (tenant_id, code) DO UPDATE SET code = EXCLUDED.code
+                WHERE ledger_account.type = EXCLUDED.type
+                  AND ledger_account.normal_side = EXCLUDED.normal_side
                 RETURNING id
                 """)) {
             statement.setObject(1, tenant);
