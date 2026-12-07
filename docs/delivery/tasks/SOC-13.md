@@ -7,7 +7,8 @@ PostgreSQL RLS applies per request. Requirements, prior state, and acceptance ma
 
 ## Touched files and modules
 
-All changes are inside the `platform` Modulith module.
+Changes are inside the `platform` Modulith module, except the SOC-105 financial-statement endpoints
+in `treasury`, which move onto the request society.
 
 - `backend/src/main/java/com/societix/platform/tenancy/RequestTenantContext.java`: the request's
   verified society (thread-bound, closed when the request ends).
@@ -22,10 +23,17 @@ All changes are inside the `platform` Modulith module.
 - `backend/src/main/java/com/societix/platform/identity/internal/MembershipService.java` and
   `backend/src/main/java/com/societix/platform/society/internal/SocietyOnboardingService.java`:
   platform-administrator operations use `setOperatorTenant`.
+- `backend/src/main/java/com/societix/platform/tenancy/package-info.java` and the `@NamedInterface`
+  on `TenantSql`: expose the request society and the confirm-only check to other modules.
+- `backend/src/main/java/com/societix/treasury/api/FinancialStatementController.java` and
+  `backend/src/main/java/com/societix/treasury/internal/FinancialStatementService.java` (SOC-105):
+  read the society from `RequestTenantContext` and confirm it with `TenantSql.setTenant` instead of
+  parsing the claim and running `set_config`.
 - Tests: `RequestTenantIsolationIT`, `RequestTenantContextTest`,
   `RequestTenantTransactionListenerTest`, `TenantSqlTest`, and new cases in
-  `MembershipAuthorizationFilterTest`.
+  `MembershipAuthorizationFilterTest` and `FinancialStatementIT`.
 - Docs: `docs/api/request-tenancy.md`, `docs/api/membership-onboarding.md`,
+  `docs/api/financial-statements.md`,
   `docs/standards/coding-standards.md` (§10), `docs/standards/getting-started.md` (§9).
 
 ## Verification

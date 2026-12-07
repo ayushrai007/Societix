@@ -49,6 +49,12 @@ Any code path that took a society ID from request input could have set a differe
   different society is refused.
 - `MembershipAdministrationController` reads the society from `RequestTenantContext.require()`
   instead of parsing the token claim.
+- The SOC-105 financial-statement endpoints (trial balance, P&L, balance sheet), merged from
+  `master` while this task was in review, follow the same path: `FinancialStatementController`
+  reads the society from `RequestTenantContext.require()`, and `FinancialStatementService` confirms
+  it with `TenantSql.setTenant` instead of running its own `set_config`. Report results and reader
+  roles are unchanged. To allow this across Modulith boundaries, `platform.tenancy` and `TenantSql`
+  are exposed as named interfaces.
 - No Flyway migration: every tenant table on `master` (V2–V11) already has `tenant_id` with forced,
   fail-closed RLS.
 
@@ -60,6 +66,7 @@ Any code path that took a society ID from request input could have set a differe
 | 2. No society set returns zero rows | `RequestTenantIsolationIT.requestWithoutAVerifiedSocietyReturnsZeroTenantRows`, `RequestTenantTransactionListenerTest.transactionWithoutARequestSocietyIsLeftUnboundSoRlsFailsClosed`, existing `SocietyMembershipRlsIT` (empty and malformed context) |
 | 3. Automated cross-society test | `RequestTenantIsolationIT`, run by `./mvnw verify` in CI |
 | Body or path society cannot override the token | `RequestTenantIsolationIT.societyInRequestPathCannotOverrideVerifiedToken`, `RequestTenantIsolationIT.societyInRequestBodyCannotOverrideVerifiedToken`, `TenantSqlTest` |
+| Financial statements are bound to the token society | `FinancialStatementIT.statementRequestsAreBoundToTheVerifiedTokenSocietyAndCannotBeRetargeted` (society B in query parameters and body still returns only A's figures), `FinancialStatementIT.memberOfTenantACannotReadTenantBStatements` |
 | No leak across requests or pooled connections | `RequestTenantIsolationIT.societyContextDoesNotLeakAcrossRequestsOrPooledConnections` (single-connection pool, same backend PID), `MembershipAuthorizationFilterTest.verifiedSocietyIsUnboundEvenWhenTheRequestFails`, `RequestTenantContextTest` |
 | Invalid, stale, or missing society fails closed | `MembershipAuthorizationFilterTest.staleSocietyTokenIsDeniedBeforeAnyTenantIsBound`, `MembershipAuthorizationFilterTest.malformedTenantClaimIsDenied`, `TenantSqlTest.inASocietyRequestAnUnboundTransactionIsDenied` |
 | Platform-administrator operations keep working | `RequestTenantIsolationIT.platformAdminWithOwnSocietyCanStillOperateOnTheSocietyItNames`, existing `SocietyOnboardingIT`, `MembershipServiceIT` |
@@ -69,4 +76,6 @@ stored data. The change logs nothing; no society IDs or personal data are writte
 
 ## Out of scope
 
-SOC-40, SOC-31, SOC-140, SOC-105, and SOC-106 are separate tasks and are not touched.
+SOC-40, SOC-31, SOC-140, SOC-105, and SOC-106 are separate tasks. The only SOC-105 change is that its
+financial-statement endpoints use the request society, as described above; no SOC-105 feature is
+added or changed.

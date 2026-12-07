@@ -21,6 +21,14 @@ rows, even if application code forgets a `WHERE tenant_id = ?` filter. See
 The society is never read from a request body, path, query parameter, or header on a
 society-scoped request.
 
+## Covered endpoints
+
+Every authenticated endpoint that reads or changes one society's data uses the request society:
+
+- Membership administration (`/api/v1/memberships/**`).
+- Financial statements (`GET /api/v1/ledger/trial-balance`, `GET /api/v1/ledger/reports/pnl`,
+  `GET /api/v1/ledger/reports/balance-sheet`). See [financial statements](financial-statements.md).
+
 ## Responses
 
 | Situation | Result |

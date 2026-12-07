@@ -4,6 +4,7 @@ import com.societix.platform.tenancy.RequestTenantContext;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.modulith.NamedInterface;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Component;
  * onboarding), {@link #setTenant(UUID)} binds the society explicitly.
  */
 @Component
+@NamedInterface("tenant-sql")
 public class TenantSql {
 
     private final JdbcTemplate jdbcTemplate;
