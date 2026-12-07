@@ -330,18 +330,27 @@ class FinancialStatementIT {
             throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(
                 """
-                INSERT INTO ledger_account (tenant_id, code, name, type, normal_side)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT (tenant_id, code) DO UPDATE SET code = EXCLUDED.code
-                WHERE ledger_account.type = EXCLUDED.type
-                  AND ledger_account.normal_side = EXCLUDED.normal_side
-                RETURNING id
+                WITH inserted AS (
+                    INSERT INTO ledger_account (tenant_id, code, name, type, normal_side)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT (tenant_id, code) DO NOTHING
+                    RETURNING id
+                )
+                SELECT id FROM inserted
+                UNION ALL
+                SELECT id FROM ledger_account
+                WHERE tenant_id = ? AND code = ? AND type = ? AND normal_side = ?
+                LIMIT 1
                 """)) {
             statement.setObject(1, tenant);
             statement.setString(2, code);
             statement.setString(3, name);
             statement.setString(4, type);
             statement.setString(5, normalSide);
+            statement.setObject(6, tenant);
+            statement.setString(7, code);
+            statement.setString(8, type);
+            statement.setString(9, normalSide);
             return returnedLong(statement);
         }
     }
