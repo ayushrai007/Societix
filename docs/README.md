@@ -29,8 +29,21 @@ read **[jira/backlog.md](jira/backlog.md)** to see every task with a full descri
 for how Claude builds, plus one ready-to-paste prompt per task. It builds the codebase incrementally
 (task-by-task, tests gating each step) — the realistic, trustworthy path, not a one-shot dump.
 
+## Changing the database?
+
+Read **[Database Migrations](database-migrations.md)** — how Flyway applies schema changes on
+startup and how to add a new `V<n>__<description>.sql` migration.
+
 ## Looking for deep technical detail?
 
 The original, detailed docs (exact schemas, algorithms, decision records) live in
 **[archive/](archive/README.md)**. The simple docs link into them where useful. You don't need them
 to get started.
+
+## Completed task notes
+
+- [SOC-1 — repository process](tasks/SOC-1.md)
+- [SOC-3 — local development environment](tasks/SOC-3.md)
+- [SOC-4 — pull-request CI](tasks/SOC-4.md)
+- [SOC-5 — Flyway baseline](tasks/SOC-5.md)
+- [DOCS — architecture and SOC brief PDFs](tasks/DOCS-soc-artifact-pdfs.md)
