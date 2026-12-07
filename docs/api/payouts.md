@@ -45,6 +45,10 @@ example the UTR), the provider event ID, and the amount paid. It is accepted onl
 `SUBMITTED` payout whose net amount equals the paid amount. In one transaction it posts the
 balanced payout journal, sets `EXECUTED` with the provider reference, appends the `EXECUTED` audit
 row, and writes `treasury.payout.executed`. Redelivery with the same provider reference is a no-op.
+If the accounting period closes or a required ledger account is deactivated after submission, the
+confirmation fails with a specific conflict and is logged without provider or payment details. The
+payout stays `SUBMITTED`; no journal, executed action, or executed event is written. An operator
+must reconcile it until the accounting-period lifecycle defines how to book that confirmed transfer.
 
 **No PA payout client or webhook is wired yet.** Until one lands, payouts stop at `SUBMITTED`.
 

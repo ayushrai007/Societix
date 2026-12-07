@@ -13,6 +13,8 @@ import com.societix.treasury.domain.VendorPayout;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +23,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 @Service
 public class PayoutService {
+
+    private static final Logger logger = LoggerFactory.getLogger(PayoutService.class);
 
     private final JdbcTemplate jdbcTemplate;
     private final VendorPayoutRepository payouts;
@@ -164,6 +168,9 @@ public class PayoutService {
         setTenant(tenantId);
         VendorPayout current = payouts.findForUpdate(confirmation.payoutId())
                 .orElseThrow(PayoutNotFoundException::new);
+        if (confirmation.amountMinor() != current.netAmountMinor()) {
+            throw new PayoutConflictException("The provider amount does not match the payout net amount");
+        }
         if (current.status() == PayoutStatus.EXECUTED) {
             if (confirmation.providerReference().equals(current.providerReference())) {
                 return current;
@@ -173,11 +180,17 @@ public class PayoutService {
         if (current.status() != PayoutStatus.SUBMITTED) {
             throw new PayoutConflictException("Only a submitted payout can be confirmed as executed");
         }
-        if (confirmation.amountMinor() != current.netAmountMinor()) {
-            throw new PayoutConflictException("The provider amount does not match the payout net amount");
+        UUID transactionId;
+        try {
+            transactionId = ledger.post(current, "payment-aggregator:" + confirmation.providerEventId());
+        } catch (PayoutConflictException exception) {
+            logger.warn(
+                    "Provider-confirmed payout could not be booked for tenant {} payout {}: {}",
+                    tenantId,
+                    confirmation.payoutId(),
+                    exception.getMessage());
+            throw exception;
         }
-
-        UUID transactionId = ledger.post(current, "payment-aggregator:" + confirmation.providerEventId());
         Instant now = Instant.now();
         VendorPayout executed = current.execute(transactionId, confirmation.providerReference(), now);
         payouts.saveExecution(executed);

@@ -87,3 +87,6 @@ Payload:
 payout API; that handler must be idempotent by event ID. `treasury.payout.executed` is written only
 by `PayoutService.confirmProviderExecution` after verified provider success, so consumers can treat
 it as money having reached the vendor. No PA adapter is wired yet.
+If mutable ledger prerequisites become unavailable after submission, confirmation remains visibly
+failed and emits no `treasury.payout.executed` event; the payout remains `SUBMITTED` for operator
+reconciliation.

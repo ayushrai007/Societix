@@ -15,6 +15,9 @@ import com.societix.treasury.domain.PayoutConflictException;
 import com.societix.treasury.domain.PayoutNotFoundException;
 import com.societix.treasury.domain.ProviderPayoutConfirmation;
 import com.societix.treasury.internal.PayoutService;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.Map;
@@ -32,6 +35,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -47,6 +51,7 @@ class PayoutIT {
     private final JsonMapper jsonMapper;
     private final TransactionTemplate transactions;
     private final PayoutService payouts;
+    private final PostgreSQLContainer postgres;
 
     @Autowired
     PayoutIT(
@@ -55,13 +60,15 @@ class PayoutIT {
             SocietyOnboardingService onboarding,
             JdbcTemplate jdbcTemplate,
             JsonMapper jsonMapper,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            PostgreSQLContainer postgres) {
         this.mockMvc = mockMvc;
         this.payouts = payouts;
         this.onboarding = onboarding;
         this.jdbcTemplate = jdbcTemplate;
         this.jsonMapper = jsonMapper;
         this.transactions = new TransactionTemplate(transactionManager);
+        this.postgres = postgres;
     }
 
     @Test
@@ -167,6 +174,11 @@ class PayoutIT {
         assertThat(redelivered.ledgerTransactionId()).isEqualTo(executed.ledgerTransactionId());
         assertThatThrownBy(() -> payouts.confirmProviderExecution(
                         fixture.tenant(),
+                        new ProviderPayoutConfirmation(payoutId, "UTR-CONFIRM-1", "pa-event-replay", 115_999)))
+                .isInstanceOf(PayoutConflictException.class)
+                .hasMessageContaining("amount");
+        assertThatThrownBy(() -> payouts.confirmProviderExecution(
+                        fixture.tenant(),
                         new ProviderPayoutConfirmation(payoutId, "UTR-OTHER", "pa-event-2", 116_000)))
                 .isInstanceOf(PayoutConflictException.class);
         UUID transactionId = executed.ledgerTransactionId();
@@ -244,6 +256,37 @@ class PayoutIT {
         assertThat(count(fixture.tenant(), "outbox", "payload ->> 'payoutId' = '" + payoutId + "' "
                         + "and event_type = 'treasury.payout.submitted'"))
                 .isZero();
+    }
+
+    @Test
+    void confirmedPayoutStaysSubmittedWhenLedgerPrerequisitesChanged() throws Exception {
+        Fixture closedPeriodFixture = fixture();
+        UUID closedPeriodPayout = submitted(closedPeriodFixture, "closed-after-submit");
+        ownerUpdate(
+                "update accounting_period set status = 'CLOSED' where tenant_id = ?",
+                closedPeriodFixture.tenant());
+
+        assertThatThrownBy(() -> payouts.confirmProviderExecution(
+                        closedPeriodFixture.tenant(),
+                        new ProviderPayoutConfirmation(
+                                closedPeriodPayout, "UTR-CLOSED", "pa-event-closed", 116_000)))
+                .isInstanceOf(PayoutConflictException.class)
+                .hasMessage("No open accounting period contains the payout date");
+        assertConfirmationWasNotRecorded(closedPeriodFixture.tenant(), closedPeriodPayout);
+
+        Fixture inactiveAccountFixture = fixture();
+        UUID inactiveAccountPayout = submitted(inactiveAccountFixture, "inactive-after-submit");
+        ownerUpdate(
+                "update ledger_account set active = false where tenant_id = ? and code = '1000'",
+                inactiveAccountFixture.tenant());
+
+        assertThatThrownBy(() -> payouts.confirmProviderExecution(
+                        inactiveAccountFixture.tenant(),
+                        new ProviderPayoutConfirmation(
+                                inactiveAccountPayout, "UTR-INACTIVE", "pa-event-inactive", 116_000)))
+                .isInstanceOf(PayoutConflictException.class)
+                .hasMessage("A required payout ledger account is unavailable");
+        assertConfirmationWasNotRecorded(inactiveAccountFixture.tenant(), inactiveAccountPayout);
     }
 
     @Test
@@ -432,6 +475,27 @@ class PayoutIT {
     private int count(Object tenantId, String table, String predicate) {
         return inTenant(tenantId, () -> jdbcTemplate.queryForObject(
                 "select count(*) from " + table + " where " + predicate, Integer.class));
+    }
+
+    private void assertConfirmationWasNotRecorded(UUID tenantId, UUID payoutId) {
+        assertThat(count(tenantId, "vendor_payout", "id = '" + payoutId + "' and status = 'SUBMITTED'"))
+                .isEqualTo(1);
+        assertThat(count(tenantId, "ledger_transaction", "source_ref = '" + payoutId + "'"))
+                .isZero();
+        assertThat(count(tenantId, "payout_action", "payout_id = '" + payoutId + "' and action = 'EXECUTED'"))
+                .isZero();
+        assertThat(count(tenantId, "outbox", "payload ->> 'payoutId' = '" + payoutId + "' "
+                        + "and event_type = 'treasury.payout.executed'"))
+                .isZero();
+    }
+
+    private void ownerUpdate(String sql, UUID tenantId) throws SQLException {
+        try (Connection connection = DriverManager.getConnection(
+                        postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, tenantId);
+            statement.executeUpdate();
+        }
     }
 
     private UUID uuid(JsonNode node) {
