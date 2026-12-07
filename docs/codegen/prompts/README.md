@@ -40,6 +40,7 @@ merge before the next one. **Do them in order — later tasks assume earlier one
 | 17 | SOC-30 Notification service | [backend/SOC-30](backend/SOC-30-notification-service-with-channel-adapte.md) |
 | 18 | SOC-31 Channel fallback & delivery log | [backend/SOC-31](backend/SOC-31-channel-fallback-and-delivery-logging.md) |
 | 19 | SOC-100 Chart of accounts & ledger | [backend/SOC-100](backend/SOC-100-chart-of-accounts-and-double-entry-ledge.md) |
+| 19a | SOC-100 part 2 Accounting periods & period close | [backend/SOC-100 part 2](backend/SOC-100-part-2-accounting-periods.md) |
 | 20 | SOC-101 Billing engine | [backend/SOC-101](backend/SOC-101-multi-formula-billing-engine.md) |
 | 21 | SOC-102 VAN / UPI VPA per flat | [backend/SOC-102](backend/SOC-102-give-each-flat-a-payment-number-van-upi-.md) |
 | 22 | **SOC-103 Zero-touch payment matching (PAIR)** | [backend/SOC-103](backend/SOC-103-zero-touch-payment-matching-pair-task.md) |

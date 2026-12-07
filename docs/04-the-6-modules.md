@@ -27,6 +27,9 @@ matching money to flats in a spreadsheet.
 - **Keeps proper accounts** using a **double-entry ledger** (the standard accounting method where
   every transaction is recorded as a matching debit and credit, so the books always balance). It can
   produce the standard financial statements automatically.
+- **Organises the books into accounting periods** (monthly by default, or one per April–March
+  financial year, or custom ranges). Periods are created automatically. The Treasurer closes each
+  one and a second person confirms, so finished months can't be quietly changed.
 - **Pays vendors safely** with **maker-checker** approval (one person requests, another approves) and
   tracks the relevant taxes (TDS/GST).
 

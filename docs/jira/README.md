@@ -11,7 +11,7 @@
 | **`backlog.md`** | Read/plan without Jira — same tasks, same IDs, nicely formatted. |
 | this `README.md` | Understand the format and import steps. |
 
-**46 tasks across 11 epics, ~127 story points** (1 point ≈ 1 developer-day). Tasks are small
+**46 tasks across 11 epics, ~132 story points** (1 point ≈ 1 developer-day). Tasks are small
 (1–3 days); a few genuinely harder ones are 5 points and marked **PAIR TASK**.
 
 ## Import into Jira (CSV)

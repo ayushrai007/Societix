@@ -14,6 +14,12 @@ Build the importer that reads a society's old accounting data (Tally XML / Excel
 SOC-10, SOC-14, SOC-100.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
+> **Accounting periods (SOC-100 part 2):** onboarding creates periods for the current financial year
+> only. Before building, decide in SOC-200's plan between two approaches. One imports history into
+> earlier financial-year periods created through a dedicated import path and then closed with
+> maker-checker. The other imports opening balances only, into the first `OPEN` period. See the
+> impact matrix in [`SOC-100-accounting-periods.md`](../../../delivery/tasks/SOC-100-accounting-periods.md).
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

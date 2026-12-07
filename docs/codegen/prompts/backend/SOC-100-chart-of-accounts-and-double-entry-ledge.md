@@ -9,6 +9,9 @@ size **3 point(s)** · priority **Highest**.
 
 > **Hard internals:** for the algorithm/design, read [`this deep-dive`](../../../archive/deep-dives/dd-01-double-entry-ledger.md) — follow it rather than improvising.
 
+> **Part 1 is merged (PR #17).** Accounting periods, the close workflow, and the posting rule are
+> **part 2**. Build them from [`SOC-100-part-2-accounting-periods.md`](SOC-100-part-2-accounting-periods.md), not from this prompt.
+
 ## Goal
 Create the accounting foundation: account types and a ledger where every transaction records matching debits and credits (so books always balance). Include the statutory fund accounts (sinking/repair/reserve/maintenance). See docs/04-the-6-modules.md#m1 and the archived ledger deep-dive.
 

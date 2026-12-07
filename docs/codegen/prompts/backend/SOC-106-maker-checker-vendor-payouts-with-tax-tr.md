@@ -14,6 +14,11 @@ Pay vendors safely: one user requests a payout, a different user approves it bef
 SOC-100, SOC-12.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
+> **Accounting periods (SOC-100 part 2):** execution posts into the `OPEN` period that contains the
+> payout date, or returns `409` (a user-initiated posting, so no redirect). Production periods come
+> from SOC-100 part 2A. A period in `CLOSING` also returns `409`. See the impact matrix in
+> [`SOC-100-accounting-periods.md`](../../../delivery/tasks/SOC-100-accounting-periods.md).
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

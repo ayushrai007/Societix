@@ -17,7 +17,7 @@ each engineer owns an explicit primary area for delivery and review depth.
 
 | Engineer | Primary Ownership | Also Reviews / Helps With |
 |---|---|---|
-| **Aditya** (`Adityarajkishan`, Dev A) | Project setup, Flyway migrations, Docker Compose dev environment, CI pipeline, Tenancy RLS (SOC-13), Chart of accounts & Ledger (SOC-100), Financial Statements (SOC-105), Maker-Checker payouts (SOC-106), Smart-Switch Migration (SOC-200, SOC-202, SOC-203), and Pair tasks. | Security, database migrations & privacy checks |
+| **Aditya** (`Adityarajkishan`, Dev A) | Project setup, Flyway migrations, Docker Compose dev environment, CI pipeline, Tenancy RLS (SOC-13), Chart of accounts & Ledger (SOC-100), Accounting periods & period close (SOC-100 part 2), Financial Statements (SOC-105), Maker-Checker payouts (SOC-106), Smart-Switch Migration (SOC-200, SOC-202, SOC-203), and Pair tasks. | Security, database migrations & privacy checks |
 | **Shree** (`ssharan100`, Dev B) | Modular monolith backend scaffold (SOC-2), Walking skeleton (SOC-6), Auth & Login (SOC-11, SOC-12), Flat & Member master records (SOC-14), Health/metrics (SOC-41), Tracker CI gate (SOC-140), Billing engine & VANs (SOC-101, SOC-102), Defaulter cadence (SOC-104), AGM notices & Quorum engine (SOC-160, SOC-161), Handover pack (SOC-164), and Pair tasks. | API consistency & financial logic |
 | **Ayush** (`ayushrai007`, Dev C, Repo Owner) | Tenant onboarding entity (SOC-10), Outbox table & background poller (SOC-20, SOC-21, SOC-22), Notifications (SOC-30, SOC-31), Audit log (SOC-40), Gate visitor backend (SOC-122 backend half), Privacy auto-delete & consent (SOC-141, SOC-142), pgvector & AI copilot (SOC-180, SOC-181, SOC-182, SOC-183), Capex voting (SOC-163), and MyGate import (SOC-201). | Edge sync & front-end architecture |
 
@@ -37,11 +37,11 @@ Both pair tasks carry an explicit **5-day dedicated buffer** immediately followi
 
 ## Effort Re-Check & Scope Reality
 
-The active backlog defines **46 tasks across 11 epics, totaling 127 story points** (1 point ≈ 1 developer-day).
+The active backlog defines **46 tasks across 11 epics, totaling 132 story points** (1 point ≈ 1 developer-day).
 By contrast, the historical archived plan ([`archive/delivery/execution-plan-3-devs.md`](archive/delivery/execution-plan-3-devs.md) §2)
 estimated **55–65 story-weeks (~275–325 dev-days)** across 12–14 two-week sprints (~6–7 months) to deliver full scope.
 
-The 127-point backlog is an aggressive, tightly scoped estimate based on strict vertical slices and
+The 132-point backlog is an aggressive, tightly scoped estimate based on strict vertical slices and
 modular monolith boundaries. When re-checking effort against production reality, the following tasks
 are most likely to be underestimated:
 
@@ -56,7 +56,8 @@ are most likely to be underestimated:
 
 ### Explicit buffer strategy
 To absorb these risks without breaking the delivery commitment, we carry **explicit named buffer**:
-- **SOC-103:** +5 days carried buffer (Aditya + Shree)
+- **SOC-103:** +5 days carried buffer for Shree and +2 days for Aditya, who spends 3 buffer days on
+  SOC-100 part 2A (accounting periods), which SOC-103's ledger posting needs
 - **SOC-162:** +5 days carried buffer (Aditya + Shree)
 - **SOC-181:** +3 days carried buffer (Ayush)
 - **SOC-182:** +2 days carried buffer (Ayush)
@@ -141,17 +142,17 @@ flowchart TD
 | **Wed 2 Dec** | **SOC-103** Payment matching (cont.) | **SOC-103** Payment matching (cont.) | **SOC-141** 30d auto-delete (cont.) | SOC-141 merges |
 | **Thu 3 Dec** | **SOC-103** Payment matching (cont.) | **SOC-103** Payment matching (cont.) | **SOC-142** Resident consent (3 pts) | |
 | **Fri 4 Dec** | **SOC-103** Payment matching (cont.) | **SOC-103** Payment matching (cont.) | **SOC-142** Resident consent (cont.) | SOC-103 core code complete |
-| **Sat 5 Dec** | *SOC-103 buffer day 1* | *SOC-103 buffer day 1* | **SOC-142** Resident consent (cont.) | SOC-142 merges |
-| **Sun 6 Dec** | *SOC-103 buffer day 2* | *SOC-103 buffer day 2* | **SOC-180** pgvector index (3 pts) | AI Copilot track begins |
+| **Sat 5 Dec** | **SOC-100 part 2A** Accounting periods (3 pts) | *SOC-103 buffer day 1* | **SOC-142** Resident consent (cont.) | SOC-142 merges |
+| **Sun 6 Dec** | **SOC-100 part 2A** Accounting periods (cont.) | *SOC-103 buffer day 2* | **SOC-180** pgvector index (3 pts) | AI Copilot track begins |
 
 ### Week 5: 7 Dec – 13 Dec 2026 (Full Chain Proof, Defaulter Chasing & Financial AI)
 *Goal: Full chain proven end-to-end, defaulter cadence, Tally import, financial RAG.*
 
 | Day | Aditya (Dev A) | Shree (Dev B) | Ayush (Dev C) | Notes |
 |---|---|---|---|---|
-| **Mon 7 Dec** | *SOC-103 buffer day 3* | *SOC-103 buffer day 3* | **SOC-180** pgvector index (cont.) | |
-| **Tue 8 Dec** | *SOC-103 buffer day 4* | *SOC-103 buffer day 4* | **SOC-180** pgvector index (cont.) | SOC-180 merges |
-| **Wed 9 Dec** | *SOC-103 buffer day 5* | *SOC-103 buffer day 5* | **SOC-181** Financial RAG (5 pts) | **Milestone 3: Full Chain Proven** |
+| **Mon 7 Dec** | **SOC-100 part 2A** Accounting periods (cont.) | *SOC-103 buffer day 3* | **SOC-180** pgvector index (cont.) | SOC-100 part 2A merges |
+| **Tue 8 Dec** | *SOC-103 buffer day 1* | *SOC-103 buffer day 4* | **SOC-180** pgvector index (cont.) | SOC-180 merges |
+| **Wed 9 Dec** | *SOC-103 buffer day 2* | *SOC-103 buffer day 5* | **SOC-181** Financial RAG (5 pts) | **Milestone 3: Full Chain Proven** |
 | **Thu 10 Dec** | **SOC-200** Tally import (3 pts) | **SOC-104** Defaulter cadence (3 pts)| **SOC-181** Financial RAG (cont.) | Billing & migration processing |
 | **Fri 11 Dec** | **SOC-200** Tally import (cont.) | **SOC-104** Defaulter cadence (cont.)| **SOC-181** Financial RAG (cont.) | |
 | **Sat 12 Dec** | **SOC-200** Tally import (cont.) | **SOC-104** Defaulter cadence (cont.)| **SOC-181** Financial RAG (cont.) | **Milestone 4 Complete** |
@@ -164,8 +165,8 @@ flowchart TD
 |---|---|---|---|---|
 | **Mon 14 Dec** | **SOC-202** Balance verify (cont.)| **SOC-160** AGM notices (cont.) | *SOC-181 buffer day 1* | SOC-160 merges |
 | **Tue 15 Dec** | **SOC-202** Balance verify (cont.)| **SOC-161** Quorum engine (3 pts) | *SOC-181 buffer day 2* | SOC-202 merges |
-| **Wed 16 Dec** | *Buffer / Prep for SOC-162* | **SOC-161** Quorum engine (cont.) | *SOC-181 buffer day 3* | SOC-181 buffer concludes |
-| **Thu 17 Dec** | *Buffer / Prep for SOC-162* | **SOC-161** Quorum engine (cont.) | **SOC-182** NL queries (3 pts) | SOC-161 merges |
+| **Wed 16 Dec** | **SOC-100 part 2B** Period close & reopen (2 pts) | **SOC-161** Quorum engine (cont.) | *SOC-181 buffer day 3* | SOC-181 buffer concludes |
+| **Thu 17 Dec** | **SOC-100 part 2B** Period close & reopen (cont.) | **SOC-161** Quorum engine (cont.) | **SOC-182** NL queries (3 pts) | SOC-161 & SOC-100 part 2B merge |
 | **Fri 18 Dec** | **SOC-162** Secret e-voting (5 pts)| **SOC-162** Secret e-voting (5 pts)| **SOC-182** NL queries (cont.) | **PAIR TASK SOC-162** begins |
 | **Sat 19 Dec** | **SOC-162** Secret e-voting (cont.)| **SOC-162** Secret e-voting (cont.)| **SOC-182** NL queries (cont.) | SOC-182 core complete |
 | **Sun 20 Dec** | **SOC-162** Secret e-voting (cont.)| **SOC-162** Secret e-voting (cont.)| *SOC-182 buffer day 1* | |
@@ -209,14 +210,17 @@ flowchart TD
 3. **Milestone 3 — Full Chain Proven End-to-End (Wed 9 Dec, W5):**  
    The critical architectural loop is proven end-to-end:
    **Tenancy RLS (SOC-13) → Transactional Outbox (SOC-20/21) → Payment Webhook Matching (SOC-103) → Double-Entry Ledger Posting (SOC-100/104)**.
+   Ledger posting needs an `OPEN` accounting period, so SOC-100 part 2A (period generation and the
+   posting rule) merges before this milestone.
 4. **Milestone 4 — Treasury & Gate/Privacy Backend Complete (Sat 12 Dec, W5):**  
    Flat billing engine (SOC-101), virtual accounts & UPI VPAs (SOC-102), defaulter reminder cadence (SOC-104),
-   maker-checker payouts (SOC-106), visitor check-in API (SOC-122 backend), 30-day auto-purge (SOC-141),
-   and resident directory consent (SOC-142).
+   maker-checker payouts (SOC-106; execution works once SOC-100 part 2A creates periods),
+   visitor check-in API (SOC-122 backend), 30-day auto-purge (SOC-141), and resident directory consent (SOC-142).
 5. **Milestone 5 — Governance, Copilot & Migration Backend Complete (Sun 27 Dec, W7):**  
    AGM meeting notices (SOC-160), live quorum calculation (SOC-161), secret verifiable e-voting (SOC-162),
-   fund-linked capex voting (SOC-163), pgvector knowledge index (SOC-180), grounded financial Q&A (SOC-181),
-   safe NL queries (SOC-182), Tally/Excel import (SOC-200), MyGate import (SOC-201), and balance verification (SOC-202).
+   fund-linked capex voting (SOC-163), accounting-period close and reopen (SOC-100 part 2B),
+   pgvector knowledge index (SOC-180), grounded financial Q&A (SOC-181), safe NL queries (SOC-182),
+   Tally/Excel import (SOC-200), MyGate import (SOC-201), and balance verification (SOC-202).
 6. **Milestone 6 — v1 Backend Hardening & Handover Complete (Fri 1 Jan 2027, End of W8):**  
    Meeting auto-minutes (SOC-183), committee handover pack (SOC-164), parallel-run comparison (SOC-203),
    and 3–4 days free buffer per engineer used for regression verification and zero-warning build packaging.

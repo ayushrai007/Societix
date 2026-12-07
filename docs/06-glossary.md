@@ -32,6 +32,11 @@ docs and code. When you hit a word you don't know, it's here.
 | **Defaulter** | A flat that hasn't paid its dues on time. |
 | **Cadence** | Our automatic reminder sequence for defaulters: gentle nudge on day 1, firmer on day 10, late fee at day 15, formal notice at day 30. |
 | **Double-entry ledger** | The standard, correct way to keep accounts: every transaction is recorded twice (a debit and a credit) so the books always balance. |
+| **Financial year (FY)** | India's accounting year, 1 April to 31 March. "FY 2026-27" runs from 1 Apr 2026 to 31 Mar 2027. |
+| **Accounting period** | A date range that ledger postings belong to. Monthly by default; a society can choose one period per financial year (annual) or set its own ranges (manual). Periods never overlap. |
+| **Period close** | Finalising a period's books. The Treasurer starts it (`OPEN` → `CLOSING`), and a different Secretary or Auditor confirms it (`CLOSING` → `CLOSED`). A closed period can't be changed. |
+| **Adjustment entry** | A correcting journal with a written reason. It is the only kind of posting allowed while a period is `CLOSING`, and how mistakes in closed periods get fixed in the current open period. |
+| **Financial-year close** | Permanently locking every period of a financial year, usually after the audit. After it, nothing in that year can be reopened. |
 | **Maker-checker** | A safety rule: one person requests a payment, a *different* person approves it. Stops any single person moving money alone. |
 | **TDS / GST** | Indian taxes. TDS = tax withheld from vendor payments; GST = sales tax (and "ITC" = credit for GST already paid). We track these on payouts. |
 
