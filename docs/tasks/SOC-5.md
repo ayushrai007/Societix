@@ -1,6 +1,6 @@
 # SOC-5 — Flyway baseline
 
-Pull request: [#9](https://github.com/ayushrai007/Societix/pull/9)  
+Pull request: [#9](https://github.com/ayushrai007/Societix/pull/9)
 Merge state: **Open, not merged**. Branch `origin/fm/soc-5-flyway`, head `2f20941`.
 
 ## What it delivers and why
@@ -53,4 +53,3 @@ The baseline contains no domain tables. `FlywayMigrationTest` currently expects 
 ## Evidence
 
 This note was checked against the exact `origin/fm/soc-5-flyway` files and PR state. The branch's recorded verification includes startup, restart, checksum-tampering, missing-password, and Testcontainers scenarios; the current merge state remains open.
-

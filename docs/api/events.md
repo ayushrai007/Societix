@@ -6,8 +6,10 @@ idempotent. This catalogue records the payload shape and handler contract shared
 
 ## `notification.requested`
 
-**Producer:** `platform.notification.NotificationService.notifyResident`  
-**Handler key:** `platform-notification-requested-v1`  
+**Producer:** `platform.notification.NotificationService.notifyResident`
+
+**Handler key:** `platform-notification-requested-v1`
+
 **Purpose:** deliver one notification request through its explicitly selected channel.
 
 Payload:

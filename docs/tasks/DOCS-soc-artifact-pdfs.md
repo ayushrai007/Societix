@@ -1,6 +1,6 @@
 # DOCS — SOC architecture and brief PDFs
 
-Merge state: pull request open (see the PR description).  
+Merge state: pull request open (see the PR description).
 Intended reviewer: `@ayushrai007`.
 
 ## What it delivers and why
