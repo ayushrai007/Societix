@@ -1,5 +1,6 @@
 package com.societix.platform.error;
 
+import com.societix.platform.BadRequestException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Comparator;
 import java.util.List;
@@ -37,6 +38,17 @@ public class GlobalExceptionHandler {
         return problem(403, "Forbidden", "Platform admin permission is required", "SOC-403-FORBIDDEN", request, List.of());
     }
 
+    @ExceptionHandler(BadRequestException.class)
+    ResponseEntity<ProblemResponse> badRequest(BadRequestException exception, HttpServletRequest request) {
+        return problem(
+                400,
+                exception.title(),
+                exception.getMessage(),
+                exception.code(),
+                request,
+                List.of());
+    }
+
     private ResponseEntity<ProblemResponse> problem(
             int status,
             String title,
@@ -62,6 +74,7 @@ public class GlobalExceptionHandler {
             case "SOC-400-VALIDATION" -> "https://errors.societix.dev/validation";
             case "SOC-401-UNAUTHENTICATED" -> "https://errors.societix.dev/unauthenticated";
             case "SOC-403-FORBIDDEN" -> "https://errors.societix.dev/forbidden";
+            case "SOC-400-FINANCIAL-STATEMENT" -> "https://errors.societix.dev/financial-statement-request";
             default -> "https://errors.societix.dev/internal";
         };
     }
