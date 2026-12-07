@@ -51,3 +51,39 @@ correlation. The `/webhooks/whatsapp` POST validates Meta's `X-Hub-Signature-256
 challenge uses a separate configured verify token.
 The provider token, phone number, and message content are not logged. Missing, pending, suspended,
 or non-resident memberships fail closed and remain retryable.
+
+## `treasury.payout.*`
+
+**Producer:** `treasury.internal.PayoutService`  
+**Handler key:** none registered yet  
+**Purpose:** record each SOC-106 vendor payout state change. See [`payouts.md`](payouts.md).
+
+| Event type | Written when |
+|---|---|
+| `treasury.payout.requested` | A treasurer requests a payout. |
+| `treasury.payout.approved` | A different committee member approves it. |
+| `treasury.payout.submitted` | A treasurer submits the approved payout for PA execution. No money has moved yet. |
+| `treasury.payout.executed` | The PA confirmed the transfer and the ledger journal was posted. |
+
+Payload:
+
+```json
+{
+  "payoutId": "uuid",
+  "status": "REQUESTED | APPROVED | SUBMITTED | EXECUTED",
+  "vendorReference": "string",
+  "payoutDate": "YYYY-MM-DD",
+  "baseAmountMinor": 100000,
+  "gstInputTaxMinor": 18000,
+  "tdsWithheldMinor": 2000,
+  "netAmountMinor": 116000,
+  "checkerId": "uuid, from approved onward",
+  "providerReference": "string, executed only",
+  "ledgerTransactionId": "uuid, executed only"
+}
+```
+
+`treasury.payout.submitted` is the hand-off a future PA payout adapter consumes to call the PA
+payout API; that handler must be idempotent by event ID. `treasury.payout.executed` is written only
+by `PayoutService.confirmProviderExecution` after verified provider success, so consumers can treat
+it as money having reached the vendor. No PA adapter is wired yet.

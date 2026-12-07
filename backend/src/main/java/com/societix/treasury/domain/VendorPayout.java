@@ -21,6 +21,8 @@ public record VendorPayout(
         String idempotencyKey,
         Instant requestedAt,
         Instant approvedAt,
+        Instant submittedAt,
+        String providerReference,
         Instant executedAt) {
 
     public VendorPayout {
@@ -41,7 +43,7 @@ public record VendorPayout(
         if (netAmount(baseAmountMinor, gstInputTaxMinor, tdsWithheldMinor) != netAmountMinor) {
             throw new IllegalArgumentException("Payout net amount is inconsistent");
         }
-        validateState(status, makerId, checkerId, ledgerTransactionId, approvedAt, executedAt);
+        validateState(status, makerId, checkerId, ledgerTransactionId, approvedAt, submittedAt, providerReference, executedAt);
     }
 
     public static VendorPayout request(
@@ -71,6 +73,8 @@ public record VendorPayout(
                 idempotencyKey,
                 requestedAt,
                 null,
+                null,
+                null,
                 null);
     }
 
@@ -99,14 +103,45 @@ public record VendorPayout(
                 idempotencyKey,
                 requestedAt,
                 approved,
+                null,
+                null,
                 null);
     }
 
-    public VendorPayout execute(UUID transactionId, Instant executed) {
-        Objects.requireNonNull(transactionId, "transactionId must not be null");
-        Objects.requireNonNull(executed, "executed must not be null");
+    /** Hands an approved payout to the payment aggregator; no money has moved yet. */
+    public VendorPayout submit(Instant submitted) {
+        Objects.requireNonNull(submitted, "submitted must not be null");
         if (status != PayoutStatus.APPROVED) {
-            throw new PayoutConflictException("Only an approved payout can execute");
+            throw new PayoutConflictException("An unapproved payout cannot execute");
+        }
+        return new VendorPayout(
+                id,
+                tenantId,
+                vendorReference,
+                payoutDate,
+                baseAmountMinor,
+                gstInputTaxMinor,
+                tdsWithheldMinor,
+                netAmountMinor,
+                PayoutStatus.SUBMITTED,
+                makerId,
+                checkerId,
+                null,
+                idempotencyKey,
+                requestedAt,
+                approvedAt,
+                submitted,
+                null,
+                null);
+    }
+
+    /** Records verified payment-aggregator success for a submitted payout. */
+    public VendorPayout execute(UUID transactionId, String provider, Instant executed) {
+        Objects.requireNonNull(transactionId, "transactionId must not be null");
+        Objects.requireNonNull(provider, "provider must not be null");
+        Objects.requireNonNull(executed, "executed must not be null");
+        if (status != PayoutStatus.SUBMITTED) {
+            throw new PayoutConflictException("Only a submitted payout can be confirmed as executed");
         }
         return new VendorPayout(
                 id,
@@ -124,6 +159,8 @@ public record VendorPayout(
                 idempotencyKey,
                 requestedAt,
                 approvedAt,
+                submittedAt,
+                provider,
                 executed);
     }
 
@@ -165,13 +202,19 @@ public record VendorPayout(
             UUID checker,
             UUID ledgerTransaction,
             Instant approved,
+            Instant submitted,
+            String provider,
             Instant executed) {
+        boolean checked = checker != null && !maker.equals(checker) && approved != null;
         boolean valid = switch (status) {
-            case REQUESTED -> checker == null && ledgerTransaction == null && approved == null && executed == null;
-            case APPROVED -> checker != null && !maker.equals(checker)
-                    && ledgerTransaction == null && approved != null && executed == null;
-            case EXECUTED -> checker != null && !maker.equals(checker)
-                    && ledgerTransaction != null && approved != null && executed != null;
+            case REQUESTED -> checker == null && approved == null && submitted == null
+                    && provider == null && ledgerTransaction == null && executed == null;
+            case APPROVED -> checked && submitted == null
+                    && provider == null && ledgerTransaction == null && executed == null;
+            case SUBMITTED -> checked && submitted != null
+                    && provider == null && ledgerTransaction == null && executed == null;
+            case EXECUTED -> checked && submitted != null
+                    && provider != null && !provider.isBlank() && ledgerTransaction != null && executed != null;
         };
         if (!valid) {
             throw new IllegalArgumentException("Payout state is inconsistent");

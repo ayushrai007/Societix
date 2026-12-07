@@ -20,7 +20,7 @@ public class VendorPayoutRepository {
             id, tenant_id, vendor_reference, payout_date, base_amount_minor,
             gst_input_tax_minor, tds_withheld_minor, net_amount_minor, status,
             maker_id, checker_id, ledger_transaction_id, idempotency_key,
-            requested_at, approved_at, executed_at
+            requested_at, approved_at, submitted_at, provider_reference, executed_at
             """;
 
     private final JdbcTemplate jdbcTemplate;
@@ -73,14 +73,26 @@ public class VendorPayoutRepository {
                 payout.id());
     }
 
+    public void saveSubmission(VendorPayout payout) {
+        jdbcTemplate.update(
+                """
+                UPDATE vendor_payout
+                SET status = 'SUBMITTED', submitted_at = ?
+                WHERE id = ? AND status = 'APPROVED'
+                """,
+                timestamp(payout.submittedAt()),
+                payout.id());
+    }
+
     public void saveExecution(VendorPayout payout) {
         jdbcTemplate.update(
                 """
                 UPDATE vendor_payout
-                SET status = 'EXECUTED', ledger_transaction_id = ?, executed_at = ?
-                WHERE id = ? AND status = 'APPROVED'
+                SET status = 'EXECUTED', ledger_transaction_id = ?, provider_reference = ?, executed_at = ?
+                WHERE id = ? AND status = 'SUBMITTED'
                 """,
                 payout.ledgerTransactionId(),
+                payout.providerReference(),
                 timestamp(payout.executedAt()),
                 payout.id());
     }
@@ -121,6 +133,8 @@ public class VendorPayoutRepository {
                 result.getString("idempotency_key"),
                 result.getTimestamp("requested_at").toInstant(),
                 instant(result, "approved_at"),
+                instant(result, "submitted_at"),
+                result.getString("provider_reference"),
                 instant(result, "executed_at"));
     }
 

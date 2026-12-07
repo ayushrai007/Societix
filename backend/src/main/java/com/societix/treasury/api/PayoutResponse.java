@@ -20,6 +20,8 @@ public record PayoutResponse(
         UUID ledgerTransactionId,
         Instant requestedAt,
         Instant approvedAt,
+        Instant submittedAt,
+        String providerReference,
         Instant executedAt) {
 
     static PayoutResponse from(VendorPayout payout) {
@@ -37,6 +39,8 @@ public record PayoutResponse(
                 payout.ledgerTransactionId(),
                 payout.requestedAt(),
                 payout.approvedAt(),
+                payout.submittedAt(),
+                payout.providerReference(),
                 payout.executedAt());
     }
 }

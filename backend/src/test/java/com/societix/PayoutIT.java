@@ -11,6 +11,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.societix.platform.society.api.CreateSocietyRequest;
 import com.societix.platform.society.domain.Society;
 import com.societix.platform.society.internal.SocietyOnboardingService;
+import com.societix.treasury.domain.PayoutConflictException;
+import com.societix.treasury.domain.PayoutNotFoundException;
+import com.societix.treasury.domain.ProviderPayoutConfirmation;
+import com.societix.treasury.internal.PayoutService;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.Map;
@@ -42,15 +46,18 @@ class PayoutIT {
     private final JdbcTemplate jdbcTemplate;
     private final JsonMapper jsonMapper;
     private final TransactionTemplate transactions;
+    private final PayoutService payouts;
 
     @Autowired
     PayoutIT(
             MockMvc mockMvc,
+            PayoutService payouts,
             SocietyOnboardingService onboarding,
             JdbcTemplate jdbcTemplate,
             JsonMapper jsonMapper,
             PlatformTransactionManager transactionManager) {
         this.mockMvc = mockMvc;
+        this.payouts = payouts;
         this.onboarding = onboarding;
         this.jdbcTemplate = jdbcTemplate;
         this.jsonMapper = jsonMapper;
@@ -116,26 +123,53 @@ class PayoutIT {
     }
 
     @Test
-    void approvedPayoutPostsBalancedTaxJournalExactlyOnceAndKeepsAuditTrail() throws Exception {
+    void executeHandsPayoutToProviderWithoutPostingOrReportingExecution() throws Exception {
         Fixture fixture = fixture();
-        UUID payoutId = uuid(request(fixture.tenant(), fixture.maker(), "execute-once").get("id"));
-        approve(fixture, payoutId, "approve-once");
+        UUID payoutId = uuid(request(fixture.tenant(), fixture.maker(), "submit-only").get("id"));
+        approve(fixture, payoutId, "approve-submit-only");
 
-        String first = mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutId)
-                        .with(actor(fixture.tenant(), fixture.maker(), "TREASURER"))
-                        .header("Idempotency-Key", "execute-once"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("EXECUTED"))
-                .andReturn()
-                .getResponse()
-                .getContentAsString();
-        UUID transactionId = uuid(jsonMapper.readTree(first).get("ledgerTransactionId"));
+        for (String key : new String[] {"execute-submit-only", "execute-submit-retry"}) {
+            mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutId)
+                            .with(actor(fixture.tenant(), fixture.maker(), "TREASURER"))
+                            .header("Idempotency-Key", key))
+                    .andExpect(status().isAccepted())
+                    .andExpect(jsonPath("$.status").value("SUBMITTED"))
+                    .andExpect(jsonPath("$.submittedAt").isNotEmpty())
+                    .andExpect(jsonPath("$.ledgerTransactionId").isEmpty())
+                    .andExpect(jsonPath("$.providerReference").isEmpty())
+                    .andExpect(jsonPath("$.executedAt").isEmpty());
+        }
 
-        mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutId)
-                        .with(actor(fixture.tenant(), fixture.maker(), "TREASURER"))
-                        .header("Idempotency-Key", "execute-retry"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.ledgerTransactionId").value(transactionId.toString()));
+        assertThat(count(fixture.tenant(), "ledger_transaction", "source_ref = '" + payoutId + "'"))
+                .isZero();
+        assertThat(count(fixture.tenant(), "payout_action", "payout_id = '" + payoutId + "'"))
+                .isEqualTo(3);
+        assertThat(count(fixture.tenant(), "outbox", "payload ->> 'payoutId' = '" + payoutId + "' "
+                        + "and event_type = 'treasury.payout.submitted'"))
+                .isEqualTo(1);
+        assertThat(count(fixture.tenant(), "outbox", "payload ->> 'payoutId' = '" + payoutId + "' "
+                        + "and event_type = 'treasury.payout.executed'"))
+                .isZero();
+    }
+
+    @Test
+    void verifiedProviderConfirmationPostsBalancedTaxJournalExactlyOnceAndKeepsAuditTrail() throws Exception {
+        Fixture fixture = fixture();
+        UUID payoutId = submitted(fixture, "confirm-once");
+        ProviderPayoutConfirmation confirmation =
+                new ProviderPayoutConfirmation(payoutId, "UTR-CONFIRM-1", "pa-event-1", 116_000);
+
+        var executed = payouts.confirmProviderExecution(fixture.tenant(), confirmation);
+        var redelivered = payouts.confirmProviderExecution(fixture.tenant(), confirmation);
+
+        assertThat(executed.status().name()).isEqualTo("EXECUTED");
+        assertThat(executed.providerReference()).isEqualTo("UTR-CONFIRM-1");
+        assertThat(redelivered.ledgerTransactionId()).isEqualTo(executed.ledgerTransactionId());
+        assertThatThrownBy(() -> payouts.confirmProviderExecution(
+                        fixture.tenant(),
+                        new ProviderPayoutConfirmation(payoutId, "UTR-OTHER", "pa-event-2", 116_000)))
+                .isInstanceOf(PayoutConflictException.class);
+        UUID transactionId = executed.ledgerTransactionId();
 
         String journal = inTenant(fixture.tenant(), () -> jdbcTemplate.queryForObject(
                 """
@@ -153,10 +187,63 @@ class PayoutIT {
                 .isTrue();
         assertThat(count(fixture.tenant(), "ledger_transaction", "source_ref = '" + payoutId + "'"))
                 .isEqualTo(1);
+        assertThat(count(fixture.tenant(), "payout_action", "payout_id = '" + payoutId + "' "
+                        + "and action = 'EXECUTED' and actor_id is null and idempotency_key = 'pa-event-1'"))
+                .isEqualTo(1);
         assertThat(count(fixture.tenant(), "payout_action", "payout_id = '" + payoutId + "'"))
-                .isEqualTo(3);
+                .isEqualTo(4);
         assertThat(count(fixture.tenant(), "outbox", "payload ->> 'payoutId' = '" + payoutId + "'"))
-                .isEqualTo(3);
+                .isEqualTo(4);
+        assertThat(count(fixture.tenant(), "outbox", "payload ->> 'payoutId' = '" + payoutId + "' "
+                        + "and event_type = 'treasury.payout.executed' "
+                        + "and payload ->> 'providerReference' = 'UTR-CONFIRM-1' "
+                        + "and payload ->> 'ledgerTransactionId' = '" + transactionId + "'"))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void providerConfirmationIsRejectedUnlessPayoutWasSubmittedForTheSameAmount() throws Exception {
+        Fixture fixture = fixture();
+        UUID approvedOnly = uuid(request(fixture.tenant(), fixture.maker(), "confirm-approved").get("id"));
+        approve(fixture, approvedOnly, "approve-confirm-approved");
+        UUID submittedPayout = submitted(fixture, "confirm-wrong-amount");
+
+        assertThatThrownBy(() -> payouts.confirmProviderExecution(
+                        fixture.tenant(),
+                        new ProviderPayoutConfirmation(approvedOnly, "UTR-EARLY", "pa-event-early", 116_000)))
+                .isInstanceOf(PayoutConflictException.class)
+                .hasMessageContaining("submitted");
+        assertThatThrownBy(() -> payouts.confirmProviderExecution(
+                        fixture.tenant(),
+                        new ProviderPayoutConfirmation(submittedPayout, "UTR-SHORT", "pa-event-short", 115_999)))
+                .isInstanceOf(PayoutConflictException.class)
+                .hasMessageContaining("amount");
+
+        assertThat(count(fixture.tenant(), "ledger_transaction", "source_type = 'VENDOR_PAYOUT'"))
+                .isZero();
+        assertThat(count(fixture.tenant(), "vendor_payout", "id = '" + submittedPayout + "' "
+                        + "and status = 'SUBMITTED'"))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void executeRefusesToSubmitPayoutThatCannotBeBooked() throws Exception {
+        Fixture fixture = fixture();
+        UUID payoutId = uuid(request(fixture.tenant(), fixture.maker(), "no-open-period", "2030-01-15")
+                .get("id"));
+        approve(fixture, payoutId, "approve-no-open-period");
+
+        mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutId)
+                        .with(actor(fixture.tenant(), fixture.maker(), "TREASURER"))
+                        .header("Idempotency-Key", "execute-no-open-period"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("No open accounting period contains the payout date"));
+
+        assertThat(count(fixture.tenant(), "vendor_payout", "id = '" + payoutId + "' and status = 'APPROVED'"))
+                .isEqualTo(1);
+        assertThat(count(fixture.tenant(), "outbox", "payload ->> 'payoutId' = '" + payoutId + "' "
+                        + "and event_type = 'treasury.payout.submitted'"))
+                .isZero();
     }
 
     @Test
@@ -198,6 +285,14 @@ class PayoutIT {
                 .isZero();
         assertThat(count(societyA.tenant(), "vendor_payout", "id = '" + payoutA + "'"))
                 .isEqualTo(1);
+
+        UUID submittedB = submitted(societyB, "tenant-b-submitted");
+        assertThatThrownBy(() -> payouts.confirmProviderExecution(
+                        societyA.tenant(),
+                        new ProviderPayoutConfirmation(submittedB, "UTR-CROSS", "pa-event-cross", 116_000)))
+                .isInstanceOf(PayoutNotFoundException.class);
+        assertThat(count(societyB.tenant(), "vendor_payout", "id = '" + submittedB + "' and status = 'SUBMITTED'"))
+                .isEqualTo(1);
     }
 
     @Test
@@ -220,6 +315,25 @@ class PayoutIT {
                         payoutId)))
                 .rootCause()
                 .isInstanceOf(SQLException.class);
+
+        approve(fixture, payoutId, "database-guard-approve");
+        assertThatThrownBy(() -> inTenant(fixture.tenant(), () -> jdbcTemplate.update(
+                        "update vendor_payout set status = 'EXECUTED', submitted_at = now(), "
+                                + "provider_reference = 'UTR-BYPASS', executed_at = now(), "
+                                + "ledger_transaction_id = gen_random_uuid() where id = ?",
+                        payoutId)))
+                .rootCause()
+                .isInstanceOf(SQLException.class)
+                .extracting(error -> ((SQLException) error).getSQLState())
+                .isEqualTo("23514");
+        assertThatThrownBy(() -> inTenant(fixture.tenant(), () -> jdbcTemplate.update(
+                        "update vendor_payout set status = 'SUBMITTED', submitted_at = now(), "
+                                + "provider_reference = 'UTR-EARLY' where id = ?",
+                        payoutId)))
+                .rootCause()
+                .isInstanceOf(SQLException.class)
+                .extracting(error -> ((SQLException) error).getSQLState())
+                .isEqualTo("23514");
     }
 
     private Fixture fixture() {
@@ -253,11 +367,15 @@ class PayoutIT {
     }
 
     private JsonNode request(UUID tenantId, UUID makerId, String key) throws Exception {
+        return request(tenantId, makerId, key, "2026-11-23");
+    }
+
+    private JsonNode request(UUID tenantId, UUID makerId, String key, String payoutDate) throws Exception {
         String response = mockMvc.perform(post("/api/v1/payouts")
                         .with(actor(tenantId, makerId, "TREASURER"))
                         .header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(requestBody()))
+                        .content(requestBody(payoutDate)))
                 .andExpect(status().isCreated())
                 .andReturn()
                 .getResponse()
@@ -272,16 +390,32 @@ class PayoutIT {
                 .andExpect(status().isOk());
     }
 
+    /** Requests, approves, and submits a payout, leaving it awaiting provider confirmation. */
+    private UUID submitted(Fixture fixture, String key) throws Exception {
+        UUID payoutId = uuid(request(fixture.tenant(), fixture.maker(), key).get("id"));
+        approve(fixture, payoutId, key + "-approve");
+        mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutId)
+                        .with(actor(fixture.tenant(), fixture.maker(), "TREASURER"))
+                        .header("Idempotency-Key", key + "-execute"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.status").value("SUBMITTED"));
+        return payoutId;
+    }
+
     private String requestBody() {
+        return requestBody("2026-11-23");
+    }
+
+    private String requestBody(String payoutDate) {
         return """
                 {
                   "vendorReference": "vendor-42",
-                  "payoutDate": "2026-11-23",
+                  "payoutDate": "%s",
                   "baseAmountMinor": 100000,
                   "gstInputTaxMinor": 18000,
                   "tdsWithheldMinor": 2000
                 }
-                """;
+                """.formatted(payoutDate);
     }
 
     private RequestPostProcessor actor(UUID tenantId, UUID userId, String role) {

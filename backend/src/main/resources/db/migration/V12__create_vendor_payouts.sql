@@ -1,4 +1,7 @@
 -- SOC-106: maker-checker vendor payouts with tax tracking and auditable execution.
+-- Lifecycle: REQUESTED -> APPROVED -> SUBMITTED -> EXECUTED. SUBMITTED means the payout was handed
+-- to the payment aggregator (ADR-0003). Only verified provider confirmation moves it to EXECUTED,
+-- and only then is the ledger journal posted.
 CREATE TABLE vendor_payout (
     id UUID PRIMARY KEY,
     tenant_id UUID NOT NULL REFERENCES society(id),
@@ -10,26 +13,36 @@ CREATE TABLE vendor_payout (
     net_amount_minor BIGINT GENERATED ALWAYS AS
         (base_amount_minor + gst_input_tax_minor - tds_withheld_minor) STORED,
     status TEXT NOT NULL DEFAULT 'REQUESTED'
-        CHECK (status IN ('REQUESTED', 'APPROVED', 'EXECUTED')),
+        CHECK (status IN ('REQUESTED', 'APPROVED', 'SUBMITTED', 'EXECUTED')),
     maker_id UUID NOT NULL,
     checker_id UUID,
     ledger_transaction_id UUID,
     idempotency_key TEXT NOT NULL CHECK (length(btrim(idempotency_key)) > 0),
     requested_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     approved_at TIMESTAMPTZ,
+    submitted_at TIMESTAMPTZ,
+    -- Payment-aggregator payout or bank transfer reference (for example the UTR).
+    provider_reference TEXT CHECK (length(btrim(provider_reference)) > 0),
     executed_at TIMESTAMPTZ,
     UNIQUE (tenant_id, id),
     UNIQUE (tenant_id, idempotency_key),
+    UNIQUE (tenant_id, provider_reference),
     FOREIGN KEY (tenant_id, ledger_transaction_id)
         REFERENCES ledger_transaction(tenant_id, id),
     CHECK (net_amount_minor > 0),
     CHECK (checker_id IS NULL OR checker_id <> maker_id),
     CHECK (
         (status = 'REQUESTED' AND checker_id IS NULL AND approved_at IS NULL
+            AND submitted_at IS NULL AND provider_reference IS NULL
             AND ledger_transaction_id IS NULL AND executed_at IS NULL)
         OR (status = 'APPROVED' AND checker_id IS NOT NULL AND approved_at IS NOT NULL
+            AND submitted_at IS NULL AND provider_reference IS NULL
+            AND ledger_transaction_id IS NULL AND executed_at IS NULL)
+        OR (status = 'SUBMITTED' AND checker_id IS NOT NULL AND approved_at IS NOT NULL
+            AND submitted_at IS NOT NULL AND provider_reference IS NULL
             AND ledger_transaction_id IS NULL AND executed_at IS NULL)
         OR (status = 'EXECUTED' AND checker_id IS NOT NULL AND approved_at IS NOT NULL
+            AND submitted_at IS NOT NULL AND provider_reference IS NOT NULL
             AND ledger_transaction_id IS NOT NULL AND executed_at IS NOT NULL)
     )
 );
@@ -38,12 +51,15 @@ CREATE TABLE payout_action (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     tenant_id UUID NOT NULL,
     payout_id UUID NOT NULL,
-    action TEXT NOT NULL CHECK (action IN ('REQUESTED', 'APPROVED', 'EXECUTED')),
-    actor_id UUID NOT NULL,
+    action TEXT NOT NULL CHECK (action IN ('REQUESTED', 'APPROVED', 'SUBMITTED', 'EXECUTED')),
+    -- A user acts on every step except EXECUTED, which the payment aggregator confirms.
+    actor_id UUID,
+    -- The caller's Idempotency-Key, or the provider event ID for EXECUTED.
     idempotency_key TEXT NOT NULL CHECK (length(btrim(idempotency_key)) > 0),
     acted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     -- One audit row per state change; retries are absorbed by the payout state machine.
     UNIQUE (tenant_id, payout_id, action),
+    CHECK ((action = 'EXECUTED') = (actor_id IS NULL)),
     FOREIGN KEY (tenant_id, payout_id) REFERENCES vendor_payout(tenant_id, id)
 );
 
@@ -69,7 +85,8 @@ BEGIN
 END $$;
 
 GRANT SELECT, INSERT ON vendor_payout, payout_action TO "${app_runtime_role}";
-GRANT UPDATE (status, checker_id, approved_at, ledger_transaction_id, executed_at)
+GRANT UPDATE (status, checker_id, approved_at, submitted_at, provider_reference,
+        ledger_transaction_id, executed_at)
     ON vendor_payout TO "${app_runtime_role}";
 GRANT USAGE ON SEQUENCE payout_action_id_seq TO "${app_runtime_role}";
 
@@ -89,14 +106,25 @@ BEGIN
     IF OLD.status = 'REQUESTED' AND NEW.status = 'APPROVED' THEN
         IF NEW.checker_id IS NULL OR NEW.checker_id = OLD.maker_id
                 OR NEW.approved_at IS NULL
+                OR NEW.submitted_at IS NOT NULL OR NEW.provider_reference IS NOT NULL
                 OR NEW.ledger_transaction_id IS NOT NULL OR NEW.executed_at IS NOT NULL THEN
             RAISE EXCEPTION 'approval requires a checker different from the maker' USING ERRCODE = '23514';
         END IF;
-    ELSIF OLD.status = 'APPROVED' AND NEW.status = 'EXECUTED' THEN
+    ELSIF OLD.status = 'APPROVED' AND NEW.status = 'SUBMITTED' THEN
         IF NEW.checker_id IS DISTINCT FROM OLD.checker_id
                 OR NEW.approved_at IS DISTINCT FROM OLD.approved_at
+                OR NEW.submitted_at IS NULL OR NEW.provider_reference IS NOT NULL
+                OR NEW.ledger_transaction_id IS NOT NULL OR NEW.executed_at IS NOT NULL THEN
+            RAISE EXCEPTION 'submission requires an approved payout' USING ERRCODE = '23514';
+        END IF;
+    ELSIF OLD.status = 'SUBMITTED' AND NEW.status = 'EXECUTED' THEN
+        IF NEW.checker_id IS DISTINCT FROM OLD.checker_id
+                OR NEW.approved_at IS DISTINCT FROM OLD.approved_at
+                OR NEW.submitted_at IS DISTINCT FROM OLD.submitted_at
+                OR NEW.provider_reference IS NULL
                 OR NEW.ledger_transaction_id IS NULL OR NEW.executed_at IS NULL THEN
-            RAISE EXCEPTION 'execution requires an approved payout and ledger transaction' USING ERRCODE = '23514';
+            RAISE EXCEPTION 'execution requires a submitted payout, provider confirmation, and ledger transaction'
+                USING ERRCODE = '23514';
         END IF;
     ELSE
         RAISE EXCEPTION 'invalid payout status transition' USING ERRCODE = '23514';

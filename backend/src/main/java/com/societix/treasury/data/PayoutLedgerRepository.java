@@ -19,32 +19,20 @@ public class PayoutLedgerRepository {
         this.jdbcTemplate = jdbcTemplate;
     }
 
-    public UUID post(VendorPayout payout, UUID actorId) {
-        Long periodId = jdbcTemplate.query(
-                        """
-                        SELECT id FROM accounting_period
-                        WHERE ? BETWEEN starts_on AND ends_on AND status = 'OPEN'
-                        ORDER BY starts_on DESC LIMIT 1
-                        """,
-                        (result, rowNumber) -> result.getLong(1),
-                        payout.payoutDate())
-                .stream()
-                .findFirst()
-                .orElseThrow(() -> new PayoutConflictException(
-                        "No open accounting period contains the payout date"));
+    /**
+     * Fails before money moves if the payout journal could not be booked later.
+     *
+     * <p>Called on submission, so a payout is never handed to the payment aggregator when the
+     * accounting period is closed or a payout account is missing.
+     */
+    public void requirePostable(VendorPayout payout) {
+        openPeriod(payout);
+        accounts();
+    }
 
-        Map<String, Long> accounts = jdbcTemplate.query(
-                        "SELECT code, id FROM ledger_account WHERE code = ANY (?) AND active",
-                        prepared -> prepared.setArray(
-                                1, prepared.getConnection().createArrayOf("text", ACCOUNT_CODES)),
-                        (result, rowNumber) -> Map.entry(result.getString(1), result.getLong(2)))
-                .stream()
-                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
-        for (String accountCode : ACCOUNT_CODES) {
-            if (!accounts.containsKey(accountCode)) {
-                throw new PayoutConflictException("A required payout ledger account is unavailable");
-            }
-        }
+    public UUID post(VendorPayout payout, String postedBy) {
+        long periodId = openPeriod(payout);
+        Map<String, Long> accounts = accounts();
 
         UUID transactionId = UUID.randomUUID();
         jdbcTemplate.update(
@@ -61,7 +49,7 @@ public class PayoutLedgerRepository {
                 payout.id().toString(),
                 "vendor-payout:" + payout.id(),
                 periodId,
-                actorId.toString());
+                postedBy);
         debit(transactionId, payout.tenantId(), accounts.get("5000"), payout.baseAmountMinor());
         if (payout.gstInputTaxMinor() > 0) {
             debit(transactionId, payout.tenantId(), accounts.get("1300"), payout.gstInputTaxMinor());
@@ -71,6 +59,37 @@ public class PayoutLedgerRepository {
         }
         credit(transactionId, payout.tenantId(), accounts.get("1000"), payout.netAmountMinor());
         return transactionId;
+    }
+
+    private long openPeriod(VendorPayout payout) {
+        return jdbcTemplate.query(
+                        """
+                        SELECT id FROM accounting_period
+                        WHERE ? BETWEEN starts_on AND ends_on AND status = 'OPEN'
+                        ORDER BY starts_on DESC LIMIT 1
+                        """,
+                        (result, rowNumber) -> result.getLong(1),
+                        payout.payoutDate())
+                .stream()
+                .findFirst()
+                .orElseThrow(() -> new PayoutConflictException(
+                        "No open accounting period contains the payout date"));
+    }
+
+    private Map<String, Long> accounts() {
+        Map<String, Long> accounts = jdbcTemplate.query(
+                        "SELECT code, id FROM ledger_account WHERE code = ANY (?) AND active",
+                        prepared -> prepared.setArray(
+                                1, prepared.getConnection().createArrayOf("text", ACCOUNT_CODES)),
+                        (result, rowNumber) -> Map.entry(result.getString(1), result.getLong(2)))
+                .stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        for (String accountCode : ACCOUNT_CODES) {
+            if (!accounts.containsKey(accountCode)) {
+                throw new PayoutConflictException("A required payout ledger account is unavailable");
+            }
+        }
+        return accounts;
     }
 
     private void debit(UUID transactionId, UUID tenantId, long accountId, long amount) {

@@ -38,22 +38,48 @@ class VendorPayoutTest {
     void shouldRejectExecutionBeforeApproval() {
         VendorPayout payout = requested();
 
-        assertThatThrownBy(() -> payout.execute(UUID.randomUUID(), NOW.plusSeconds(1)))
+        assertThatThrownBy(() -> payout.submit(NOW.plusSeconds(1)))
                 .isInstanceOf(PayoutConflictException.class)
-                .hasMessageContaining("approved");
+                .hasMessageContaining("unapproved");
     }
 
     @Test
-    void shouldAdvanceThroughApprovedAndExecutedStates() {
+    void shouldRequireProviderSubmissionBeforeExecution() {
         VendorPayout approved = requested().approve(CHECKER, NOW.plusSeconds(1));
+
+        assertThatThrownBy(() -> approved.execute(UUID.randomUUID(), "UTR-1", NOW.plusSeconds(2)))
+                .isInstanceOf(PayoutConflictException.class)
+                .hasMessageContaining("submitted");
+    }
+
+    @Test
+    void shouldAdvanceThroughApprovedSubmittedAndExecutedStates() {
+        VendorPayout approved = requested().approve(CHECKER, NOW.plusSeconds(1));
+        VendorPayout submitted = approved.submit(NOW.plusSeconds(2));
         UUID transactionId = UUID.randomUUID();
 
-        VendorPayout executed = approved.execute(transactionId, NOW.plusSeconds(2));
+        VendorPayout executed = submitted.execute(transactionId, "UTR-1", NOW.plusSeconds(3));
 
         assertThat(approved.status()).isEqualTo(PayoutStatus.APPROVED);
+        assertThat(submitted.status()).isEqualTo(PayoutStatus.SUBMITTED);
+        assertThat(submitted.ledgerTransactionId()).isNull();
+        assertThat(submitted.executedAt()).isNull();
         assertThat(executed.status()).isEqualTo(PayoutStatus.EXECUTED);
         assertThat(executed.checkerId()).isEqualTo(CHECKER);
+        assertThat(executed.providerReference()).isEqualTo("UTR-1");
         assertThat(executed.ledgerTransactionId()).isEqualTo(transactionId);
+    }
+
+    @Test
+    void shouldRejectIncompleteProviderConfirmation() {
+        UUID payoutId = UUID.randomUUID();
+
+        assertThatThrownBy(() -> new ProviderPayoutConfirmation(payoutId, " ", "event-1", 116_000))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ProviderPayoutConfirmation(payoutId, "UTR-1", null, 116_000))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ProviderPayoutConfirmation(payoutId, "UTR-1", "event-1", 0))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     private VendorPayout requested() {

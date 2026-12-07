@@ -56,12 +56,13 @@ public class PayoutController {
 
     @PostMapping("/{payoutId}/execute")
     @PreAuthorize("hasRole(T(com.societix.platform.identity.domain.Role).TREASURER.name())")
-    public PayoutResponse execute(
+    public ResponseEntity<PayoutResponse> execute(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID payoutId,
             @RequestHeader("Idempotency-Key") String idempotencyKey) {
-        return PayoutResponse.from(payouts.execute(
-                claim(jwt, "tenantId"), claim(jwt, "userId"), payoutId, idempotencyKey));
+        // 202: the payout is handed to the payment aggregator; EXECUTED needs provider confirmation.
+        return ResponseEntity.accepted().body(PayoutResponse.from(payouts.submitForExecution(
+                claim(jwt, "tenantId"), claim(jwt, "userId"), payoutId, idempotencyKey)));
     }
 
     private UUID claim(Jwt jwt, String name) {

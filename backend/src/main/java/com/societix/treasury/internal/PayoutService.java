@@ -8,6 +8,7 @@ import com.societix.treasury.domain.PayoutConflictException;
 import com.societix.treasury.domain.PayoutNotFoundException;
 import com.societix.treasury.domain.PayoutRequestException;
 import com.societix.treasury.domain.PayoutStatus;
+import com.societix.treasury.domain.ProviderPayoutConfirmation;
 import com.societix.treasury.domain.VendorPayout;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -121,23 +122,66 @@ public class PayoutService {
         return approved;
     }
 
+    /**
+     * Hands an approved payout to the payment aggregator (ADR-0003).
+     *
+     * <p>This records intent only. The payout becomes {@code SUBMITTED} and a
+     * {@code treasury.payout.submitted} event is written for the payment-aggregator adapter that
+     * initiates the transfer. No ledger journal is posted and the payout is not {@code EXECUTED}
+     * until {@link #confirmProviderExecution} records verified provider success.
+     */
     @Transactional
-    public VendorPayout execute(UUID tenantId, UUID actorId, UUID payoutId, String idempotencyKey) {
+    public VendorPayout submitForExecution(UUID tenantId, UUID actorId, UUID payoutId, String idempotencyKey) {
         setTenant(tenantId);
         String key = idempotencyKey(idempotencyKey);
         VendorPayout current = payouts.findForUpdate(payoutId).orElseThrow(PayoutNotFoundException::new);
-        if (current.status() == PayoutStatus.EXECUTED) {
+        if (current.status() == PayoutStatus.SUBMITTED || current.status() == PayoutStatus.EXECUTED) {
             return current;
         }
         if (current.status() != PayoutStatus.APPROVED) {
             throw new PayoutConflictException("An unapproved payout cannot execute");
         }
 
-        UUID transactionId = ledger.post(current, actorId);
+        ledger.requirePostable(current);
         Instant now = Instant.now();
-        VendorPayout executed = current.execute(transactionId, now);
+        VendorPayout submitted = current.submit(now);
+        payouts.saveSubmission(submitted);
+        payouts.appendAction(submitted, "SUBMITTED", actorId, key, now);
+        outbox.append(new OutboxEvent(tenantId, "treasury.payout.submitted", event(submitted)));
+        return submitted;
+    }
+
+    /**
+     * Records that the payment aggregator moved the money for a submitted payout.
+     *
+     * <p>This is the only path to {@code EXECUTED}. It posts the payout journal and writes
+     * {@code treasury.payout.executed} in one transaction. The caller must be a payment-aggregator
+     * adapter that has verified the provider webhook signature; no such adapter exists yet and no
+     * HTTP endpoint reaches this method. Redelivery of the same provider result is a no-op.
+     */
+    @Transactional
+    public VendorPayout confirmProviderExecution(UUID tenantId, ProviderPayoutConfirmation confirmation) {
+        setTenant(tenantId);
+        VendorPayout current = payouts.findForUpdate(confirmation.payoutId())
+                .orElseThrow(PayoutNotFoundException::new);
+        if (current.status() == PayoutStatus.EXECUTED) {
+            if (confirmation.providerReference().equals(current.providerReference())) {
+                return current;
+            }
+            throw new PayoutConflictException("The payout was already confirmed with another provider reference");
+        }
+        if (current.status() != PayoutStatus.SUBMITTED) {
+            throw new PayoutConflictException("Only a submitted payout can be confirmed as executed");
+        }
+        if (confirmation.amountMinor() != current.netAmountMinor()) {
+            throw new PayoutConflictException("The provider amount does not match the payout net amount");
+        }
+
+        UUID transactionId = ledger.post(current, "payment-aggregator:" + confirmation.providerEventId());
+        Instant now = Instant.now();
+        VendorPayout executed = current.execute(transactionId, confirmation.providerReference(), now);
         payouts.saveExecution(executed);
-        payouts.appendAction(executed, "EXECUTED", actorId, key, now);
+        payouts.appendAction(executed, "EXECUTED", null, confirmation.providerEventId(), now);
         outbox.append(new OutboxEvent(tenantId, "treasury.payout.executed", event(executed)));
         return executed;
     }
@@ -180,12 +224,17 @@ public class PayoutService {
         ObjectNode payload = jsonMapper.createObjectNode()
                 .put("payoutId", payout.id().toString())
                 .put("status", payout.status().name())
+                .put("vendorReference", payout.vendorReference())
+                .put("payoutDate", payout.payoutDate().toString())
                 .put("baseAmountMinor", payout.baseAmountMinor())
                 .put("gstInputTaxMinor", payout.gstInputTaxMinor())
                 .put("tdsWithheldMinor", payout.tdsWithheldMinor())
                 .put("netAmountMinor", payout.netAmountMinor());
         if (payout.checkerId() != null) {
             payload.put("checkerId", payout.checkerId().toString());
+        }
+        if (payout.providerReference() != null) {
+            payload.put("providerReference", payout.providerReference());
         }
         if (payout.ledgerTransactionId() != null) {
             payload.put("ledgerTransactionId", payout.ledgerTransactionId().toString());
