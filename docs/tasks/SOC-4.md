@@ -1,6 +1,7 @@
 # SOC-4 — Pull-request CI
 
-Pull request: [#6](https://github.com/ayushrai007/Societix/pull/6)  
+Pull request: [#6](https://github.com/ayushrai007/Societix/pull/6)
+
 Merge state: **Open, not merged**. Branch `origin/fm/soc-4-minimal-ci`, head `e0bb81b`.
 
 ## What it delivers and why
@@ -42,4 +43,3 @@ The workflow is not merged yet, so `master` does not receive this CI behavior. I
 ## Evidence
 
 The final branch head includes the restore-secret-scan commit after the intermediate removal commit; the resulting workflow on `origin/fm/soc-4-minimal-ci` contains both jobs described above.
-

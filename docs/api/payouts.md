@@ -44,7 +44,8 @@ the PA webhook signature. The confirmation carries the payout ID, the provider r
 example the UTR), the provider event ID, and the amount paid. It is accepted only for a
 `SUBMITTED` payout whose net amount equals the paid amount. In one transaction it posts the
 balanced payout journal, sets `EXECUTED` with the provider reference, appends the `EXECUTED` audit
-row, and writes `treasury.payout.executed`. Redelivery with the same provider reference is a no-op.
+row, and writes `treasury.payout.executed`. Redelivery with the same provider reference and amount
+is a no-op; a mismatched amount is rejected even after execution.
 If the accounting period closes or a required ledger account is deactivated after submission, the
 confirmation fails with a specific conflict and is logged without provider or payment details. The
 payout stays `SUBMITTED`; no journal, executed action, or executed event is written. An operator

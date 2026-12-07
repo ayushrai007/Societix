@@ -6,8 +6,10 @@ idempotent. This catalogue records the payload shape and handler contract shared
 
 ## `notification.requested`
 
-**Producer:** `platform.notification.NotificationService.notifyResident`  
-**Handler key:** `platform-notification-requested-v1`  
+**Producer:** `platform.notification.NotificationService.notifyResident`
+
+**Handler key:** `platform-notification-requested-v1`
+
 **Purpose:** deliver one notification request through its explicitly selected channel.
 
 Payload:
@@ -54,8 +56,10 @@ or non-resident memberships fail closed and remain retryable.
 
 ## `treasury.payout.*`
 
-**Producer:** `treasury.internal.PayoutService`  
-**Handler key:** none registered yet  
+**Producer:** `treasury.internal.PayoutService`
+
+**Handler key:** none registered yet
+
 **Purpose:** record each SOC-106 vendor payout state change. See [`payouts.md`](payouts.md).
 
 | Event type | Written when |
