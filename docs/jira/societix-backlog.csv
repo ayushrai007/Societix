@@ -113,19 +113,19 @@ Story,,M5 Privacy Shield,[SOC-142] Resident consent and directory masking,Let re
 - consent choices are stored and auditable",3,Medium,"phase-1,m5,privacy",Privacy,W4,Ayush,To Do
 Story,,M2 Governance & e-AGM,[SOC-160] AGM meeting notices with proof of delivery,"Create and send the legally-required meeting notices the right number of days in advance, and record proof they were delivered (via the notification service). See docs/04-the-6-modules.md#m2.","- a notice can be scheduled with the required notice period 
 - delivery is recorded as proof 
-- residents receive it on their preferred channel",2,High,"phase-2,m2,governance",Governance,W6,Shree,To Do
+- residents receive it on their preferred channel",2,High,"phase-2,m2,governance",Governance,W6,Aditya,To Do
 Story,,M2 Governance & e-AGM,[SOC-161] Live quorum engine,"During a meeting, track attendance and voting weight live (owners vs validated proxies) against the legal threshold, so the committee knows when voting can start. State laws set the weights. See glossary (quorum/proxy).","- attendance updates the quorum count live 
 - owners and proxies are weighted correctly 
-- the UI shows 'quorum met' when the threshold is reached",3,High,"phase-2,m2,governance",Governance,W6,Shree,To Do
+- the UI shows 'quorum met' when the threshold is reached",3,High,"phase-2,m2,governance",Governance,W6,Aditya,To Do
 Story,,M2 Governance & e-AGM,"[SOC-162] Secret, verifiable e-voting (PAIR TASK)",The hardest governance piece: online ballots that are secret (no one sees how you voted) yet verifiable (the count can be proven correct and not tampered with). Build as a PAIR. Uses a commit-reveal scheme + the hash-chained audit log - see the archived e-voting deep-dive. Don't start this in a phase's last sprint.,"- an eligible owner casts exactly one weighted vote per unit 
 - the tally is verifiable without revealing individual votes 
-- duplicate or ineligible votes are rejected and logged",5,High,"phase-2,m2,governance",Governance,W7,"Aditya, Shree",To Do
+- duplicate or ineligible votes are rejected and logged",5,High,"phase-2,m2,governance",Governance,W7,Aditya,To Do
 Story,,M2 Governance & e-AGM,[SOC-163] Capex voting linked to live fund balances,"When voting on spending from a fund, show the live balance from the Treasury ledger (not a stale copy) so owners vote with real numbers. Depends on M1 ledger (SOC-100).","- a spending resolution shows the current fund balance from the ledger 
 - the balance is live, not cached stale 
-- the resolution result is recorded and audited",2,Medium,"phase-2,m2,governance",Governance,W7,Ayush,To Do
+- the resolution result is recorded and audited",2,Medium,"phase-2,m2,governance",Governance,W7,Aditya,To Do
 Story,,M2 Governance & e-AGM,[SOC-164] Committee handover pack,"When a committee changes, produce a pack transferring records, vendor contracts, bank signatory info, and open items to the incoming committee. Where to start: a report that bundles the relevant records.","- an outgoing committee can generate a handover pack 
 - it includes contracts, signatories, and open tickets 
-- access transfers to the incoming committee",2,Low,"phase-2,m2,governance",Governance,W8,Shree,To Do
+- access transfers to the incoming committee",2,Low,"phase-2,m2,governance",Governance,W8,Aditya,To Do
 Story,,M3 AI Copilot,[SOC-180] Set up pgvector and the knowledge index,"Enable the pgvector extension and build the index of searchable society knowledge (bylaws, state-law rules, ledger summaries) as embeddings. This is what the AI searches. See docs/04-the-6-modules.md#m3 and glossary (RAG/embedding).","- pgvector is enabled via migration 
 - society documents can be embedded and stored 
 - search returns the most relevant chunks for a query, tenant-scoped",3,Medium,"phase-2,m3,copilot,ai",Copilot,W5,Ayush,To Do
