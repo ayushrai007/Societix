@@ -1,6 +1,7 @@
 # SOC-1 — Repository process
 
-Pull request: [#5](https://github.com/ayushrai007/Societix/pull/5)  
+Pull request: [#5](https://github.com/ayushrai007/Societix/pull/5)
+
 Merge state: **Merged** on 2026-11-08. Current `master` contains commit `3e3ca6a`.
 
 ## What it delivers and why
@@ -42,4 +43,3 @@ The rules are not technically enforced until branch protection becomes available
 ## Evidence
 
 The task branch was confirmed as `origin/fm/soc-1-repo-process`; its task commit is `3e3ca6a8b2aba53bdf4affcbc86b5aef63bafb1d`. The merge state above was read from the pull request and `master` history.
-

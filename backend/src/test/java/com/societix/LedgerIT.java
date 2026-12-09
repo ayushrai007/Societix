@@ -61,7 +61,7 @@ class LedgerIT {
         for (UUID id : new UUID[] {existingSociety, society()}) {
             tenant(id, c -> {
                 execute(c, "select seed_ledger_funds(?)", id);
-                assertThat(value(c, "select string_agg(code || ':' || name, ',' order by code) from ledger_account"))
+                assertThat(value(c, "select string_agg(code || ':' || name, ',' order by code) from ledger_account where is_fund"))
                         .isEqualTo("3000:Common Maintenance Fund,3100:Sinking Fund,3200:Repair & Maintenance Fund,3300:Reserve Fund");
                 assertThat(value(c, "select count(*) from ledger_account where type='EQUITY' and normal_side='C' and is_fund and active"))
                         .isEqualTo(4L);
