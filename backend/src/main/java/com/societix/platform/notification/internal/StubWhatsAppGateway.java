@@ -1,5 +1,6 @@
 package com.societix.platform.notification.internal;
 
+import com.societix.platform.notification.NotificationDeliveryException;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -12,6 +13,6 @@ class StubWhatsAppGateway implements WhatsAppGateway {
 
     @Override
     public void send(UUID societyId, UUID residentId, String title, String body, UUID idempotencyKey) {
-        throw new IllegalStateException("WhatsApp delivery is not configured");
+        throw new NotificationDeliveryException("WhatsApp delivery is not configured", false);
     }
 }

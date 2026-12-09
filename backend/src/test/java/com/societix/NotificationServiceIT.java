@@ -3,10 +3,11 @@ package com.societix;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.societix.platform.identity.domain.PhoneNumberProtector;
 import com.societix.platform.notification.NotificationRequest;
 import com.societix.platform.notification.NotificationService;
-import com.societix.platform.identity.domain.PhoneNumberProtector;
 import com.societix.platform.notification.internal.InAppNotificationChannel;
+import com.societix.platform.notification.internal.NotificationFallbackDispatcher;
 import com.societix.platform.notification.internal.MembershipResidentContactResolver;
 import com.societix.platform.outbox.internal.OutboxEventProcessor;
 import com.societix.platform.society.api.CreateSocietyRequest;
@@ -32,6 +33,7 @@ class NotificationServiceIT {
     private final JdbcTemplate jdbcTemplate;
     private final TransactionTemplate transactions;
     private final InAppNotificationChannel inAppChannel;
+    private final NotificationFallbackDispatcher fallbackDispatcher;
     private final MembershipResidentContactResolver contactResolver;
     private final PhoneNumberProtector phoneNumberProtector;
 
@@ -42,6 +44,7 @@ class NotificationServiceIT {
             SocietyOnboardingService onboarding,
             JdbcTemplate jdbcTemplate,
             InAppNotificationChannel inAppChannel,
+            NotificationFallbackDispatcher fallbackDispatcher,
             MembershipResidentContactResolver contactResolver,
             PhoneNumberProtector phoneNumberProtector,
             PlatformTransactionManager transactionManager) {
@@ -50,6 +53,7 @@ class NotificationServiceIT {
         this.onboarding = onboarding;
         this.jdbcTemplate = jdbcTemplate;
         this.inAppChannel = inAppChannel;
+        this.fallbackDispatcher = fallbackDispatcher;
         this.contactResolver = contactResolver;
         this.phoneNumberProtector = phoneNumberProtector;
         this.transactions = new TransactionTemplate(transactionManager);
@@ -140,6 +144,63 @@ class NotificationServiceIT {
                 .satisfies(error -> assertThat(error.getCause()).hasMessageContaining("row-level security"));
     }
 
+    /** AC2: the selected channel outcome and its delivery time are retained under tenant RLS. */
+    @Test
+    void deliveryAttemptIsLoggedWithTimestampAndIsolatedByTenant() {
+        Society societyA = createSociety("Notification log tenant A");
+        Society societyB = createSociety("Notification log tenant B");
+        UUID eventId = notificationService.notifyResident(new NotificationRequest(
+                societyA.getId(), UUID.randomUUID(), "in-app", "Notice", "Meter reading tomorrow"));
+
+        assertThat(processor.process(societyA.getId(), eventId)).isTrue();
+        assertThat(deliveryAttemptCount(societyA.getId(), eventId)).isEqualTo(1);
+        assertThat(inTenant(societyA.getId(), () -> jdbcTemplate.queryForObject(
+                        "select status = 'DELIVERED' and delivered_at is not null "
+                                + "and attempted_at is not null from notification_delivery_attempt "
+                                + "where event_id = ?",
+                        Boolean.class,
+                        eventId)))
+                .isTrue();
+        assertThat(deliveryAttemptCount(societyB.getId(), eventId)).isZero();
+        assertThat(deliveryAttemptsWithoutTenant()).isZero();
+        assertThatThrownBy(() -> inTenant(societyB.getId(), () -> jdbcTemplate.update(
+                        "insert into notification_delivery_attempt "
+                                + "(tenant_id, event_id, channel_key, status) values (?, ?, 'sms', 'FAILED')",
+                        societyA.getId(),
+                        eventId)))
+                .satisfies(error -> assertThat(error.getCause()).hasMessageContaining("row-level security"));
+        assertThatThrownBy(() -> insertDeliveryAttemptWithoutTenant(societyA.getId(), eventId))
+                .satisfies(error -> assertThat(error.getCause()).hasMessageContaining("row-level security"));
+
+        // Reprocessing the same outbox event is a no-op, and the unique log key remains one row.
+        assertThat(processor.process(societyA.getId(), eventId)).isFalse();
+        assertThat(deliveryAttemptCount(societyA.getId(), eventId)).isEqualTo(1);
+    }
+
+    /** AC1 + AC2: a signed provider failure resumes at the next rung and logs the SMS failure. */
+    @Test
+    void smsFallbackAttemptIsLoggedAfterWhatsAppFailure() {
+        Society society = createSociety("Notification callback fallback");
+        UUID eventId = notificationService.notifyResident(new NotificationRequest(
+                society.getId(), UUID.randomUUID(), "whatsapp", "Meeting notice", "AGM begins at 6 PM"));
+
+        fallbackDispatcher.fallbackAfterWhatsAppFailure(society.getId(), eventId);
+
+        assertThat(inTenant(society.getId(), () -> jdbcTemplate.queryForObject(
+                        "select count(*) from notification_delivery_attempt "
+                                + "where event_id = ? and channel_key = 'sms' and status = 'FAILED' "
+                                + "and delivered_at is null and attempted_at is not null",
+                        Integer.class,
+                        eventId)))
+                .isEqualTo(1);
+        assertThat(inTenant(society.getId(), () -> jdbcTemplate.queryForObject(
+                        "select count(*) from notification_delivery_attempt "
+                                + "where event_id = ? and channel_key = 'whatsapp'",
+                        Integer.class,
+                        eventId)))
+                .isZero();
+    }
+
     @Test
     void notificationRequestCannotRebindAnExistingTenantTransaction() {
         Society societyA = createSociety("Notification binding tenant A");
@@ -226,6 +287,24 @@ class NotificationServiceIT {
     private int countNotifications(UUID societyId, UUID eventId) {
         return inTenant(societyId, () -> jdbcTemplate.queryForObject(
                 "select count(*) from resident_notification where event_id = ?", Integer.class, eventId));
+    }
+
+    private int deliveryAttemptCount(UUID societyId, UUID eventId) {
+        return inTenant(societyId, () -> jdbcTemplate.queryForObject(
+                "select count(*) from notification_delivery_attempt where event_id = ?", Integer.class, eventId));
+    }
+
+    private int deliveryAttemptsWithoutTenant() {
+        return transactions.execute(status -> jdbcTemplate.queryForObject(
+                "select count(*) from notification_delivery_attempt", Integer.class));
+    }
+
+    private void insertDeliveryAttemptWithoutTenant(UUID societyId, UUID eventId) {
+        transactions.executeWithoutResult(status -> jdbcTemplate.update(
+                "insert into notification_delivery_attempt "
+                        + "(tenant_id, event_id, channel_key, status) values (?, ?, 'sms', 'FAILED')",
+                societyId,
+                eventId));
     }
 
     private java.util.List<Object> notificationFor(UUID societyId, UUID eventId) {

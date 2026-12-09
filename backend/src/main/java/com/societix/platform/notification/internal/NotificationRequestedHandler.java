@@ -1,12 +1,14 @@
 package com.societix.platform.notification.internal;
 
 import com.societix.platform.notification.NotificationChannel;
+import com.societix.platform.notification.NotificationDeliveryException;
 import com.societix.platform.notification.NotificationService;
 import com.societix.platform.outbox.OutboxEventHandler;
 import com.societix.platform.outbox.OutboxMessage;
-import java.util.UUID;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
@@ -16,11 +18,16 @@ import org.springframework.stereotype.Component;
 public class NotificationRequestedHandler implements OutboxEventHandler {
 
     private static final String HANDLER_KEY = "platform-notification-requested-v1";
+    private static final List<String> ESCALATION_ORDER =
+            List.of(NotificationChannel.IN_APP, NotificationChannel.WHATSAPP, NotificationChannel.SMS);
     private final Map<String, NotificationChannel> channelsByKey;
+    private final NotificationDeliveryAttemptStore attempts;
 
-    public NotificationRequestedHandler(List<NotificationChannel> channels) {
+    NotificationRequestedHandler(
+            List<NotificationChannel> channels, NotificationDeliveryAttemptStore attempts) {
         this.channelsByKey = channels.stream().collect(Collectors.toUnmodifiableMap(
                 NotificationChannel::channelKey, Function.identity()));
+        this.attempts = attempts;
     }
 
     @Override
@@ -35,14 +42,59 @@ public class NotificationRequestedHandler implements OutboxEventHandler {
 
     @Override
     public void handle(OutboxMessage message) {
-        UUID residentId = UUID.fromString(message.payload().required("residentId").stringValue());
         String channelKey = message.payload().required("channelKey").stringValue();
+        dispatchStartingAt(message, channelKey);
+    }
+
+    void fallbackAfterWhatsAppFailure(OutboxMessage message) {
+        dispatchStartingAt(message, NotificationChannel.SMS);
+    }
+
+    private void dispatchStartingAt(OutboxMessage message, String channelKey) {
+        UUID residentId = UUID.fromString(message.payload().required("residentId").stringValue());
         String title = message.payload().required("title").stringValue();
         String body = message.payload().required("body").stringValue();
-        NotificationChannel channel = channelsByKey.get(channelKey);
-        if (channel == null) {
+        int preferredIndex = ESCALATION_ORDER.indexOf(channelKey);
+        if (preferredIndex < 0 || !channelsByKey.containsKey(channelKey)) {
             throw new IllegalArgumentException("Unknown notification channel in outbox event");
         }
-        channel.send(message.societyId(), residentId, title, body, message.id());
+
+        List<String> route = new ArrayList<>(ESCALATION_ORDER.subList(preferredIndex, ESCALATION_ORDER.size()));
+        for (String nextChannel : route) {
+            NotificationDeliveryAttemptStore.Decision decision =
+                    attempts.begin(message.societyId(), message.id(), nextChannel);
+            if (decision == NotificationDeliveryAttemptStore.Decision.COMPLETE) {
+                return;
+            }
+            if (decision == NotificationDeliveryAttemptStore.Decision.SKIP_FAILED) {
+                continue;
+            }
+            if (decision == NotificationDeliveryAttemptStore.Decision.OUTCOME_UNKNOWN) {
+                throw new NotificationDeliveryException(
+                        "Notification delivery outcome is unknown; duplicate send suppressed", true);
+            }
+
+            try {
+                channelsByKey.get(nextChannel).send(message.societyId(), residentId, title, body, message.id());
+            } catch (NotificationDeliveryException failure) {
+                if (failure.outcomeUnknown()) {
+                    attempts.markUnknown(message.societyId(), message.id(), nextChannel);
+                    throw failure;
+                }
+                attempts.markFailed(message.societyId(), message.id(), nextChannel);
+                continue;
+            } catch (RuntimeException failure) {
+                attempts.markUnknown(message.societyId(), message.id(), nextChannel);
+                throw new IllegalStateException(
+                        "Notification delivery outcome is unknown; duplicate send suppressed");
+            }
+            if (NotificationChannel.IN_APP.equals(nextChannel)) {
+                attempts.markDelivered(message.societyId(), message.id(), nextChannel);
+            } else {
+                attempts.markSent(message.societyId(), message.id(), nextChannel);
+            }
+            return;
+        }
+        throw new NotificationDeliveryException("All notification channels failed", false);
     }
 }

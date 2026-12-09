@@ -18,8 +18,10 @@ backend/src/main/resources/db/migration/
 ├── V5__configure_outbox_dispatch.sql   # outbox dispatch and queue-reader function
 ├── V6__park_exhausted_outbox_events.sql # park outbox events that exhaust retries
 ├── V9__create_identity_and_membership.sql # SOC-11 identity and membership
+├── V10__create_resident_notifications.sql # SOC-30 in-app inbox and WhatsApp submission state
 ├── V11__create_ledger.sql              # SOC-100 chart of accounts, balanced ledger, fund seeds
-└── V12__create_vendor_payouts.sql      # SOC-106 maker-checker vendor payouts and payout accounts
+├── V12__create_vendor_payouts.sql      # SOC-106 maker-checker vendor payouts and payout accounts
+└── V14__create_notification_delivery_attempts.sql # SOC-31 channel attempts and delivery timestamps
 ```
 
 Reserved versions for open work (Flyway rejects a lower version that arrives after a higher one is
@@ -29,6 +31,7 @@ applied, so these merge in order; take the next free number if a reservation lap
 |---|---|---|
 | V12 | SOC-106 (PR #25) | `V12__create_vendor_payouts.sql`: vendor payouts and payout ledger accounts |
 | V13 | SOC-100 part 2 | `V13__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle and posting trigger ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
+| V14 | SOC-31 | `V14__create_notification_delivery_attempts.sql`: tenant-scoped delivery attempt status and timestamps; merge after V13 |
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were

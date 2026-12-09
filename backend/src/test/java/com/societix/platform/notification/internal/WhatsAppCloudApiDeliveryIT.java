@@ -7,6 +7,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 
 import com.societix.TestcontainersConfiguration;
+import com.societix.platform.notification.NotificationDeliveryException;
 import com.societix.platform.notification.ResidentContactResolver;
 import com.societix.platform.society.api.CreateSocietyRequest;
 import com.societix.platform.society.domain.Society;
@@ -83,8 +84,8 @@ class WhatsAppCloudApiDeliveryIT {
 
         RuntimeException firstFailure = attemptInTenant(society.getId(), () ->
                 gateway.send(society.getId(), residentId, "Title", "Body", eventId));
-        assertThat(firstFailure).isInstanceOf(IllegalStateException.class)
-                .hasMessage("WhatsApp Cloud API delivery failed");
+        assertThat(firstFailure).isInstanceOf(NotificationDeliveryException.class)
+                .hasMessage("WhatsApp Cloud API delivery outcome is unknown");
         assertThat(stateInTenant(society.getId(), eventId)).isEqualTo(WhatsAppDeliveryState.SUBMITTING);
 
         RuntimeException retryFailure = attemptInTenant(society.getId(), () ->

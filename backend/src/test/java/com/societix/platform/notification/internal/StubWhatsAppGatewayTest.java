@@ -1,7 +1,9 @@
 package com.societix.platform.notification.internal;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.societix.platform.notification.NotificationDeliveryException;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -13,7 +15,9 @@ class StubWhatsAppGatewayTest {
 
         assertThatThrownBy(() -> gateway.send(
                         UUID.randomUUID(), UUID.randomUUID(), "Private title", "Private body", UUID.randomUUID()))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("WhatsApp delivery is not configured");
+                .isInstanceOf(NotificationDeliveryException.class)
+                .hasMessage("WhatsApp delivery is not configured")
+                .satisfies(error -> assertThat(((NotificationDeliveryException) error).outcomeUnknown())
+                        .isFalse());
     }
 }
