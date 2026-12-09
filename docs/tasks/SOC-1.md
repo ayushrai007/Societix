@@ -1,6 +1,7 @@
 # SOC-1 — Repository process
 
 Pull request: [#5](https://github.com/ayushrai007/Societix/pull/5)
+
 Merge state: **Merged** on 2026-11-08. Current `master` contains commit `3e3ca6a`.
 
 ## What it delivers and why

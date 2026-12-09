@@ -1,6 +1,7 @@
 # SOC-3 — Local development environment
 
 Pull request: [#7](https://github.com/ayushrai007/Societix/pull/7)
+
 Merge state: **Open, not merged**. Branch `origin/fm/soc-3-local-dev`, head `b85ab2d`.
 
 ## What it delivers and why

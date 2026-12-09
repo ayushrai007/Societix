@@ -1,6 +1,7 @@
 # SOC-4 — Pull-request CI
 
 Pull request: [#6](https://github.com/ayushrai007/Societix/pull/6)
+
 Merge state: **Open, not merged**. Branch `origin/fm/soc-4-minimal-ci`, head `e0bb81b`.
 
 ## What it delivers and why

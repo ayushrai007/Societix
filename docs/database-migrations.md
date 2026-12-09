@@ -18,7 +18,8 @@ backend/src/main/resources/db/migration/
 ├── V5__configure_outbox_dispatch.sql   # outbox dispatch and queue-reader function
 ├── V6__park_exhausted_outbox_events.sql # park outbox events that exhaust retries
 ├── V9__create_identity_and_membership.sql # SOC-11 identity and membership
-└── V11__create_ledger.sql              # SOC-100 chart of accounts, balanced ledger, fund seeds
+├── V11__create_ledger.sql              # SOC-100 chart of accounts, balanced ledger, fund seeds
+└── V12__create_vendor_payouts.sql      # SOC-106 maker-checker vendor payouts and payout accounts
 ```
 
 Reserved versions for open work (Flyway rejects a lower version that arrives after a higher one is
