@@ -7,8 +7,8 @@ PostgreSQL RLS applies per request. Requirements, prior state, and acceptance ma
 
 ## Touched files and modules
 
-Changes are inside the `platform` Modulith module, except the SOC-105 financial-statement endpoints
-in `treasury`, which move onto the request society.
+Changes are inside the `platform` Modulith module, except the SOC-105 financial-statement and
+SOC-106 payout endpoints in `treasury`, which move onto the request society.
 
 - `backend/src/main/java/com/societix/platform/tenancy/RequestTenantContext.java`: the request's
   verified society (thread-bound, closed when the request ends).
@@ -29,11 +29,15 @@ in `treasury`, which move onto the request society.
   `backend/src/main/java/com/societix/treasury/internal/FinancialStatementService.java` (SOC-105):
   read the society from `RequestTenantContext` and confirm it with `TenantSql.setTenant` instead of
   parsing the claim and running `set_config`.
+- `backend/src/main/java/com/societix/treasury/api/PayoutController.java` and
+  `backend/src/main/java/com/societix/treasury/internal/PayoutService.java` (SOC-106): the same
+  change for payout request, approve, and execute. Provider confirmation, which has no request
+  society, binds the confirmation's society explicitly through `TenantSql.setTenant`.
 - Tests: `RequestTenantIsolationIT`, `RequestTenantContextTest`,
   `RequestTenantTransactionListenerTest`, `TenantSqlTest`, and new cases in
-  `MembershipAuthorizationFilterTest` and `FinancialStatementIT`.
+  `MembershipAuthorizationFilterTest`, `FinancialStatementIT`, and `PayoutIT`.
 - Docs: `docs/api/request-tenancy.md`, `docs/api/membership-onboarding.md`,
-  `docs/api/financial-statements.md`,
+  `docs/api/financial-statements.md`, `docs/api/payouts.md`,
   `docs/standards/coding-standards.md` (§10), `docs/standards/getting-started.md` (§9).
 
 ## Verification
@@ -48,7 +52,7 @@ their own.
 
 ## Configuration, decisions, and limits
 
-- No Flyway migration, dependency, or configuration change. All tenant tables on `master` (V2–V11)
+- No Flyway migration, dependency, or configuration change. All tenant tables on `master` (V2–V12)
   already have `tenant_id` and forced, fail-closed RLS.
 - The binding is a Spring `TransactionExecutionListener` rather than a request-wide transaction, so
   existing `@Transactional` boundaries, read-only flags, and `REQUIRES_NEW` behavior are unchanged.

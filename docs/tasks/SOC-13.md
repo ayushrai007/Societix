@@ -22,7 +22,8 @@ Acceptance criteria:
   RLS on `society`, with a regex-guarded policy so a missing or malformed `app.tenant_id` exposes no
   rows. The application connects as `societix_app`, which is not a superuser, has no `BYPASSRLS`,
   and owns no tables, so the policies apply to the application's own queries.
-- Later migrations (outbox V4/V5, membership V9, notifications V10, ledger V11) use the same
+- Later migrations (outbox V4/V5, membership V9, notifications V10, ledger V11, vendor payouts V12)
+  use the same
   fail-closed policy on every tenant table, each with its own cross-tenant tests.
 - SOC-11/SOC-12: `MembershipAuthorizationFilter` checks each token's `tenantId` and authorization
   version against the current membership row.
@@ -55,7 +56,14 @@ Any code path that took a society ID from request input could have set a differe
   it with `TenantSql.setTenant` instead of running its own `set_config`. Report results and reader
   roles are unchanged. To allow this across Modulith boundaries, `platform.tenancy` and `TenantSql`
   are exposed as named interfaces.
-- No Flyway migration: every tenant table on `master` (V2–V11) already has `tenant_id` with forced,
+- The SOC-106 vendor-payout endpoints (request, approve, execute), also merged from `master` during
+  review, follow the same path: `PayoutController` reads the society from
+  `RequestTenantContext.require()` instead of the token claim (the acting user still comes from the
+  `userId` claim), and `PayoutService` confirms it with `TenantSql.setTenant` instead of running its
+  own `set_config`. `confirmProviderExecution` is not a user request: it runs with no request society,
+  so the same `TenantSql.setTenant` call binds the society of the verified provider confirmation
+  explicitly. Payout states, roles, idempotency, and results are unchanged.
+- No Flyway migration: every tenant table on `master` (V2–V12) already has `tenant_id` with forced,
   fail-closed RLS.
 
 ## Acceptance criteria to verification
@@ -67,6 +75,7 @@ Any code path that took a society ID from request input could have set a differe
 | 3. Automated cross-society test | `RequestTenantIsolationIT`, run by `./mvnw verify` in CI |
 | Body or path society cannot override the token | `RequestTenantIsolationIT.societyInRequestPathCannotOverrideVerifiedToken`, `RequestTenantIsolationIT.societyInRequestBodyCannotOverrideVerifiedToken`, `TenantSqlTest` |
 | Financial statements are bound to the token society | `FinancialStatementIT.statementRequestsAreBoundToTheVerifiedTokenSocietyAndCannotBeRetargeted` (society B in query parameters and body still returns only A's figures), `FinancialStatementIT.memberOfTenantACannotReadTenantBStatements` |
+| Payouts are bound to the token society | `PayoutIT.payoutRequestCannotBeRetargetedToAnotherSociety` (society B's payout ID in the approve/execute path returns `404` for society A; service calls naming society B inside society A's request are refused with `AccessDeniedException`; society B's payout is unchanged), `PayoutIT.payoutTablesFailClosedAndIsolateSocieties` |
 | No leak across requests or pooled connections | `RequestTenantIsolationIT.societyContextDoesNotLeakAcrossRequestsOrPooledConnections` (single-connection pool, same backend PID), `MembershipAuthorizationFilterTest.verifiedSocietyIsUnboundEvenWhenTheRequestFails`, `RequestTenantContextTest` |
 | Invalid, stale, or missing society fails closed | `MembershipAuthorizationFilterTest.staleSocietyTokenIsDeniedBeforeAnyTenantIsBound`, `MembershipAuthorizationFilterTest.malformedTenantClaimIsDenied`, `TenantSqlTest.inASocietyRequestAnUnboundTransactionIsDenied` |
 | Platform-administrator operations keep working | `RequestTenantIsolationIT.platformAdminWithOwnSocietyCanStillOperateOnTheSocietyItNames`, existing `SocietyOnboardingIT`, `MembershipServiceIT` |
@@ -76,6 +85,6 @@ stored data. The change logs nothing; no society IDs or personal data are writte
 
 ## Out of scope
 
-SOC-40, SOC-31, SOC-140, SOC-105, and SOC-106 are separate tasks. The only SOC-105 change is that its
-financial-statement endpoints use the request society, as described above; no SOC-105 feature is
-added or changed.
+SOC-40, SOC-31, SOC-140, SOC-105, and SOC-106 are separate tasks. The only SOC-105 and SOC-106
+changes are that their financial-statement and payout endpoints use the request society, as
+described above; no SOC-105 or SOC-106 feature is added or changed.

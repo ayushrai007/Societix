@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.societix.platform.society.api.CreateSocietyRequest;
 import com.societix.platform.society.domain.Society;
 import com.societix.platform.society.internal.SocietyOnboardingService;
+import com.societix.platform.tenancy.RequestTenantContext;
 import com.societix.treasury.domain.PayoutConflictException;
 import com.societix.treasury.domain.PayoutNotFoundException;
 import com.societix.treasury.domain.ProviderPayoutConfirmation;
@@ -30,6 +31,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -336,6 +338,56 @@ class PayoutIT {
                 .isInstanceOf(PayoutNotFoundException.class);
         assertThat(count(societyB.tenant(), "vendor_payout", "id = '" + submittedB + "' and status = 'SUBMITTED'"))
                 .isEqualTo(1);
+    }
+
+    /**
+     * SOC-13: the payout society is the verified request society. A payout id from another society in
+     * the path finds nothing, and a service call naming another society inside society A's request is
+     * refused before any row is read or written. The create body has no society field at all.
+     */
+    @Test
+    void payoutRequestCannotBeRetargetedToAnotherSociety() throws Exception {
+        Fixture societyA = fixture();
+        Fixture societyB = fixture();
+        UUID payoutB = uuid(request(societyB.tenant(), societyB.maker(), "retarget-b").get("id"));
+
+        mockMvc.perform(post("/api/v1/payouts/{id}/approve", payoutB)
+                        .with(actor(societyA.tenant(), societyA.checker(), "COMMITTEE_MEMBER"))
+                        .header("Idempotency-Key", "retarget-approve"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("SOC-404-PAYOUT"));
+        mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutB)
+                        .with(actor(societyA.tenant(), societyA.maker(), "TREASURER"))
+                        .header("Idempotency-Key", "retarget-execute"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("SOC-404-PAYOUT"));
+
+        try (RequestTenantContext.Binding ignored = RequestTenantContext.bind(societyA.tenant())) {
+            assertThatThrownBy(() -> payouts.request(
+                            societyB.tenant(),
+                            societyA.maker(),
+                            "vendor-42",
+                            LocalDate.parse("2026-11-23"),
+                            100_000,
+                            18_000,
+                            2_000,
+                            "retarget-service-request"))
+                    .isInstanceOf(AccessDeniedException.class);
+            assertThatThrownBy(() -> payouts.approve(
+                            societyB.tenant(), societyA.checker(), payoutB, "retarget-service-approve"))
+                    .isInstanceOf(AccessDeniedException.class);
+            assertThatThrownBy(() -> payouts.submitForExecution(
+                            societyB.tenant(), societyA.maker(), payoutB, "retarget-service-execute"))
+                    .isInstanceOf(AccessDeniedException.class);
+        }
+        assertThat(RequestTenantContext.current()).isEmpty();
+
+        assertThat(count(societyB.tenant(), "vendor_payout", "true")).isEqualTo(1);
+        assertThat(count(societyB.tenant(), "vendor_payout", "id = '" + payoutB + "' and status = 'REQUESTED'"))
+                .isEqualTo(1);
+        assertThat(count(societyB.tenant(), "payout_action", "payout_id = '" + payoutB + "'"))
+                .isEqualTo(1);
+        assertThat(count(societyA.tenant(), "vendor_payout", "true")).isZero();
     }
 
     @Test

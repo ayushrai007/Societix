@@ -1,5 +1,6 @@
 package com.societix.treasury.api;
 
+import com.societix.platform.tenancy.RequestTenantContext;
 import com.societix.treasury.domain.PayoutAuthorizationException;
 import com.societix.treasury.internal.PayoutService;
 import jakarta.validation.Valid;
@@ -16,6 +17,11 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * Maker-checker payout endpoints. The society is always the request's verified society (SOC-13);
+ * request bodies and paths cannot choose it. The acting user still comes from the token's
+ * {@code userId} claim.
+ */
 @RestController
 @RequestMapping("/api/v1/payouts")
 public class PayoutController {
@@ -33,7 +39,7 @@ public class PayoutController {
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody CreatePayoutRequest request) {
         PayoutResponse response = PayoutResponse.from(payouts.request(
-                claim(jwt, "tenantId"),
+                RequestTenantContext.require(),
                 claim(jwt, "userId"),
                 request.vendorReference(),
                 request.payoutDate(),
@@ -51,7 +57,7 @@ public class PayoutController {
             @PathVariable UUID payoutId,
             @RequestHeader("Idempotency-Key") String idempotencyKey) {
         return PayoutResponse.from(payouts.approve(
-                claim(jwt, "tenantId"), claim(jwt, "userId"), payoutId, idempotencyKey));
+                RequestTenantContext.require(), claim(jwt, "userId"), payoutId, idempotencyKey));
     }
 
     @PostMapping("/{payoutId}/execute")
@@ -62,7 +68,7 @@ public class PayoutController {
             @RequestHeader("Idempotency-Key") String idempotencyKey) {
         // 202: the payout is handed to the payment aggregator; EXECUTED needs provider confirmation.
         return ResponseEntity.accepted().body(PayoutResponse.from(payouts.submitForExecution(
-                claim(jwt, "tenantId"), claim(jwt, "userId"), payoutId, idempotencyKey)));
+                RequestTenantContext.require(), claim(jwt, "userId"), payoutId, idempotencyKey)));
     }
 
     private UUID claim(Jwt jwt, String name) {

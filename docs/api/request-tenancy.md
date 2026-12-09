@@ -28,6 +28,8 @@ Every authenticated endpoint that reads or changes one society's data uses the r
 - Membership administration (`/api/v1/memberships/**`).
 - Financial statements (`GET /api/v1/ledger/trial-balance`, `GET /api/v1/ledger/reports/pnl`,
   `GET /api/v1/ledger/reports/balance-sheet`). See [financial statements](financial-statements.md).
+- Vendor payouts (`POST /api/v1/payouts`, `POST /api/v1/payouts/{id}/approve`,
+  `POST /api/v1/payouts/{id}/execute`). See [vendor payouts](payouts.md).
 
 ## Responses
 
