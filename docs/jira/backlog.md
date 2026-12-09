@@ -431,7 +431,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 ### SOC-160 — AGM meeting notices with proof of delivery
 
-- **Points:** 2  |  **Priority:** High  |  **Sprint:** W6  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
+- **Points:** 2  |  **Priority:** High  |  **Sprint:** W6  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
 
 **Description:** Create and send the legally-required meeting notices the right number of days in advance, and record proof they were delivered (via the notification service). See docs/04-the-6-modules.md#m2.
 
@@ -442,7 +442,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 ### SOC-161 — Live quorum engine
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** W6  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** W6  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
 
 **Description:** During a meeting, track attendance and voting weight live (owners vs validated proxies) against the legal threshold, so the committee knows when voting can start. State laws set the weights. See glossary (quorum/proxy).
 
@@ -453,7 +453,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 ### SOC-162 — Secret, verifiable e-voting (PAIR TASK)
 
-- **Points:** 5  |  **Priority:** High  |  **Sprint:** W7  |  **Assignee:** Aditya, Shree  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
+- **Points:** 5  |  **Priority:** High  |  **Sprint:** W7  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
 
 **Description:** The hardest governance piece: online ballots that are secret (no one sees how you voted) yet verifiable (the count can be proven correct and not tampered with). Build as a PAIR. Uses a commit-reveal scheme + the hash-chained audit log - see the archived e-voting deep-dive. Don't start this in a phase's last sprint.
 
@@ -464,7 +464,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 ### SOC-163 — Capex voting linked to live fund balances
 
-- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** W7  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
+- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** W7  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
 
 **Description:** When voting on spending from a fund, show the live balance from the Treasury ledger (not a stale copy) so owners vote with real numbers. Depends on M1 ledger (SOC-100).
 
@@ -475,7 +475,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 ### SOC-164 — Committee handover pack
 
-- **Points:** 2  |  **Priority:** Low  |  **Sprint:** W8  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
+- **Points:** 2  |  **Priority:** Low  |  **Sprint:** W8  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
 
 **Description:** When a committee changes, produce a pack transferring records, vendor contracts, bank signatory info, and open items to the incoming committee. Where to start: a report that bundles the relevant records.
 
