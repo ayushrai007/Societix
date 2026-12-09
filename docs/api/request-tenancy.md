@@ -36,7 +36,8 @@ Every authenticated endpoint that reads or changes one society's data uses the r
 | Situation | Result |
 |---|---|
 | Valid, current society token | The request sees only that society's rows. |
-| Request names another society in its body or path | `403 Forbidden` (`application/problem+json`); no other society's rows are read or changed. |
+| Request includes a society field in a body, query parameter, or header that the endpoint does not accept as input | The field is ignored; the request uses the token society and cannot read or change another society's rows. |
+| An endpoint accepts an explicit society selector and it differs from the token society | `403 Forbidden` (`application/problem+json`) before tenant data is read or changed. |
 | Request addresses another society's record by ID (for example a membership ID) | Not found (`404`) or conflict (`409`), as for a record that does not exist; the record is not changed. |
 | Token with a missing, malformed, stale, or unapproved society | `403 Forbidden` before any handler runs. |
 | Authenticated request with no society (for example a platform administrator without a society membership) | Tenant tables return zero rows (fail-closed). |
