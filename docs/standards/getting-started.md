@@ -233,8 +233,15 @@ cd backend
 ./mvnw verify           # run tests and package the backend jar
 ```
 
-Testcontainers-backed integration tests will run automatically as part of `./mvnw verify` once
-test suites are added.
+`./mvnw verify` also runs the Testcontainers-backed `*IT.java` integration tests, so it needs a
+running Docker daemon. To run only the request tenancy (SOC-13) tests:
+
+```bash
+cd backend
+./mvnw verify \
+  -Dtest='RequestTenantContextTest,RequestTenantTransactionListenerTest,TenantSqlTest,MembershipAuthorizationFilterTest' \
+  -Dit.test='RequestTenantIsolationIT,SocietyMembershipRlsIT,MembershipServiceIT,SocietyOnboardingIT'
+```
 
 ## 10. Troubleshooting
 

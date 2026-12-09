@@ -1,6 +1,7 @@
 package com.societix.platform.identity.api;
 
 import com.societix.platform.identity.internal.MembershipService;
+import com.societix.platform.tenancy.RequestTenantContext;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
@@ -27,14 +28,14 @@ public class MembershipAdministrationController {
 
     @GetMapping("/membership-requests/pending")
     @PreAuthorize("hasRole(T(com.societix.platform.identity.domain.Role).SECRETARY.name())")
-    public List<PendingMembershipResponse> pendingMemberships(@AuthenticationPrincipal Jwt jwt) {
-        return memberships.pendingMemberships(tenantId(jwt));
+    public List<PendingMembershipResponse> pendingMemberships() {
+        return memberships.pendingMemberships(requestTenant());
     }
 
     @GetMapping("/memberships")
     @PreAuthorize("hasRole(T(com.societix.platform.identity.domain.Role).SECRETARY.name())")
-    public List<ManagedMembershipResponse> approvedMemberships(@AuthenticationPrincipal Jwt jwt) {
-        return memberships.approvedMemberships(tenantId(jwt));
+    public List<ManagedMembershipResponse> approvedMemberships() {
+        return memberships.approvedMemberships(requestTenant());
     }
 
     @GetMapping("/societies/{societyId}/first-secretary-candidates")
@@ -58,35 +59,31 @@ public class MembershipAdministrationController {
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID membershipId,
             @Valid @RequestBody RoleAssignmentBody body) {
-        return memberships.approve(tenantId(jwt), membershipId, body.roles(), jwt.getSubject());
+        return memberships.approve(requestTenant(), membershipId, body.roles(), jwt.getSubject());
     }
 
     @PostMapping("/membership-requests/{membershipId}/reject")
     @PreAuthorize("hasRole(T(com.societix.platform.identity.domain.Role).SECRETARY.name())")
     public MembershipResponse reject(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID membershipId) {
-        return memberships.reject(tenantId(jwt), membershipId, jwt.getSubject());
+        return memberships.reject(requestTenant(), membershipId, jwt.getSubject());
     }
 
     @PutMapping("/memberships/{membershipId}/roles")
     @PreAuthorize("hasRole(T(com.societix.platform.identity.domain.Role).SECRETARY.name())")
     public MembershipResponse assignRoles(
-            @AuthenticationPrincipal Jwt jwt,
-            @PathVariable UUID membershipId,
-            @Valid @RequestBody RoleAssignmentBody body) {
-        return memberships.assignRoles(tenantId(jwt), membershipId, body.roles());
+            @PathVariable UUID membershipId, @Valid @RequestBody RoleAssignmentBody body) {
+        return memberships.assignRoles(requestTenant(), membershipId, body.roles());
     }
 
     @PutMapping("/memberships/{membershipId}/suspension")
     @PreAuthorize("hasRole(T(com.societix.platform.identity.domain.Role).SECRETARY.name())")
-    public MembershipResponse setSuspended(
-            @AuthenticationPrincipal Jwt jwt,
-            @PathVariable UUID membershipId,
-            @RequestBody SuspensionBody body) {
-        return memberships.setSuspended(tenantId(jwt), membershipId, body.suspended());
+    public MembershipResponse setSuspended(@PathVariable UUID membershipId, @RequestBody SuspensionBody body) {
+        return memberships.setSuspended(requestTenant(), membershipId, body.suspended());
     }
 
-    private UUID tenantId(Jwt jwt) {
-        return UUID.fromString(jwt.getClaimAsString("tenantId"));
+    /** The society verified from the token by the request filter; never taken from request input. */
+    private static UUID requestTenant() {
+        return RequestTenantContext.require();
     }
 
     public record SuspensionBody(boolean suspended) {}

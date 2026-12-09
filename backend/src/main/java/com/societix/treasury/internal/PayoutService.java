@@ -1,5 +1,6 @@
 package com.societix.treasury.internal;
 
+import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.outbox.OutboxEvent;
 import com.societix.platform.outbox.OutboxWriter;
 import com.societix.treasury.data.PayoutLedgerRepository;
@@ -15,30 +16,38 @@ import java.time.LocalDate;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.json.JsonMapper;
 
+/**
+ * Maker-checker vendor payouts.
+ *
+ * <p>Request-driven paths ({@link #request}, {@link #approve}, {@link #submitForExecution}) run in a
+ * transaction that already carries the request's verified society as {@code app.tenant_id}
+ * (SOC-13); {@link TenantSql#setTenant(UUID)} only confirms it and refuses any other society.
+ * {@link #confirmProviderExecution} is not a user request: it has no request society, so the same
+ * call binds the society of the verified provider confirmation explicitly.
+ */
 @Service
 public class PayoutService {
 
     private static final Logger logger = LoggerFactory.getLogger(PayoutService.class);
 
-    private final JdbcTemplate jdbcTemplate;
+    private final TenantSql tenantSql;
     private final VendorPayoutRepository payouts;
     private final PayoutLedgerRepository ledger;
     private final OutboxWriter outbox;
     private final JsonMapper jsonMapper;
 
     public PayoutService(
-            JdbcTemplate jdbcTemplate,
+            TenantSql tenantSql,
             VendorPayoutRepository payouts,
             PayoutLedgerRepository ledger,
             OutboxWriter outbox,
             JsonMapper jsonMapper) {
-        this.jdbcTemplate = jdbcTemplate;
+        this.tenantSql = tenantSql;
         this.payouts = payouts;
         this.ledger = ledger;
         this.outbox = outbox;
@@ -55,7 +64,7 @@ public class PayoutService {
             long gstInputTaxMinor,
             long tdsWithheldMinor,
             String idempotencyKey) {
-        setTenant(tenantId);
+        tenantSql.setTenant(tenantId);
         String key = idempotencyKey(idempotencyKey);
         String reference = vendorReference.trim();
         var existing = payouts.findByIdempotencyKey(key);
@@ -108,7 +117,7 @@ public class PayoutService {
 
     @Transactional
     public VendorPayout approve(UUID tenantId, UUID checkerId, UUID payoutId, String idempotencyKey) {
-        setTenant(tenantId);
+        tenantSql.setTenant(tenantId);
         String key = idempotencyKey(idempotencyKey);
         VendorPayout current = payouts.findForUpdate(payoutId).orElseThrow(PayoutNotFoundException::new);
         if (current.status() != PayoutStatus.REQUESTED) {
@@ -136,7 +145,7 @@ public class PayoutService {
      */
     @Transactional
     public VendorPayout submitForExecution(UUID tenantId, UUID actorId, UUID payoutId, String idempotencyKey) {
-        setTenant(tenantId);
+        tenantSql.setTenant(tenantId);
         String key = idempotencyKey(idempotencyKey);
         VendorPayout current = payouts.findForUpdate(payoutId).orElseThrow(PayoutNotFoundException::new);
         if (current.status() == PayoutStatus.SUBMITTED || current.status() == PayoutStatus.EXECUTED) {
@@ -165,7 +174,7 @@ public class PayoutService {
      */
     @Transactional
     public VendorPayout confirmProviderExecution(UUID tenantId, ProviderPayoutConfirmation confirmation) {
-        setTenant(tenantId);
+        tenantSql.setTenant(tenantId);
         VendorPayout current = payouts.findForUpdate(confirmation.payoutId())
                 .orElseThrow(PayoutNotFoundException::new);
         if (confirmation.amountMinor() != current.netAmountMinor()) {
@@ -219,11 +228,6 @@ public class PayoutService {
             throw new PayoutConflictException("The idempotency key is already used for another payout request");
         }
         return existing;
-    }
-
-    private void setTenant(UUID tenantId) {
-        jdbcTemplate.queryForObject(
-                "select set_config('app.tenant_id', ?, true)", String.class, tenantId.toString());
     }
 
     private String idempotencyKey(String value) {

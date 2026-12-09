@@ -7,10 +7,11 @@ read-only and returns amounts as integer minor units (paise).
 
 Every endpoint requires a verified Firebase bearer token. The tenant is taken only from the token's
 `tenantId` claim, which `MembershipAuthorizationFilter` has already matched to the caller's current
-approved membership; no tenant header or parameter is read. A token whose `tenantId` is not the
-caller's approved society is rejected with `403`. The backend sets that UUID as transaction-local
-`app.tenant_id` before querying, and PostgreSQL forced RLS and tenant-qualified joins provide
-database-level isolation.
+approved membership; no tenant header, query parameter, or body field is read. A token whose
+`tenantId` is not the caller's approved society is rejected with `403`. The request's transaction
+runs with that society as transaction-local `app.tenant_id` from its first statement (see
+[request society context](request-tenancy.md)), and PostgreSQL forced RLS and tenant-qualified joins
+provide database-level isolation.
 
 Only `TREASURER`, `SECRETARY`, and `AUDITOR` may read the trial balance, P&L, and balance sheet.
 `OWNER`, `TENANT`, `GUARD`, `COMMITTEE_MEMBER`, and a platform administrator without one of those

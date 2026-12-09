@@ -173,6 +173,25 @@ class FinancialStatementIT {
     }
 
     @Test
+    void statementRequestsAreBoundToTheVerifiedTokenSocietyAndCannotBeRetargeted() throws Exception {
+        UUID tenantA = societyWithLedger("Bound Court", 10_000, 2_500);
+        UUID tenantB = societyWithLedger("Target Court", 90_000, 1_000);
+        RequestPostProcessor treasurerOfA = member(tenantA, "TREASURER");
+        String retargetingBody = "{\"tenantId\":\"" + tenantB + "\",\"societyId\":\"" + tenantB + "\"}";
+
+        mockMvc.perform(retargeted("/api/v1/ledger/trial-balance", treasurerOfA, tenantB, retargetingBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalDebitMinor").value(2_500))
+                .andExpect(jsonPath("$.totalCreditMinor").value(2_500));
+        mockMvc.perform(retargeted("/api/v1/ledger/reports/pnl", treasurerOfA, tenantB, retargetingBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalExpensesMinor").value(2_500));
+        mockMvc.perform(retargeted("/api/v1/ledger/reports/balance-sheet", treasurerOfA, tenantB, retargetingBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalAssetsMinor").value(7_500));
+    }
+
+    @Test
     void onlyTreasurerSecretaryAndAuditorCanReadStatements() throws Exception {
         UUID tenant = societyWithLedger("Roles Court", 10_000, 2_500);
 
@@ -212,6 +231,16 @@ class FinancialStatementIT {
                 .with(token)
                 .param("from", FROM.toString())
                 .param("to", TO.toString());
+    }
+
+    /** A statement request whose query parameters and body all name {@code otherTenant}. */
+    private MockHttpServletRequestBuilder retargeted(
+            String path, RequestPostProcessor token, UUID otherTenant, String body) {
+        return statementGet(path, token)
+                .param("tenantId", otherTenant.toString())
+                .param("societyId", otherTenant.toString())
+                .contentType("application/json")
+                .content(body);
     }
 
     private RequestPostProcessor member(UUID tenant, String role) throws SQLException {

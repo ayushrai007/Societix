@@ -8,6 +8,10 @@ All endpoints need a verified Firebase ID token with Societix `tenantId`, `userI
 `authorizationVersion` claims and an approved membership in that society. Every call needs an
 `Idempotency-Key` header of 1 to 200 characters. Errors use `application/problem+json`.
 
+The society is always the token's verified society ([request society context](request-tenancy.md),
+SOC-13); the request body and path cannot choose another one. A payout ID from another society
+returns `404`, as for a payout that does not exist.
+
 | Method | Path | Role | Result |
 |---|---|---|---|
 | `POST` | `/api/v1/payouts` | `TREASURER` (maker) | `201`, status `REQUESTED` |
@@ -40,7 +44,8 @@ is not approved, or when no open accounting period covers the payout date. Retry
 
 No HTTP endpoint marks a payout `EXECUTED`. A PA adapter calls
 `PayoutService.confirmProviderExecution(tenantId, ProviderPayoutConfirmation)` after it verifies
-the PA webhook signature. The confirmation carries the payout ID, the provider reference (for
+the PA webhook signature. This is not a user request and has no request society, so the call binds
+the given society explicitly for its transaction. The confirmation carries the payout ID, the provider reference (for
 example the UTR), the provider event ID, and the amount paid. It is accepted only for a
 `SUBMITTED` payout whose net amount equals the paid amount. In one transaction it posts the
 balanced payout journal, sets `EXECUTED` with the provider reference, appends the `EXECUTED` audit
