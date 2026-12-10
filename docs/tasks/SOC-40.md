@@ -1,7 +1,7 @@
 # SOC-40 — Audit log
 
-V14 starts an independent SHA-256 chain for each society. A committed ledger posting or
-vendor payout transition appends a row in the same transaction. Coverage starts when V14 is
+V15 starts an independent SHA-256 chain for each society. A committed ledger posting or
+vendor payout transition appends a row in the same transaction. Coverage starts when V15 is
 applied. Audit rows contain an action code, opaque operation ID, timestamp and chain metadata.
 
 Voting and scheduled visitor deletion are separate tasks. When those workflows land, they can

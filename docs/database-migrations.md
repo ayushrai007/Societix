@@ -20,7 +20,7 @@ backend/src/main/resources/db/migration/
 ├── V9__create_identity_and_membership.sql # SOC-11 identity and membership
 ├── V11__create_ledger.sql              # SOC-100 chart of accounts, balanced ledger, fund seeds
 ├── V12__create_vendor_payouts.sql      # SOC-106 maker-checker vendor payouts and payout accounts
-└── V14__create_audit_log.sql          # SOC-40 tenant audit chains and triggers
+└── V15__create_audit_log.sql              # SOC-40 tenant audit chains and triggers
 ```
 
 Reserved versions for open work (Flyway rejects a lower version that arrives after a higher one is
@@ -31,7 +31,7 @@ applied, so these merge in order; take the next free number if a reservation lap
 | V12 | SOC-106 (PR #25) | `V12__create_vendor_payouts.sql`: vendor payouts and payout ledger accounts |
 | V13 | SOC-100 part 2 | `V13__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle and posting trigger ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
 
-Apply the reserved V13 migration before V14 on shared databases.
+Apply the reserved V13 migration and the SOC-31 notification migration (V14) before V15 on shared databases.
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were
