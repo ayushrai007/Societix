@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { initializeGateStore, type GateDatabase } from './gateStore.ts';
+
+function open(file: string): GateDatabase {
+  const db = new DatabaseSync(file);
+  type Value = string | number | null;
+  return {
+    execAsync: async sql => db.exec(sql),
+    runAsync: async (sql, ...params) => db.prepare(sql).run(...params),
+    async getFirstAsync<T>(sql: string, ...params: Value[]) {
+      return (db.prepare(sql).get(...params) as T | undefined) ?? null;
+    },
+    async getAllAsync<T>(sql: string, ...params: Value[]) {
+      return db.prepare(sql).all(...params) as T[];
+    },
+    async withTransactionAsync(work) {
+      db.exec('BEGIN');
+      try {
+        await work();
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+    closeAsync: async () => db.close(),
+  };
+}
+
+test('the SQLite check-in and push backlog survive closing and reopening the database', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'gate-store-'));
+  const file = join(folder, 'gate.db');
+  try {
+    const residentId = randomUUID();
+    const first = await initializeGateStore(open(file), randomUUID);
+    await first.checkIn(residentId, 'Local visitor');
+    const [original] = await first.pending();
+    await first.close();
+
+    const restarted = await initializeGateStore(open(file), randomUUID);
+    try {
+      assert.deepEqual(await restarted.pending(), [original]);
+      assert.equal((await restarted.visits())[0].visitorName, 'Local visitor');
+      await restarted.checkIn(residentId, 'Next visitor');
+      const [, next] = await restarted.pending();
+      assert.equal(next.operationId.split(':')[0], original.operationId.split(':')[0]);
+      assert.ok(next.operationId > original.operationId);
+    } finally {
+      await restarted.close();
+    }
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test('SQLite projects the same visit for different delivery orders and replays', async () => {
+  const residentId = randomUUID();
+  const visitId = randomUUID();
+  const base = { residentId, visitId, kind: 'CHECK_IN' as const };
+  const earlier = { ...base, cursor: '1', operationId: randomUUID(), visitorName: 'Earlier',
+    hlc: '1770000000000:000000000001' };
+  const later = { ...base, cursor: '2', operationId: randomUUID(), visitorName: 'Later',
+    hlc: '1770000000000:000000000002' };
+  const decision = { ...base, cursor: '3', operationId: 'decision:' + visitId,
+    kind: 'APPROVED' as const, visitorName: null, hlc: null };
+  for (const operations of [[earlier, later, decision], [later, earlier, decision]]) {
+    const store = await initializeGateStore(open(':memory:'), randomUUID);
+    try {
+      await store.merge(operations);
+      await store.merge(operations);
+      const [visit] = await store.visits();
+      assert.equal(visit.visitorName, 'Later');
+      assert.equal(visit.decision, 'APPROVED');
+      assert.equal(await store.cursor(), '3');
+      assert.deepEqual(await store.pending(), []);
+    } finally {
+      await store.close();
+    }
+  }
+});

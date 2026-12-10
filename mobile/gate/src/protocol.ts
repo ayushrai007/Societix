@@ -1,0 +1,59 @@
+export type CheckIn = {
+  operationId: string;
+  visitId: string;
+  residentId: string;
+  visitorName: string;
+  hlc: string;
+};
+
+export type Operation = {
+  cursor: string;
+  operationId: string;
+  visitId: string;
+  residentId: string;
+  kind: 'CHECK_IN' | 'APPROVED' | 'DENIED';
+  visitorName: string | null;
+  hlc: string | null;
+};
+
+export type PushResult = { accepted: string[]; rejected: string[] };
+export type Visit = CheckIn & { decision: 'WAITING' | 'APPROVED' | 'DENIED'; rejected: boolean };
+
+export function nextHlc(previous: string | null, now: number): string {
+  const [physical, counter] = (previous ?? '0:0').split(':').map(Number);
+  return Math.max(physical, now).toString().padStart(13, '0') + ':' +
+    (now > physical ? 0 : counter + 1).toString().padStart(12, '0');
+}
+
+export type SyncStore = {
+  pending(): Promise<CheckIn[]>;
+  acknowledge(result: PushResult): Promise<void>;
+  cursor(): Promise<string>;
+  merge(rows: Operation[]): Promise<void>;
+};
+
+export type SyncApi = {
+  push(operations: CheckIn[]): Promise<PushResult>;
+  pull(after: string): Promise<Operation[]>;
+};
+
+export async function synchronize(store: SyncStore, api: SyncApi) {
+  // A fixed budget gives pulls a turn even while a guard keeps checking in new visitors.
+  for (let page = 0; page < 10; page++) {
+    const batch = await store.pending();
+    if (batch.length === 0) break;
+    const result = await api.push(batch);
+    const confirmed = [...result.accepted, ...result.rejected];
+    const ids = new Set(batch.map(operation => operation.operationId));
+    if (confirmed.length !== batch.length || !confirmed.every(id => ids.delete(id))) {
+      throw new Error('Incomplete sync acknowledgement');
+    }
+    await store.acknowledge(result);
+  }
+  for (let page = 0; page < 10; page++) {
+    const rows = await api.pull(await store.cursor());
+    if (rows.length === 0) break;
+    await store.merge(rows);
+    if (rows.length < 100) break;
+  }
+}
