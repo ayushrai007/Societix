@@ -2,6 +2,7 @@ package com.societix;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.societix.privacy.AuditConsumerFixture;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
@@ -25,6 +26,14 @@ class ModularityTest {
     @Test
     void moduleBoundariesAreValid() {
         ApplicationModules.of(SocietixApplication.class).verify();
+    }
+
+    @Test
+    void privacyConsumerCanDependOnTheAuditContract() {
+        var modules = ApplicationModules.of(SocietixApplication.class, location -> true);
+        var privacy = modules.getModuleByName("privacy").orElseThrow();
+        assertTrue(privacy.contains(AuditConsumerFixture.class));
+        privacy.verifyDependencies(modules);
     }
 
     private static boolean hasApplicationModuleMarker(String moduleName) {

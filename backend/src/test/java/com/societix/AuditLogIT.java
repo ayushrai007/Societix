@@ -4,17 +4,25 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.societix.platform.audit.AuditLogReader;
+import com.societix.platform.audit.AuditLog;
+import com.societix.privacy.AuditConsumerFixture;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -24,9 +32,11 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
@@ -38,7 +48,7 @@ class AuditLogIT {
 
     @Autowired JdbcTemplate jdbc;
     @Autowired TransactionTemplate transactions;
-    @Autowired AuditLogReader reader;
+    @Autowired AuditLog reader;
     @Autowired PostgreSQLContainer postgres;
     @Autowired MockMvc mvc;
 
@@ -76,9 +86,9 @@ class AuditLogIT {
         });
 
         var rows = inTenant(tenant, () -> reader.page(tenant, 0));
-        assertThat(rows).extracting(AuditLogReader.AuditEntry::action)
+        assertThat(rows).extracting(AuditLog.Entry::action)
                 .containsExactly("LEDGER_POSTED", "PAYOUT_REQUESTED", "PAYOUT_APPROVED");
-        assertThat(rows).extracting(AuditLogReader.AuditEntry::operationId)
+        assertThat(rows).extracting(AuditLog.Entry::operationId)
                 .containsExactly(journal, payout, payout);
     }
 
@@ -103,30 +113,137 @@ class AuditLogIT {
         UUID tenant = society();
         inTenant(tenant, () -> append(tenant, UUID.randomUUID()));
         inTenant(tenant, () -> append(tenant, UUID.randomUUID()));
-        var verification = inTenant(tenant, () -> reader.verify(tenant));
+        var checkpoint = inTenant(tenant, () -> reader.checkpoint(tenant)).orElseThrow();
+        var verification = inTenant(tenant, () -> reader.verify(tenant, checkpoint));
         assertThat(verification.valid()).isTrue();
         assertThat(verification.entryCount()).isEqualTo(2);
         assertThat(inTenant(tenant, () -> reader.page(tenant, 1))).singleElement()
-                .extracting(AuditLogReader.AuditEntry::entryHash).isEqualTo(verification.headHash());
+                .extracting(AuditLog.Entry::entryHash).isEqualTo(verification.headHash());
 
-        try (var connection = DriverManager.getConnection(
-                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
-                var sql = connection.createStatement()) {
-            connection.setAutoCommit(false);
-            sql.execute("ALTER TABLE audit_log DISABLE TRIGGER audit_log_immutable");
-            try (var update = connection.prepareStatement("""
-                    UPDATE audit_log SET operation_id = gen_random_uuid()
-                    WHERE tenant_id = ? AND chain_position = 1
-                    """)) {
-                update.setObject(1, tenant);
-                assertThat(update.executeUpdate()).isEqualTo(1);
-            }
-            sql.execute("ALTER TABLE audit_log ENABLE TRIGGER audit_log_immutable");
-            connection.commit();
-        }
-        var tampered = inTenant(tenant, () -> reader.verify(tenant));
+        tamper(tenant, "UPDATE audit_log SET operation_id = gen_random_uuid() "
+                + "WHERE tenant_id = ? AND chain_position = 1");
+        var tampered = inTenant(tenant, () -> reader.verify(tenant, checkpoint));
         assertThat(tampered.valid()).isFalse();
         assertThat(tampered.firstInvalidPosition()).isEqualTo(1L);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"chain_position = 3", "TRUE", "chain_position = 2"})
+    void checkpointDetectsTailRemovalTotalRemovalAndMiddleRemoval(String predicate) throws Exception {
+        UUID tenant = society();
+        for (int index = 0; index < 3; index++) {
+            inTenant(tenant, () -> append(tenant, UUID.randomUUID()));
+        }
+        var checkpoint = inTenant(tenant, () -> reader.checkpoint(tenant)).orElseThrow();
+        tamper(tenant, "DELETE FROM audit_log WHERE tenant_id = ? AND " + predicate);
+        assertThat(inTenant(tenant, () -> reader.verify(tenant, checkpoint)).valid()).isFalse();
+    }
+
+    @Test
+    void verifierRejectsReorderedEntries() throws Exception {
+        UUID tenant = society();
+        inTenant(tenant, () -> append(tenant, UUID.randomUUID()));
+        inTenant(tenant, () -> append(tenant, UUID.randomUUID()));
+        var checkpoint = inTenant(tenant, () -> reader.checkpoint(tenant)).orElseThrow();
+        tamper(tenant,
+                "UPDATE audit_log SET chain_position = chain_position + 10 WHERE tenant_id = ?",
+                "UPDATE audit_log SET chain_position = 13 - chain_position WHERE tenant_id = ?");
+        var verification = inTenant(tenant, () -> reader.verify(tenant, checkpoint));
+        assertThat(verification.valid()).isFalse();
+        assertThat(verification.firstInvalidPosition()).isEqualTo(1L);
+    }
+
+    @Test
+    void trustedCheckpointAcceptsAnExtensionAndRejectsAnIncorrectHash() {
+        UUID tenant = society();
+        inTenant(tenant, () -> append(tenant, UUID.randomUUID()));
+        var checkpoint = inTenant(tenant, () -> reader.checkpoint(tenant)).orElseThrow();
+        inTenant(tenant, () -> append(tenant, UUID.randomUUID()));
+
+        var verification = inTenant(tenant, () -> reader.verify(tenant, checkpoint));
+        assertThat(verification.valid()).isTrue();
+        assertThat(verification.checkpointMatches()).isTrue();
+        assertThat(verification.entryCount()).isEqualTo(2);
+        var wrongHash = new AuditLog.Checkpoint(tenant, checkpoint.position(), "00".repeat(32));
+        assertThat(inTenant(tenant, () -> reader.verify(tenant, wrongHash)).valid()).isFalse();
+    }
+
+    @Test
+    void runtimeRoleCannotMutateAuditRows() {
+        UUID tenant = society();
+        inTenant(tenant, () -> append(tenant, UUID.randomUUID()));
+        for (String mutation : List.of(
+                "UPDATE audit_log SET recorded_at = now()", "DELETE FROM audit_log", "TRUNCATE audit_log")) {
+            assertThatThrownBy(() -> inTenant(tenant, () -> jdbc.update(mutation)))
+                    .isInstanceOfSatisfying(DataAccessException.class, failure ->
+                            assertThat(failure.getMostSpecificCause()).isInstanceOfSatisfying(
+                                    SQLException.class, sql -> assertThat(sql.getSQLState()).isEqualTo("42501")));
+        }
+    }
+
+    @Test
+    void concurrentFirstAppendsBuildOneChainWithoutBlockingAnotherSociety() throws Exception {
+        UUID tenant = society();
+        UUID other = society();
+        var firstWritten = new CountDownLatch(1);
+        var releaseFirst = new CountDownLatch(1);
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = workers.submit(() -> inTenant(tenant, () -> {
+                reader.append(tenant, AuditLog.Action.DATA_DELETED, UUID.randomUUID());
+                firstWritten.countDown();
+                await(releaseFirst);
+                return null;
+            }));
+            try {
+                await(firstWritten);
+                var secondReady = new CountDownLatch(1);
+                var second = workers.submit(() -> inTenant(tenant, () -> {
+                    secondReady.countDown();
+                    return append(tenant, UUID.randomUUID());
+                }));
+                await(secondReady);
+                assertThatThrownBy(() -> second.get(150, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                var independent = workers.submit(() -> inTenant(other, () -> append(other, UUID.randomUUID())));
+                assertThat(independent.get(5, TimeUnit.SECONDS)).isEqualTo(1);
+                releaseFirst.countDown();
+                first.get(5, TimeUnit.SECONDS);
+                assertThat(second.get(5, TimeUnit.SECONDS)).isEqualTo(1);
+            } finally {
+                releaseFirst.countDown();
+            }
+        }
+        var checkpoint = inTenant(tenant, () -> reader.checkpoint(tenant)).orElseThrow();
+        assertThat(checkpoint.position()).isEqualTo(2);
+        assertThat(inTenant(tenant, () -> reader.verify(tenant, checkpoint)).valid()).isTrue();
+        assertThat(inTenant(other, () -> reader.checkpoint(other)).orElseThrow().position()).isEqualTo(1);
+    }
+
+    @Test
+    void externalConsumerBusinessWriteRollsBackWithAuditAndCanRetry() {
+        UUID tenant = UUID.randomUUID();
+        UUID operation = UUID.randomUUID();
+        var consumer = new AuditConsumerFixture(reader);
+        Runnable write = () -> insertSociety(tenant);
+
+        assertThatThrownBy(() -> reader.append(tenant, AuditLog.Action.DATA_DELETED, operation))
+                .isInstanceOf(IllegalTransactionStateException.class);
+        assertThatThrownBy(() -> inTenant(tenant, () -> {
+            consumer.recordDeletion(tenant, operation, write);
+            throw new IllegalStateException("Business transaction failed");
+        })).isInstanceOf(IllegalStateException.class);
+        assertThat(inTenant(tenant, () -> jdbc.queryForObject("SELECT count(*) FROM society", Integer.class)))
+                .isZero();
+        assertThat(inTenant(tenant, () -> reader.checkpoint(tenant))).isEmpty();
+
+        inTenant(tenant, () -> {
+            consumer.recordDeletion(tenant, operation, write);
+            reader.append(tenant, AuditLog.Action.DATA_DELETED, operation);
+            return null;
+        });
+        assertThat(inTenant(tenant, () -> jdbc.queryForObject("SELECT count(*) FROM society", Integer.class)))
+                .isEqualTo(1);
+        assertThat(inTenant(tenant, () -> reader.page(tenant, 0))).singleElement()
+                .extracting(AuditLog.Entry::operationId).isEqualTo(operation);
     }
 
     @Test
@@ -134,13 +251,16 @@ class AuditLogIT {
         UUID tenant = society();
         UUID other = society();
         inTenant(other, () -> append(other, UUID.randomUUID()));
-        assertThat(inTenant(tenant, () -> reader.page(other, 0))).isEmpty();
-        assertThat(reader.page(other, 0)).isEmpty();
+        assertThat(inTenant(tenant, () -> jdbc.queryForList("SELECT * FROM audit_log"))).isEmpty();
+        assertThat(jdbc.queryForList("SELECT * FROM audit_log")).isEmpty();
         var invalidTenantRows = transactions.execute(status -> {
             jdbc.queryForObject("SELECT set_config('app.tenant_id', 'invalid', true)", String.class);
-            return reader.page(other, 0);
+            return jdbc.queryForList("SELECT * FROM audit_log");
         });
         assertThat(invalidTenantRows).isEmpty();
+        var otherCheckpoint = inTenant(other, () -> reader.checkpoint(other)).orElseThrow();
+        assertThatThrownBy(() -> inTenant(tenant, () -> reader.verify(tenant, otherCheckpoint)))
+                .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> inTenant(tenant, () -> append(other, UUID.randomUUID())))
                 .isInstanceOf(DataAccessException.class);
     }
@@ -179,10 +299,18 @@ class AuditLogIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].operationId").value(operation.toString()));
-        mvc.perform(get("/api/v1/audit-log/verification").with(auditor))
+        var checkpoint = mvc.perform(get("/api/v1/audit-log/checkpoint").with(auditor))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tenantId").value(tenant.toString()))
+                .andReturn().getResponse().getContentAsString();
+        mvc.perform(post("/api/v1/audit-log/verification").with(auditor)
+                        .contentType("application/json").content(checkpoint))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.valid").value(true))
                 .andExpect(jsonPath("$.entryCount").value(1));
+        mvc.perform(post("/api/v1/audit-log/verification").with(auditor).contentType("application/json")
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
         mvc.perform(get("/api/v1/audit-log").with(member(tenant, "RESIDENT")))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/audit-log").param("after", "-1").with(auditor))
@@ -212,11 +340,41 @@ class AuditLogIT {
 
     private UUID society() {
         UUID tenant = UUID.randomUUID();
-        inTenant(tenant, () -> jdbc.update("""
+        inTenant(tenant, () -> insertSociety(tenant));
+        return tenant;
+    }
+
+    private int insertSociety(UUID tenant) {
+        return jdbc.update("""
                 INSERT INTO society (id, tenant_id, name, address, state)
                 VALUES (?, ?, 'Audit Society', 'Test address', 'MH')
-                """, tenant, tenant));
-        return tenant;
+                """, tenant, tenant);
+    }
+
+    private void tamper(UUID tenant, String... mutations) throws SQLException {
+        try (var connection = DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                var sql = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            sql.execute("ALTER TABLE audit_log DISABLE TRIGGER audit_log_immutable");
+            for (String mutation : mutations) {
+                try (var change = connection.prepareStatement(mutation)) {
+                    change.setObject(1, tenant);
+                    change.executeUpdate();
+                }
+            }
+            sql.execute("ALTER TABLE audit_log ENABLE TRIGGER audit_log_immutable");
+            connection.commit();
+        }
+    }
+
+    private void await(CountDownLatch latch) {
+        try {
+            assertThat(latch.await(5, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException failure) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(failure);
+        }
     }
 
     private int append(UUID tenant, UUID operation) {
