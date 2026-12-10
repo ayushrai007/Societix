@@ -5,12 +5,12 @@ import com.societix.platform.notification.NotificationDeliveryException;
 import com.societix.platform.notification.NotificationService;
 import com.societix.platform.outbox.OutboxEventHandler;
 import com.societix.platform.outbox.OutboxMessage;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 
 /** Converts an outbox request into channel deliveries. */
@@ -59,7 +59,7 @@ public class NotificationRequestedHandler implements OutboxEventHandler {
             throw new IllegalArgumentException("Unknown notification channel in outbox event");
         }
 
-        List<String> route = new ArrayList<>(ESCALATION_ORDER.subList(preferredIndex, ESCALATION_ORDER.size()));
+        List<String> route = ESCALATION_ORDER.subList(preferredIndex, ESCALATION_ORDER.size());
         for (String nextChannel : route) {
             NotificationDeliveryAttemptStore.Decision decision =
                     attempts.begin(message.societyId(), message.id(), nextChannel);
@@ -81,8 +81,20 @@ public class NotificationRequestedHandler implements OutboxEventHandler {
                     attempts.markUnknown(message.societyId(), message.id(), nextChannel);
                     throw failure;
                 }
-                attempts.markFailed(message.societyId(), message.id(), nextChannel);
+                if (failure.retryable()) {
+                    attempts.markRetryable(message.societyId(), message.id(), nextChannel);
+                } else {
+                    attempts.markFailed(message.societyId(), message.id(), nextChannel);
+                }
                 continue;
+            } catch (DataAccessException failure) {
+                if (NotificationChannel.IN_APP.equals(nextChannel)) {
+                    // The real adapter has already rolled back its savepoint.
+                    attempts.markRetryable(message.societyId(), message.id(), nextChannel);
+                    continue;
+                }
+                attempts.markUnknown(message.societyId(), message.id(), nextChannel);
+                throw new NotificationDeliveryException("Notification delivery outcome is unknown", true);
             } catch (RuntimeException failure) {
                 attempts.markUnknown(message.societyId(), message.id(), nextChannel);
                 throw new IllegalStateException(

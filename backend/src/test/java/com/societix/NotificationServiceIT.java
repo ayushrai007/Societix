@@ -15,6 +15,7 @@ import com.societix.platform.society.domain.Society;
 import com.societix.platform.society.internal.SocietyOnboardingService;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -25,6 +26,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** SOC-30 acceptance and RLS checks using the real PostgreSQL runtime role. */
 @SpringBootTest(properties = "societix.outbox.poller.enabled=false")
 @Import(TestcontainersConfiguration.class)
+@Timeout(20)
 class NotificationServiceIT {
 
     private final NotificationService notificationService;

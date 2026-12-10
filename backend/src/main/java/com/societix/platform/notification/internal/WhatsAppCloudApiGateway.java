@@ -112,7 +112,8 @@ class WhatsAppCloudApiGateway implements WhatsAppGateway {
         } catch (RestClientResponseException exception) {
             if (isDefinitiveRejection(exception)) {
                 deliveryStateStore.markRetryable(societyId, eventId);
-                throw new NotificationDeliveryException("WhatsApp Cloud API rejected the message", false);
+                throw new NotificationDeliveryException(
+                        "WhatsApp Cloud API rejected the message", false, exception.getStatusCode().value() == 429);
             }
             // Only known Graph API rejection statuses are safe to retry. Timeouts, unusual 4xx
             // responses, and 5xx responses may follow provider acceptance; keep SUBMITTING and

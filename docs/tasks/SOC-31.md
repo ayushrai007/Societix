@@ -31,3 +31,9 @@ Run from `backend/` with Java 25 and Docker available:
 
 V14 must be merged after the reserved V13 SOC-100 migration. The SMS adapter requires a later
 provider integration before SMS can deliver messages.
+
+A definite temporary rejection (such as WhatsApp HTTP 429) can be retried on subsequent
+outbox dispatches when the remaining channels fail. Each channel is capped at three attempts,
+with one history row per attempt. Accepted or unresolved external sends suppress replay across
+the ladder. An in-app SQL failure rolls back to a savepoint before fallback. The first observed
+delivery or read callback sets the delivery timestamp once.

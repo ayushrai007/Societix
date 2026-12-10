@@ -4,10 +4,20 @@ package com.societix.platform.notification;
 public class NotificationDeliveryException extends RuntimeException {
 
     private final boolean outcomeUnknown;
+    private final boolean retryable;
 
     public NotificationDeliveryException(String message, boolean outcomeUnknown) {
+        this(message, outcomeUnknown, false);
+    }
+
+    public NotificationDeliveryException(String message, boolean outcomeUnknown, boolean retryable) {
         super(message);
         this.outcomeUnknown = outcomeUnknown;
+        this.retryable = !outcomeUnknown && retryable;
+    }
+
+    public boolean retryable() {
+        return retryable;
     }
 
     public boolean outcomeUnknown() {

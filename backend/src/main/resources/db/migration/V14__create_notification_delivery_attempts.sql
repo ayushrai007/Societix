@@ -2,18 +2,19 @@ CREATE TABLE notification_delivery_attempt (
     tenant_id    uuid NOT NULL REFERENCES society (id),
     event_id     uuid NOT NULL,
     channel_key  text NOT NULL,
+    attempt_number smallint NOT NULL DEFAULT 1 CHECK (attempt_number BETWEEN 1 AND 3),
     status       text NOT NULL,
     attempted_at timestamptz NOT NULL DEFAULT now(),
     delivered_at timestamptz,
     updated_at   timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT notification_delivery_attempt_pk
-        PRIMARY KEY (tenant_id, event_id, channel_key),
+        PRIMARY KEY (tenant_id, event_id, channel_key, attempt_number),
     CONSTRAINT notification_delivery_attempt_event_fk
         FOREIGN KEY (event_id, tenant_id) REFERENCES outbox (id, tenant_id),
     CONSTRAINT notification_delivery_attempt_channel_check
         CHECK (channel_key IN ('in-app', 'whatsapp', 'sms')),
     CONSTRAINT notification_delivery_attempt_status_check
-        CHECK (status IN ('STARTED', 'FAILED', 'SENT', 'DELIVERED', 'UNKNOWN')),
+        CHECK (status IN ('STARTED', 'FAILED', 'RETRYABLE', 'SENT', 'DELIVERED', 'UNKNOWN')),
     CONSTRAINT notification_delivery_attempt_delivered_at_check
         CHECK ((status = 'DELIVERED') = (delivered_at IS NOT NULL))
 );
