@@ -22,7 +22,8 @@ backend/src/main/resources/db/migration/
 ├── V11__create_ledger.sql              # SOC-100 chart of accounts, balanced ledger, fund seeds
 ├── V12__create_vendor_payouts.sql      # SOC-106 maker-checker vendor payouts and payout accounts
 ├── V14__create_notification_delivery_attempts.sql # SOC-31 channel attempts and delivery timestamps
-└── V15__create_audit_log.sql           # SOC-40 tenant audit chains and triggers
+├── V15__create_audit_log.sql           # SOC-40 tenant audit chains and triggers
+└── V17__create_meeting_notices_and_channel_preferences.sql # SOC-160 meeting notices, recipients, notice policy, resident channel preference
 ```
 
 Recent and reserved versions (Flyway rejects a lower version that arrives after a higher one is
@@ -35,6 +36,7 @@ applied, so coordinate rollout in version order):
 | V14 | SOC-31 ([#29](https://github.com/ayushrai007/Societix/pull/29)) | `V14__create_notification_delivery_attempts.sql`: tenant-scoped delivery attempt status and timestamps |
 | V15 | SOC-40 ([#30](https://github.com/ayushrai007/Societix/pull/30)) | Audit log and chain |
 | V16 | SOC-120/121/122 ([#32](https://github.com/ayushrai007/Societix/pull/32)) | Gate operations |
+| V17 | SOC-160 | `V17__create_meeting_notices_and_channel_preferences.sql`: meeting notices with proof of delivery and resident channel preferences; V15 has merged and V16 (PR #32) is still open, so merge after V16 or renumber |
 
 Apply the reserved V13 migration and the SOC-31 notification migration (V14) before V15 on shared databases.
 
