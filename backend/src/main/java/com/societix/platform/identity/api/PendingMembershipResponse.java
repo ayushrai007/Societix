@@ -5,4 +5,8 @@ import java.time.Instant;
 import java.util.UUID;
 
 public record PendingMembershipResponse(
-        UUID membershipId, MembershipType membershipType, String verifiedPhoneNumber, Instant requestedAt) {}
+        UUID membershipId,
+        MembershipType membershipType,
+        String verifiedPhoneNumber,
+        Instant requestedAt,
+        UnitApplicationDetailsResponse unitApplication) {}
