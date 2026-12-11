@@ -204,6 +204,37 @@ class FlywayMigrationTest {
     }
 
     @Test
+    void notificationDeliveryAttemptMigrationCreatesForcedRlsAndUniqueEventChannelKey() {
+        appliedMigration("14", "V14__create_notification_delivery_attempts.sql");
+        assertThat(jdbcTemplate.queryForObject(
+                        "select count(*) from information_schema.columns where table_name = 'notification_delivery_attempt' "
+                                + "and column_name in ('tenant_id', 'event_id', 'channel_key', 'status', 'attempted_at', 'delivered_at', 'updated_at')",
+                        Integer.class))
+                .isEqualTo(7);
+        assertThat(jdbcTemplate.queryForObject(
+                        "select relrowsecurity and relforcerowsecurity from pg_class "
+                                + "where oid = 'notification_delivery_attempt'::regclass",
+                        Boolean.class))
+                .isTrue();
+        assertThat(jdbcTemplate.queryForObject(
+                        "select count(*) from pg_policies where tablename = 'notification_delivery_attempt' "
+                                + "and policyname = 'notification_delivery_attempt_tenant_isolation'",
+                        Integer.class))
+                .isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                        "select has_table_privilege('societix_app', 'notification_delivery_attempt', 'SELECT') "
+                                + "and has_table_privilege('societix_app', 'notification_delivery_attempt', 'INSERT') "
+                                + "and has_table_privilege('societix_app', 'notification_delivery_attempt', 'UPDATE')",
+                        Boolean.class))
+                .isTrue();
+        assertThat(jdbcTemplate.queryForObject(
+                        "select count(*) from pg_constraint where conname = 'notification_delivery_attempt_pk' "
+                                + "and conrelid = 'notification_delivery_attempt'::regclass",
+                        Integer.class))
+                .isEqualTo(1);
+    }
+
+    @Test
     void outboxMigrationFailsWhenQueueReaderHasRoleCreationPrivileges() {
         String guardTestDatabase = "societix_outbox_attr_guard_test";
         jdbcTemplate.execute("ALTER ROLE societix_outbox_queue_reader CREATEROLE");

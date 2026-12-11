@@ -1,5 +1,6 @@
 package com.societix.platform.notification.internal;
 
+import com.societix.platform.notification.NotificationDeliveryException;
 import com.societix.platform.notification.ResidentContactResolver;
 import java.net.URI;
 import java.util.List;
@@ -69,9 +70,14 @@ class WhatsAppCloudApiGateway implements WhatsAppGateway {
 
         // Do local validation before persisting SUBMITTING; contact-resolution failures have not
         // called Meta and must remain retryable rather than becoming ambiguous submissions.
-        String recipient = contactResolver.resolveWhatsAppNumber(societyId, residentId);
+        String recipient;
+        try {
+            recipient = contactResolver.resolveWhatsAppNumber(societyId, residentId);
+        } catch (RuntimeException ignored) {
+            throw new NotificationDeliveryException("Resident WhatsApp contact could not be resolved", false);
+        }
         if (recipient == null || !recipient.matches("\\+[1-9][0-9]{7,14}")) {
-            throw new IllegalStateException("Resident WhatsApp contact is missing or invalid");
+            throw new NotificationDeliveryException("Resident WhatsApp contact is missing or invalid", false);
         }
 
         WhatsAppDeliveryStateStore.SubmissionDecision decision =
@@ -106,20 +112,22 @@ class WhatsAppCloudApiGateway implements WhatsAppGateway {
         } catch (RestClientResponseException exception) {
             if (isDefinitiveRejection(exception)) {
                 deliveryStateStore.markRetryable(societyId, eventId);
+                throw new NotificationDeliveryException(
+                        "WhatsApp Cloud API rejected the message", false, exception.getStatusCode().value() == 429);
             }
             // Only known Graph API rejection statuses are safe to retry. Timeouts, unusual 4xx
             // responses, and 5xx responses may follow provider acceptance; keep SUBMITTING and
             // wait for the signed status callback instead of risking a duplicate send.
-            throw new IllegalStateException("WhatsApp Cloud API delivery failed");
+            throw new NotificationDeliveryException("WhatsApp Cloud API delivery outcome is unknown", true);
         } catch (RestClientException exception) {
             // Provider exceptions can contain request/response details. Do not propagate them into
             // application logs. SUBMITTING remains durable so an outbox retry cannot duplicate a
             // request whose response was lost; a signed provider status callback resolves it.
-            throw new IllegalStateException("WhatsApp Cloud API delivery failed");
+            throw new NotificationDeliveryException("WhatsApp Cloud API delivery outcome is unknown", true);
         } catch (JacksonException exception) {
             // The POST may already have been accepted even if its response cannot be decoded.
             // Preserve SUBMITTING and suppress any retry until a callback resolves the outcome.
-            throw new IllegalStateException("WhatsApp Cloud API response could not be confirmed");
+            throw new NotificationDeliveryException("WhatsApp Cloud API delivery outcome is unknown", true);
         }
     }
 
@@ -131,11 +139,11 @@ class WhatsAppCloudApiGateway implements WhatsAppGateway {
             JsonNode response = jsonMapper.readTree(responseBody);
             String messageId = response.path("messages").path(0).path("id").asString();
             if (messageId == null || messageId.isBlank()) {
-                throw new IllegalStateException("WhatsApp Cloud API response did not include a message id");
+                throw new NotificationDeliveryException("WhatsApp Cloud API delivery outcome is unknown", true);
             }
             return messageId;
         } catch (JacksonException exception) {
-            throw new IllegalStateException("WhatsApp Cloud API response could not be confirmed");
+            throw new NotificationDeliveryException("WhatsApp Cloud API delivery outcome is unknown", true);
         }
     }
 

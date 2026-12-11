@@ -10,25 +10,30 @@ idempotent. This catalogue records the payload shape and handler contract shared
 
 **Handler key:** `platform-notification-requested-v1`
 
-**Purpose:** deliver one notification request through its explicitly selected channel.
+**Purpose:** deliver one notification request through its preferred channel, escalating on a definite
+channel failure.
 
 Payload:
 
 ```json
 {
   "residentId": "SOC-11 identity ID / userId claim UUID",
-  "channelKey": "in-app | whatsapp",
+  "channelKey": "in-app | whatsapp | sms",
   "title": "string",
   "body": "string"
 }
 ```
 
-The outbox row supplies the `societyId` and stable event ID. `channelKey` names exactly one
-registered adapter; the handler does not fan out across channels. The event ID is passed to the
-selected adapter as its stable delivery key. The in-app adapter stores at most one inbox row per
-`(tenant_id, event_id)`; the database uniqueness constraint and RLS protect that effect. WhatsApp is
-disabled by default: the stub throws without logging message content, so the dispatcher retries and
-eventually parks the event instead of marking an undelivered notification as processed.
+The outbox row supplies the `societyId` and stable event ID. `channelKey` is the preferred rung;
+the handler attempts channels in `in-app → whatsapp → sms` order starting from that rung, and stops
+after the first successful send. A definite send failure advances to the next channel. An ambiguous
+external outcome stops escalation and suppresses retries that could duplicate a message. The event
+ID is the stable delivery key. V14 records one row per `(tenant_id, event_id, channel_key)` under
+forced RLS; successful in-app writes are logged as delivered in the same transaction, and signed
+WhatsApp callbacks update attempt status and delivery time. The in-app inbox remains unique per
+`(tenant_id, event_id)`. WhatsApp and SMS fail closed when their providers are unavailable. The SMS
+adapter is a provider boundary only; a configured SMS provider and DLT template are not part of
+SOC-31.
 
 For live WhatsApp delivery, `whatsapp_delivery_attempt` stores provider submission state in a
 `REQUIRES_NEW` transaction before the HTTP request, so it survives outbox-dispatch rollback. A
