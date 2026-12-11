@@ -350,6 +350,36 @@ public class MembershipService {
         return getMembership(societyId, membershipId);
     }
 
+    @Transactional
+    public MembershipResponse suspendIfApproved(UUID societyId, UUID membershipId) {
+        requireFirebaseClaimsSyncConfigured();
+        tenantSql.setTenant(societyId);
+        lockSociety(societyId);
+        MembershipStatus currentStatus = jdbcTemplate.queryForObject(
+                "SELECT status FROM society_membership WHERE tenant_id = ? AND id = ? FOR UPDATE",
+                (rs, rowNum) -> MembershipStatus.valueOf(rs.getString(1)),
+                societyId,
+                membershipId);
+        if (currentStatus == MembershipStatus.SUSPENDED) {
+            return getMembership(societyId, membershipId);
+        }
+        if (currentStatus != MembershipStatus.APPROVED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only approved occupants can be suspended");
+        }
+        preserveSecretary(societyId, membershipId, false);
+        int updated = jdbcTemplate.update(
+                "UPDATE society_membership SET status = 'SUSPENDED', "
+                        + "authorization_version = authorization_version + 1 "
+                        + "WHERE id = ? AND tenant_id = ? AND status = 'APPROVED'",
+                membershipId,
+                societyId);
+        if (updated != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Member status could not be changed");
+        }
+        appendClaimsSync(societyId, membershipId);
+        return getMembership(societyId, membershipId);
+    }
+
     @Transactional(readOnly = true)
     public MembershipResponse getMembership(UUID societyId, UUID membershipId) {
         tenantSql.setTenant(societyId);
