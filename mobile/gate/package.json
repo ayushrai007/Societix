@@ -1,0 +1,29 @@
+{
+  "name": "societix-gate",
+  "version": "0.1.0",
+  "private": true,
+  "main": "expo/AppEntry.js",
+  "scripts": {
+    "start": "expo start --dev-client",
+    "android": "expo run:android",
+    "check": "tsc --noEmit",
+    "test": "node --test src/*.test.ts"
+  },
+  "dependencies": {
+    "@react-native-community/netinfo": "11.5.2",
+    "@react-native-firebase/app": "27.2.0",
+    "@react-native-firebase/auth": "27.2.0",
+    "expo": "~55.0.32",
+    "expo-crypto": "~55.0.19",
+    "expo-dev-client": "~55.0.41",
+    "expo-secure-store": "~55.0.18",
+    "expo-sqlite": "~55.0.20",
+    "react": "19.2.0",
+    "react-native": "0.83.10"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@types/react": "~19.2.0",
+    "typescript": "~5.9.3"
+  }
+}

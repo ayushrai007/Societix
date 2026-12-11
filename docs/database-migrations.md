@@ -19,7 +19,8 @@ backend/src/main/resources/db/migration/
 ├── V6__park_exhausted_outbox_events.sql # park outbox events that exhaust retries
 ├── V9__create_identity_and_membership.sql # SOC-11 identity and membership
 ├── V11__create_ledger.sql              # SOC-100 chart of accounts, balanced ledger, fund seeds
-└── V12__create_vendor_payouts.sql      # SOC-106 maker-checker vendor payouts and payout accounts
+├── V12__create_vendor_payouts.sql      # SOC-106 maker-checker vendor payouts and payout accounts
+└── V16__create_gate_operations.sql     # Gate operations and device credentials
 ```
 
 Reserved versions for open work (Flyway rejects a lower version that arrives after a higher one is
@@ -29,6 +30,11 @@ applied, so these merge in order; take the next free number if a reservation lap
 |---|---|---|
 | V12 | SOC-106 (PR #25) | `V12__create_vendor_payouts.sql`: vendor payouts and payout ledger accounts |
 | V13 | SOC-100 part 2 | `V13__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle and posting trigger ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
+| V14 | SOC-31 ([#29](https://github.com/ayushrai007/Societix/pull/29)) | Notification delivery attempts |
+| V15 | SOC-40 ([#30](https://github.com/ayushrai007/Societix/pull/30)) | Audit log and chain |
+| V16 | SOC-120/121/122 ([#32](https://github.com/ayushrai007/Societix/pull/32)) | Gate operations |
+
+Apply reserved V13–V15 migrations before V16 on shared databases.
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were
