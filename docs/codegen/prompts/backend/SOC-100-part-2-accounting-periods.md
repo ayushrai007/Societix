@@ -25,14 +25,14 @@ Make accounting periods exist and behave correctly, so every feature can post to
 
 ## Preconditions (must already exist)
 SOC-100 part 1, SOC-12, SOC-20, SOC-22. Part 2B also needs part 2A.
-V13 is reserved for this task because SOC-106's open PR uses V12. Flyway rejects an older version
-arriving after a newer one, so merge after V12, or use the next free version if V12 has not landed.
+V14 is reserved for this task because SOC-14 uses V13. Flyway rejects an older version arriving
+after a newer one, so merge after SOC-14 or use the next free version if V13 has not landed.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review).
-- **Part 2A:** migration V13, period policy, generation (onboarding trigger, V13 backfill, and the
+- **Part 2A:** migration V14, period policy, generation (onboarding trigger, V14 backfill, and the
   daily `DueWorkJob`), manual-period and mode-change requests with maker-checker, `entry_kind` on
   `ledger_transaction`, the shared period method, and the insert trigger.
 - **Part 2B:** start, confirm, and reject close; reopen; financial-year close; and
@@ -44,7 +44,7 @@ API doc for the new endpoints.
 ## Acceptance criteria (all must be demonstrably met)
 AC-1 to AC-14 in the spec. In short:
 - onboarding creates the current financial year's periods (12 monthly or 1 annual; none for manual)
-- the daily job creates the next year from 1 March, idempotently, and V13 backfills existing societies
+- the daily job creates the next year from 1 March, idempotently, and V14 backfills existing societies
 - periods never overlap and leave no gaps, and manual changes need a different `SECRETARY`'s approval
 - a mode switch affects future financial years only
 - postings: `OPEN` accepts everything, `CLOSING` accepts adjustments only, and `CLOSED` or an

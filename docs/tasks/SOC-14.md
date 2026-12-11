@@ -1,0 +1,15 @@
+# SOC-14 — Flat/unit and member master records
+
+Prompt: [SOC-14](../codegen/prompts/backend/SOC-14-flat-unit-and-member-master-records.md).
+Migration: `V13__create_units_and_occupancy.sql`.
+
+## First slice: schema and tenant isolation
+
+V13 creates the society-scoped unit master, membership unit application, and owner/tenant occupancy
+history tables. Composite foreign keys prevent cross-society links; forced RLS applies to all three.
+Unit labels are unique within a society, carpet area is optional positive `NUMERIC`, and unit state
+is separate from SOC-101's vacant-unit billing policy.
+
+Membership approval integration and Secretary lifecycle operations follow as stacked SOC-14 slices.
+
+Verification: `cd backend && ./mvnw verify` (Docker required for the PostgreSQL Testcontainers suite).
