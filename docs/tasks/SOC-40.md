@@ -34,3 +34,31 @@ Use your latest trusted checkpoint. A checkpoint protects the chain through its 
 Export new checkpoints as the chain grows to detect deletion of newer entries.
 
 Run `cd backend && ./mvnw -Dtest=ModularityTest -Dit.test=AuditLogIT verify` with Java 25 and Docker.
+
+Use READ COMMITTED for audit writers. At a stronger isolation level, concurrent appends can
+invalidate the transaction snapshot. Retry the whole transaction in that case.
+
+## Verify an export independently
+
+Sort by chain position, starting at 1. For each entry, compute SHA-256 over these concatenated
+bytes in order:
+
+1. Previous hash, decoded from hex to 32 bytes. Use 32 zero bytes for the first entry.
+2. Society UUID as 16 bytes in standard UUID byte order.
+3. Position as a signed big-endian 64-bit integer.
+4. Operation UUID as 16 bytes in standard UUID byte order.
+5. Timestamp as a signed big-endian 64-bit count of microseconds since 2000-01-01T00:00:00Z.
+6. Action code as UTF-8, with no length prefix or terminator.
+
+Compare each result to the corresponding entry hash and the next entry's previous hash. Verify
+there are no gaps and compare the hash at the trusted checkpoint position to the retained hash.
+The server streams rows and recomputes the same format in Java.
+
+## Acceptance coverage
+
+- Sensitive actions append entries: `committedLedgerPostingAndPayoutChangesCreateAuditRows`.
+- UPDATE and DELETE are rejected: `runtimeRoleCannotMutateAuditRows` and
+  `updateDeleteAndTruncateAreRejectedEvenForTheTableOwner`.
+- The chain can be verified: `trustedCheckpointAcceptsAnExtensionAndRejectsAnIncorrectHash`,
+  `checkpointDetectsTailRemovalTotalRemovalAndMiddleRemoval`, and
+  `replacingTheDatabaseHashFunctionCannotHideTampering`.

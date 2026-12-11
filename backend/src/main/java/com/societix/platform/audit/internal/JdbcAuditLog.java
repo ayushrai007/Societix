@@ -1,12 +1,17 @@
 package com.societix.platform.audit.internal;
 
 import com.societix.platform.audit.AuditLog;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -66,28 +71,52 @@ class JdbcAuditLog implements AuditLog {
             throw new AccessDeniedException("Audit checkpoint belongs to another society");
         }
 
-        return jdbc.queryForObject("""
-                SELECT min(chain_position) FILTER (WHERE chain_position <> expected_position
-                    OR previous_hash <> expected_previous_hash
-                    OR entry_hash <> audit_entry_hash(previous_hash, tenant_id, chain_position,
-                                                       operation_id, recorded_at, action)) AS first_invalid,
-                    count(*) AS entry_count, max(encode(entry_hash, 'hex'))
-                        FILTER (WHERE next_position IS NULL) AS head_hash,
-                    coalesce(bool_or(chain_position = ? AND encode(entry_hash, 'hex') = ?), false)
-                        AS checkpoint_matches
-                FROM (
-                    SELECT audit_log.*, row_number() OVER chain AS expected_position,
-                        lag(entry_hash, 1, decode(repeat('00', 32), 'hex')) OVER chain AS expected_previous_hash,
-                        lead(chain_position) OVER chain AS next_position
-                    FROM audit_log WHERE tenant_id = ?
-                    WINDOW chain AS (ORDER BY chain_position)
-                ) AS entries
-                """, (row, index) -> {
-            Long firstInvalid = row.getObject("first_invalid", Long.class);
-            boolean checkpointMatches = row.getBoolean("checkpoint_matches");
-            return new Verification(checkpointMatches && firstInvalid == null, checkpointMatches,
-                    firstInvalid, row.getLong("entry_count"), row.getString("head_hash"));
-        }, checkpoint.position(), checkpoint.hash(), tenantId);
+        return jdbc.query(connection -> {
+            var statement = connection.prepareStatement("""
+                    SELECT chain_position, action, operation_id, recorded_at, previous_hash, entry_hash
+                    FROM audit_log WHERE tenant_id = ? ORDER BY chain_position
+                    """);
+            statement.setObject(1, tenantId);
+            statement.setFetchSize(500);
+            return statement;
+        }, (ResultSetExtractor<Verification>) rows -> verifyRows(rows, tenantId, checkpoint));
+    }
+
+    private Verification verifyRows(ResultSet rows, UUID tenantId, Checkpoint checkpoint) throws SQLException {
+        var hasher = new AuditEntryHasher();
+        byte[] previous = new byte[32];
+        long count = 0;
+        Long firstInvalid = null;
+        boolean checkpointMatches = false;
+
+        while (rows.next()) {
+            count++;
+            long position = rows.getLong("chain_position");
+            byte[] storedPrevious = rows.getBytes("previous_hash");
+            byte[] hash = rows.getBytes("entry_hash");
+            if (firstInvalid == null && (position != count || !Arrays.equals(previous, storedPrevious)
+                    || !hashMatches(rows, hasher, storedPrevious, tenantId, position, hash))) {
+                firstInvalid = position;
+            }
+            if (position == checkpoint.position()) {
+                checkpointMatches = HexFormat.of().formatHex(hash).equals(checkpoint.hash());
+            }
+            previous = hash;
+        }
+        return new Verification(checkpointMatches && firstInvalid == null, checkpointMatches,
+                firstInvalid, count, count == 0 ? null : HexFormat.of().formatHex(previous));
+    }
+
+    private boolean hashMatches(ResultSet row, AuditEntryHasher hasher, byte[] previous,
+                                UUID tenantId, long position, byte[] stored) throws SQLException {
+        try {
+            return Arrays.equals(stored, hasher.hash(previous, tenantId, position,
+                    row.getObject("operation_id", UUID.class),
+                    row.getObject("recorded_at", OffsetDateTime.class).toInstant(), row.getString("action")));
+        } catch (ArithmeticException invalidTimestamp) {
+            // PostgreSQL supports infinite timestamps, which do not encode as ordinary microseconds.
+            return false;
+        }
     }
 
     private void requireTenant(UUID tenantId) {

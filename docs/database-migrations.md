@@ -30,6 +30,9 @@ applied, so these merge in order; take the next free number if a reservation lap
 |---|---|---|
 | V12 | SOC-106 (PR #25) | `V12__create_vendor_payouts.sql`: vendor payouts and payout ledger accounts |
 | V13 | SOC-100 part 2 | `V13__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle and posting trigger ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
+| V14 | SOC-31 ([#29](https://github.com/ayushrai007/Societix/pull/29)) | Notification delivery attempts |
+| V15 | SOC-40 ([#30](https://github.com/ayushrai007/Societix/pull/30)) | Audit log and chain |
+| V16 | SOC-120/121/122 ([#32](https://github.com/ayushrai007/Societix/pull/32)) | Gate operations |
 
 Apply the reserved V13 migration and the SOC-31 notification migration (V14) before V15 on shared databases.
 

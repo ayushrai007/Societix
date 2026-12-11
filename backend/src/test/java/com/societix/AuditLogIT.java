@@ -127,6 +127,40 @@ class AuditLogIT {
         assertThat(tampered.firstInvalidPosition()).isEqualTo(1L);
     }
 
+    @Test
+    void replacingTheDatabaseHashFunctionCannotHideTampering() throws SQLException {
+        UUID tenant = society();
+        inTenant(tenant, () -> append(tenant, UUID.randomUUID()));
+        var checkpoint = inTenant(tenant, () -> reader.checkpoint(tenant)).orElseThrow();
+
+        try (var owner = DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                var sql = owner.createStatement()) {
+            String original;
+            try (var result = sql.executeQuery(
+                    "SELECT pg_get_functiondef('audit_entry_hash(bytea,uuid,bigint,uuid,timestamptz,text)'::regprocedure)")) {
+                assertThat(result.next()).isTrue();
+                original = result.getString(1);
+            }
+            try {
+                tamper(tenant, "UPDATE audit_log SET operation_id = gen_random_uuid() WHERE tenant_id = ?");
+                sql.execute("""
+                        CREATE OR REPLACE FUNCTION audit_entry_hash(previous_hash bytea, tenant_id uuid,
+                            chain_position bigint, operation_id uuid, recorded_at timestamptz, action text)
+                        RETURNS bytea LANGUAGE sql AS $$
+                            SELECT entry_hash FROM public.audit_log
+                            WHERE audit_log.tenant_id = $2 AND audit_log.chain_position = $3
+                        $$;
+                        """);
+                var verification = inTenant(tenant, () -> reader.verify(tenant, checkpoint));
+                assertThat(verification.checkpointMatches()).isTrue();
+                assertThat(verification.valid()).isFalse();
+                assertThat(verification.firstInvalidPosition()).isEqualTo(1L);
+            } finally {
+                sql.execute(original);
+            }
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"chain_position = 3", "TRUE", "chain_position = 2"})
     void checkpointDetectsTailRemovalTotalRemovalAndMiddleRemoval(String predicate) throws Exception {
@@ -316,6 +350,20 @@ class AuditLogIT {
         mvc.perform(get("/api/v1/audit-log").param("after", "-1").with(auditor))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith("application/problem+json"));
+    }
+
+    @Test
+    void checkpointEndpointReturns204ForEmptyChainAndRejectsAnotherSocietysCheckpoint() throws Exception {
+        UUID tenant = society();
+        UUID other = society();
+        var auditor = member(tenant, "AUDITOR");
+        mvc.perform(get("/api/v1/audit-log/checkpoint").with(auditor)).andExpect(status().isNoContent());
+        inTenant(other, () -> append(other, UUID.randomUUID()));
+        var otherCheckpoint = mvc.perform(get("/api/v1/audit-log/checkpoint").with(member(other, "AUDITOR")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        mvc.perform(post("/api/v1/audit-log/verification").with(auditor)
+                        .contentType("application/json").content(otherCheckpoint))
+                .andExpect(status().isForbidden());
     }
 
     private RequestPostProcessor member(UUID tenant, String role) {
