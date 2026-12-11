@@ -5,20 +5,32 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.societix.TestcontainersConfiguration;
+import com.societix.platform.notification.NotificationDeliveryException;
+import com.societix.platform.notification.NotificationService;
+import com.societix.platform.outbox.OutboxEvent;
+import com.societix.platform.outbox.OutboxWriter;
+import com.societix.platform.outbox.internal.OutboxEventProcessor;
 import com.societix.platform.notification.ResidentContactResolver;
 import com.societix.platform.society.api.CreateSocietyRequest;
 import com.societix.platform.society.domain.Society;
 import com.societix.platform.society.internal.SocietyOnboardingService;
 import java.net.SocketTimeoutException;
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -29,6 +41,7 @@ import tools.jackson.databind.json.JsonMapper;
 /** Verifies the provider-accepted/response-lost boundary using persistent PostgreSQL state and RLS. */
 @SpringBootTest(properties = "societix.outbox.poller.enabled=false")
 @Import(TestcontainersConfiguration.class)
+@Timeout(20)
 class WhatsAppCloudApiDeliveryIT {
 
     private final SocietyOnboardingService onboarding;
@@ -36,6 +49,11 @@ class WhatsAppCloudApiDeliveryIT {
     private final JdbcTemplate jdbcTemplate;
     private final JsonMapper jsonMapper;
     private final TransactionTemplate transactions;
+
+    @Autowired private InAppNotificationChannel inApp;
+    @Autowired private SmsNotificationChannel sms;
+    @Autowired private NotificationDeliveryAttemptStore attempts;
+    @Autowired private OutboxWriter outbox;
 
     @Autowired
     WhatsAppCloudApiDeliveryIT(
@@ -83,8 +101,8 @@ class WhatsAppCloudApiDeliveryIT {
 
         RuntimeException firstFailure = attemptInTenant(society.getId(), () ->
                 gateway.send(society.getId(), residentId, "Title", "Body", eventId));
-        assertThat(firstFailure).isInstanceOf(IllegalStateException.class)
-                .hasMessage("WhatsApp Cloud API delivery failed");
+        assertThat(firstFailure).isInstanceOf(NotificationDeliveryException.class)
+                .hasMessage("WhatsApp Cloud API delivery outcome is unknown");
         assertThat(stateInTenant(society.getId(), eventId)).isEqualTo(WhatsAppDeliveryState.SUBMITTING);
 
         RuntimeException retryFailure = attemptInTenant(society.getId(), () ->
@@ -131,6 +149,100 @@ class WhatsAppCloudApiDeliveryIT {
                             UUID.randomUUID());
                 }))
                 .satisfies(error -> assertThat(error.getCause()).hasMessageContaining("row-level security"));
+    }
+
+    @Test
+    void inboxConstraintFailureRollsBackToSavepointAndSendsWhatsAppOnce() {
+        UUID tenant = testTenant("Inbox savepoint");
+        UUID event = enqueue(tenant, "in-app", "");
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer provider = MockRestServiceServer.bindTo(builder).build();
+        provider.expect(requestTo("https://graph.facebook.com/v27.0/123456789/messages"))
+                .andRespond(withSuccess("{\"messages\":[{\"id\":\"wamid.fallback\"}]}", MediaType.APPLICATION_JSON));
+
+        OutboxEventProcessor processor = processorFor(builder.build());
+        assertThat(process(tenant, event, processor)).isTrue();
+        assertThat(process(tenant, event, processor)).isFalse();
+        assertThat(states(tenant, event)).containsExactly("in-app:RETRYABLE", "whatsapp:SENT");
+        Integer inboxRows = transactions.execute(status -> {
+            bindTenant(tenant);
+            return jdbcTemplate.queryForObject("SELECT count(*) FROM resident_notification WHERE event_id = ?",
+                    Integer.class, event);
+        });
+        assertThat(inboxRows).isZero();
+        provider.verify();
+    }
+
+    @Test
+    void rateLimitRetriesAfterFallbackFailsAndReceiptsPreserveFirstDeliveryTime() {
+        UUID tenant = testTenant("WhatsApp retry");
+        UUID event = enqueue(tenant, "whatsapp", "Notice");
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer provider = MockRestServiceServer.bindTo(builder).build();
+        provider.expect(requestTo("https://graph.facebook.com/v27.0/123456789/messages"))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
+        provider.expect(requestTo("https://graph.facebook.com/v27.0/123456789/messages"))
+                .andRespond(withSuccess("{\"messages\":[{\"id\":\"wamid.retry\"}]}", MediaType.APPLICATION_JSON));
+
+        OutboxEventProcessor processor = processorFor(builder.build());
+        assertThatThrownBy(() -> process(tenant, event, processor))
+                .isInstanceOf(NotificationDeliveryException.class).hasMessage("All notification channels failed");
+        assertThat(states(tenant, event)).containsExactly("sms:FAILED", "whatsapp:RETRYABLE");
+        assertThat(process(tenant, event, processor)).isTrue();
+        assertThat(process(tenant, event, processor)).isFalse();
+
+        stateStore.recordProviderStatus(tenant, event, "wamid.retry", "delivered");
+        OffsetDateTime firstDelivered = deliveredAt(tenant, event);
+        assertThat(firstDelivered).isNotNull();
+        stateStore.recordProviderStatus(tenant, event, "wamid.retry", "delivered");
+        stateStore.recordProviderStatus(tenant, event, "wamid.retry", "read");
+        assertThat(deliveredAt(tenant, event)).isEqualTo(firstDelivered);
+        assertThat(states(tenant, event)).containsExactly("sms:FAILED", "whatsapp:RETRYABLE", "whatsapp:DELIVERED");
+        provider.verify();
+    }
+
+    private UUID testTenant(String name) {
+        return onboarding.onboard(new CreateSocietyRequest(name, "5 Notification Road, Pune", "MH")).getId();
+    }
+
+    private UUID enqueue(UUID tenant, String channel, String title) {
+        return transactions.execute(status -> {
+            bindTenant(tenant);
+            return outbox.append(new OutboxEvent(tenant, NotificationService.EVENT_TYPE,
+                    jsonMapper.createObjectNode().put("channelKey", channel).put("title", title)
+                            .put("body", "Test notice").put("residentId", UUID.randomUUID().toString())));
+        });
+    }
+
+    private OutboxEventProcessor processorFor(RestClient restClient) {
+        var gateway = new WhatsAppCloudApiGateway((tenant, resident) -> "+919876543210", stateStore,
+                jsonMapper, restClient, "v27.0", "123456789", "test-token", "societix_notice", "en_US");
+        return new OutboxEventProcessor(jdbcTemplate, jsonMapper, List.of(
+                new NotificationRequestedHandler(List.of(inApp, new WhatsAppNotificationChannel(gateway), sms), attempts)));
+    }
+
+    private boolean process(UUID tenant, UUID event, OutboxEventProcessor processor) {
+        return Boolean.TRUE.equals(transactions.execute(status -> processor.process(tenant, event)));
+    }
+
+    private List<String> states(UUID tenant, UUID event) {
+        return transactions.execute(status -> {
+            bindTenant(tenant);
+            return jdbcTemplate.queryForList("""
+                    SELECT channel_key || ':' || status FROM notification_delivery_attempt
+                    WHERE event_id = ? ORDER BY channel_key, attempt_number
+                    """, String.class, event);
+        });
+    }
+
+    private OffsetDateTime deliveredAt(UUID tenant, UUID event) {
+        return transactions.execute(status -> {
+            bindTenant(tenant);
+            return jdbcTemplate.queryForObject("""
+                    SELECT delivered_at FROM notification_delivery_attempt
+                    WHERE event_id = ? AND status = 'DELIVERED'
+                    """, (row, index) -> row.getObject(1, OffsetDateTime.class), event);
+        });
     }
 
     private RuntimeException attemptInTenant(UUID societyId, Runnable work) {
