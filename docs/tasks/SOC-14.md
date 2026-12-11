@@ -10,8 +10,7 @@ history tables. Composite foreign keys prevent cross-society links; forced RLS a
 Unit labels are unique within a society, carpet area is optional positive `NUMERIC`, and unit state
 is separate from SOC-101's vacant-unit billing policy.
 
-Second slice: resident unit applications are integrated with membership approval; Secretary
-lifecycle endpoints follow later.
+Second slice integrates resident applications with approval; third adds Secretary unit listing and detail edits; fourth adds lifecycle transitions and paginated occupancy history while preserving ended records. Billing policy remains SOC-101.
 
 ## Acceptance criteria and verification
 
