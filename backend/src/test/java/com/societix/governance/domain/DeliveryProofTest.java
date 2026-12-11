@@ -76,6 +76,26 @@ class DeliveryProofTest {
                 .isEqualTo(DeliveryOutcome.PENDING);
     }
 
+    @Test
+    void retriesExhaustedOnOneChannelAndAFailureOnTheOtherIsFailed() {
+        DeliveryProof proof = DeliveryProof.from(List.of(
+                attempt("whatsapp", 1, "RETRYABLE", 0, null),
+                attempt("sms", 1, "FAILED", 1, null),
+                attempt("whatsapp", 2, "RETRYABLE", 30, null),
+                attempt("whatsapp", 3, "RETRYABLE", 60, null)));
+
+        assertThat(proof.outcome()).isEqualTo(DeliveryOutcome.FAILED);
+        assertThat(proof.attempts()).hasSize(4);
+    }
+
+    @Test
+    void retryableBelowTheCapAlongsideAFailureIsStillPending() {
+        assertThat(DeliveryProof.from(List.of(
+                                attempt("whatsapp", 1, "RETRYABLE", 0, null), attempt("sms", 1, "FAILED", 1, null)))
+                        .outcome())
+                .isEqualTo(DeliveryOutcome.PENDING);
+    }
+
     private static NotificationDeliveryAttempt attempt(
             String channel, int number, String status, int secondsAfterStart, Instant deliveredAt) {
         Instant attemptedAt = T0.plusSeconds(secondsAfterStart);

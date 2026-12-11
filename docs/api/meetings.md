@@ -115,7 +115,8 @@ residents.
 - the preferred channel, the notification event ID, and when it was queued;
 - `outcome`: `DELIVERED` (a channel confirmed delivery), `SENT` (a provider accepted it without
   confirming delivery yet), `OUTCOME_UNKNOWN` (a provider result was ambiguous), `FAILED` (every
-  attempt failed definitively), or `PENDING` (queued, in progress, or awaiting retry);
+  attempted channel's latest attempt failed definitively or was retryable but reached the
+  3-attempt cap), or `PENDING` (queued, in progress, or awaiting retry);
 - `outcomeChannel` and `outcomeAt`: the channel that delivered or sent it, and when;
 - `attempts`: every channel attempt with its number, status, `attemptedAt`, `deliveredAt`, and
   `updatedAt`.
