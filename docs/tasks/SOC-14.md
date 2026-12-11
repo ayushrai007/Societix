@@ -10,6 +10,7 @@ history tables. Composite foreign keys prevent cross-society links; forced RLS a
 Unit labels are unique within a society, carpet area is optional positive `NUMERIC`, and unit state
 is separate from SOC-101's vacant-unit billing policy.
 
-Membership approval integration and Secretary lifecycle operations follow as stacked SOC-14 slices.
+Second slice: resident unit applications are integrated with membership approval; Secretary
+lifecycle endpoints follow later.
 
 Verification: `cd backend && ./mvnw verify` (Docker required for the PostgreSQL Testcontainers suite).

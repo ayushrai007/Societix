@@ -11,6 +11,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.societix.TestcontainersConfiguration;
 import com.societix.platform.identity.api.MembershipResponse;
+import com.societix.platform.identity.api.ProposedUnitDetails;
+import com.societix.platform.identity.api.UnitApplicationRequest;
+import com.societix.platform.identity.domain.UnitRelationship;
 import com.societix.platform.identity.domain.MembershipStatus;
 import com.societix.platform.identity.domain.MembershipType;
 import com.societix.platform.identity.domain.Role;
@@ -84,8 +87,16 @@ class MembershipServiceIT {
     void membershipApprovalSuspensionAndReactivationEnforceStatusAndVersions() {
         UUID societyId = createSociety();
         String firebaseUid = "lifecycle-user-" + UUID.randomUUID();
+        UUID unitId = UUID.randomUUID();
+        transactions.executeWithoutResult(transaction -> {
+            jdbcTemplate.queryForObject("select set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
+            jdbcTemplate.update(
+                    "INSERT INTO society_unit(id, tenant_id, unit_label, lifecycle_state) VALUES (?, ?, ?, 'VACANT')",
+                    unitId, societyId, "A-101");
+        });
         MembershipResponse pending = memberships.requestMembership(
-                firebaseUid, "+919876543210", societyId, MembershipType.RESIDENT);
+                firebaseUid, "+919876543210", societyId, MembershipType.RESIDENT,
+                new UnitApplicationRequest(unitId, null, UnitRelationship.TENANT));
 
         assertThat(pending.status()).isEqualTo(MembershipStatus.PENDING);
         assertThat(authorization.hasCurrentApprovedMembership(firebaseUid, identityId(firebaseUid), societyId, 0))
@@ -93,6 +104,15 @@ class MembershipServiceIT {
 
         MembershipResponse approved = memberships.approve(
                 societyId, pending.membershipId(), Set.of(Role.OWNER), "secretary-uid");
+        String occupancyState = transactions.execute(transaction -> {
+            jdbcTemplate.queryForObject("select set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
+            return jdbcTemplate.queryForObject(
+                    "SELECT su.lifecycle_state || ':' || uo.relationship FROM unit_occupancy uo "
+                            + "JOIN society_unit su ON su.tenant_id = uo.tenant_id AND su.id = uo.unit_id "
+                            + "WHERE uo.tenant_id = ? AND uo.membership_id = ? AND uo.ended_at IS NULL",
+                    String.class, societyId, pending.membershipId());
+        });
+        assertThat(occupancyState).isEqualTo("ACTIVE:TENANT");
         UUID userId = identityId(firebaseUid);
         assertThat(approved.status()).isEqualTo(MembershipStatus.APPROVED);
         assertThat(approved.authorizationVersion()).isEqualTo(1);
@@ -117,12 +137,12 @@ class MembershipServiceIT {
         UUID societyId = createSociety();
         String secretaryUid = "secretary-" + UUID.randomUUID();
         MembershipResponse requested = memberships.requestMembership(
-                secretaryUid, "+919876543210", societyId, MembershipType.RESIDENT);
+                secretaryUid, "+919876543210", societyId, MembershipType.RESIDENT, residentUnitRequest());
         MembershipResponse approved = memberships.approve(
                 societyId, requested.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
         String backupUid = "backup-secretary-" + UUID.randomUUID();
         MembershipResponse backupPending = memberships.requestMembership(
-                backupUid, "+919876543211", societyId, MembershipType.RESIDENT);
+                backupUid, "+919876543211", societyId, MembershipType.RESIDENT, residentUnitRequest());
         memberships.approve(
                 societyId, backupPending.membershipId(), Set.of(Role.SECRETARY), secretaryUid);
         UUID userId = identityId(secretaryUid);
@@ -148,7 +168,7 @@ class MembershipServiceIT {
         UUID societyId = createSociety();
         String firstUid = "first-secretary-" + UUID.randomUUID();
         MembershipResponse firstPending = memberships.requestMembership(
-                firstUid, "+919876543210", societyId, MembershipType.RESIDENT);
+                firstUid, "+919876543210", societyId, MembershipType.RESIDENT, residentUnitRequest());
         assertThat(memberships.firstSecretaryCandidates(societyId))
                 .extracting(candidate -> candidate.membershipId())
                 .contains(firstPending.membershipId());
@@ -167,7 +187,7 @@ class MembershipServiceIT {
 
         String secondUid = "second-resident-" + UUID.randomUUID();
         MembershipResponse secondPending = memberships.requestMembership(
-                secondUid, "+919876543211", societyId, MembershipType.RESIDENT);
+                secondUid, "+919876543211", societyId, MembershipType.RESIDENT, residentUnitRequest());
         MembershipResponse secondApproved = memberships.approve(
                 societyId, secondPending.membershipId(), Set.of(Role.OWNER), "secretary-uid");
         assertThat(memberships
@@ -183,13 +203,13 @@ class MembershipServiceIT {
         UUID societyId = createSociety();
         String rejectedUid = "rejected-user-" + UUID.randomUUID();
         MembershipResponse rejectedRequest = memberships.requestMembership(
-                rejectedUid, "+919876543210", societyId, MembershipType.RESIDENT);
+                rejectedUid, "+919876543210", societyId, MembershipType.RESIDENT, residentUnitRequest());
         assertThat(memberships.reject(societyId, rejectedRequest.membershipId(), "secretary-uid").status())
                 .isEqualTo(MembershipStatus.REJECTED);
 
         String approvedUid = "claims-user-" + UUID.randomUUID();
         MembershipResponse pending = memberships.requestMembership(
-                approvedUid, "+919876543211", societyId, MembershipType.RESIDENT);
+                approvedUid, "+919876543211", societyId, MembershipType.RESIDENT, residentUnitRequest());
         MembershipResponse approved = memberships.approve(
                 societyId, pending.membershipId(), Set.of(Role.OWNER), "secretary-uid");
         var payload = jsonMapper.createObjectNode().put("membershipId", pending.membershipId().toString());
@@ -214,7 +234,7 @@ class MembershipServiceIT {
         UUID societyId = createSociety();
         String firebaseUid = "pending-claims-user-" + UUID.randomUUID();
         MembershipResponse pending = memberships.requestMembership(
-                firebaseUid, "+919876543210", societyId, MembershipType.RESIDENT);
+                firebaseUid, "+919876543210", societyId, MembershipType.RESIDENT, residentUnitRequest());
         var payload = jsonMapper.createObjectNode().put("membershipId", pending.membershipId().toString());
 
         transactions.executeWithoutResult(transaction -> {
@@ -236,7 +256,7 @@ class MembershipServiceIT {
         UUID societyId = createSociety();
         String firebaseUid = "unknown-role-claims-user-" + UUID.randomUUID();
         MembershipResponse pending = memberships.requestMembership(
-                firebaseUid, "+919876543210", societyId, MembershipType.RESIDENT);
+                firebaseUid, "+919876543210", societyId, MembershipType.RESIDENT, residentUnitRequest());
         MembershipResponse approved = memberships.approve(
                 societyId, pending.membershipId(), Set.of(Role.OWNER), "secretary-uid");
         var payload = jsonMapper.createObjectNode().put("membershipId", pending.membershipId().toString());
@@ -266,13 +286,13 @@ class MembershipServiceIT {
         UUID societyId = createSociety();
         String secretaryUid = "role-assignment-secretary-" + UUID.randomUUID();
         MembershipResponse secretaryPending = memberships.requestMembership(
-                secretaryUid, "+919876543210", societyId, MembershipType.RESIDENT);
+                secretaryUid, "+919876543210", societyId, MembershipType.RESIDENT, residentUnitRequest());
         MembershipResponse secretary = memberships.approve(
                 societyId, secretaryPending.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
 
         String residentUid = "role-assignment-resident-" + UUID.randomUUID();
         MembershipResponse residentPending = memberships.requestMembership(
-                residentUid, "+919876543211", societyId, MembershipType.RESIDENT);
+                residentUid, "+919876543211", societyId, MembershipType.RESIDENT, residentUnitRequest());
         memberships.approve(societyId, residentPending.membershipId(), Set.of(Role.OWNER), secretaryUid);
 
         RequestPostProcessor secretaryToken = jwt()
@@ -295,6 +315,13 @@ class MembershipServiceIT {
                         .contentType("application/json")
                         .content("{\"roles\":[\"UNKNOWN_ROLE\"]}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    private UnitApplicationRequest residentUnitRequest() {
+        return new UnitApplicationRequest(
+                null,
+                new ProposedUnitDetails("Flat " + UUID.randomUUID(), "A", "1", java.math.BigDecimal.valueOf(900)),
+                UnitRelationship.OWNER);
     }
 
     private UUID createSociety() {
