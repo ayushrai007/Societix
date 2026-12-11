@@ -33,8 +33,8 @@ public class GateController {
 
     @PostMapping("/sync")
     @PreAuthorize("hasRole('GUARD')")
-    public PushResult push(@Valid @RequestBody Push request) {
-        return operations.push(RequestTenantContext.require(), request.operations());
+    public PushResult push(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody Push request) {
+        return operations.push(RequestTenantContext.require(), UUID.fromString(jwt.getClaimAsString("userId")), request);
     }
 
     @GetMapping("/sync")
@@ -65,11 +65,19 @@ public class GateController {
                 visitId, request.decision());
     }
 
-    public record Push(@NotNull @Size(max = 100) List<@NotNull @Valid CheckIn> operations) {}
+    public record Push(@NotNull UUID deviceId,
+                       @NotNull @Pattern(regexp = "[0-9a-f]{64}") String deviceKey,
+                       @NotNull @Size(min = 1, max = 100) List<@NotNull @Valid CheckIn> operations) {
+        @Override
+        public String toString() {
+            return "Gate push (device=" + deviceId + ")";
+        }
+    }
 
     public record CheckIn(
             @NotNull UUID visitId,
             @NotNull UUID residentId,
+            @NotNull UUID capturedBy,
             @NotBlank @Size(max = 120) String visitorName,
             @NotNull @Pattern(regexp = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[0-9]{12}") String operationId,
             @NotNull @Pattern(regexp = "[0-9]{13}:[0-9]{12}") String hlc) {}

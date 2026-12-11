@@ -1,4 +1,4 @@
-import { nextHlc, type CheckIn, type Operation, type PushResult, type SyncStore, type Visit } from './protocol.ts';
+import { isAcceptableHlc, nextHlc, type CheckIn, type Operation, type PushResult, type SyncStore, type Visit } from './protocol.ts';
 
 type BoundValue = string | number | null;
 
@@ -11,7 +11,7 @@ export interface GateDatabase {
   closeAsync(): Promise<void>;
 }
 
-const columns = 'operation_id AS operationId, visit_id AS visitId, resident_id AS residentId, visitor_name AS visitorName, hlc';
+const columns = 'operation_id AS operationId, visit_id AS visitId, resident_id AS residentId, captured_by AS capturedBy, visitor_name AS visitorName, hlc';
 
 export async function initializeGateStore(db: GateDatabase, createId: () => string) {
   await db.execAsync(`
@@ -23,7 +23,7 @@ export async function initializeGateStore(db: GateDatabase, createId: () => stri
       );
       CREATE TABLE IF NOT EXISTS gate_operation (
         operation_id TEXT PRIMARY KEY, visit_id TEXT NOT NULL, resident_id TEXT NOT NULL,
-        kind TEXT NOT NULL, visitor_name TEXT, hlc TEXT,
+        kind TEXT NOT NULL, visitor_name TEXT, hlc TEXT, captured_by TEXT,
         sync_status TEXT NOT NULL CHECK (sync_status IN ('WAITING', 'SYNCED', 'REJECTED'))
       );
       CREATE INDEX IF NOT EXISTS gate_sync_status ON gate_operation (sync_status, hlc);
@@ -58,18 +58,27 @@ class GateStore implements SyncStore {
     return this.run(() => this.db.closeAsync());
   }
 
-  async checkIn(residentId: string, visitorName: string) {
+  async deviceId() {
+    const row = await this.run(() => this.db.getFirstAsync<{device_id: string}>(
+      'SELECT device_id FROM sync_state WHERE id = 1'));
+    if (!row) throw new Error('Missing device registration');
+    return row.device_id;
+  }
+
+  async checkIn(residentId: string, visitorName: string, guardId: string) {
     const visitId = this.createId();
     await this.transaction(async tx => {
       const state = await tx.getFirstAsync<{device_id: string; counter: number; hlc: string | null}>(
         'SELECT device_id, counter, hlc FROM sync_state WHERE id = 1');
       if (!state) throw new Error('Missing sync state');
       const counter = state.counter + 1;
-      const hlc = nextHlc(state.hlc, Date.now());
+      const now = Date.now();
+      const previous = state.hlc && isAcceptableHlc(state.hlc, now) ? state.hlc : null;
+      const hlc = nextHlc(previous, now);
       const operationId = state.device_id + ':' + counter.toString().padStart(12, '0');
       await tx.runAsync(
-        "INSERT INTO gate_operation VALUES (?, ?, ?, 'CHECK_IN', ?, ?, 'WAITING')",
-        operationId, visitId, residentId, visitorName, hlc);
+        "INSERT INTO gate_operation VALUES (?, ?, ?, 'CHECK_IN', ?, ?, ?, 'WAITING')",
+        operationId, visitId, residentId, visitorName, hlc, guardId);
       await tx.runAsync('UPDATE sync_state SET counter = ?, hlc = ? WHERE id = 1', counter, hlc);
     });
   }
@@ -100,10 +109,10 @@ class GateStore implements SyncStore {
     await this.transaction(async tx => {
       for (const op of rows) {
         await tx.runAsync(`
-          INSERT INTO gate_operation VALUES (?, ?, ?, ?, ?, ?, 'SYNCED')
+          INSERT INTO gate_operation VALUES (?, ?, ?, ?, ?, ?, NULL, 'SYNCED')
           ON CONFLICT (operation_id) DO NOTHING
         `, op.operationId, op.visitId, op.residentId, op.kind, op.visitorName, op.hlc);
-        if (op.hlc) {
+        if (op.hlc && isAcceptableHlc(op.hlc, Date.now())) {
           await tx.runAsync('UPDATE sync_state SET hlc = max(coalesce(hlc, ?), ?) WHERE id = 1', op.hlc, op.hlc);
         }
       }

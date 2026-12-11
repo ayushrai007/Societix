@@ -9,8 +9,9 @@ export async function gateSession(user: User) {
   const account = 'gate.' + await digestStringAsync(CryptoDigestAlgorithm.SHA256, user.uid);
   async function cachedGuard() {
     const cached = await getItemAsync(account);
-    if (!cached || !uuid.test(cached)) throw new Error('Connect to verify your first sign-in');
-    return { kind: 'GUARD' as const, partition: account + '.' + cached, tenantId: cached };
+    const [tenantId, guardId] = (cached ?? "").split(":");
+    if (!uuid.test(tenantId ?? "") || !uuid.test(guardId ?? "")) throw new Error('Connect to verify your first sign-in');
+    return guardSession(tenantId, guardId);
   }
   const network = await NetInfo.fetch();
   if (network.isConnected === false || network.isInternetReachable === false) return cachedGuard();
@@ -28,12 +29,18 @@ export async function gateSession(user: User) {
     if (typeof residentId !== 'string' || !uuid.test(residentId)) throw new Error('Resident account required');
     return { kind: 'RESIDENT' as const, residentId };
   }
-  await setItemAsync(account, tenantId);
-  return { kind: 'GUARD' as const, partition: account + '.' + tenantId, tenantId };
+  const guardId = claims.userId;
+  if (typeof guardId !== 'string' || !uuid.test(guardId)) throw new Error('Guard account required');
+  await setItemAsync(account, tenantId + ':' + guardId);
+  return guardSession(tenantId, guardId);
 }
 
-export async function databaseKey(partition: string) {
-  const keyName = partition + '.key';
+function guardSession(tenantId: string, guardId: string) {
+  return { kind: 'GUARD' as const, partition: 'gate.society.' + tenantId, tenantId, guardId };
+}
+
+export async function deviceSecret(partition: string, purpose: 'database' | 'sync') {
+  const keyName = partition + '.' + purpose;
   const existing = await getItemAsync(keyName);
   if (existing) return existing;
   const key = Array.from(await getRandomBytesAsync(32), byte => byte.toString(16).padStart(2, '0')).join('');

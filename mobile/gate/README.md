@@ -14,7 +14,8 @@ on-device SQLite operation log, and the backend gate sync and decision APIs.
    `SOCIETIX_GOOGLE_SERVICES_FILE=/absolute/path/to/google-services.json EXPO_PUBLIC_API_URL=https://your-api npm run android`.
    The native Firebase and SQLCipher modules require a development build.
 5. Sign in once online with an approved `GUARD` account. The resident view shows the resident ID to
-   enter at the gate. A building and flat directory is a separate dependency.
+   enter at the gate when exercising the draft. Do not approve the gate flow until SOC-14 supplies
+   flat routing and the offline directory.
 
 ## Verify
 
@@ -35,3 +36,9 @@ redaction and purging of visitor data must be integrated with SOC-141 before pro
 The PostgreSQL migration is V16. Apply any earlier reserved migrations before V16 on shared
 databases. The Node tests use real SQLite to exercise the same store code across a close and
 reopen. The device checklist also verifies the native SQLCipher and Firebase configuration.
+
+A tablet keeps one encrypted store per society. An online shift handoff keeps the previous
+guard's pending check-ins available to the next guard. Offline sign-out is blocked because
+Firebase requires connectivity for the next sign-in. The previous, per-account development
+database format is separate from the society store. Sync any data from the old draft before
+installing this version on a development device.

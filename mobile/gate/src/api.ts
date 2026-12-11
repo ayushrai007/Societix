@@ -1,12 +1,12 @@
 import { getIdTokenResult, type User } from '@react-native-firebase/auth';
 import type { CheckIn, Operation, PushResult } from './protocol';
 
-export function gateApi(user: User, guardTenant?: string) {
+export function gateApi(user: User, device?: { tenantId: string; id: string; secret: string }) {
   async function request<T>(path: string, body?: unknown, method?: string): Promise<T> {
     const origin = process.env.EXPO_PUBLIC_API_URL;
     if (!origin?.startsWith('https://')) throw new Error('HTTPS API URL required');
     const identity = await getIdTokenResult(user);
-    if (guardTenant && (identity.claims.tenantId !== guardTenant ||
+    if (device && (identity.claims.tenantId !== device.tenantId ||
       !Array.isArray(identity.claims.roles) || !identity.claims.roles.includes('GUARD'))) {
       throw new Error('Gate session no longer matches the local society');
     }
@@ -26,7 +26,10 @@ export function gateApi(user: User, guardTenant?: string) {
     }
   }
   return {
-    push: (operations: CheckIn[]) => request<PushResult>('/sync', { operations }),
+    push: (operations: CheckIn[]) => {
+      if (!device) throw new Error('Gate device registration required');
+      return request<PushResult>('/sync', { deviceId: device.id, deviceKey: device.secret, operations });
+    },
     pull: (after: string) => request<Operation[]>('/sync?after=' + encodeURIComponent(after)),
     pending: () => request<Operation[]>('/visits'),
     decide: (visitId: string, decision: 'APPROVED' | 'DENIED') =>

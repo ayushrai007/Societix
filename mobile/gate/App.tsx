@@ -3,10 +3,10 @@ import {
 } from '@react-native-firebase/auth';
 import NetInfo from '@react-native-community/netinfo';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Button, FlatList, SafeAreaView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Button, FlatList, SafeAreaView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { gateApi } from './src/api';
 import { synchronize, type Operation, type Visit } from './src/protocol';
-import { databaseKey, gateSession, isResidentId } from './src/session';
+import { deviceSecret, gateSession, isResidentId } from './src/session';
 import { openGateStore } from './src/store';
 
 type Store = Awaited<ReturnType<typeof openGateStore>>;
@@ -51,7 +51,7 @@ function SignIn() {
 }
 
 function Workspace({ user }: { user: User }) {
-  const [store, setStore] = useState<{ store: Store; tenantId: string }>();
+  const [store, setStore] = useState<{ store: Store; guardId: string; device: { tenantId: string; id: string; secret: string } }>();
   const [resident, setResident] = useState<string>();
   const [error, setError] = useState('');
   useEffect(() => {
@@ -63,8 +63,10 @@ function Workspace({ user }: { user: User }) {
         if (active) setResident(session.residentId);
         return;
       }
-      opened = await openGateStore(session.partition, await databaseKey(session.partition));
-      if (active) setStore({ store: opened, tenantId: session.tenantId });
+      opened = await openGateStore(session.partition, await deviceSecret(session.partition, 'database'));
+      const device = { tenantId: session.tenantId, id: await opened.deviceId(),
+        secret: await deviceSecret(session.partition, 'sync') };
+      if (active) setStore({ store: opened, guardId: session.guardId, device });
       else await opened.close();
     })().catch(() => {
       if (active) setError('Gate setup failed. Connect and check that your account is approved.');
@@ -74,15 +76,40 @@ function Workspace({ user }: { user: User }) {
       void opened?.close();
     };
   }, [user]);
+  async function endShift() {
+    try {
+      if (store) {
+        const network = await NetInfo.fetch();
+        if (!network.isConnected || network.isInternetReachable === false) {
+          setError('Connect before signing out. A new guard must sign in online.');
+          return;
+        }
+        if ((await store.store.pending()).length > 0) {
+          Alert.alert('Check-ins waiting to sync', 'The next guard for this society can sync them on this tablet.', [
+            { text: 'Stay signed in', style: 'cancel' },
+            { text: 'Sign out', onPress: () => { void signOut(getAuth()).catch(() => setError('Could not sign out.')); } },
+          ]);
+          return;
+        }
+      }
+      await signOut(getAuth());
+    } catch {
+      setError('Could not sign out.');
+    }
+  }
+
   return <>
-    <Button title="Sign out" onPress={() => void signOut(getAuth())} />
-    {store ? <GuardDesk user={user} store={store.store} tenantId={store.tenantId} /> : resident ? <ResidentDesk user={user} residentId={resident} /> :
-      <Text accessibilityLiveRegion="polite">{error || 'Loading your society…'}</Text>}
+    <Button title="Sign out" onPress={() => void endShift()} disabled={!store && !resident && !error} />
+    {error && <Text accessibilityLiveRegion="polite">{error}</Text>}
+    {store ? <GuardDesk user={user} store={store.store} guardId={store.guardId} device={store.device} /> : resident ? <ResidentDesk user={user} residentId={resident} /> :
+      <Text accessibilityLiveRegion="polite">{!error && 'Loading your society…'}</Text>}
   </>;
 }
 
-function GuardDesk({ user, store, tenantId }: { user: User; store: Store; tenantId: string }) {
-  const api = useMemo(() => gateApi(user, tenantId), [user, tenantId]);
+function GuardDesk({ user, store, guardId, device }: {
+  user: User; store: Store; guardId: string; device: { tenantId: string; id: string; secret: string };
+}) {
+  const api = useMemo(() => gateApi(user, device), [user, device]);
   const [resident, setResident] = useState('');
   const [name, setName] = useState('');
   const [status, setStatus] = useState('');
@@ -130,10 +157,10 @@ function GuardDesk({ user, store, tenantId }: { user: User; store: Store; tenant
     }
     saving.current = true;
     try {
-      await store.checkIn(resident.trim().toLowerCase(), name.trim());
+      await store.checkIn(resident.trim().toLowerCase(), name.trim(), guardId);
       setName('');
       setStatus('Check-in saved on this tablet.');
-      setVisits(await store.visits());
+      void store.visits().then(setVisits).catch(() => {});
     } catch {
       setStatus('Could not save check-in. Try again.');
     } finally {
@@ -151,7 +178,7 @@ function GuardDesk({ user, store, tenantId }: { user: User; store: Store; tenant
     <Text accessibilityLiveRegion="polite">{status}</Text>
     <Text accessibilityLiveRegion="polite">{syncStatus}</Text>
     <FlatList data={visits} keyExtractor={visit => visit.visitId} renderItem={({ item }) =>
-      <Text style={styles.row}>{item.visitorName} · {item.rejected ? 'Sync rejected. Check resident ID.' : item.decision}</Text>} />
+      <Text style={styles.row}>{item.visitorName} · {item.rejected ? 'Sync rejected. Check resident ID and tablet time.' : item.decision}</Text>} />
   </>;
 }
 

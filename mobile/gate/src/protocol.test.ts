@@ -11,7 +11,7 @@ test('a lost acknowledgement preserves the backlog and retries every operation w
   const pending = new Map<string, CheckIn>();
   for (let index = 0; index < 650; index++) {
     const operationId = 'device:' + index;
-    pending.set(operationId, { operationId, visitId: operationId, residentId: 'resident',
+    pending.set(operationId, { operationId, visitId: operationId, residentId: 'resident', capturedBy: 'guard-a',
       visitorName: 'Test visitor', hlc: '1770000000000:000000000000' });
   }
   const server = new Set<string>();

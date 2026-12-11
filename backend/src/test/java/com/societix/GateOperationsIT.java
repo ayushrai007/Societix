@@ -1,10 +1,12 @@
 package com.societix;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -14,14 +16,17 @@ import com.societix.gate.api.GateController.Operation;
 import com.societix.gate.api.GateController.Push;
 import com.societix.gate.internal.GateOperations;
 import com.societix.platform.outbox.internal.OutboxEventProcessor;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
@@ -33,6 +38,9 @@ import tools.jackson.databind.json.JsonMapper;
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class GateOperationsIT {
+    private final UUID device = UUID.randomUUID();
+    private final AtomicInteger counter = new AtomicInteger();
+    private final String deviceKey = "ab".repeat(32);
     @Autowired JdbcTemplate jdbc;
     @Autowired TransactionTemplate transactions;
     @Autowired GateOperations gate;
@@ -47,8 +55,8 @@ class GateOperationsIT {
         UUID visit = UUID.randomUUID();
         CheckIn newer = checkIn(resident, visit, "Newer", "1770000000000:000000000001");
         CheckIn older = checkIn(resident, visit, "Older", "1770000000000:000000000000");
-        inTenant(tenant, () -> gate.push(tenant, List.of(newer, older)));
-        var replay = inTenant(tenant, () -> gate.push(tenant, List.of(older, newer)));
+        inTenant(tenant, () -> gate.push(tenant, resident, push(newer, older)));
+        var replay = inTenant(tenant, () -> gate.push(tenant, resident, push(older, newer)));
         assertThat(replay.accepted()).containsExactly(older.operationId(), newer.operationId());
         assertThat(inTenant(tenant, () -> gate.pending(tenant, resident)))
                 .extracting(Operation::visitorName).containsExactly("Newer");
@@ -78,11 +86,17 @@ class GateOperationsIT {
         UUID resident = resident(tenant);
         UUID other = society();
         CheckIn operation = checkIn(resident, UUID.randomUUID(), "Visitor", "1770000000000:000000000000");
-        inTenant(tenant, () -> gate.push(tenant, List.of(operation)));
+        inTenant(tenant, () -> gate.push(tenant, resident, push(operation)));
         assertThat(inTenant(other, () -> gate.pull(tenant, 0))).isEmpty();
-        var rejected = inTenant(other, () -> gate.push(other, List.of(operation)));
+        var rejected = inTenant(other, () -> gate.push(other, resident, push(operation)));
         assertThat(rejected.rejected()).containsExactly(operation.operationId());
         assertThat(inTenant(other, () -> gate.pull(other, 0))).isEmpty();
+        assertThat(jdbc.queryForList("SELECT * FROM gate_operation")).isEmpty();
+        assertThatThrownBy(() -> inTenant(other, () -> jdbc.update("""
+                INSERT INTO gate_operation (tenant_id, operation_id, visit_id, resident_id, kind, recorded_by)
+                VALUES (?, ?, ?, ?, 'DENIED', ?)
+                """, tenant, UUID.randomUUID().toString(), UUID.randomUUID(), resident, resident)))
+                .isInstanceOf(DataAccessException.class);
     }
 
     @Test
@@ -93,7 +107,7 @@ class GateOperationsIT {
         UUID neighbour = resident(tenant);
         UUID visit = UUID.randomUUID();
         var operation = checkIn(recipient, visit, "Visitor", "1770000000000:000000000000");
-        String push = json.writeValueAsString(new Push(List.of(operation)));
+        String push = json.writeValueAsString(push(operation));
 
         mvc.perform(post("/api/v1/gate/sync").with(token(tenant, recipient, "OWNER"))
                         .contentType("application/json").content(push))
@@ -113,14 +127,54 @@ class GateOperationsIT {
         String decision = "{\"decision\":\"DENIED\"}";
         mvc.perform(put("/api/v1/gate/visits/{id}/decision", visit).with(token(tenant, neighbour, "OWNER"))
                         .contentType("application/json").content(decision))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                .andExpect(jsonPath("$.code").value("SOC-404-GATE-VISIT"));
         mvc.perform(put("/api/v1/gate/visits/{id}/decision", visit).with(token(tenant, recipient, "OWNER"))
                         .contentType("application/json").content(decision))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.kind").value("DENIED"));
+        mvc.perform(put("/api/v1/gate/visits/{id}/decision", visit).with(token(tenant, recipient, "OWNER"))
+                        .contentType("application/json").content("{\"decision\":\"APPROVED\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                .andExpect(jsonPath("$.code").value("SOC-409-GATE-DECISION"));
         mvc.perform(get("/api/v1/gate/sync").with(token(tenant, guard, "GUARD")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[1].kind").value("DENIED"));
+    }
+
+    @Test
+    void guardHandoffKeepsAttributionAndRejectsFutureClockAndWrongDeviceSecret() throws Exception {
+        UUID tenant = society();
+        UUID recipient = resident(tenant);
+        UUID guardA = member(tenant, "SECURITY_GUARD", "GUARD");
+        UUID guardB = member(tenant, "SECURITY_GUARD", "GUARD");
+        var original = new CheckIn(UUID.randomUUID(), recipient, guardA, "Visitor",
+                device + ":000000000001", "1770000000000:000000000000");
+        var future = new CheckIn(UUID.randomUUID(), recipient, guardB, "Visitor",
+                device + ":000000000002", Instant.now().plusSeconds(600).toEpochMilli() + ":000000000000");
+        mvc.perform(post("/api/v1/gate/sync").with(token(tenant, guardB, "GUARD"))
+                        .contentType("application/json").content(json.writeValueAsString(push(original, future))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accepted[0]").value(original.operationId()))
+                .andExpect(jsonPath("$.rejected[0]").value(future.operationId()));
+        var attribution = inTenant(tenant, () -> jdbc.queryForMap("""
+                SELECT recorded_by, captured_by, device_id, received_at FROM gate_operation
+                WHERE operation_id = ?
+                """, original.operationId()));
+        assertThat(attribution).containsEntry("recorded_by", guardB)
+                .containsEntry("captured_by", guardA).containsEntry("device_id", device);
+        assertThat(attribution.get("received_at")).isNotNull();
+
+        var impostor = new Push(device, "cd".repeat(32), List.of(original));
+        mvc.perform(post("/api/v1/gate/sync").with(token(tenant, guardA, "GUARD"))
+                        .contentType("application/json").content(json.writeValueAsString(impostor)))
+                .andExpect(status().isForbidden());
+    }
+
+    private Push push(CheckIn... operations) {
+        return new Push(device, deviceKey, List.of(operations));
     }
 
     private RequestPostProcessor token(UUID tenant, UUID identity, String role) {
@@ -136,7 +190,8 @@ class GateOperationsIT {
     }
 
     private CheckIn checkIn(UUID resident, UUID visit, String name, String hlc) {
-        return new CheckIn(visit, resident, name, UUID.randomUUID() + ":000000000001", hlc);
+        return new CheckIn(visit, resident, resident, name,
+                device + ":" + "%012d".formatted(counter.incrementAndGet()), hlc);
     }
 
     private UUID society() {

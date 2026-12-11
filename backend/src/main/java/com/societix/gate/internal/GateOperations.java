@@ -3,18 +3,21 @@ package com.societix.gate.internal;
 import com.societix.gate.api.GateController.CheckIn;
 import com.societix.gate.api.GateController.Decision;
 import com.societix.gate.api.GateController.Operation;
+import com.societix.gate.api.GateController.Push;
 import com.societix.gate.api.GateController.PushResult;
+import com.societix.platform.identity.resident.ResidentDirectory;
 import com.societix.platform.outbox.OutboxEvent;
 import com.societix.platform.outbox.OutboxWriter;
+import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
 
 @Service
@@ -26,32 +29,54 @@ public class GateOperations {
     private final JdbcTemplate jdbc;
     private final OutboxWriter outbox;
     private final JsonMapper json;
+    private final ResidentDirectory residents;
 
-    public GateOperations(JdbcTemplate jdbc, OutboxWriter outbox, JsonMapper json) {
+    public GateOperations(JdbcTemplate jdbc, OutboxWriter outbox, JsonMapper json, ResidentDirectory residents) {
         this.jdbc = jdbc;
         this.outbox = outbox;
         this.json = json;
+        this.residents = residents;
     }
 
     @Transactional
-    public PushResult push(UUID tenant, List<CheckIn> operations) {
+    public PushResult push(UUID tenant, UUID uploadingGuard, Push batch) {
         serializeWrites(tenant);
+        verifyDevice(tenant, batch.deviceId(), batch.deviceKey());
+        long latestAllowed = Instant.now().plusSeconds(300).toEpochMilli();
         var accepted = new ArrayList<String>();
         var rejected = new ArrayList<String>();
-        for (CheckIn operation : operations) {
-            (saveCheckIn(tenant, operation) ? accepted : rejected).add(operation.operationId());
+        for (CheckIn operation : batch.operations()) {
+            (saveCheckIn(tenant, uploadingGuard, batch.deviceId(), operation, latestAllowed)
+                    ? accepted : rejected).add(operation.operationId());
         }
         return new PushResult(accepted, rejected);
     }
 
-    private boolean saveCheckIn(UUID tenant, CheckIn candidate) {
-        var replay = jdbc.query("SELECT * FROM gate_operation WHERE tenant_id = ? AND operation_id = ?",
-                MAP, tenant, candidate.operationId());
+    private void verifyDevice(UUID tenant, UUID device, String key) {
+        byte[] keyHash = jdbc.queryForObject("SELECT sha256(decode(?, 'hex'))", byte[].class, key);
+        jdbc.update("INSERT INTO gate_device VALUES (?, ?, ?) ON CONFLICT DO NOTHING", tenant, device, keyHash);
+        byte[] registered = jdbc.queryForObject(
+                "SELECT key_hash FROM gate_device WHERE tenant_id = ? AND device_id = ?", byte[].class, tenant, device);
+        if (!MessageDigest.isEqual(keyHash, registered)) {
+            throw new AccessDeniedException("Invalid gate device credentials");
+        }
+    }
+
+    private boolean saveCheckIn(UUID tenant, UUID uploadingGuard, UUID device, CheckIn candidate, long latestAllowed) {
+        if (!candidate.operationId().startsWith(device + ":")) {
+            return false;
+        }
+        var replay = jdbc.query("""
+                SELECT kind = 'CHECK_IN' AND visit_id = ? AND resident_id = ? AND visitor_name = ?
+                    AND hlc = ? AND captured_by = ?
+                FROM gate_operation WHERE tenant_id = ? AND operation_id = ?
+                """, (row, index) -> row.getBoolean(1), candidate.visitId(), candidate.residentId(),
+                candidate.visitorName(), candidate.hlc(), candidate.capturedBy(), tenant, candidate.operationId());
         if (!replay.isEmpty()) {
-            var original = replay.getFirst();
-            return original.kind().equals("CHECK_IN") && original.visitId().equals(candidate.visitId())
-                    && original.residentId().equals(candidate.residentId())
-                    && original.visitorName().equals(candidate.visitorName()) && original.hlc().equals(candidate.hlc());
+            return replay.getFirst();
+        }
+        if (Long.parseLong(candidate.hlc().substring(0, 13)) > latestAllowed) {
+            return false;
         }
 
         var first = jdbc.query("""
@@ -60,18 +85,17 @@ public class GateOperations {
         if (!first.isEmpty() && !first.getFirst().residentId().equals(candidate.residentId())) {
             return false;
         }
-        if (first.isEmpty() && !Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS (SELECT 1 FROM society_membership
-                    WHERE tenant_id = ? AND identity_id = ? AND status = 'APPROVED' AND membership_type = 'RESIDENT')
-                """, Boolean.class, tenant, candidate.residentId()))) {
+        if (first.isEmpty() && !residents.isApprovedResident(tenant, candidate.residentId())) {
             return false;
         }
 
         jdbc.update("""
-                INSERT INTO gate_operation (tenant_id, operation_id, visit_id, resident_id, kind, visitor_name, hlc)
-                VALUES (?, ?, ?, ?, 'CHECK_IN', ?, ?)
+                INSERT INTO gate_operation (
+                    tenant_id, operation_id, visit_id, resident_id, kind, visitor_name, hlc,
+                    recorded_by, captured_by, device_id)
+                VALUES (?, ?, ?, ?, 'CHECK_IN', ?, ?, ?, ?, ?)
                 """, tenant, candidate.operationId(), candidate.visitId(), candidate.residentId(),
-                candidate.visitorName(), candidate.hlc());
+                candidate.visitorName(), candidate.hlc(), uploadingGuard, candidate.capturedBy(), device);
         outbox.append(new OutboxEvent(tenant, GateVisitNotification.EVENT_TYPE,
                 json.createObjectNode().put("visitId", candidate.visitId().toString())
                         .put("residentId", candidate.residentId().toString())
@@ -109,21 +133,21 @@ public class GateOperations {
                 ORDER BY cursor DESC LIMIT 1
                 """, MAP, tenant, resident, visit);
         if (previous.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Visit not found");
+            throw new GateDecisionException(GateDecisionException.Reason.NOT_FOUND);
         }
         var priorDecision = jdbc.query("""
                 SELECT * FROM gate_operation WHERE tenant_id = ? AND visit_id = ? AND kind <> 'CHECK_IN'
                 """, MAP, tenant, visit);
         if (!priorDecision.isEmpty()) {
             if (!priorDecision.getFirst().kind().equals(decision.name())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Visit already decided");
+                throw new GateDecisionException(GateDecisionException.Reason.ALREADY_DECIDED);
             }
             return priorDecision.getFirst();
         }
         return jdbc.queryForObject("""
-                INSERT INTO gate_operation (tenant_id, operation_id, visit_id, resident_id, kind)
-                VALUES (?, ?, ?, ?, ?) RETURNING *
-                """, MAP, tenant, "decision:" + visit, visit, resident, decision.name());
+                INSERT INTO gate_operation (tenant_id, operation_id, visit_id, resident_id, kind, recorded_by)
+                VALUES (?, ?, ?, ?, ?, ?) RETURNING *
+                """, MAP, tenant, "decision:" + visit, visit, resident, decision.name(), resident);
     }
 
     private void serializeWrites(UUID tenant) {

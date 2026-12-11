@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { initializeGateStore, type GateDatabase } from './gateStore.ts';
+import { synchronize } from './protocol.ts';
 
 function open(file: string): GateDatabase {
   const db = new DatabaseSync(file);
@@ -33,13 +34,15 @@ function open(file: string): GateDatabase {
   };
 }
 
-test('the SQLite check-in and push backlog survive closing and reopening the database', async () => {
+test('the next guard syncs their predecessor’s backlog after reopening the society store', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'gate-store-'));
   const file = join(folder, 'gate.db');
   try {
     const residentId = randomUUID();
     const first = await initializeGateStore(open(file), randomUUID);
-    await first.checkIn(residentId, 'Local visitor');
+    const guardA = randomUUID();
+    const guardB = randomUUID();
+    await first.checkIn(residentId, 'Local visitor', guardA);
     const [original] = await first.pending();
     await first.close();
 
@@ -47,10 +50,20 @@ test('the SQLite check-in and push backlog survive closing and reopening the dat
     try {
       assert.deepEqual(await restarted.pending(), [original]);
       assert.equal((await restarted.visits())[0].visitorName, 'Local visitor');
-      await restarted.checkIn(residentId, 'Next visitor');
+      await restarted.checkIn(residentId, 'Next visitor', guardB);
       const [, next] = await restarted.pending();
       assert.equal(next.operationId.split(':')[0], original.operationId.split(':')[0]);
       assert.ok(next.operationId > original.operationId);
+      const capturedBy: string[] = [];
+      await synchronize(restarted, {
+        async push(batch) {
+          capturedBy.push(...batch.map(row => row.capturedBy));
+          return { accepted: batch.map(row => row.operationId), rejected: [] };
+        },
+        pull: async () => [],
+      });
+      assert.deepEqual(capturedBy, [guardA, guardB]);
+      assert.deepEqual(await restarted.pending(), []);
     } finally {
       await restarted.close();
     }
@@ -82,5 +95,21 @@ test('SQLite projects the same visit for different delivery orders and replays',
     } finally {
       await store.close();
     }
+  }
+});
+
+
+test('a far-future pull does not move the tablet clock forward', async () => {
+  const store = await initializeGateStore(open(':memory:'), randomUUID);
+  try {
+    await store.merge([{
+      residentId: randomUUID(), visitId: randomUUID(), cursor: '1', operationId: randomUUID(),
+      kind: 'CHECK_IN', visitorName: 'Visitor', hlc: '9999999999999:000000000000',
+    }]);
+    await store.checkIn(randomUUID(), 'Local visitor', randomUUID());
+    const [local] = await store.pending();
+    assert.ok(Number(local.hlc.split(':')[0]) <= Date.now());
+  } finally {
+    await store.close();
   }
 });

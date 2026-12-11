@@ -2,6 +2,7 @@ export type CheckIn = {
   operationId: string;
   visitId: string;
   residentId: string;
+  capturedBy: string;
   visitorName: string;
   hlc: string;
 };
@@ -18,6 +19,13 @@ export type Operation = {
 
 export type PushResult = { accepted: string[]; rejected: string[] };
 export type Visit = CheckIn & { decision: 'WAITING' | 'APPROVED' | 'DENIED'; rejected: boolean };
+
+// Matches the server's maximum lead. Older offline operations remain valid.
+const MAX_CLOCK_LEAD_MS = 5 * 60 * 1000;
+
+export function isAcceptableHlc(hlc: string, now: number): boolean {
+  return Number(hlc.split(':')[0]) <= now + MAX_CLOCK_LEAD_MS;
+}
 
 export function nextHlc(previous: string | null, now: number): string {
   const [physical, counter] = (previous ?? '0:0').split(':').map(Number);

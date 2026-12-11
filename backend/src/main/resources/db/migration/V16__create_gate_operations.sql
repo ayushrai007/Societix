@@ -1,3 +1,19 @@
+CREATE TABLE gate_device (
+    tenant_id UUID NOT NULL REFERENCES society(id),
+    device_id UUID NOT NULL,
+    key_hash BYTEA NOT NULL CHECK (octet_length(key_hash) = 32),
+    PRIMARY KEY (tenant_id, device_id)
+);
+ALTER TABLE gate_device ENABLE ROW LEVEL SECURITY;
+ALTER TABLE gate_device FORCE ROW LEVEL SECURITY;
+CREATE POLICY gate_device_tenant ON gate_device USING (
+    tenant_id = CASE
+        WHEN current_setting('app.tenant_id', true) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        THEN current_setting('app.tenant_id', true)::uuid
+    END
+);
+GRANT SELECT, INSERT ON gate_device TO "${app_runtime_role}";
+
 CREATE TABLE gate_operation (
     tenant_id UUID NOT NULL REFERENCES society(id),
     cursor BIGINT GENERATED ALWAYS AS IDENTITY,
@@ -5,13 +21,20 @@ CREATE TABLE gate_operation (
     visit_id UUID NOT NULL,
     resident_id UUID NOT NULL,
     kind TEXT NOT NULL,
+    received_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    recorded_by UUID NOT NULL,
+    captured_by UUID,
+    device_id UUID,
     visitor_name TEXT,
     hlc TEXT COLLATE "C",
     PRIMARY KEY (tenant_id, operation_id),
     UNIQUE (tenant_id, cursor),
+    FOREIGN KEY (tenant_id, device_id) REFERENCES gate_device (tenant_id, device_id),
     CHECK (
-        (kind = 'CHECK_IN' AND visitor_name IS NOT NULL AND hlc IS NOT NULL)
-        OR (kind IN ('APPROVED', 'DENIED') AND visitor_name IS NULL AND hlc IS NULL)
+        (kind = 'CHECK_IN' AND visitor_name IS NOT NULL AND hlc IS NOT NULL
+            AND captured_by IS NOT NULL AND device_id IS NOT NULL)
+        OR (kind IN ('APPROVED', 'DENIED') AND visitor_name IS NULL AND hlc IS NULL
+            AND captured_by IS NULL AND device_id IS NULL)
     )
 );
 CREATE INDEX gate_operations_visit ON gate_operation (tenant_id, visit_id);
