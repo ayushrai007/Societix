@@ -2,6 +2,7 @@ package com.societix.platform.error;
 
 import com.societix.platform.BadRequestException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolationException;
 import java.util.Comparator;
 import java.util.List;
 import org.springframework.http.MediaType;
@@ -18,6 +19,23 @@ public class GlobalExceptionHandler {
         List<ProblemResponse.FieldError> errors = exception.getBindingResult().getFieldErrors().stream()
                 .sorted(Comparator.comparing(org.springframework.validation.FieldError::getField))
                 .map(error -> new ProblemResponse.FieldError(error.getField(), error.getDefaultMessage()))
+                .toList();
+        return problem(
+                400,
+                "Validation failed",
+                "Request validation failed",
+                "SOC-400-VALIDATION",
+                request,
+                errors);
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    ResponseEntity<ProblemResponse> methodValidation(
+            ConstraintViolationException exception, HttpServletRequest request) {
+        List<ProblemResponse.FieldError> errors = exception.getConstraintViolations().stream()
+                .map(violation -> new ProblemResponse.FieldError(
+                        violation.getPropertyPath().toString(), violation.getMessage()))
+                .sorted(Comparator.comparing(ProblemResponse.FieldError::field))
                 .toList();
         return problem(
                 400,
