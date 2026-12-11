@@ -1,0 +1,54 @@
+package com.societix.governance.api;
+
+import com.societix.governance.domain.GovernanceRequestException;
+import com.societix.governance.domain.MeetingConflictException;
+import com.societix.governance.domain.MeetingNotFoundException;
+import com.societix.governance.domain.NoticePeriodViolationException;
+import com.societix.platform.error.ProblemResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+@RestControllerAdvice(assignableTypes = {MeetingController.class, NoticePolicyController.class})
+public class GovernanceExceptionHandler {
+
+    @ExceptionHandler(GovernanceRequestException.class)
+    ResponseEntity<ProblemResponse> badRequest(GovernanceRequestException exception, HttpServletRequest request) {
+        return problem(400, "Invalid governance request", exception.getMessage(), "SOC-400-GOVERNANCE", request);
+    }
+
+    @ExceptionHandler(MeetingNotFoundException.class)
+    ResponseEntity<ProblemResponse> notFound(MeetingNotFoundException exception, HttpServletRequest request) {
+        return problem(404, "Meeting not found", exception.getMessage(), "SOC-404-MEETING", request);
+    }
+
+    @ExceptionHandler(MeetingConflictException.class)
+    ResponseEntity<ProblemResponse> conflict(MeetingConflictException exception, HttpServletRequest request) {
+        return problem(409, "Meeting conflict", exception.getMessage(), "SOC-409-MEETING", request);
+    }
+
+    @ExceptionHandler(NoticePeriodViolationException.class)
+    ResponseEntity<ProblemResponse> noticePeriod(
+            NoticePeriodViolationException exception, HttpServletRequest request) {
+        return problem(
+                422, "Notice period not met", exception.getMessage(), "SOC-422-NOTICE-PERIOD", request);
+    }
+
+    private ResponseEntity<ProblemResponse> problem(
+            int status, String title, String detail, String code, HttpServletRequest request) {
+        ProblemResponse body = new ProblemResponse(
+                "https://errors.societix.dev/" + code.toLowerCase(),
+                title,
+                status,
+                detail,
+                request.getRequestURI(),
+                code,
+                List.of());
+        return ResponseEntity.status(status)
+                .contentType(MediaType.valueOf("application/problem+json"))
+                .body(body);
+    }
+}

@@ -6,7 +6,9 @@ idempotent. This catalogue records the payload shape and handler contract shared
 
 ## `notification.requested`
 
-**Producer:** `platform.notification.NotificationService.notifyResident`
+**Producer:** `platform.notification.NotificationService.notifyResident` (SOC-160 meeting notices
+enqueue one event per approved resident with that resident's preferred channel as `channelKey`; see
+[meeting notices](meetings.md))
 
 **Handler key:** `platform-notification-requested-v1`
 

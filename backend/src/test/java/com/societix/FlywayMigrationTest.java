@@ -234,6 +234,60 @@ class FlywayMigrationTest {
                 .isEqualTo(1);
     }
 
+    /** SOC-160: every new society-owned table has forced RLS, and issued notices are append-only. */
+    @Test
+    void meetingNoticeMigrationCreatesForcedRlsTablesAndAppendOnlyNotices() {
+        appliedMigration("17", "V17__create_meeting_notices_and_channel_preferences.sql");
+        for (String table : List.of(
+                "resident_notification_preference",
+                "governance_notice_policy",
+                "governance_meeting",
+                "governance_meeting_notice",
+                "governance_notice_recipient")) {
+            assertThat(jdbcTemplate.queryForObject(
+                            "select relrowsecurity and relforcerowsecurity from pg_class where oid = ?::regclass",
+                            Boolean.class,
+                            table))
+                    .as(table)
+                    .isTrue();
+            assertThat(jdbcTemplate.queryForObject(
+                            "select count(*) from pg_policies where tablename = ? and policyname = ?",
+                            Integer.class,
+                            table,
+                            table + "_tenant_isolation"))
+                    .as(table)
+                    .isEqualTo(1);
+            assertThat(jdbcTemplate.queryForObject(
+                            "select has_table_privilege('societix_app', ?, 'SELECT') "
+                                    + "and has_table_privilege('societix_app', ?, 'INSERT') "
+                                    + "and not has_table_privilege('societix_app', ?, 'DELETE')",
+                            Boolean.class,
+                            table,
+                            table,
+                            table))
+                    .as(table)
+                    .isTrue();
+        }
+        for (String appendOnly : List.of("governance_meeting_notice", "governance_notice_recipient")) {
+            assertThat(jdbcTemplate.queryForObject(
+                            "select has_table_privilege('societix_app', ?, 'UPDATE')", Boolean.class, appendOnly))
+                    .as(appendOnly)
+                    .isFalse();
+            assertThat(jdbcTemplate.queryForObject(
+                            "select count(*) from pg_trigger where tgrelid = ?::regclass and tgname = ?",
+                            Integer.class,
+                            appendOnly,
+                            appendOnly + "_immutable"))
+                    .as(appendOnly)
+                    .isEqualTo(1);
+        }
+        assertThat(jdbcTemplate.queryForObject(
+                        "select count(*) from pg_constraint where conname = 'governance_notice_recipient_pk' "
+                                + "and conrelid = 'governance_notice_recipient'::regclass",
+                        Integer.class))
+                .isEqualTo(1);
+    }
+
     @Test
     void outboxMigrationFailsWhenQueueReaderHasRoleCreationPrivileges() {
         String guardTestDatabase = "societix_outbox_attr_guard_test";
