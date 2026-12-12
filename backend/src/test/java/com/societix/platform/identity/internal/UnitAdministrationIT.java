@@ -31,6 +31,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -45,6 +47,7 @@ class UnitAdministrationIT {
     private final UnitAdministrationService units;
     private final MembershipAuthorizationService membershipAuthorization;
     private final JdbcTemplate jdbc;
+    private final TransactionTemplate transactions;
     private final MockMvc mockMvc;
 
     @MockitoBean
@@ -57,12 +60,14 @@ class UnitAdministrationIT {
             UnitAdministrationService units,
             MembershipAuthorizationService membershipAuthorization,
             JdbcTemplate jdbc,
+            PlatformTransactionManager transactionManager,
             MockMvc mockMvc) {
         this.memberships = memberships;
         this.societies = societies;
         this.units = units;
         this.membershipAuthorization = membershipAuthorization;
         this.jdbc = jdbc;
+        this.transactions = new TransactionTemplate(transactionManager);
         this.mockMvc = mockMvc;
     }
 
@@ -107,6 +112,7 @@ class UnitAdministrationIT {
         MembershipResponse residentPending = requestResident(societyId, residentUid, "L-101");
         MembershipResponse resident = memberships.approve(
                 societyId, residentPending.membershipId(), Set.of(Role.OWNER), secretaryUid);
+        int claimsSyncEventsBeforeVacating = claimsSyncEventCount(societyId, residentPending.membershipId());
         UUID unitId = units.list(societyId, 0, 50).items().stream()
                 .filter(unit -> unit.unitLabel().equals("L-101"))
                 .findFirst()
@@ -128,6 +134,8 @@ class UnitAdministrationIT {
         MembershipResponse suspendedResident = memberships.getMembership(societyId, residentPending.membershipId());
         assertThat(suspendedResident.status()).isEqualTo(MembershipStatus.SUSPENDED);
         assertThat(suspendedResident.authorizationVersion()).isEqualTo(resident.authorizationVersion() + 1);
+        assertThat(claimsSyncEventCount(societyId, residentPending.membershipId()))
+                .isEqualTo(claimsSyncEventsBeforeVacating + 1);
         assertThat(membershipAuthorization.hasCurrentApprovedMembership(
                         residentUid,
                         identityId(residentUid),
@@ -175,6 +183,34 @@ class UnitAdministrationIT {
         assertThat(units.occupancyHistory(societyId, unitId, 0, 10).items())
                 .singleElement()
                 .satisfies(occupancy -> assertThat(occupancy.endedAt()).isNotNull());
+    }
+
+    @Test
+    void cannotVacateTheOnlySecretaryUnitAndRollsBackTheChange() throws Exception {
+        UUID societyId = createSociety();
+        String secretaryUid = "only-secretary-" + UUID.randomUUID();
+        MembershipResponse secretary = requestResident(societyId, secretaryUid, "ONLY-SECRETARY");
+        memberships.approve(societyId, secretary.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        UUID secretaryUnitId = units.list(societyId, 0, 50).items().getFirst().unitId();
+        int claimsSyncEventsBeforeVacating = claimsSyncEventCount(societyId, secretary.membershipId());
+
+        mockMvc.perform(put("/api/v1/units/{unitId}/lifecycle", secretaryUnitId)
+                        .with(secretaryToken(societyId, secretaryUid, secretary.membershipId()))
+                        .contentType("application/json")
+                        .content("{\"lifecycleState\":\"VACANT\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(jsonPath("$.code").value("SOC-409-CONFLICT"));
+
+        assertThat(units.list(societyId, 0, 50).items().getFirst().lifecycleState())
+                .isEqualTo(UnitLifecycleState.ACTIVE);
+        assertThat(memberships.getMembership(societyId, secretary.membershipId()).status())
+                .isEqualTo(MembershipStatus.APPROVED);
+        assertThat(units.occupancyHistory(societyId, secretaryUnitId, 0, 10).items())
+                .singleElement()
+                .satisfies(occupancy -> assertThat(occupancy.endedAt()).isNull());
+        assertThat(claimsSyncEventCount(societyId, secretary.membershipId()))
+                .isEqualTo(claimsSyncEventsBeforeVacating);
     }
 
     @Test
@@ -266,6 +302,21 @@ class UnitAdministrationIT {
                         null,
                         new ProposedUnitDetails(unitLabel, null, null, null),
                         UnitRelationship.OWNER));
+    }
+
+    private int claimsSyncEventCount(UUID societyId, UUID membershipId) {
+        return transactions.execute(status -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
+            return jdbc.queryForObject(
+                    """
+                    SELECT count(*) FROM outbox
+                    WHERE tenant_id = ? AND event_type = 'platform.membership.claims.sync'
+                      AND payload ->> 'membershipId' = ?
+                    """,
+                    Integer.class,
+                    societyId,
+                    membershipId.toString());
+        });
     }
 
     private UUID createSociety() {
