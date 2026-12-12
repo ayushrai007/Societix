@@ -12,8 +12,8 @@ public interface TreasuryHandoverRecords {
     /** Every vendor contract that has not been terminated, with the payouts made under it. */
     List<ContractRecord> contracts(UUID societyId);
 
-    /** Every bank account with its current signatories. */
-    List<BankAccountRecord> bankAccounts(UUID societyId);
+    /** Every bank account with signatories in effect and scheduled after the supplied date. */
+    List<BankAccountRecord> bankAccounts(UUID societyId, LocalDate asOf);
 
     /** Vendor payouts that are requested, approved or submitted but not yet executed. */
     List<OpenPayoutRecord> openPayouts(UUID societyId);
@@ -24,6 +24,8 @@ public interface TreasuryHandoverRecords {
      * @throws TreasuryHandoverException if one is not
      */
     void requireBankAccounts(UUID societyId, Collection<UUID> bankAccountIds);
+
+    void requireNoSignatoryChangesAfter(UUID societyId, Collection<UUID> bankAccountIds, LocalDate date);
 
     /**
      * Makes {@code membershipIds} the account's only signatories from {@code effectiveFrom}, ending
@@ -56,14 +58,16 @@ public interface TreasuryHandoverRecords {
             String bankName,
             String ifsc,
             String accountNumberLast4,
-            List<SignatoryRecord> currentSignatories) {
+            List<SignatoryRecord> currentSignatories,
+            List<SignatoryRecord> scheduledSignatories) {
 
         public BankAccountRecord {
             currentSignatories = List.copyOf(currentSignatories);
+            scheduledSignatories = List.copyOf(scheduledSignatories);
         }
     }
 
-    record SignatoryRecord(UUID membershipId, LocalDate effectiveFrom) {}
+    record SignatoryRecord(UUID membershipId, LocalDate effectiveFrom, LocalDate effectiveTo, String changeReference) {}
 
     record OpenPayoutRecord(UUID payoutId, String vendorReference, LocalDate payoutDate, long netAmountMinor, String status) {}
 }

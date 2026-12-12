@@ -129,14 +129,14 @@ public class BankAccountService {
             throw new TreasuryRecordNotFoundException("Bank account was not found");
         }
         Set<UUID> next = validSignatories(societyId, membershipIds);
-        Set<UUID> current = new TreeSet<>(accounts.currentSignatories(accountId));
-        if (current.equals(next)) {
-            return;
-        }
         LocalDate latest = accounts.latestSignatoryStart(accountId);
         if (latest != null && effectiveFrom.isBefore(latest)) {
             throw TreasuryRecordException.invalid(
                     "A signatory change cannot take effect before the account's latest signatory change");
+        }
+        Set<UUID> current = new TreeSet<>(accounts.signatoriesInEffectOn(accountId, effectiveFrom));
+        if (current.equals(next)) {
+            return;
         }
         for (UUID leaving : current) {
             if (!next.contains(leaving)) {

@@ -3,6 +3,8 @@
 When a society's managing committee changes, the outgoing committee generates a handover pack and
 transfers committee access to the incoming committee. The pack bundles vendor contracts, bank
 signatories, open tickets, payouts still in flight, and pointers to the financial statements.
+Payout values are copied into a timestamped snapshot because they are open items. Financial report
+pointers are explicitly live links, not snapshots of their figures.
 
 All endpoints need a verified Firebase ID token with Societix `tenantId`, `userId`, `roles` and
 `authorizationVersion` claims and an approved membership in that society. The society is always the
@@ -78,14 +80,19 @@ Pack content (`schema: societix.committee-handover-pack/v1`):
 |---|---|
 | `committee` | outgoing and incoming terms with seats and dates |
 | `vendorContracts` | every non-terminated contract: vendor, scope, value, dates, renewal, document reference, and the executed and pending payouts under its vendor reference |
-| `bankAccounts` | label, bank, IFSC, last four digits, current signatories with start dates, and planned signatories |
+| `bankAccounts` | label, bank, IFSC, last four digits, signatories in effect on the generation date, scheduled future changes, and planned signatories |
 | `openTickets` | `OPEN` and `IN_PROGRESS` tickets (no descriptions) |
-| `openPayouts` | payouts requested, approved or submitted but not executed |
-| `financialReports` | links to the SOC-105 trial balance, P&L and balance sheet for the outgoing term |
+| `openPayouts` | `snapshotAt` plus copied values for payouts requested, approved or submitted but not executed |
+| `financialReportLinks` | `kind: live-report-link` plus links to the SOC-105 trial balance, P&L and balance sheet for the outgoing term |
 | `summary` | counts and totals |
 
 The pack carries membership IDs only: no names, phone numbers or full account numbers. AGM notices
 and their delivery proof (SOC-160) join the pack once SOC-160 is on master.
+
+Signatory periods include `effectiveFrom` and exclude `effectiveTo`. APIs resolve current
+signatories in UTC today; packs use their generation date. Future changes remain scheduled and do
+not alter today's set. Changes append in date order, and transfer returns `409` atomically if a
+planned account already has a later scheduled change.
 
 ## Vendor contracts
 

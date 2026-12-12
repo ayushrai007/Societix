@@ -75,8 +75,8 @@ CREATE TABLE bank_signatory (
     CHECK ((effective_to IS NULL) = (ended_reference IS NULL))
 );
 
-CREATE UNIQUE INDEX ux_bank_signatory_current
-    ON bank_signatory(tenant_id, bank_account_id, membership_id) WHERE effective_to IS NULL;
+CREATE UNIQUE INDEX ux_bank_signatory_period
+    ON bank_signatory(tenant_id, bank_account_id, membership_id, effective_from);
 CREATE INDEX ix_bank_signatory_account ON bank_signatory(tenant_id, bank_account_id, effective_from);
 
 CREATE TABLE committee_term (

@@ -2,6 +2,7 @@ package com.societix;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -12,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.societix.SocietyFixtures.Member;
 import com.societix.platform.society.internal.SocietyOnboardingService;
+import com.societix.treasury.internal.BankAccountService;
 import com.societix.treasury.internal.PayoutService;
 import java.sql.SQLException;
 import java.time.LocalDate;
@@ -43,6 +45,7 @@ class TreasuryRecordsIT {
     private final SocietyFixtures fixtures;
     private final JdbcTemplate jdbcTemplate;
     private final PayoutService payouts;
+    private final BankAccountService bankAccounts;
 
     @Autowired
     TreasuryRecordsIT(
@@ -51,11 +54,57 @@ class TreasuryRecordsIT {
             JdbcTemplate jdbcTemplate,
             JsonMapper jsonMapper,
             PlatformTransactionManager transactionManager,
-            PayoutService payouts) {
+            PayoutService payouts,
+            BankAccountService bankAccounts) {
         this.mockMvc = mockMvc;
         this.jdbcTemplate = jdbcTemplate;
         this.payouts = payouts;
+        this.bankAccounts = bankAccounts;
         this.fixtures = new SocietyFixtures(onboarding, jdbcTemplate, jsonMapper, transactionManager);
+    }
+
+    @Test
+    void futureAndOverlappingSignatoryChangesAreAppliedByEffectiveDate() throws Exception {
+        Society society = society();
+        Member replacement = fixtures.member(society.tenant(), "OWNER");
+        UUID accountId = UUID.fromString(json(perform(post("/api/v1/bank-accounts"), society.treasurer(),
+                                account(society, "Scheduled fund"))
+                        .andExpect(status().isCreated()))
+                .get("id")
+                .asString());
+
+        perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), Map.of(
+                        "signatoryMembershipIds", List.of(
+                                society.secretary().membershipId().toString(), replacement.membershipId().toString()),
+                        "effectiveFrom", "2027-02-01"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentSignatoryMembershipIds.length()").value(2))
+                .andExpect(jsonPath("$.currentSignatoryMembershipIds", hasItem(society.treasurer().membershipId().toString())))
+                .andExpect(jsonPath("$.scheduledSignatories.length()").value(1));
+        perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), Map.of(
+                        "signatoryMembershipIds", List.of(
+                                society.treasurer().membershipId().toString(), replacement.membershipId().toString()),
+                        "effectiveFrom", "2027-03-01"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentSignatoryMembershipIds", hasItem(society.secretary().membershipId().toString())))
+                .andExpect(jsonPath("$.scheduledSignatories.length()").value(2));
+
+        var account = bankAccounts.get(society.tenant(), accountId);
+        assertThat(account.signatoriesInEffectOn(LocalDate.parse("2027-01-31")))
+                .extracting(signatory -> signatory.membershipId())
+                .containsExactlyInAnyOrder(society.secretary().membershipId(), society.treasurer().membershipId());
+        assertThat(account.signatoriesInEffectOn(LocalDate.parse("2027-02-01")))
+                .extracting(signatory -> signatory.membershipId())
+                .containsExactlyInAnyOrder(society.secretary().membershipId(), replacement.membershipId());
+        assertThat(account.signatoriesInEffectOn(LocalDate.parse("2027-03-01")))
+                .extracting(signatory -> signatory.membershipId())
+                .containsExactlyInAnyOrder(society.treasurer().membershipId(), replacement.membershipId());
+
+        perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), Map.of(
+                        "signatoryMembershipIds", List.of(society.secretary().membershipId().toString()),
+                        "effectiveFrom", "2027-02-15"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType("application/problem+json"));
     }
 
     @Test

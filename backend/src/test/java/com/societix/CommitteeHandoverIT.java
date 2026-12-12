@@ -225,14 +225,16 @@ class CommitteeHandoverIT {
                 .isEqualTo(scenario.committeeMember().membershipId().toString());
         assertThat(tickets.get(0).has("description")).isFalse();
 
-        assertThat(pack.get("openPayouts")).hasSize(1);
-        assertThat(pack.get("openPayouts").get(0).get("status").asString()).isEqualTo("REQUESTED");
+        assertThat(pack.get("openPayouts").get("snapshotAt").asString()).isEqualTo(pack.get("generatedAt").asString());
+        assertThat(pack.get("openPayouts").get("items")).hasSize(1);
+        assertThat(pack.get("openPayouts").get("items").get(0).get("status").asString()).isEqualTo("REQUESTED");
         assertThat(pack.get("committee").get("outgoing").get("seats")).hasSize(3);
         assertThat(pack.get("committee").get("incoming").get("seats")).hasSize(3);
         assertThat(pack.get("committee").get("outgoing").get("startsOn").asString()).isEqualTo("2025-04-01");
-        assertThat(pack.get("financialReports").get("trialBalance").asString())
+        assertThat(pack.get("financialReportLinks").get("kind").asString()).isEqualTo("live-report-link");
+        assertThat(pack.get("financialReportLinks").get("trialBalance").asString())
                 .startsWith("/api/v1/ledger/trial-balance?from=2025-04-01&to=");
-        assertThat(pack.get("financialReports").get("balanceSheet").asString())
+        assertThat(pack.get("financialReportLinks").get("balanceSheet").asString())
                 .startsWith("/api/v1/ledger/reports/balance-sheet?from=2025-04-01&to=");
         assertThat(pack.get("summary").get("openTicketCount").asInt()).isEqualTo(2);
         assertThat(pack.get("summary").get("vendorContractCount").asInt()).isEqualTo(1);

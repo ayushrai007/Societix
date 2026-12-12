@@ -64,7 +64,7 @@ class TreasuryHandoverRecordsService implements TreasuryHandoverRecords {
 
     @Override
     @Transactional(readOnly = true)
-    public List<BankAccountRecord> bankAccounts(UUID societyId) {
+    public List<BankAccountRecord> bankAccounts(UUID societyId, LocalDate asOf) {
         tenantSql.setTenant(societyId);
         return accounts.all().stream()
                 .map(account -> new BankAccountRecord(
@@ -73,10 +73,18 @@ class TreasuryHandoverRecordsService implements TreasuryHandoverRecords {
                         account.bankName(),
                         account.ifsc(),
                         account.accountNumberLast4(),
-                        account.currentSignatories().stream()
-                                .map(signatory -> new SignatoryRecord(signatory.membershipId(), signatory.effectiveFrom()))
+                        account.signatoriesInEffectOn(asOf).stream()
+                                .map(TreasuryHandoverRecordsService::signatoryRecord)
+                                .toList(),
+                        account.scheduledSignatoriesAfter(asOf).stream()
+                                .map(TreasuryHandoverRecordsService::signatoryRecord)
                                 .toList()))
                 .toList();
+    }
+
+    private static SignatoryRecord signatoryRecord(com.societix.treasury.domain.BankAccount.Signatory signatory) {
+        return new SignatoryRecord(
+                signatory.membershipId(), signatory.effectiveFrom(), signatory.effectiveTo(), signatory.changeReference());
     }
 
     @Override
@@ -100,6 +108,18 @@ class TreasuryHandoverRecordsService implements TreasuryHandoverRecords {
         for (UUID accountId : Set.copyOf(bankAccountIds)) {
             if (!accounts.exists(accountId)) {
                 throw new TreasuryHandoverException("Bank account was not found in this society");
+            }
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public void requireNoSignatoryChangesAfter(UUID societyId, Collection<UUID> bankAccountIds, LocalDate date) {
+        tenantSql.setTenant(societyId);
+        for (UUID accountId : Set.copyOf(bankAccountIds)) {
+            LocalDate latest = accounts.latestSignatoryStart(accountId);
+            if (latest != null && latest.isAfter(date)) {
+                throw new TreasuryHandoverException("Bank account " + accountId + " has a signatory change after " + date);
             }
         }
     }

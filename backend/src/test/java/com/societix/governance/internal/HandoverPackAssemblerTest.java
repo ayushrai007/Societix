@@ -9,7 +9,7 @@ class HandoverPackAssemblerTest {
 
     @Test
     void financialReportsPointAtTheStatementsForTheOutgoingTerm() {
-        var reports = HandoverPackAssembler.FinancialReports.forPeriod(
+        var reports = HandoverPackAssembler.FinancialReportLinks.forPeriod(
                 LocalDate.parse("2025-04-01"), LocalDate.parse("2026-12-12"));
 
         assertThat(reports.trialBalance()).isEqualTo("/api/v1/ledger/trial-balance?from=2025-04-01&to=2026-12-12");
@@ -20,7 +20,7 @@ class HandoverPackAssemblerTest {
 
     @Test
     void aTermStartingAfterTheGenerationDateNeverProducesAnInvertedRange() {
-        var reports = HandoverPackAssembler.FinancialReports.forPeriod(
+        var reports = HandoverPackAssembler.FinancialReportLinks.forPeriod(
                 LocalDate.parse("2027-01-01"), LocalDate.parse("2026-12-12"));
 
         assertThat(reports.from()).isEqualTo(reports.to());

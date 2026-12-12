@@ -241,6 +241,14 @@ public class CommitteeHandoverService {
 
         Instant now = Instant.now();
         LocalDate today = LocalDate.ofInstant(now, ZoneOffset.UTC);
+        try {
+            treasury.requireNoSignatoryChangesAfter(
+                    societyId,
+                    handover.signatoryPlan().stream().map(CommitteeHandover.SignatoryPlan::bankAccountId).toList(),
+                    today);
+        } catch (TreasuryHandoverException exception) {
+            throw GovernanceException.conflict("Bank signatories cannot move to the incoming committee: " + exception.getMessage());
+        }
         CommitteeAccessTransfer transfer;
         try {
             transfer = memberships.transferCommitteeAccess(societyId, incoming.rolesByMember());
