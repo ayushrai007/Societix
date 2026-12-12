@@ -114,6 +114,9 @@ reconciliation.
 `changeId` is the operation ID of the matching `BANK_SIGNATORIES_CHANGED` audit log entry.
 `changeReference` is `bank-account-created`, `signatory-change:<membershipId>` or
 `committee-handover:<handoverId>`. No event carries an account number, IFSC, name or phone number.
+An event may schedule a future effective date. Current signatories are resolved using
+`effectiveFrom <= date < effectiveTo` (or no `effectiveTo`), while scheduled changes remain visible
+through the bank-account API and handover pack.
 
 ## `governance.committee.*` and `governance.ticket.*` (SOC-164)
 

@@ -2,6 +2,7 @@ package com.societix.treasury.domain;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
@@ -32,12 +33,20 @@ public record BankAccount(
             String changeReference,
             String endedReference) {
 
-        public boolean current() {
-            return effectiveTo == null;
+        public boolean inEffectOn(LocalDate date) {
+            return !effectiveFrom.isAfter(date) && (effectiveTo == null || date.isBefore(effectiveTo));
         }
     }
 
     public List<Signatory> currentSignatories() {
-        return signatories.stream().filter(Signatory::current).toList();
+        return signatoriesInEffectOn(LocalDate.now(ZoneOffset.UTC));
+    }
+
+    public List<Signatory> signatoriesInEffectOn(LocalDate date) {
+        return signatories.stream().filter(signatory -> signatory.inEffectOn(date)).toList();
+    }
+
+    public List<Signatory> scheduledSignatoriesAfter(LocalDate date) {
+        return signatories.stream().filter(signatory -> signatory.effectiveFrom().isAfter(date)).toList();
     }
 }

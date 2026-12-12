@@ -52,7 +52,8 @@ class HandoverPackAssembler {
                         CommitteeHandover.SignatoryPlan::bankAccountId,
                         CommitteeHandover.SignatoryPlan::signatoryMembershipIds));
         List<TreasuryHandoverRecords.ContractRecord> contracts = treasury.contracts(societyId);
-        List<BankAccountSection> bankAccounts = treasury.bankAccounts(societyId).stream()
+        LocalDate generatedOn = LocalDate.ofInstant(generatedAt, ZoneOffset.UTC);
+        List<BankAccountSection> bankAccounts = treasury.bankAccounts(societyId, generatedOn).stream()
                 .map(account -> new BankAccountSection(
                         account.bankAccountId(),
                         account.accountLabel(),
@@ -60,13 +61,13 @@ class HandoverPackAssembler {
                         account.ifsc(),
                         account.accountNumberLast4(),
                         account.currentSignatories(),
+                        account.scheduledSignatories(),
                         plan.containsKey(account.bankAccountId())
                                 ? plan.get(account.bankAccountId()).stream().sorted().toList()
                                 : null))
                 .toList();
         List<TicketSection> openTickets = tickets.allOpen().stream().map(TicketSection::from).toList();
         List<TreasuryHandoverRecords.OpenPayoutRecord> openPayouts = treasury.openPayouts(societyId);
-        LocalDate generatedOn = LocalDate.ofInstant(generatedAt, ZoneOffset.UTC);
 
         Pack pack = new Pack(
                 SCHEMA,
@@ -78,8 +79,8 @@ class HandoverPackAssembler {
                 contracts,
                 bankAccounts,
                 openTickets,
-                openPayouts,
-                FinancialReports.forPeriod(outgoing.startsOn(), generatedOn),
+                new OpenPayoutSnapshot(generatedAt, openPayouts),
+                FinancialReportLinks.forPeriod(outgoing.startsOn(), generatedOn),
                 new Summary(
                         contracts.size(),
                         contracts.stream().mapToLong(TreasuryHandoverRecords.ContractRecord::contractValueMinor).sum(),
@@ -100,8 +101,8 @@ class HandoverPackAssembler {
             List<TreasuryHandoverRecords.ContractRecord> vendorContracts,
             List<BankAccountSection> bankAccounts,
             List<TicketSection> openTickets,
-            List<TreasuryHandoverRecords.OpenPayoutRecord> openPayouts,
-            FinancialReports financialReports,
+            OpenPayoutSnapshot openPayouts,
+            FinancialReportLinks financialReportLinks,
             Summary summary) {}
 
     record Committees(TermSection outgoing, TermSection incoming) {}
@@ -133,7 +134,14 @@ class HandoverPackAssembler {
             String ifsc,
             String accountNumberLast4,
             List<TreasuryHandoverRecords.SignatoryRecord> currentSignatories,
+            List<TreasuryHandoverRecords.SignatoryRecord> scheduledSignatories,
             List<UUID> plannedSignatoryMembershipIds) {}
+
+    record OpenPayoutSnapshot(Instant snapshotAt, List<TreasuryHandoverRecords.OpenPayoutRecord> items) {
+        OpenPayoutSnapshot {
+            items = List.copyOf(items);
+        }
+    }
 
     record TicketSection(
             UUID ticketId,
@@ -159,12 +167,14 @@ class HandoverPackAssembler {
     }
 
     /** Pointers to the SOC-105 statements covering the outgoing committee's term. */
-    record FinancialReports(LocalDate from, LocalDate to, String trialBalance, String profitAndLoss, String balanceSheet) {
+    record FinancialReportLinks(
+            String kind, LocalDate from, LocalDate to, String trialBalance, String profitAndLoss, String balanceSheet) {
 
-        static FinancialReports forPeriod(LocalDate from, LocalDate to) {
+        static FinancialReportLinks forPeriod(LocalDate from, LocalDate to) {
             LocalDate start = from.isAfter(to) ? to : from;
             String range = "?from=" + start + "&to=" + to;
-            return new FinancialReports(
+            return new FinancialReportLinks(
+                    "live-report-link",
                     start,
                     to,
                     "/api/v1/ledger/trial-balance" + range,

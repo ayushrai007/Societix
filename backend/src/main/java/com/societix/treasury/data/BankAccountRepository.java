@@ -86,15 +86,18 @@ public class BankAccountRepository {
                 "SELECT max(effective_from) FROM bank_signatory WHERE bank_account_id = ?", LocalDate.class, accountId);
     }
 
-    public List<UUID> currentSignatories(UUID accountId) {
+    public List<UUID> signatoriesInEffectOn(UUID accountId, LocalDate date) {
         return jdbcTemplate.queryForList(
                 """
                 SELECT membership_id FROM bank_signatory
-                WHERE bank_account_id = ? AND effective_to IS NULL
+                WHERE bank_account_id = ? AND effective_from <= ?
+                  AND (effective_to IS NULL OR ? < effective_to)
                 ORDER BY membership_id
                 """,
                 UUID.class,
-                accountId);
+                accountId,
+                date,
+                date);
     }
 
     public void addSignatory(
@@ -116,12 +119,15 @@ public class BankAccountRepository {
         return jdbcTemplate.update(
                 """
                 UPDATE bank_signatory SET effective_to = ?, ended_reference = ?
-                WHERE bank_account_id = ? AND membership_id = ? AND effective_to IS NULL
+                WHERE bank_account_id = ? AND membership_id = ? AND effective_from <= ?
+                  AND (effective_to IS NULL OR ? < effective_to)
                 """,
                 effectiveTo,
                 endedReference,
                 accountId,
-                membershipId);
+                membershipId,
+                effectiveTo,
+                effectiveTo);
     }
 
     private static final String ACCOUNT_SELECT = """
