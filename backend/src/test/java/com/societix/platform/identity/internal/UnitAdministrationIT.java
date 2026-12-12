@@ -1,5 +1,6 @@
 package com.societix.platform.identity.internal;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -11,6 +12,7 @@ import com.societix.TestcontainersConfiguration;
 import com.societix.platform.identity.api.MembershipResponse;
 import com.societix.platform.identity.api.ProposedUnitDetails;
 import com.societix.platform.identity.api.UnitApplicationRequest;
+import com.societix.platform.identity.api.UnitResponse;
 import com.societix.platform.identity.domain.MembershipType;
 import com.societix.platform.identity.domain.Role;
 import com.societix.platform.identity.domain.UnitRelationship;
@@ -107,6 +109,38 @@ class UnitAdministrationIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].unitLabel").value("TENANT-A"))
                 .andExpect(jsonPath("$.totalElements").value(1));
+    }
+
+    @Test
+    void secretaryCannotUpdateUnitInAnotherSociety() throws Exception {
+        UUID firstSociety = createSociety();
+        UUID secondSociety = createSociety();
+
+        String secretaryUid = "tenant-a-secretary-" + UUID.randomUUID();
+        MembershipResponse secretaryPending = requestResident(firstSociety, secretaryUid, "TENANT-A");
+        memberships.approve(firstSociety, secretaryPending.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+
+        String residentUid = "tenant-b-resident-" + UUID.randomUUID();
+        MembershipResponse residentPending = requestResident(secondSociety, residentUid, "TENANT-B");
+        memberships.approve(secondSociety, residentPending.membershipId(), Set.of(Role.OWNER), "second-secretary");
+        UnitResponse unitBeforeUpdate = units.list(secondSociety, 0, 50).items().getFirst();
+
+        mockMvc.perform(put("/api/v1/units/{unitId}", unitBeforeUpdate.unitId())
+                        .with(secretaryToken(firstSociety, secretaryUid, secretaryPending.membershipId()))
+                        .contentType("application/json")
+                        .content("""
+                                {"unitLabel":"TENANT-B-HACKED","wing":"H","floorLabel":"9","carpetAreaSqft":999.00}
+                                """))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(jsonPath("$.code").value("SOC-404-NOT-FOUND"));
+
+        assertThat(units.list(secondSociety, 0, 50).items())
+                .singleElement()
+                .satisfies(unit -> {
+                    assertThat(unit.unitId()).isEqualTo(unitBeforeUpdate.unitId());
+                    assertThat(unit.unitLabel()).isEqualTo("TENANT-B");
+                });
     }
 
     private RequestPostProcessor secretaryToken(UUID societyId, String firebaseUid, UUID membershipId) {
