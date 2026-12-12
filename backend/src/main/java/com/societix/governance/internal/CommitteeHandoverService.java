@@ -114,6 +114,7 @@ public class CommitteeHandoverService {
         }
 
         Instant now = Instant.now();
+        requireNoLaterSignatoryChanges(societyId, plan, LocalDate.ofInstant(now, ZoneOffset.UTC));
         CommitteeTerm incoming = new CommitteeTerm(
                 UUID.randomUUID(), CommitteeTermStatus.PROPOSED, electedOn, null, null, creator, now, incomingSeats);
         if (!terms.insert(societyId, incoming)) {
@@ -173,6 +174,8 @@ public class CommitteeHandoverService {
             throw GovernanceException.conflict("The pack can only be generated before access is transferred");
         }
         Instant now = Instant.now();
+        requireNoLaterSignatoryChanges(
+                societyId, handover.signatoryPlan(), LocalDate.ofInstant(now, ZoneOffset.UTC));
         int version = handovers.latestPack(handoverId).map(HandoverPack::version).orElse(0) + 1;
         HandoverPack pack = handovers.insertPack(
                 societyId,
@@ -241,14 +244,7 @@ public class CommitteeHandoverService {
 
         Instant now = Instant.now();
         LocalDate today = LocalDate.ofInstant(now, ZoneOffset.UTC);
-        try {
-            treasury.requireNoSignatoryChangesAfter(
-                    societyId,
-                    handover.signatoryPlan().stream().map(CommitteeHandover.SignatoryPlan::bankAccountId).toList(),
-                    today);
-        } catch (TreasuryHandoverException exception) {
-            throw GovernanceException.conflict("Bank signatories cannot move to the incoming committee: " + exception.getMessage());
-        }
+        requireNoLaterSignatoryChanges(societyId, handover.signatoryPlan(), today);
         CommitteeAccessTransfer transfer;
         try {
             transfer = memberships.transferCommitteeAccess(societyId, incoming.rolesByMember());
@@ -389,6 +385,19 @@ public class CommitteeHandoverService {
             throw GovernanceException.invalid("Every planned signatory must be an approved resident member of this society");
         }
         return List.copyOf(plan);
+    }
+
+    private void requireNoLaterSignatoryChanges(
+            UUID societyId, List<CommitteeHandover.SignatoryPlan> plan, LocalDate date) {
+        try {
+            treasury.requireNoSignatoryChangesAfter(
+                    societyId,
+                    plan.stream().map(CommitteeHandover.SignatoryPlan::bankAccountId).toList(),
+                    date);
+        } catch (TreasuryHandoverException exception) {
+            throw GovernanceException.conflict(
+                    "Bank signatories cannot move to the incoming committee: " + exception.getMessage());
+        }
     }
 
     private CommitteeHandover lockedHandover(UUID handoverId) {
