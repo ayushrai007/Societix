@@ -6,7 +6,10 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.societix.TestcontainersConfiguration;
@@ -32,6 +35,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -130,6 +134,209 @@ class MembershipServiceIT {
         assertThat(reactivated.authorizationVersion()).isEqualTo(3);
         assertThat(authorization.hasCurrentApprovedMembership(firebaseUid, userId, societyId, 1)).isFalse();
         assertThat(authorization.hasCurrentApprovedMembership(firebaseUid, userId, societyId, 3)).isTrue();
+    }
+
+    @Test
+    void approvingProposedUnitCreatesItsDetailsAndOwnerOccupancy() {
+        UUID societyId = createSociety();
+        ProposedUnitDetails proposed = new ProposedUnitDetails(
+                "B-204", "East", "2", java.math.BigDecimal.valueOf(812.50));
+        MembershipResponse pending = memberships.requestMembership(
+                "proposed-owner-" + UUID.randomUUID(), "+919876543212", societyId, MembershipType.RESIDENT,
+                new UnitApplicationRequest(null, proposed, UnitRelationship.OWNER));
+
+        MembershipResponse approved = memberships.approve(
+                societyId, pending.membershipId(), Set.of(Role.OWNER), "secretary-uid");
+        var savedUnit = transactions.execute(transaction -> {
+            setTenant(societyId);
+            return jdbcTemplate.queryForMap(
+                    "SELECT su.id, su.unit_label, su.wing, su.floor_label, su.carpet_area_sqft, uo.relationship "
+                            + "FROM society_unit su JOIN unit_occupancy uo "
+                            + "ON uo.tenant_id = su.tenant_id AND uo.unit_id = su.id "
+                            + "WHERE su.tenant_id = ? AND uo.membership_id = ? AND uo.ended_at IS NULL",
+                    societyId, pending.membershipId());
+        });
+
+        assertThat(approved.status()).isEqualTo(MembershipStatus.APPROVED);
+        assertThat(savedUnit.get("unit_label")).isEqualTo("B-204");
+        assertThat(savedUnit.get("wing")).isEqualTo("East");
+        assertThat(savedUnit.get("floor_label")).isEqualTo("2");
+        assertThat((java.math.BigDecimal) savedUnit.get("carpet_area_sqft"))
+                .isEqualByComparingTo("812.50");
+        assertThat(savedUnit.get("relationship")).isEqualTo("OWNER");
+    }
+
+    @Test
+    void secretaryCanLinkDuplicateProposedFlatToExistingUnitDuringApproval() throws Exception {
+        UUID societyId = createSociety();
+        ProposedUnitDetails flat = new ProposedUnitDetails(
+                "C-301", "C", "3", java.math.BigDecimal.valueOf(910));
+        String secretaryUid = "unit-secretary-" + UUID.randomUUID();
+        MembershipResponse secretaryPending = memberships.requestMembership(
+                secretaryUid, "+919876543213", societyId, MembershipType.RESIDENT,
+                new UnitApplicationRequest(null, flat, UnitRelationship.OWNER));
+        MembershipResponse secretary = memberships.approve(
+                societyId, secretaryPending.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        UUID unitId = transactions.execute(transaction -> {
+            setTenant(societyId);
+            return jdbcTemplate.queryForObject(
+                    "SELECT id FROM society_unit WHERE tenant_id = ? AND unit_label = ?",
+                    UUID.class, societyId, "C-301");
+        });
+
+        String applicantUid = "co-owner-" + UUID.randomUUID();
+        MembershipResponse applicant = memberships.requestMembership(
+                applicantUid, "+919876543214", societyId, MembershipType.RESIDENT,
+                new UnitApplicationRequest(null, flat, UnitRelationship.OWNER));
+
+        mockMvc.perform(post("/api/v1/membership-requests/{membershipId}/approve", applicant.membershipId())
+                        .with(secretaryToken(secretaryUid, societyId, secretary.authorizationVersion()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"roles\":[\"OWNER\"],\"unitId\":\"" + unitId + "\"}"))
+                .andExpect(status().isOk());
+        assertThat(activeUnitId(societyId, applicant.membershipId())).isEqualTo(unitId);
+    }
+
+    @Test
+    void rejectedResidentRequestCreatesNoUnitOrOccupancy() {
+        UUID societyId = createSociety();
+        MembershipResponse pending = memberships.requestMembership(
+                "rejected-unit-user-" + UUID.randomUUID(), "+919876543215", societyId, MembershipType.RESIDENT,
+                new UnitApplicationRequest(null,
+                        new ProposedUnitDetails("REJECTED-1", "R", "1", java.math.BigDecimal.valueOf(700)),
+                        UnitRelationship.OWNER));
+
+        assertThat(memberships.reject(societyId, pending.membershipId(), "secretary-uid").status())
+                .isEqualTo(MembershipStatus.REJECTED);
+        assertThat(countUnits(societyId)).isZero();
+        assertThat(countOccupancies(societyId, pending.membershipId())).isZero();
+    }
+
+    @Test
+    void failedApprovalRollsBackProposedUnitAndLeavesMembershipPending() {
+        UUID societyId = createSociety();
+        UUID existingUnitId = createUnit(societyId, "EXISTING-1", "ACTIVE");
+        MembershipResponse pending = memberships.requestMembership(
+                "atomic-approval-user-" + UUID.randomUUID(), "+919876543216", societyId, MembershipType.RESIDENT,
+                new UnitApplicationRequest(null,
+                        new ProposedUnitDetails("ROLLBACK-1", "R", "1", java.math.BigDecimal.valueOf(700)),
+                        UnitRelationship.OWNER));
+        transactions.executeWithoutResult(transaction -> {
+            setTenant(societyId);
+            jdbcTemplate.update("INSERT INTO unit_occupancy (id, tenant_id, unit_id, membership_id, relationship) "
+                            + "VALUES (?, ?, ?, ?, 'TENANT')",
+                    UUID.randomUUID(), societyId, existingUnitId, pending.membershipId());
+        });
+
+        assertThatThrownBy(() -> memberships.approve(
+                        societyId, pending.membershipId(), Set.of(Role.OWNER), "secretary-uid"))
+                .isInstanceOfSatisfying(ResponseStatusException.class, exception ->
+                        assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+
+        assertThat(memberships.getMembership(societyId, pending.membershipId()).status())
+                .isEqualTo(MembershipStatus.PENDING);
+        assertThat(countUnitsWithLabel(societyId, "ROLLBACK-1")).isZero();
+        assertThat(countOccupancies(societyId, pending.membershipId())).isEqualTo(1);
+    }
+
+    @Test
+    void residentAndGuardRequestShapesAreValidatedAsProblemDetails() throws Exception {
+        UUID societyId = createSociety();
+        UUID unitId = createUnit(societyId, "VALIDATION-1", "ACTIVE");
+        RequestPostProcessor phoneToken = phoneToken("validation-user-" + UUID.randomUUID());
+
+        mockMvc.perform(post("/api/v1/onboarding/membership-requests").with(phoneToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"societyId\":\"" + societyId + "\",\"membershipType\":\"RESIDENT\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("SOC-400-REQUEST"));
+
+        String selectedUnit = "\"unitApplication\":{\"unitId\":\"" + unitId
+                + "\",\"relationship\":\"OWNER\"}";
+        mockMvc.perform(post("/api/v1/onboarding/membership-requests").with(phoneToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"societyId\":\"" + societyId + "\",\"membershipType\":\"SECURITY_GUARD\"," + selectedUnit + "}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("SOC-400-REQUEST"));
+
+        String bothSelections = "\"unitApplication\":{\"unitId\":\"" + unitId
+                + "\",\"proposedUnit\":{\"unitLabel\":\"OTHER-1\"},\"relationship\":\"OWNER\"}";
+        mockMvc.perform(post("/api/v1/onboarding/membership-requests").with(phoneToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"societyId\":\"" + societyId + "\",\"membershipType\":\"RESIDENT\"," + bothSelections + "}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("SOC-400-REQUEST"));
+    }
+
+    @Test
+    void inactiveUnitIsRejectedAtRequestAndApproval() throws Exception {
+        UUID societyId = createSociety();
+        UUID inactiveUnitId = createUnit(societyId, "INACTIVE-1", "INACTIVE");
+        mockMvc.perform(post("/api/v1/onboarding/membership-requests").with(phoneToken("inactive-request-" + UUID.randomUUID()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(residentRequestJson(societyId, inactiveUnitId)))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("SOC-409-CONFLICT"));
+        assertThat(countMembershipApplications(societyId)).isZero();
+
+        UUID activeUnitId = createUnit(societyId, "BECOMES-INACTIVE", "ACTIVE");
+        MembershipResponse pending = memberships.requestMembership(
+                "inactive-approval-" + UUID.randomUUID(), "+919876543217", societyId, MembershipType.RESIDENT,
+                new UnitApplicationRequest(activeUnitId, null, UnitRelationship.TENANT));
+        setUnitState(societyId, activeUnitId, "INACTIVE");
+
+        assertThatThrownBy(() -> memberships.approve(
+                        societyId, pending.membershipId(), Set.of(Role.TENANT), "secretary-uid"))
+                .isInstanceOfSatisfying(ResponseStatusException.class, exception ->
+                        assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(memberships.getMembership(societyId, pending.membershipId()).status())
+                .isEqualTo(MembershipStatus.PENDING);
+        assertThat(countOccupancies(societyId, pending.membershipId())).isZero();
+    }
+
+    @Test
+    void crossTenantUnitRequestReturnsNotFoundAndPendingListIsTenantScoped() throws Exception {
+        UUID societyA = createSociety();
+        UUID societyB = createSociety();
+        createUnit(societyA, "A-UNIT", "ACTIVE");
+        UUID unitB = createUnit(societyB, "B-UNIT", "ACTIVE");
+        MembershipResponse pendingB = memberships.requestMembership(
+                "tenant-b-pending-" + UUID.randomUUID(), "+919876543218", societyB, MembershipType.RESIDENT,
+                new UnitApplicationRequest(unitB, null, UnitRelationship.OWNER));
+
+        mockMvc.perform(post("/api/v1/onboarding/membership-requests").with(phoneToken("tenant-a-cross-request-" + UUID.randomUUID()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(residentRequestJson(societyA, unitB)))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("SOC-404-NOT-FOUND"));
+
+        assertThat(countMembershipApplications(societyA)).isZero();
+        assertThat(memberships.pendingMemberships(societyA)).extracting(response -> response.membershipId())
+                .doesNotContain(pendingB.membershipId());
+        assertThat(memberships.pendingMemberships(societyB)).extracting(response -> response.membershipId())
+                .contains(pendingB.membershipId());
+    }
+
+    @Test
+    void pendingMembershipListIncludesAssociatedUnitApplication() {
+        UUID societyId = createSociety();
+        UUID unitId = createUnit(societyId, "PENDING-UNIT", "ACTIVE");
+        MembershipResponse pending = memberships.requestMembership(
+                "pending-unit-" + UUID.randomUUID(), "+919876543219", societyId, MembershipType.RESIDENT,
+                new UnitApplicationRequest(unitId, null, UnitRelationship.TENANT));
+
+        var listed = memberships.pendingMemberships(societyId).stream()
+                .filter(response -> response.membershipId().equals(pending.membershipId()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(listed.unitApplication()).isNotNull();
+        assertThat(listed.unitApplication().unitId()).isEqualTo(unitId);
+        assertThat(listed.unitApplication().relationship()).isEqualTo(UnitRelationship.TENANT);
     }
 
     @Test
@@ -322,6 +529,93 @@ class MembershipServiceIT {
                 null,
                 new ProposedUnitDetails("Flat " + UUID.randomUUID(), "A", "1", java.math.BigDecimal.valueOf(900)),
                 UnitRelationship.OWNER);
+    }
+
+    private RequestPostProcessor phoneToken(String firebaseUid) {
+        return jwt().jwt(token -> token.subject(firebaseUid)
+                        .claim("phone_number", "+919876543210")
+                        .claim("firebase", Map.of("sign_in_provider", "phone")));
+    }
+
+    private RequestPostProcessor secretaryToken(String firebaseUid, UUID societyId, long authorizationVersion) {
+        return jwt().jwt(token -> token.subject(firebaseUid)
+                        .claim("userId", identityId(firebaseUid).toString())
+                        .claim("tenantId", societyId.toString())
+                        .claim("authorizationVersion", authorizationVersion)
+                        .claim("membershipAuthorizationVersion", authorizationVersion)
+                        .claim("roles", List.of(Role.SECRETARY.name())))
+                .authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                        Role.SECRETARY.authority()));
+    }
+
+    private String residentRequestJson(UUID societyId, UUID unitId) {
+        return "{\"societyId\":\"" + societyId + "\",\"membershipType\":\"RESIDENT\","
+                + "\"unitApplication\":{\"unitId\":\"" + unitId + "\",\"relationship\":\"OWNER\"}}";
+    }
+
+    private UUID createUnit(UUID societyId, String label, String lifecycleState) {
+        UUID unitId = UUID.randomUUID();
+        transactions.executeWithoutResult(transaction -> {
+            setTenant(societyId);
+            jdbcTemplate.update("INSERT INTO society_unit (id, tenant_id, unit_label, lifecycle_state) "
+                            + "VALUES (?, ?, ?, ?)",
+                    unitId, societyId, label, lifecycleState);
+        });
+        return unitId;
+    }
+
+    private void setUnitState(UUID societyId, UUID unitId, String lifecycleState) {
+        transactions.executeWithoutResult(transaction -> {
+            setTenant(societyId);
+            jdbcTemplate.update("UPDATE society_unit SET lifecycle_state = ? WHERE tenant_id = ? AND id = ?",
+                    lifecycleState, societyId, unitId);
+        });
+    }
+
+    private UUID activeUnitId(UUID societyId, UUID membershipId) {
+        return transactions.execute(transaction -> {
+            setTenant(societyId);
+            return jdbcTemplate.queryForObject(
+                    "SELECT unit_id FROM unit_occupancy WHERE tenant_id = ? AND membership_id = ? AND ended_at IS NULL",
+                    UUID.class, societyId, membershipId);
+        });
+    }
+
+    private void setTenant(UUID societyId) {
+        jdbcTemplate.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
+    }
+
+    private int countUnits(UUID societyId) {
+        return transactions.execute(transaction -> {
+            setTenant(societyId);
+            return jdbcTemplate.queryForObject("SELECT count(*) FROM society_unit WHERE tenant_id = ?", Integer.class, societyId);
+        });
+    }
+
+    private int countUnitsWithLabel(UUID societyId, String unitLabel) {
+        return transactions.execute(transaction -> {
+            setTenant(societyId);
+            return jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM society_unit WHERE tenant_id = ? AND unit_label = ?",
+                    Integer.class, societyId, unitLabel);
+        });
+    }
+
+    private int countOccupancies(UUID societyId, UUID membershipId) {
+        return transactions.execute(transaction -> {
+            setTenant(societyId);
+            return jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM unit_occupancy WHERE tenant_id = ? AND membership_id = ?",
+                    Integer.class, societyId, membershipId);
+        });
+    }
+
+    private int countMembershipApplications(UUID societyId) {
+        return transactions.execute(transaction -> {
+            setTenant(societyId);
+            return jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM unit_application WHERE tenant_id = ?", Integer.class, societyId);
+        });
     }
 
     private UUID createSociety() {

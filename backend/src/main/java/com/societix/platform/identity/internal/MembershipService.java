@@ -247,12 +247,20 @@ public class MembershipService {
     @Transactional
     public MembershipResponse approve(
             UUID societyId, UUID membershipId, Set<Role> roles, String approverFirebaseUid) {
+        return approve(societyId, membershipId, roles, approverFirebaseUid, null);
+    }
+
+    @Transactional
+    public MembershipResponse approve(
+            UUID societyId, UUID membershipId, Set<Role> roles, String approverFirebaseUid, UUID selectedUnitId) {
         requireFirebaseClaimsSyncConfigured();
         tenantSql.setTenant(societyId);
         MembershipType membershipType = requirePendingMembership(societyId, membershipId);
         Set<Role> assignedRoles = validateRoles(membershipType, roles);
         if (membershipType == MembershipType.RESIDENT) {
-            approveUnitApplication(societyId, membershipId);
+            approveUnitApplication(societyId, membershipId, selectedUnitId);
+        } else if (selectedUnitId != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Security guard approvals cannot select a unit");
         }
         String roleJson = writeJson(assignedRoles);
         List<ChangedMembership> changed = jdbcTemplate.query(
@@ -385,20 +393,23 @@ public class MembershipService {
         }
     }
 
-    private void approveUnitApplication(UUID societyId, UUID membershipId) {
+    private void approveUnitApplication(UUID societyId, UUID membershipId, UUID selectedUnitId) {
         UnitApplicationDetails application = unitApplications.findForApproval(societyId, membershipId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Resident request has no unit application"));
         UUID unitId;
-        if (application.unitId() == null) {
+        if (application.unitId() != null && selectedUnitId != null && !application.unitId().equals(selectedUnitId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Approval cannot replace the requested unit");
+        }
+        if (application.unitId() == null && selectedUnitId == null) {
             try {
                 unitId = unitApplications.createProposedUnit(societyId, application);
             } catch (DataIntegrityViolationException exception) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "A unit with this label already exists", exception);
             }
         } else {
-            unitId = application.unitId();
+            unitId = application.unitId() == null ? selectedUnitId : application.unitId();
             UnitLifecycleState state = unitApplications.lockUnitState(societyId, unitId)
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Requested unit is no longer available"));
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Selected unit is no longer available"));
             if (state == UnitLifecycleState.INACTIVE) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Inactive units cannot receive occupancy");
             }

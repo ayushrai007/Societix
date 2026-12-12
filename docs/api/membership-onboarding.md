@@ -11,14 +11,29 @@ POST /api/v1/onboarding/membership-requests
 Authorization: Bearer <Firebase ID token>
 Content-Type: application/json
 
-{"societyId":"<society UUID>","membershipType":"RESIDENT"}
+{
+  "societyId":"<society UUID>",
+  "membershipType":"RESIDENT",
+  "unitApplication": {
+    "proposedUnit": {
+      "unitLabel":"B-204", "wing":"East", "floorLabel":"2", "carpetAreaSqft":812.50
+    },
+    "relationship":"OWNER"
+  }
+}
 ```
 
-`membershipType` is `RESIDENT` or `SECURITY_GUARD`. The Firebase token must contain the verified
-`phone_number` claim, which is encrypted before being stored as Societix contact data. A successful
-request returns `202 Accepted` and a `PENDING` membership. Only one pending or approved society
-membership may exist for a Firebase identity. Rejected applications remain as history and may
-reapply to another society.
+`membershipType` is `RESIDENT` or `SECURITY_GUARD`. A resident must provide `unitApplication` with
+exactly one of `unitId` (an existing unit) or `proposedUnit` (new unit details), and a `relationship`
+of `OWNER` or `TENANT`. A `SECURITY_GUARD` request must omit `unitApplication`. The Firebase token
+must contain the verified `phone_number` claim, which is encrypted before being stored as Societix
+contact data. A successful request returns `202 Accepted` and a `PENDING` membership. Only one
+pending or approved society membership may exist for a Firebase identity. Rejected applications
+remain as history and may reapply to another society.
+
+An unknown society or unit returns `404`; an inactive unit, duplicate active membership, or other
+state conflict returns `409`. Invalid membership/unit combinations return `400`. Errors use the
+standard `application/problem+json` response.
 
 ## Check onboarding and token refresh status
 
@@ -50,10 +65,14 @@ secretary's verified token only; none of them accepts a society ID. See
 [request society context](request-tenancy.md).
 
 - `GET /api/v1/membership-requests/pending`
+- Pending resident responses include `unitApplication` details (or `null` for unitless guard requests).
 - `GET /api/v1/memberships` to list approved and suspended users with their membership IDs and
   contact numbers
 - `POST /api/v1/membership-requests/{membershipId}/approve` with `{"roles":["OWNER"]}` for a
-  resident or `{"roles":["GUARD"]}` for a security guard
+  resident or `{"roles":["GUARD"]}` for a security guard. For a proposed unit, the Secretary may
+  add `unitId` to link the application to an existing active or vacant unit, for example
+  `{"roles":["OWNER"],"unitId":"<unit UUID>"}`. This supports co-owners or an owner and tenant
+  applying for the same flat before the first application is approved.
 - `POST /api/v1/membership-requests/{membershipId}/reject`
 - `PUT /api/v1/memberships/{membershipId}/roles` with the complete replacement role list
 - `PUT /api/v1/memberships/{membershipId}/suspension` with `{"suspended":true}` or `false`
@@ -62,6 +81,10 @@ Every approval, role change, and suspension change increments `authorizationVers
 claims-sync event in the same Postgres transaction. Protected requests compare the signed token to
 the current RLS-scoped membership row, so an old token is rejected immediately. Role names are
 centralized temporarily for SOC-11; SOC-12 will replace them with its `Role` enum.
+
+Resident requests that were already `PENDING` before the unit-application migration have no unit
+application and cannot be approved. Before production rollout, reject and resubmit those requests
+with unit details, or otherwise resolve them before enabling resident approvals.
 
 ## Contact number update
 
