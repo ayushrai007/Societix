@@ -126,6 +126,24 @@ class DeliveryProofTest {
     }
 
     @Test
+    void parkedWithProviderAttemptLeftStartedIsOutcomeUnknown() {
+        assertThat(proof(FROM_WHATSAPP, OutboxState.PARKED, attempt("whatsapp", 1, "STARTED", 0, null)).outcome())
+                .isEqualTo(DeliveryOutcome.OUTCOME_UNKNOWN);
+    }
+
+    @Test
+    void parkedWithInAppAttemptLeftStartedIsTerminalFailure() {
+        assertThat(proof(FROM_IN_APP, OutboxState.PARKED, attempt("in-app", 1, "STARTED", 0, null)).outcome())
+                .isEqualTo(DeliveryOutcome.FAILED);
+    }
+
+    @Test
+    void providerAttemptStartedWhileQueuedIsPending() {
+        assertThat(proof(FROM_WHATSAPP, OutboxState.QUEUED, attempt("whatsapp", 1, "STARTED", 0, null)).outcome())
+                .isEqualTo(DeliveryOutcome.PENDING);
+    }
+
+    @Test
     void attemptInProgressIsPending() {
         assertThat(proof(FROM_IN_APP, OutboxState.QUEUED, attempt("in-app", 1, "STARTED", 0, null)).outcome())
                 .isEqualTo(DeliveryOutcome.PENDING);

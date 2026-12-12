@@ -160,6 +160,10 @@ SOC-31 ladder from `firstChannel` onward), not from the attempts alone:
 - `FAILED` is terminal: nothing was or will be sent. Either the outbox has parked the event (including
   before any channel was attempted), or every channel on the route has definitively failed (its
   latest attempt is `FAILED`, or `RETRYABLE` at SOC-31's 3-attempt cap).
+- `OUTCOME_UNKNOWN` replaces `FAILED` when a WhatsApp or SMS attempt was left `STARTED` (the process
+  stopped after the provider call began but before its result was recorded). SOC-31 treats such an
+  attempt as possibly sent and never resends it, so the proof does not claim nothing was sent. An
+  in-app attempt left `STARTED` rolled back, so it still ends `FAILED`.
 - `PENDING` means more can still happen: the event is queued, an attempt is in progress or awaiting
   retry, or a later fallback channel has not been tried yet. A first channel that fails while the
   next one is still to run stays `PENDING`.

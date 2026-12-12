@@ -19,13 +19,16 @@ import java.util.stream.Collectors;
  *
  * <p>The outcome is terminal ({@code FAILED}) only when nothing more can be sent: the outbox has parked
  * the event, or every channel on the route has definitively failed (its latest attempt is
- * {@code FAILED}, or {@code RETRYABLE} at SOC-31's per-channel attempt cap). While any channel on the
+ * {@code FAILED}, or {@code RETRYABLE} at SOC-31's per-channel attempt cap). If a WhatsApp or SMS
+ * attempt was left {@code STARTED} at that point, the provider may have received it, so the outcome is
+ * {@code OUTCOME_UNKNOWN} instead. While any channel on the
  * route has not been tried yet or can still be retried, and the outbox has not parked the event, the
  * outcome stays {@code PENDING}.
  *
  * @param outcome the summary: {@code DELIVERED} (a channel confirmed delivery), {@code SENT} (a
  *     provider accepted the message but has not confirmed delivery), {@code OUTCOME_UNKNOWN} (a
- *     provider result was ambiguous, so the platform stopped rather than risk a duplicate),
+ *     provider result was ambiguous, or a provider call was left {@code STARTED} when the event became
+ *     terminal, so the platform stopped rather than risk a duplicate),
  *     {@code FAILED} (terminal: nothing was or will be sent) or {@code PENDING} (queued, in progress,
  *     awaiting retry, or with fallback channels still to try)
  * @param channel the channel that delivered or sent it, when there is one
@@ -63,19 +66,34 @@ public record DeliveryProof(
         if (firstWithStatus(history, "UNKNOWN").isPresent()) {
             return new DeliveryProof(DeliveryOutcome.OUTCOME_UNKNOWN, null, null, history);
         }
-        if (dispatch.outboxState() == NotificationDispatch.OutboxState.PARKED || routeExhausted(route, history)) {
-            return new DeliveryProof(DeliveryOutcome.FAILED, null, null, history);
+        Map<String, NotificationDeliveryAttempt> latest = latestPerChannel(history);
+        if (dispatch.outboxState() == NotificationDispatch.OutboxState.PARKED || routeExhausted(route, latest)) {
+            DeliveryOutcome terminal =
+                    providerCallMayHaveSent(latest) ? DeliveryOutcome.OUTCOME_UNKNOWN : DeliveryOutcome.FAILED;
+            return new DeliveryProof(terminal, null, null, history);
         }
         return new DeliveryProof(DeliveryOutcome.PENDING, null, null, history);
     }
 
-    /** Every channel on the route has an attempt and its latest attempt can never be retried. */
-    private static boolean routeExhausted(List<String> route, List<NotificationDeliveryAttempt> history) {
-        Map<String, NotificationDeliveryAttempt> latest = history.stream()
+    private static Map<String, NotificationDeliveryAttempt> latestPerChannel(List<NotificationDeliveryAttempt> history) {
+        return history.stream()
                 .collect(Collectors.toMap(
                         NotificationDeliveryAttempt::channelKey,
                         Function.identity(),
                         BinaryOperator.maxBy(Comparator.comparingInt(NotificationDeliveryAttempt::attemptNumber))));
+    }
+
+    /**
+     * A provider channel left in {@code STARTED} may have reached the provider before the process stopped;
+     * SOC-31 treats it as an unknown outcome and never resends it. An in-app write rolls back instead.
+     */
+    private static boolean providerCallMayHaveSent(Map<String, NotificationDeliveryAttempt> latest) {
+        return latest.values().stream()
+                .anyMatch(attempt -> !"in-app".equals(attempt.channelKey()) && "STARTED".equals(attempt.status()));
+    }
+
+    /** Every channel on the route has an attempt and its latest attempt can never be retried. */
+    private static boolean routeExhausted(List<String> route, Map<String, NotificationDeliveryAttempt> latest) {
         return !route.isEmpty()
                 && route.stream().allMatch(channel -> latest.containsKey(channel) && definitivelyFailed(latest.get(channel)));
     }
