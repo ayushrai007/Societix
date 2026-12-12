@@ -221,7 +221,12 @@ public class MeetingNoticeService {
         for (UUID residentId : recipients) {
             ResidentDelivery delivery = channels.get(residentId);
             UUID eventId = notifications.notifyResident(new NotificationRequest(
-                    tenantId, residentId, delivery.firstChannel(), content.title(), content.body()));
+                    tenantId,
+                    residentId,
+                    delivery.firstChannel(),
+                    content.title(),
+                    content.body(),
+                    content.summary()));
             notices.insertRecipient(
                     tenantId,
                     notice.id(),

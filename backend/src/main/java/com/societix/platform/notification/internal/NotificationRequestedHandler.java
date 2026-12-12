@@ -52,6 +52,7 @@ public class NotificationRequestedHandler implements OutboxEventHandler {
         UUID residentId = UUID.fromString(message.payload().required("residentId").stringValue());
         String title = message.payload().required("title").stringValue();
         String body = message.payload().required("body").stringValue();
+        String summary = message.payload().has("summary") ? message.payload().get("summary").stringValue() : null;
         if (!NotificationChannel.ESCALATION_ORDER.contains(channelKey) || !channelsByKey.containsKey(channelKey)) {
             throw new IllegalArgumentException("Unknown notification channel in outbox event");
         }
@@ -72,7 +73,9 @@ public class NotificationRequestedHandler implements OutboxEventHandler {
             }
 
             try {
-                channelsByKey.get(nextChannel).send(message.societyId(), residentId, title, body, message.id());
+                // In-app shows the full text; other channels get the short summary when the producer gave one.
+                String channelBody = summary == null || NotificationChannel.IN_APP.equals(nextChannel) ? body : summary;
+                channelsByKey.get(nextChannel).send(message.societyId(), residentId, title, channelBody, message.id());
             } catch (NotificationDeliveryException failure) {
                 if (failure.outcomeUnknown()) {
                     attempts.markUnknown(message.societyId(), message.id(), nextChannel);

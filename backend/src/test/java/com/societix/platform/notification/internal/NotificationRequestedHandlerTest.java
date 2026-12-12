@@ -139,6 +139,29 @@ class NotificationRequestedHandlerTest {
         return channel;
     }
 
+    @Test
+    void summaryGoesToNonInAppChannelsWhileInAppGetsTheFullBody() {
+        NotificationChannel inApp = channel(NotificationChannel.IN_APP);
+        NotificationChannel whatsapp = channel(NotificationChannel.WHATSAPP);
+        NotificationDeliveryAttemptStore attempts = mock(NotificationDeliveryAttemptStore.class);
+        UUID eventId = UUID.randomUUID();
+        UUID societyId = UUID.randomUUID();
+        UUID residentId = UUID.randomUUID();
+        when(attempts.begin(societyId, eventId, NotificationChannel.IN_APP))
+                .thenReturn(NotificationDeliveryAttemptStore.Decision.START);
+        when(attempts.begin(societyId, eventId, NotificationChannel.WHATSAPP))
+                .thenReturn(NotificationDeliveryAttemptStore.Decision.START);
+        org.mockito.Mockito.doThrow(new NotificationDeliveryException("in-app unavailable", false))
+                .when(inApp).send(societyId, residentId, "Notice", "Service update", eventId);
+        OutboxMessage message = message(eventId, societyId, residentId, "in-app");
+        ((tools.jackson.databind.node.ObjectNode) message.payload()).put("summary", "Short");
+
+        handler(attempts, inApp, whatsapp).handle(message);
+
+        verify(inApp).send(societyId, residentId, "Notice", "Service update", eventId);
+        verify(whatsapp).send(societyId, residentId, "Notice", "Short", eventId);
+    }
+
     private static NotificationRequestedHandler handler(
             NotificationDeliveryAttemptStore attempts, NotificationChannel... channels) {
         return new NotificationRequestedHandler(List.of(channels), attempts);

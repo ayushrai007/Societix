@@ -93,6 +93,17 @@ impossible.
 The notice text holds only meeting facts: type, title, date and time in IST, venue, agenda, and the
 notice period. It never holds resident data.
 
+WhatsApp cannot carry the full notice. Meta's template parameters fail with HTTP 400 `132018`
+"Template validation error" on newlines and tabs, and the whole template body is limited to 1024
+characters. So the event also carries a single-line `summary` for WhatsApp (and SMS):
+
+> Annual General Meeting on Sunday, 10 January 2027 at 10:00 AM IST: AGM 2027. Read the full notice,
+> venue and agenda in the Societix app under Notices.
+
+The summary has no newlines or tabs and is at most 400 characters; a long meeting title is cut
+first, so the date, time and pointer always fit. The full text stays in-app, in the stored notice,
+and in the proof.
+
 ## Preferred channel
 
 A resident sets their own first-choice channel:

@@ -346,13 +346,28 @@ class MeetingNoticeIT {
         assertThat(count(society, "resident_notification",
                         "resident_id = '" + secretary + "' and title = '" + notice.get("title").asText() + "'"))
                 .isEqualTo(1);
-        // The WhatsApp resident was sent it on WhatsApp, not in-app.
+        // The WhatsApp resident was sent it on WhatsApp, not in-app, as compliant template parameters:
+        // the multi-line notice (venue and agenda on separate lines) is replaced by a single-line summary
+        // with the meeting type, date and time, and a pointer to the full notice in-app.
+        org.mockito.ArgumentCaptor<String> whatsAppBody = org.mockito.ArgumentCaptor.forClass(String.class);
         verify(whatsAppGateway, times(1)).send(
                 eq(society),
                 eq(whatsAppResident),
                 eq(notice.get("title").asText()),
-                eq(notice.get("body").asText()),
+                whatsAppBody.capture(),
                 eq(events.get(whatsAppResident)));
+        assertThat(notice.get("body").asText()).contains("\n").contains("Agenda:");
+        assertThat(whatsAppBody.getValue())
+                .doesNotContain("\n", "\t", "  ", "Agenda:")
+                .startsWith("Annual General Meeting on ")
+                .contains(" IST: Annual General Meeting 2027")
+                .endsWith("Read the full notice, venue and agenda in the Societix app under Notices.");
+        assertThat(whatsAppBody.getValue().codePointCount(0, whatsAppBody.getValue().length()))
+                .isLessThanOrEqualTo(com.societix.platform.notification.WhatsAppTemplateText.BODY_MAX_CHARS);
+        // The full text stays in the outbox event for in-app delivery and in the stored notice.
+        assertThat(inTenant(society, () -> jdbcTemplate.queryForObject(
+                        "select payload ->> 'body' from outbox where id = ?", String.class, events.get(whatsAppResident))))
+                .isEqualTo(notice.get("body").asText());
         assertThat(count(society, "resident_notification", "resident_id = '" + whatsAppResident + "'")).isZero();
 
         JsonNode report = proof(society, secretary, "SECRETARY", meetingId);

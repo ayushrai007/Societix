@@ -1,10 +1,15 @@
 package com.societix.platform.notification.internal;
 
 import com.societix.platform.notification.NotificationChannel;
+import com.societix.platform.notification.WhatsAppTemplateText;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
-/** SOC-30 adapter that routes WhatsApp deliveries through the configured provider gateway. */
+/**
+ * SOC-30 adapter that routes WhatsApp deliveries through the configured provider gateway. Title and body
+ * become template body parameters, so they are made single-line and length-capped first
+ * ({@link WhatsAppTemplateText}).
+ */
 @Component
 public class WhatsAppNotificationChannel implements NotificationChannel {
 
@@ -21,7 +26,8 @@ public class WhatsAppNotificationChannel implements NotificationChannel {
 
     @Override
     public void send(UUID societyId, UUID residentId, String title, String body, UUID eventId) {
-        gateway.send(societyId, residentId, title, body, eventId);
+        gateway.send(
+                societyId, residentId, WhatsAppTemplateText.title(title), WhatsAppTemplateText.body(body), eventId);
     }
 
     @Override
