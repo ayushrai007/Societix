@@ -64,13 +64,15 @@ public class MeetingNoticeRepository {
         jdbcTemplate.update(
                 """
                 INSERT INTO governance_notice_recipient (
-                    tenant_id, notice_id, resident_id, preferred_channel, notification_event_id, queued_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                    tenant_id, notice_id, resident_id, preferred_channel, first_channel,
+                    notification_event_id, queued_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 tenantId,
                 noticeId,
                 recipient.residentId(),
                 recipient.preferredChannel(),
+                recipient.firstChannel(),
                 recipient.notificationEventId(),
                 Timestamp.from(recipient.queuedAt()));
     }
@@ -79,7 +81,7 @@ public class MeetingNoticeRepository {
     public List<NoticeRecipient> recipients(UUID tenantId, UUID noticeId) {
         return jdbcTemplate.query(
                 """
-                SELECT resident_id, preferred_channel, notification_event_id, queued_at
+                SELECT resident_id, preferred_channel, first_channel, notification_event_id, queued_at
                 FROM governance_notice_recipient
                 WHERE tenant_id = ? AND notice_id = ?
                 ORDER BY resident_id
@@ -87,6 +89,7 @@ public class MeetingNoticeRepository {
                 (row, index) -> new NoticeRecipient(
                         row.getObject("resident_id", UUID.class),
                         row.getString("preferred_channel"),
+                        row.getString("first_channel"),
                         row.getObject("notification_event_id", UUID.class),
                         row.getTimestamp("queued_at").toInstant()),
                 tenantId,

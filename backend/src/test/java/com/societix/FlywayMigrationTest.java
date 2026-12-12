@@ -237,7 +237,7 @@ class FlywayMigrationTest {
     /** SOC-160: every new society-owned table has forced RLS, and issued notices are append-only. */
     @Test
     void meetingNoticeMigrationCreatesForcedRlsTablesAndAppendOnlyNotices() {
-        appliedMigration("17", "V17__create_meeting_notices_and_channel_preferences.sql");
+        appliedMigration("19", "V19__create_meeting_notices_and_channel_preferences.sql");
         for (String table : List.of(
                 "resident_notification_preference",
                 "governance_notice_policy",

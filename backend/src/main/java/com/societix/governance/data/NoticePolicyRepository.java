@@ -25,7 +25,6 @@ public class NoticePolicyRepository {
                         """,
                         (row, index) -> new NoticePolicy(
                                 row.getInt("minimum_notice_days"),
-                                false,
                                 row.getObject("updated_by", UUID.class),
                                 row.getObject("updated_at", Timestamp.class).toInstant()),
                         tenantId)

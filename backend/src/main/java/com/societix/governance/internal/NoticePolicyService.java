@@ -5,6 +5,7 @@ import com.societix.governance.domain.GovernanceRequestException;
 import com.societix.governance.domain.NoticePeriod;
 import com.societix.governance.domain.NoticePolicy;
 import com.societix.platform.identity.domain.TenantSql;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,14 +25,23 @@ public class NoticePolicyService {
         this.policies = policies;
     }
 
+    /** The society's confirmed notice period, or empty when none has been confirmed. */
     @Transactional
-    public NoticePolicy policy(UUID tenantId) {
+    public Optional<NoticePolicy> policy(UUID tenantId) {
         tenantSql.setTenant(tenantId);
-        return policies.find(tenantId).orElseGet(NoticePolicy::defaultPolicy);
+        return policies.find(tenantId);
     }
 
+    /**
+     * Sets the society's notice period. {@code confirmed} records that the Secretary checked the value
+     * against the society's state act and bylaws; an unconfirmed value is refused.
+     */
     @Transactional
-    public NoticePolicy setMinimumNoticeDays(UUID tenantId, UUID actorId, int minimumNoticeDays) {
+    public NoticePolicy setMinimumNoticeDays(UUID tenantId, UUID actorId, int minimumNoticeDays, boolean confirmed) {
+        if (!confirmed) {
+            throw new GovernanceRequestException(
+                    "confirmed must be true: confirm the period matches the society's state act and bylaws");
+        }
         try {
             NoticePeriod.requireValidDays(minimumNoticeDays);
         } catch (IllegalArgumentException exception) {

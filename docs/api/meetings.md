@@ -12,11 +12,11 @@ All endpoints need a verified Firebase ID token with Societix `tenantId`, `userI
 
 | Method | Path | Role | Result |
 |---|---|---|---|
-| `GET` | `/api/v1/governance/notice-policy` | `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER`, `AUDITOR` | `200`, the society's notice period |
-| `PUT` | `/api/v1/governance/notice-policy` | `SECRETARY` | `200`, the updated notice period |
+| `GET` | `/api/v1/governance/notice-policy` | `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER`, `AUDITOR` | `200`, the society's notice period, or `configured: false` |
+| `PUT` | `/api/v1/governance/notice-policy` | `SECRETARY` | `200`, the confirmed notice period |
 | `POST` | `/api/v1/meetings` | `SECRETARY` | `201` (or `200` on an idempotent retry), the meeting |
 | `GET` | `/api/v1/meetings/{id}` | `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER`, `AUDITOR` | `200`, the meeting and its notice, if issued |
-| `POST` | `/api/v1/meetings/{id}/notices` | `SECRETARY` | `201` (or `200` if already issued), the notice |
+| `POST` | `/api/v1/meetings/{id}/notices` | `SECRETARY` | `201` (or `200` if already issued), the notice and its delivery counts |
 | `GET` | `/api/v1/meetings/{id}/notices/proof?page=0&size=50` | `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER`, `AUDITOR` | `200`, the proof-of-delivery report |
 | `GET` | `/api/v1/me/notification-preference` | any approved member | `200`, the caller's preferred channel |
 | `PUT` | `/api/v1/me/notification-preference` | an approved resident, for themselves | `200`, the stored preference |
@@ -24,15 +24,20 @@ All endpoints need a verified Firebase ID token with Societix `tenantId`, `userI
 ## Notice period
 
 FR-2.1 ([M2 module](../archive/modules/module-2-governance-agm.md)) names 14- and 21-day notice
-periods, which come from each state's co-operative act and the society's bylaws. Societix does not
-decide which applies: each society stores its own minimum, between 1 and 365 days, and the default is
-**14 days**, the lower documented value. A society whose rules require more (for example 21 days)
-must set it:
+periods, which come from each state's co-operative act and the society's bylaws. Societix cannot know
+which applies, so **there is no default**. Until the Secretary sets and confirms the society's
+minimum (1 to 365 days), scheduling a meeting or issuing a notice returns `422` with code
+`SOC-422-NOTICE-POLICY-REQUIRED`, and nothing is stored or sent:
 
 ```json
 PUT /api/v1/governance/notice-policy
-{ "minimumNoticeDays": 21 }
+{ "minimumNoticeDays": 21, "confirmed": true }
 ```
+
+`confirmed` must be `true`. It records that the Secretary checked the value against the society's
+state act and bylaws. A missing or `false` value returns `400` and stores nothing. `GET` returns
+`configured` (false until confirmed), `minimumNoticeDays`, `dayCounting` (`CLEAR_DAYS_IST`),
+`documentedStatutoryDays` (`[14, 21]`, for reference only), `confirmedBy` and `confirmedAt`.
 
 Days are **clear days** on the Indian (IST) calendar: neither the day the notice is issued nor the
 meeting day counts. A notice issued on 1 December with a 14-day period allows a meeting on
@@ -73,9 +78,14 @@ the notice can be issued on.
 - lists the society's **approved residents** (identities with an `APPROVED` `RESIDENT` membership;
   pending, rejected and suspended members and security guards are excluded);
 - writes one recipient row and one `notification.requested` outbox event per resident. The event's
-  `channelKey` is the resident's preferred channel (see below).
+  `channelKey` is the resident's preferred channel, or the next working channel if that provider has
+  since become unavailable (see below).
 
-A meeting has one notice. Issuing again returns the stored notice with `200` and sends nothing.
+A meeting has one notice. Issuing again returns the stored notice with `200` and sends nothing. The
+response's `delivery` field counts recipients by current outcome (`DELIVERED`, `SENT`,
+`OUTCOME_UNKNOWN`, `FAILED`, `PENDING`), so a repeated issue shows any recipient the notice never
+reached instead of reporting the stored notice as if all were well. `GET /api/v1/meetings/{id}`
+returns the same counts under `notice.delivery`.
 Concurrent issues wait on the notice's unique key, so only one sends. The recipient table's key
 (`notice`, `resident`) makes a second notification to the same resident for the same notice
 impossible.
@@ -92,34 +102,56 @@ PUT /api/v1/me/notification-preference
 { "channel": "whatsapp" }
 ```
 
-`channel` is `in-app`, `whatsapp`, or `sms`. Any other value returns `400`
-(`SOC-400-NOTIFICATION-PREFERENCE`). Only an approved resident of the society can set one; anyone
-else gets `403`. A resident who has not chosen gets **in-app**, the first rung of the SOC-31 ladder
-(in-app → WhatsApp → SMS), so every channel stays available to them. The preference is stored per
-society.
+Only a channel that can send right now can be chosen. `channel` must be one of `in-app`,
+`whatsapp`, or `sms`; anything else returns `400` (`SOC-400-NOTIFICATION-PREFERENCE`). A known channel
+whose provider cannot send returns `400` (`SOC-400-NOTIFICATION-CHANNEL-UNAVAILABLE`) and stores
+nothing:
+
+- **WhatsApp** can send only when the WhatsApp Cloud API gateway is configured
+  (`SOCIETIX_WHATSAPP_ENABLED=true`). Otherwise a stub fails every send, so it cannot be chosen.
+- **SMS** is a fail-closed stub until a provider and DLT template are configured (outside SOC-160), so
+  it cannot be chosen yet.
+
+Only an approved resident of the society can set a preference; anyone else gets `403`. A resident
+who has not chosen gets **in-app**, the first rung of the SOC-31 ladder (in-app → WhatsApp → SMS). The
+preference is stored per society. `GET` returns `channel`, `isDefault`, `channelAvailable`,
+`updatedAt`, and `availableChannels`, the channels that can be chosen now, in ladder order.
 
 Delivery starts at the preferred rung and follows the SOC-31 escalation order from there. Preferring
-WhatsApp tries WhatsApp, then SMS. Preferring SMS tries only SMS. The recipient row keeps the channel
-used at issue time, so a later preference change does not rewrite the evidence.
+WhatsApp tries WhatsApp, then SMS.
 
-**Gateways:** WhatsApp goes through the WhatsApp Cloud API gateway only when
-`SOCIETIX_WHATSAPP_ENABLED=true` is configured; otherwise a stub fails every send. SMS is a fail-closed
-stub until a provider and DLT template are configured (outside SOC-160). Until then, WhatsApp and SMS
-attempts are recorded as `FAILED` in the proof report. Only in-app delivery actually reaches
-residents.
+**A provider that becomes unavailable after it was chosen.** When the notice is issued, each
+resident's first channel is their preference if it can still send. Otherwise it is the next channel
+on their route that can send, and if none is left on the route, the first working channel of the
+ladder (in-app today). For example, a resident who chose WhatsApp before its gateway was switched off
+is queued on in-app, because SMS after it cannot send either. The notice is never queued on a channel
+that cannot send. The recipient row keeps both `preferredChannel` and `firstChannel`, so the proof
+shows when a resident was rerouted, and a later preference change does not rewrite the evidence.
+Only in-app delivery actually reaches residents until the WhatsApp gateway or an SMS provider is
+configured. SOC-160 does not claim real WhatsApp or SMS delivery.
 
 ## Proof of delivery
 
 `GET /api/v1/meetings/{id}/notices/proof` reports, for each recipient:
 
-- the preferred channel, the notification event ID, and when it was queued;
+- the preferred channel, the first channel delivery started on, the notification event ID, and when
+  it was queued;
 - `outcome`: `DELIVERED` (a channel confirmed delivery), `SENT` (a provider accepted it without
-  confirming delivery yet), `OUTCOME_UNKNOWN` (a provider result was ambiguous), `FAILED` (every
-  attempted channel's latest attempt failed definitively or was retryable but reached the
-  3-attempt cap), or `PENDING` (queued, in progress, or awaiting retry);
+  confirming delivery yet), `OUTCOME_UNKNOWN` (a provider result was ambiguous), `FAILED`, or
+  `PENDING`;
 - `outcomeChannel` and `outcomeAt`: the channel that delivered or sent it, and when;
 - `attempts`: every channel attempt with its number, status, `attemptedAt`, `deliveredAt`, and
   `updatedAt`.
+
+The outcome comes from the event's outbox state and the channels left on its fallback route (the
+SOC-31 ladder from `firstChannel` onward), not from the attempts alone:
+
+- `FAILED` is terminal: nothing was or will be sent. Either the outbox has parked the event (including
+  before any channel was attempted), or every channel on the route has definitively failed (its
+  latest attempt is `FAILED`, or `RETRYABLE` at SOC-31's 3-attempt cap).
+- `PENDING` means more can still happen: the event is queued, an attempt is in progress or awaiting
+  retry, or a later fallback channel has not been tried yet. A first channel that fails while the
+  next one is still to run stays `PENDING`.
 
 `summary` counts outcomes over all recipients. `recipients` is paged by `page` (from 0) and `size`
 (1 to 200, default 50), ordered by resident ID. The report reads SOC-31's

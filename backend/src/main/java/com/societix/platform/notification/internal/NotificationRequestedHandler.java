@@ -18,8 +18,6 @@ import org.springframework.stereotype.Component;
 public class NotificationRequestedHandler implements OutboxEventHandler {
 
     private static final String HANDLER_KEY = "platform-notification-requested-v1";
-    private static final List<String> ESCALATION_ORDER =
-            List.of(NotificationChannel.IN_APP, NotificationChannel.WHATSAPP, NotificationChannel.SMS);
     private final Map<String, NotificationChannel> channelsByKey;
     private final NotificationDeliveryAttemptStore attempts;
 
@@ -54,12 +52,11 @@ public class NotificationRequestedHandler implements OutboxEventHandler {
         UUID residentId = UUID.fromString(message.payload().required("residentId").stringValue());
         String title = message.payload().required("title").stringValue();
         String body = message.payload().required("body").stringValue();
-        int preferredIndex = ESCALATION_ORDER.indexOf(channelKey);
-        if (preferredIndex < 0 || !channelsByKey.containsKey(channelKey)) {
+        if (!NotificationChannel.ESCALATION_ORDER.contains(channelKey) || !channelsByKey.containsKey(channelKey)) {
             throw new IllegalArgumentException("Unknown notification channel in outbox event");
         }
 
-        List<String> route = ESCALATION_ORDER.subList(preferredIndex, ESCALATION_ORDER.size());
+        List<String> route = NotificationChannel.routeFrom(channelKey);
         for (String nextChannel : route) {
             NotificationDeliveryAttemptStore.Decision decision =
                     attempts.begin(message.societyId(), message.id(), nextChannel);

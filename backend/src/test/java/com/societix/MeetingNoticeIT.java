@@ -7,7 +7,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -39,6 +41,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -59,17 +62,20 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * SOC-160 acceptance coverage against the real PostgreSQL Testcontainer and the SOC-30/SOC-31
- * notification pipeline. WhatsApp is a test double here because the real gateway is disabled in tests;
- * SMS uses the shipped fail-closed stub.
+ * notification pipeline. WhatsApp is a test double here (available unless a test turns it off) because
+ * the real gateway is disabled in tests; SMS uses the shipped fail-closed stub, so it is unavailable.
  *
  * <ul>
  *   <li>AC1 "a notice can be scheduled with the required notice period":
  *       {@link #noticeCanBeScheduledWithTheRequiredNoticePeriod()},
+ *       {@link #unconfiguredSocietyCannotScheduleOrQueueNotices()},
  *       {@link #issuingNoticeRechecksTheNoticePeriodAndSendsNothingWhenTooLate()}</li>
- *   <li>AC2 "delivery is recorded as proof": {@link #deliveryIsRecordedAsProof()}</li>
+ *   <li>AC2 "delivery is recorded as proof": {@link #deliveryIsRecordedAsProof()},
+ *       {@link #parkedNotificationIsTerminalFailureAndReissueShowsIt()}</li>
  *   <li>AC3 "residents receive it on their preferred channel":
  *       {@link #residentsReceiveTheNoticeOnTheirPreferredChannel()},
- *       {@link #residentSetsOwnPreferenceAndGetsTheDefaultUntilThen()}</li>
+ *       {@link #residentSetsOwnPreferenceAndGetsTheDefaultUntilThen()},
+ *       {@link #unavailablePreferenceIsRejectedAndFallsBackAtIssue()}</li>
  * </ul>
  */
 @SpringBootTest(properties = "societix.outbox.poller.enabled=false")
@@ -106,22 +112,26 @@ class MeetingNoticeIT {
         this.transactions = new TransactionTemplate(transactionManager);
     }
 
+    @BeforeEach
+    void whatsAppAvailable() {
+        when(whatsAppGateway.available()).thenReturn(true);
+    }
+
     @AfterEach
     void resetGateway() {
         reset(whatsAppGateway);
     }
 
-    /** AC1: scheduling enforces the society's notice period, defaulting to 14 clear days. */
+    /** AC1: scheduling enforces the society's confirmed notice period, in clear days. */
     @Test
     void noticeCanBeScheduledWithTheRequiredNoticePeriod() throws Exception {
         UUID society = society();
         UUID secretary = member(society, "RESIDENT", "APPROVED");
-
-        mockMvc.perform(get("/api/v1/governance/notice-policy").with(actor(society, secretary, "SECRETARY")))
-                .andExpect(status().isOk())
+        confirmPolicy(society, secretary, 14)
+                .andExpect(jsonPath("$.configured").value(true))
                 .andExpect(jsonPath("$.minimumNoticeDays").value(14))
-                .andExpect(jsonPath("$.isDefault").value(true))
-                .andExpect(jsonPath("$.dayCounting").value("CLEAR_DAYS_IST"));
+                .andExpect(jsonPath("$.dayCounting").value("CLEAR_DAYS_IST"))
+                .andExpect(jsonPath("$.confirmedBy").value(secretary.toString()));
 
         schedule(society, secretary, "too-soon", daysFromNow(13))
                 .andExpect(status().isUnprocessableContent())
@@ -143,17 +153,11 @@ class MeetingNoticeIT {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("SOC-409-MEETING"));
 
-        // A society that must give 21 days' notice sets it, and scheduling enforces it.
-        mockMvc.perform(put("/api/v1/governance/notice-policy")
-                        .with(actor(society, secretary, "SECRETARY"))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"minimumNoticeDays\": 21}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.minimumNoticeDays").value(21))
-                .andExpect(jsonPath("$.isDefault").value(false))
-                .andExpect(jsonPath("$.updatedBy").value(secretary.toString()));
+        // A society that must give 21 days' notice confirms it, and scheduling enforces it.
+        confirmPolicy(society, secretary, 21).andExpect(jsonPath("$.minimumNoticeDays").value(21));
         schedule(society, secretary, "inside-21", daysFromNow(16))
-                .andExpect(status().isUnprocessableContent());
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("SOC-422-NOTICE-PERIOD"));
         schedule(society, secretary, "outside-21", daysFromNow(23))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.requiredNoticeDays").value(21));
@@ -161,8 +165,68 @@ class MeetingNoticeIT {
         mockMvc.perform(put("/api/v1/governance/notice-policy")
                         .with(actor(society, secretary, "SECRETARY"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"minimumNoticeDays\": 0}"))
+                        .content("{\"minimumNoticeDays\": 0, \"confirmed\": true}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    /** AC1: with no confirmed notice policy, nothing can be scheduled or queued; there is no default. */
+    @Test
+    void unconfiguredSocietyCannotScheduleOrQueueNotices() throws Exception {
+        UUID society = society();
+        UUID secretary = member(society, "RESIDENT", "APPROVED");
+        member(society, "RESIDENT", "APPROVED");
+
+        mockMvc.perform(get("/api/v1/governance/notice-policy").with(actor(society, secretary, "SECRETARY")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.configured").value(false))
+                .andExpect(jsonPath("$.minimumNoticeDays").isEmpty())
+                .andExpect(jsonPath("$.documentedStatutoryDays[0]").value(14))
+                .andExpect(jsonPath("$.documentedStatutoryDays[1]").value(21));
+        schedule(society, secretary, "unconfigured", daysFromNow(60))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(jsonPath("$.code").value("SOC-422-NOTICE-POLICY-REQUIRED"));
+        assertThat(count(society, "governance_meeting", "true")).isZero();
+
+        // A meeting that predates the policy requirement still cannot have its notice queued.
+        UUID legacyMeeting = UUID.randomUUID();
+        inTenant(society, () -> jdbcTemplate.update(
+                """
+                insert into governance_meeting (id, tenant_id, meeting_type, title, agenda, venue, scheduled_at,
+                    required_notice_days, scheduled_by, idempotency_key)
+                values (?, ?, 'AGM', 'AGM', 'Accounts', 'Clubhouse', ?, 14, ?, 'legacy')
+                """,
+                legacyMeeting,
+                society,
+                java.sql.Timestamp.from(daysFromNow(60)),
+                secretary));
+        mockMvc.perform(post("/api/v1/meetings/{id}/notices", legacyMeeting)
+                        .with(actor(society, secretary, "SECRETARY")))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("SOC-422-NOTICE-POLICY-REQUIRED"));
+        assertThat(count(society, "governance_meeting_notice", "true")).isZero();
+        assertThat(count(society, "outbox", "event_type = 'notification.requested'")).isZero();
+
+        // An unconfirmed value is refused and stores nothing.
+        for (String body : List.of(
+                "{\"minimumNoticeDays\": 21}", "{\"minimumNoticeDays\": 21, \"confirmed\": false}")) {
+            mockMvc.perform(put("/api/v1/governance/notice-policy")
+                            .with(actor(society, secretary, "SECRETARY"))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andExpect(status().isBadRequest());
+        }
+        assertThat(count(society, "governance_notice_policy", "true")).isZero();
+
+        // Once a 21-day period is confirmed, issuing is allowed and enforces 21 days.
+        confirmPolicy(society, secretary, 21);
+        mockMvc.perform(post("/api/v1/meetings/{id}/notices", legacyMeeting)
+                        .with(actor(society, secretary, "SECRETARY")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.requiredNoticeDays").value(21));
+        schedule(society, secretary, "inside-21", daysFromNow(20))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("SOC-422-NOTICE-PERIOD"));
     }
 
     /** AC1: issuing re-checks the period at issue time; a too-late notice sends nothing. */
@@ -170,13 +234,10 @@ class MeetingNoticeIT {
     void issuingNoticeRechecksTheNoticePeriodAndSendsNothingWhenTooLate() throws Exception {
         UUID society = society();
         UUID secretary = member(society, "RESIDENT", "APPROVED");
+        confirmPolicy(society, secretary, 14);
         UUID meetingId = scheduledMeeting(society, secretary, daysFromNow(16));
 
-        mockMvc.perform(put("/api/v1/governance/notice-policy")
-                        .with(actor(society, secretary, "SECRETARY"))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"minimumNoticeDays\": 21}"))
-                .andExpect(status().isOk());
+        confirmPolicy(society, secretary, 21);
         mockMvc.perform(post("/api/v1/meetings/{id}/notices", meetingId).with(actor(society, secretary, "SECRETARY")))
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.code").value("SOC-422-NOTICE-PERIOD"));
@@ -196,6 +257,7 @@ class MeetingNoticeIT {
         member(society, "RESIDENT", "PENDING");
         member(society, "SECURITY_GUARD", "APPROVED");
         setPreference(society, whatsAppResident, "whatsapp");
+        confirmPolicy(society, secretary, 14);
         UUID meetingId = scheduledMeeting(society, secretary, daysFromNow(20));
 
         JsonNode notice = json(mockMvc.perform(post("/api/v1/meetings/{id}/notices", meetingId)
@@ -204,7 +266,8 @@ class MeetingNoticeIT {
                 .andExpect(jsonPath("$.recipientCount").value(3))
                 .andExpect(jsonPath("$.requiredNoticeDays").value(14))
                 .andExpect(jsonPath("$.title").value(org.hamcrest.Matchers.startsWith("Notice of Annual General Meeting")))
-                .andExpect(jsonPath("$.issuedBy").value(secretary.toString())));
+                .andExpect(jsonPath("$.issuedBy").value(secretary.toString()))
+                .andExpect(jsonPath("$.delivery.PENDING").value(3)));
 
         JsonNode queued = proof(society, secretary, "SECRETARY", meetingId);
         assertThat(queued.get("summary").get("PENDING").intValue()).isEqualTo(3);
@@ -231,7 +294,9 @@ class MeetingNoticeIT {
         assertThat(delivered.get("attempts").get(0).get("status").asText()).isEqualTo("DELIVERED");
         assertThat(delivered.get("attempts").get(0).get("deliveredAt").isNull()).isFalse();
         JsonNode failed = recipient(report, whatsAppResident);
+        // FAILED only because every channel on its route (WhatsApp, then SMS) failed definitively.
         assertThat(failed.get("outcome").asText()).isEqualTo("FAILED");
+        assertThat(failed.get("firstChannel").asText()).isEqualTo("whatsapp");
         assertThat(failed.get("outcomeChannel").isNull()).isTrue();
         assertThat(attemptSummary(failed)).containsExactly("whatsapp:FAILED", "sms:FAILED");
 
@@ -263,9 +328,8 @@ class MeetingNoticeIT {
         UUID society = society();
         UUID secretary = member(society, "RESIDENT", "APPROVED");
         UUID whatsAppResident = member(society, "RESIDENT", "APPROVED");
-        UUID smsResident = member(society, "RESIDENT", "APPROVED");
         setPreference(society, whatsAppResident, "whatsapp");
-        setPreference(society, smsResident, "sms");
+        confirmPolicy(society, secretary, 14);
         UUID meetingId = scheduledMeeting(society, secretary, daysFromNow(20));
         JsonNode notice = json(mockMvc.perform(post("/api/v1/meetings/{id}/notices", meetingId)
                         .with(actor(society, secretary, "SECRETARY")))
@@ -274,12 +338,9 @@ class MeetingNoticeIT {
         Map<UUID, UUID> events = eventsByResident(society);
         assertThat(outboxChannel(society, events.get(secretary))).isEqualTo("in-app");
         assertThat(outboxChannel(society, events.get(whatsAppResident))).isEqualTo("whatsapp");
-        assertThat(outboxChannel(society, events.get(smsResident))).isEqualTo("sms");
 
         processor.process(society, events.get(secretary));
         processor.process(society, events.get(whatsAppResident));
-        assertThatThrownBy(() -> processor.process(society, events.get(smsResident)))
-                .isInstanceOf(NotificationDeliveryException.class);
 
         // The default (in-app) resident has the notice in their inbox.
         assertThat(count(society, "resident_notification",
@@ -297,16 +358,127 @@ class MeetingNoticeIT {
         JsonNode report = proof(society, secretary, "SECRETARY", meetingId);
         JsonNode viaWhatsApp = recipient(report, whatsAppResident);
         assertThat(viaWhatsApp.get("preferredChannel").asText()).isEqualTo("whatsapp");
+        assertThat(viaWhatsApp.get("firstChannel").asText()).isEqualTo("whatsapp");
         assertThat(viaWhatsApp.get("outcome").asText()).isEqualTo("SENT");
         assertThat(viaWhatsApp.get("outcomeChannel").asText()).isEqualTo("whatsapp");
         assertThat(attemptSummary(viaWhatsApp)).containsExactly("whatsapp:SENT");
         JsonNode viaInApp = recipient(report, secretary);
         assertThat(viaInApp.get("preferredChannel").asText()).isEqualTo("in-app");
         assertThat(attemptSummary(viaInApp)).containsExactly("in-app:DELIVERED");
-        // SMS is a fail-closed stub until a provider is configured: the attempt is evidence of non-delivery.
-        JsonNode viaSms = recipient(report, smsResident);
-        assertThat(viaSms.get("preferredChannel").asText()).isEqualTo("sms");
-        assertThat(attemptSummary(viaSms)).containsExactly("sms:FAILED");
+    }
+
+    /**
+     * AC3: a channel that cannot send (the SMS stub, WhatsApp once its gateway is disabled) cannot be
+     * chosen; a resident whose chosen provider has become unavailable since is reached on the next
+     * working channel instead, and the proof records both their preference and the channel used.
+     */
+    @Test
+    void unavailablePreferenceIsRejectedAndFallsBackAtIssue() throws Exception {
+        UUID society = society();
+        UUID secretary = member(society, "RESIDENT", "APPROVED");
+        UUID whatsAppResident = member(society, "RESIDENT", "APPROVED");
+        UUID smsResident = member(society, "RESIDENT", "APPROVED");
+
+        mockMvc.perform(put("/api/v1/me/notification-preference")
+                        .with(actor(society, smsResident, "OWNER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"channel\": \"sms\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(jsonPath("$.code").value("SOC-400-NOTIFICATION-CHANNEL-UNAVAILABLE"));
+        assertThat(count(society, "resident_notification_preference", "resident_id = '" + smsResident + "'"))
+                .isZero();
+
+        // WhatsApp is chosen while it works; an SMS choice stored before SMS stopped working stands in
+        // for a provider that was withdrawn after the resident chose it.
+        setPreference(society, whatsAppResident, "whatsapp");
+        inTenant(society, () -> jdbcTemplate.update(
+                "insert into resident_notification_preference (tenant_id, resident_id, channel_key) values (?, ?, 'sms')",
+                society,
+                smsResident));
+        when(whatsAppGateway.available()).thenReturn(false);
+
+        mockMvc.perform(put("/api/v1/me/notification-preference")
+                        .with(actor(society, secretary, "OWNER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"channel\": \"whatsapp\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("SOC-400-NOTIFICATION-CHANNEL-UNAVAILABLE"));
+        mockMvc.perform(get("/api/v1/me/notification-preference").with(actor(society, whatsAppResident, "OWNER")))
+                .andExpect(jsonPath("$.channel").value("whatsapp"))
+                .andExpect(jsonPath("$.channelAvailable").value(false))
+                .andExpect(jsonPath("$.availableChannels.length()").value(1))
+                .andExpect(jsonPath("$.availableChannels[0]").value("in-app"));
+
+        confirmPolicy(society, secretary, 14);
+        UUID meetingId = scheduledMeeting(society, secretary, daysFromNow(20));
+        JsonNode notice = json(mockMvc.perform(post("/api/v1/meetings/{id}/notices", meetingId)
+                        .with(actor(society, secretary, "SECRETARY")))
+                .andExpect(status().isCreated()));
+
+        // Neither withdrawn channel is queued: both residents start on in-app, the only working channel.
+        Map<UUID, UUID> events = eventsByResident(society);
+        assertThat(outboxChannel(society, events.get(whatsAppResident))).isEqualTo("in-app");
+        assertThat(outboxChannel(society, events.get(smsResident))).isEqualTo("in-app");
+        for (UUID eventId : events.values()) {
+            processor.process(society, eventId);
+        }
+        verify(whatsAppGateway, never()).send(any(), any(), any(), any(), any());
+        for (UUID resident : List.of(whatsAppResident, smsResident)) {
+            assertThat(count(society, "resident_notification",
+                            "resident_id = '" + resident + "' and title = '" + notice.get("title").asText() + "'"))
+                    .isEqualTo(1);
+        }
+
+        JsonNode report = proof(society, secretary, "SECRETARY", meetingId);
+        assertThat(report.get("summary").get("DELIVERED").intValue()).isEqualTo(3);
+        JsonNode rerouted = recipient(report, whatsAppResident);
+        assertThat(rerouted.get("preferredChannel").asText()).isEqualTo("whatsapp");
+        assertThat(rerouted.get("firstChannel").asText()).isEqualTo("in-app");
+        assertThat(rerouted.get("outcome").asText()).isEqualTo("DELIVERED");
+        assertThat(attemptSummary(rerouted)).containsExactly("in-app:DELIVERED");
+        JsonNode fromSms = recipient(report, smsResident);
+        assertThat(fromSms.get("preferredChannel").asText()).isEqualTo("sms");
+        assertThat(fromSms.get("firstChannel").asText()).isEqualTo("in-app");
+        assertThat(attemptSummary(fromSms)).containsExactly("in-app:DELIVERED");
+    }
+
+    /**
+     * AC2: an event the outbox parks before any channel attempt is a terminal failure in the proof,
+     * and issuing again does not hide it: the stored notice comes back with its delivery counts.
+     */
+    @Test
+    void parkedNotificationIsTerminalFailureAndReissueShowsIt() throws Exception {
+        UUID society = society();
+        UUID secretary = member(society, "RESIDENT", "APPROVED");
+        UUID neverSent = member(society, "RESIDENT", "APPROVED");
+        confirmPolicy(society, secretary, 14);
+        UUID meetingId = scheduledMeeting(society, secretary, daysFromNow(20));
+        String noticeId = json(mockMvc.perform(post("/api/v1/meetings/{id}/notices", meetingId)
+                        .with(actor(society, secretary, "SECRETARY")))
+                .andExpect(status().isCreated())).get("id").asText();
+
+        Map<UUID, UUID> events = eventsByResident(society);
+        processor.process(society, events.get(secretary));
+        // The outbox gives up on the other resident's event before any channel was attempted.
+        inTenant(society, () -> jdbcTemplate.update(
+                "update outbox set failed_at = now() where id = ?", events.get(neverSent)));
+
+        JsonNode report = proof(society, secretary, "SECRETARY", meetingId);
+        JsonNode parked = recipient(report, neverSent);
+        assertThat(parked.get("outcome").asText()).isEqualTo("FAILED");
+        assertThat(parked.get("attempts")).isEmpty();
+        assertThat(report.get("summary").get("FAILED").intValue()).isEqualTo(1);
+        assertThat(report.get("summary").get("PENDING").intValue()).isZero();
+
+        mockMvc.perform(post("/api/v1/meetings/{id}/notices", meetingId).with(actor(society, secretary, "SECRETARY")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(noticeId))
+                .andExpect(jsonPath("$.delivery.DELIVERED").value(1))
+                .andExpect(jsonPath("$.delivery.FAILED").value(1));
+        mockMvc.perform(get("/api/v1/meetings/{id}", meetingId).with(actor(society, secretary, "COMMITTEE_MEMBER")))
+                .andExpect(jsonPath("$.notice.delivery.FAILED").value(1));
+        assertThat(count(society, "outbox", "event_type = 'notification.requested'")).isEqualTo(2);
     }
 
     /** AC3: a resident sets only their own preference; the default applies until they do. */
@@ -320,7 +492,10 @@ class MeetingNoticeIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.channel").value("in-app"))
                 .andExpect(jsonPath("$.isDefault").value(true))
-                .andExpect(jsonPath("$.availableChannels.length()").value(3));
+                .andExpect(jsonPath("$.channelAvailable").value(true))
+                .andExpect(jsonPath("$.availableChannels.length()").value(2))
+                .andExpect(jsonPath("$.availableChannels[0]").value("in-app"))
+                .andExpect(jsonPath("$.availableChannels[1]").value("whatsapp"));
         mockMvc.perform(put("/api/v1/me/notification-preference")
                         .with(actor(society, resident, "OWNER"))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -341,7 +516,7 @@ class MeetingNoticeIT {
         mockMvc.perform(put("/api/v1/me/notification-preference")
                         .with(actor(society, guard, "GUARD"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"channel\": \"sms\"}"))
+                        .content("{\"channel\": \"in-app\"}"))
                 .andExpect(status().isForbidden());
         assertThat(count(society, "resident_notification_preference", "resident_id = '" + guard + "'")).isZero();
     }
@@ -352,6 +527,7 @@ class MeetingNoticeIT {
         UUID society = society();
         UUID secretary = member(society, "RESIDENT", "APPROVED");
         member(society, "RESIDENT", "APPROVED");
+        confirmPolicy(society, secretary, 14);
         UUID meetingId = scheduledMeeting(society, secretary, daysFromNow(20));
 
         String first = json(mockMvc.perform(post("/api/v1/meetings/{id}/notices", meetingId)
@@ -404,6 +580,7 @@ class MeetingNoticeIT {
         UUID society = society();
         UUID secretary = member(society, "RESIDENT", "APPROVED");
         UUID owner = member(society, "RESIDENT", "APPROVED");
+        confirmPolicy(society, secretary, 14);
         UUID meetingId = scheduledMeeting(society, secretary, daysFromNow(20));
 
         mockMvc.perform(post("/api/v1/meetings")
@@ -417,7 +594,7 @@ class MeetingNoticeIT {
         mockMvc.perform(put("/api/v1/governance/notice-policy")
                         .with(actor(society, owner, "TREASURER"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"minimumNoticeDays\": 1}"))
+                        .content("{\"minimumNoticeDays\": 1, \"confirmed\": true}"))
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/v1/meetings/{id}", meetingId).with(actor(society, owner, "OWNER")))
                 .andExpect(status().isForbidden());
@@ -438,6 +615,7 @@ class MeetingNoticeIT {
         UUID secretaryA = member(societyA, "RESIDENT", "APPROVED");
         UUID societyB = society();
         UUID secretaryB = member(societyB, "RESIDENT", "APPROVED");
+        confirmPolicy(societyA, secretaryA, 14);
         UUID meetingA = scheduledMeeting(societyA, secretaryA, daysFromNow(20));
 
         mockMvc.perform(get("/api/v1/meetings/{id}", meetingA).with(actor(societyB, secretaryB, "SECRETARY")))
@@ -483,6 +661,14 @@ class MeetingNoticeIT {
                   "scheduledAt": "%s"
                 }
                 """.formatted(at);
+    }
+
+    private ResultActions confirmPolicy(UUID society, UUID secretary, int days) throws Exception {
+        return mockMvc.perform(put("/api/v1/governance/notice-policy")
+                        .with(actor(society, secretary, "SECRETARY"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"minimumNoticeDays\": " + days + ", \"confirmed\": true}"))
+                .andExpect(status().isOk());
     }
 
     private void setPreference(UUID society, UUID resident, String channel) throws Exception {

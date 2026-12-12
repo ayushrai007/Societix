@@ -31,7 +31,7 @@ public class NotificationPreferenceController {
     @GetMapping
     public NotificationPreferenceResponse get(@AuthenticationPrincipal Jwt jwt) {
         return NotificationPreferenceResponse.from(
-                preferences.preferenceOf(RequestTenantContext.require(), userId(jwt)), preferences.supportedChannels());
+                preferences.preferenceOf(RequestTenantContext.require(), userId(jwt)), preferences.availableChannels());
     }
 
     @PutMapping
@@ -39,7 +39,7 @@ public class NotificationPreferenceController {
             @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody NotificationPreferenceRequest request) {
         return NotificationPreferenceResponse.from(
                 preferences.setPreference(RequestTenantContext.require(), userId(jwt), request.channel()),
-                preferences.supportedChannels());
+                preferences.availableChannels());
     }
 
     private static UUID userId(Jwt jwt) {

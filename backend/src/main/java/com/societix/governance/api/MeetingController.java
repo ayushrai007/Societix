@@ -51,7 +51,7 @@ public class MeetingController {
                 request.venue(),
                 request.scheduledAt(),
                 idempotencyKey);
-        MeetingResponse body = MeetingResponse.from(scheduled.meeting(), Optional.empty());
+        MeetingResponse body = MeetingResponse.from(scheduled.meeting(), Optional.empty(), null);
         if (!scheduled.created()) {
             return ResponseEntity.ok(body);
         }
@@ -62,7 +62,7 @@ public class MeetingController {
     @PreAuthorize(GovernanceActor.COMMITTEE_OR_AUDITOR)
     public MeetingResponse get(@PathVariable UUID meetingId) {
         MeetingNoticeService.MeetingView view = meetings.meetingView(RequestTenantContext.require(), meetingId);
-        return MeetingResponse.from(view.meeting(), view.notice());
+        return MeetingResponse.from(view.meeting(), view.notice(), view.delivery());
     }
 
     @PostMapping("/{meetingId}/notices")
@@ -70,7 +70,7 @@ public class MeetingController {
     public ResponseEntity<NoticeResponse> issueNotice(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID meetingId) {
         MeetingNoticeService.Issued issued =
                 meetings.issueNotice(RequestTenantContext.require(), GovernanceActor.userId(jwt), meetingId);
-        NoticeResponse body = NoticeResponse.from(issued.notice());
+        NoticeResponse body = NoticeResponse.from(issued.notice(), issued.delivery());
         if (!issued.created()) {
             return ResponseEntity.ok(body);
         }

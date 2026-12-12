@@ -33,6 +33,6 @@ public class NoticePolicyController {
     @PreAuthorize("hasRole(T(com.societix.platform.identity.domain.Role).SECRETARY.name())")
     public NoticePolicyResponse set(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody NoticePolicyRequest request) {
         return NoticePolicyResponse.from(policies.setMinimumNoticeDays(
-                RequestTenantContext.require(), GovernanceActor.userId(jwt), request.minimumNoticeDays()));
+                RequestTenantContext.require(), GovernanceActor.userId(jwt), request.minimumNoticeDays(), request.confirmed()));
     }
 }

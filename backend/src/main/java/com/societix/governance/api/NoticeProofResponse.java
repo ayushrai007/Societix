@@ -28,6 +28,7 @@ public record NoticeProofResponse(
     public record Recipient(
             UUID residentId,
             String preferredChannel,
+            String firstChannel,
             UUID notificationEventId,
             Instant queuedAt,
             DeliveryProof.DeliveryOutcome outcome,
@@ -71,6 +72,7 @@ public record NoticeProofResponse(
                         .map(recipient -> new Recipient(
                                 recipient.recipient().residentId(),
                                 recipient.recipient().preferredChannel(),
+                                recipient.recipient().firstChannel(),
                                 recipient.recipient().notificationEventId(),
                                 recipient.recipient().queuedAt(),
                                 recipient.proof().outcome(),

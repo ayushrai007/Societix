@@ -27,6 +27,12 @@ import org.springframework.transaction.annotation.Transactional;
  * first rung of that order, so the whole ladder stays available to them. Only an approved resident
  * of the society can set a preference, and only for themselves (the caller passes the verified token
  * {@code userId}).
+ *
+ * <p>Only a channel whose provider can send right now ({@link NotificationChannel#available()}) can be
+ * chosen. If a chosen provider later becomes unavailable, {@link #firstAvailableChannel(String)} moves
+ * delivery to the next available channel on the route, and to the first available channel of the
+ * escalation order when none is left on the route, so a notice is never queued on a channel that
+ * cannot send.
  */
 @Service
 public class ResidentChannelPreferences {
@@ -38,6 +44,7 @@ public class ResidentChannelPreferences {
     private final TenantSql tenantSql;
     private final ApprovedResidentDirectory residents;
     private final Set<String> supportedChannels;
+    private final Map<String, NotificationChannel> channelsByKey;
 
     public ResidentChannelPreferences(
             JdbcTemplate jdbcTemplate,
@@ -49,11 +56,41 @@ public class ResidentChannelPreferences {
         this.residents = residents;
         this.supportedChannels =
                 channels.stream().map(NotificationChannel::channelKey).collect(Collectors.toUnmodifiableSet());
+        this.channelsByKey = channels.stream()
+                .collect(Collectors.toUnmodifiableMap(NotificationChannel::channelKey, channel -> channel));
     }
 
-    /** The channels a resident may choose. */
+    /** Every registered channel, available or not. */
     public Set<String> supportedChannels() {
         return supportedChannels;
+    }
+
+    /** The channels a resident may choose now: those whose provider can send, in escalation order. */
+    public List<String> availableChannels() {
+        return NotificationChannel.ESCALATION_ORDER.stream().filter(this::isAvailable).toList();
+    }
+
+    public boolean isAvailable(String channelKey) {
+        NotificationChannel channel = channelsByKey.get(channelKey);
+        return channel != null && channel.available();
+    }
+
+    /**
+     * The channel delivery should start on for a resident who prefers {@code preferredChannel}: the
+     * preference itself when it can send, otherwise the next available channel after it on the SOC-31
+     * route, otherwise the first available channel of the whole escalation order.
+     *
+     * @throws IllegalStateException if no channel can send at all
+     */
+    public String firstAvailableChannel(String preferredChannel) {
+        List<String> route = NotificationChannel.ESCALATION_ORDER.contains(preferredChannel)
+                ? NotificationChannel.routeFrom(preferredChannel)
+                : List.of();
+        return route.stream()
+                .filter(this::isAvailable)
+                .findFirst()
+                .or(() -> availableChannels().stream().findFirst())
+                .orElseThrow(() -> new IllegalStateException("No notification channel can send"));
     }
 
     /** The resident's stored preference, or the default when none is stored. */
@@ -61,13 +98,24 @@ public class ResidentChannelPreferences {
     public ChannelPreference preferenceOf(UUID societyId, UUID residentId) {
         tenantSql.setTenant(societyId);
         return stored(societyId, residentId)
-                .orElseGet(() -> new ChannelPreference(residentId, DEFAULT_CHANNEL, true, null));
+                .orElseGet(() -> new ChannelPreference(
+                        residentId, DEFAULT_CHANNEL, true, null, isAvailable(DEFAULT_CHANNEL)));
     }
 
     /**
-     * Preferred channel per resident, with the default for residents who have not chosen. Runs in the
-     * caller's transaction so a notice fan-out reads preferences and enqueues events atomically.
+     * How each resident is reached: their preferred channel (or the default) and the available channel
+     * delivery starts on. Runs in the caller's transaction so a notice fan-out reads preferences and
+     * enqueues events atomically.
      */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Map<UUID, ResidentDelivery> deliveryChannels(UUID societyId, Collection<UUID> residentIds) {
+        Map<UUID, ResidentDelivery> deliveries = new LinkedHashMap<>();
+        preferredChannels(societyId, residentIds).forEach((residentId, preferred) ->
+                deliveries.put(residentId, new ResidentDelivery(preferred, firstAvailableChannel(preferred))));
+        return deliveries;
+    }
+
+    /** Preferred channel per resident, with the default for residents who have not chosen. */
     @Transactional(propagation = Propagation.MANDATORY)
     public Map<UUID, String> preferredChannels(UUID societyId, Collection<UUID> residentIds) {
         tenantSql.setTenant(societyId);
@@ -89,7 +137,7 @@ public class ResidentChannelPreferences {
     /**
      * Stores the resident's own preference.
      *
-     * @throws BadRequestException if the channel is not one residents can choose
+     * @throws BadRequestException if the channel is unknown, or its provider cannot send right now
      * @throws AccessDeniedException if the caller is not an approved resident of the society
      */
     @Transactional
@@ -99,6 +147,12 @@ public class ResidentChannelPreferences {
                     "Invalid notification preference",
                     "channel must be one of " + supportedChannels.stream().sorted().toList(),
                     "SOC-400-NOTIFICATION-PREFERENCE");
+        }
+        if (!isAvailable(channelKey)) {
+            throw new BadRequestException(
+                    "Notification channel unavailable",
+                    "channel " + channelKey + " cannot deliver messages yet; choose one of " + availableChannels(),
+                    "SOC-400-NOTIFICATION-CHANNEL-UNAVAILABLE");
         }
         tenantSql.setTenant(societyId);
         if (!residents.isApprovedResident(societyId, residentId)) {
@@ -127,7 +181,8 @@ public class ResidentChannelPreferences {
                                 residentId,
                                 row.getString("channel_key"),
                                 false,
-                                row.getObject("updated_at", Timestamp.class).toInstant()),
+                                row.getObject("updated_at", Timestamp.class).toInstant(),
+                                isAvailable(row.getString("channel_key"))),
                         societyId,
                         residentId)
                 .stream()

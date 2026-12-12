@@ -4,6 +4,7 @@ import com.societix.governance.domain.GovernanceRequestException;
 import com.societix.governance.domain.MeetingConflictException;
 import com.societix.governance.domain.MeetingNotFoundException;
 import com.societix.governance.domain.NoticePeriodViolationException;
+import com.societix.governance.domain.NoticePolicyRequiredException;
 import com.societix.platform.error.ProblemResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
@@ -35,6 +36,17 @@ public class GovernanceExceptionHandler {
             NoticePeriodViolationException exception, HttpServletRequest request) {
         return problem(
                 422, "Notice period not met", exception.getMessage(), "SOC-422-NOTICE-PERIOD", request);
+    }
+
+    @ExceptionHandler(NoticePolicyRequiredException.class)
+    ResponseEntity<ProblemResponse> noticePolicyRequired(
+            NoticePolicyRequiredException exception, HttpServletRequest request) {
+        return problem(
+                422,
+                "Notice policy not configured",
+                exception.getMessage(),
+                "SOC-422-NOTICE-POLICY-REQUIRED",
+                request);
     }
 
     private ResponseEntity<ProblemResponse> problem(

@@ -12,10 +12,9 @@ import org.junit.jupiter.api.Test;
 class NoticePeriodTest {
 
     @Test
-    void defaultIsTheLowerDocumentedStatutoryPeriod() {
-        assertThat(NoticePeriod.DEFAULT_MINIMUM_NOTICE_DAYS).isEqualTo(14);
-        assertThat(NoticePolicy.defaultPolicy().minimumNoticeDays()).isEqualTo(14);
-        assertThat(NoticePolicy.defaultPolicy().defaulted()).isTrue();
+    void documentedStatutoryPeriodsAreReferenceOnly() {
+        // FR-2.1 names both; neither is applied without a Secretary confirming the society's own period.
+        assertThat(NoticePeriod.DOCUMENTED_STATUTORY_DAYS).containsExactly(14, 21);
     }
 
     @Test

@@ -1,11 +1,13 @@
 package com.societix.governance.api;
 
+import com.societix.governance.domain.DeliveryProof;
 import com.societix.governance.domain.Meeting;
 import com.societix.governance.domain.MeetingNotice;
 import com.societix.governance.domain.MeetingType;
 import com.societix.governance.domain.NoticePeriod;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -26,7 +28,10 @@ public record MeetingResponse(
         Instant createdAt,
         NoticeResponse notice) {
 
-    static MeetingResponse from(Meeting meeting, Optional<MeetingNotice> notice) {
+    static MeetingResponse from(
+            Meeting meeting,
+            Optional<MeetingNotice> notice,
+            Map<DeliveryProof.DeliveryOutcome, Integer> delivery) {
         return new MeetingResponse(
                 meeting.id(),
                 meeting.type(),
@@ -41,6 +46,6 @@ public record MeetingResponse(
                         .minusDays(meeting.requiredNoticeDays() + 1L),
                 meeting.scheduledBy(),
                 meeting.createdAt(),
-                notice.map(NoticeResponse::from).orElse(null));
+                notice.map(issued -> NoticeResponse.from(issued, delivery)).orElse(null));
     }
 }

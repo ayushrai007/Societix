@@ -20,8 +20,9 @@ CREATE TABLE resident_notification_preference (
         CHECK (channel_key IN ('in-app', 'whatsapp', 'sms'))
 );
 
--- A society's minimum notice period. Absence means the documented default (14 days, the lower of
--- the 14/21-day periods named by FR-2.1); a society sets its own value from its state act and bylaws.
+-- A society's confirmed minimum notice period. There is no default: until a Secretary confirms the
+-- value from the society's state act and bylaws (FR-2.1 names 14 and 21 days), no row exists and no
+-- meeting can be scheduled or notice issued. updated_by/updated_at record who confirmed it and when.
 CREATE TABLE governance_notice_policy (
     tenant_id           uuid PRIMARY KEY REFERENCES society (id),
     minimum_notice_days smallint NOT NULL,
@@ -83,6 +84,7 @@ CREATE TABLE governance_notice_recipient (
     notice_id             uuid NOT NULL,
     resident_id           uuid NOT NULL REFERENCES identity_account (id),
     preferred_channel     text NOT NULL,
+    first_channel         text NOT NULL,
     notification_event_id uuid NOT NULL,
     queued_at             timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT governance_notice_recipient_pk PRIMARY KEY (tenant_id, notice_id, resident_id),
@@ -92,7 +94,9 @@ CREATE TABLE governance_notice_recipient (
     CONSTRAINT governance_notice_recipient_event_fk
         FOREIGN KEY (notification_event_id, tenant_id) REFERENCES outbox (id, tenant_id),
     CONSTRAINT governance_notice_recipient_channel_check
-        CHECK (preferred_channel IN ('in-app', 'whatsapp', 'sms'))
+        CHECK (preferred_channel IN ('in-app', 'whatsapp', 'sms')),
+    CONSTRAINT governance_notice_recipient_first_channel_check
+        CHECK (first_channel IN ('in-app', 'whatsapp', 'sms'))
 );
 
 DO $$

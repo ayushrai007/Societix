@@ -14,14 +14,17 @@ import com.societix.governance.domain.NoticeContent;
 import com.societix.governance.domain.NoticePeriod;
 import com.societix.governance.domain.NoticePeriodViolationException;
 import com.societix.governance.domain.NoticePolicy;
+import com.societix.governance.domain.NoticePolicyRequiredException;
 import com.societix.governance.domain.NoticeRecipient;
 import com.societix.platform.identity.domain.ApprovedResidentDirectory;
 import com.societix.platform.identity.domain.TenantSql;
-import com.societix.platform.notification.NotificationDeliveryAttempt;
+import com.societix.platform.notification.NotificationChannel;
 import com.societix.platform.notification.NotificationDeliveryLog;
+import com.societix.platform.notification.NotificationDispatch;
 import com.societix.platform.notification.NotificationRequest;
 import com.societix.platform.notification.NotificationService;
 import com.societix.platform.notification.ResidentChannelPreferences;
+import com.societix.platform.notification.ResidentDelivery;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.EnumMap;
@@ -84,10 +87,22 @@ public class MeetingNoticeService {
     /** A scheduling result; {@code created} is false when an idempotent retry returned the stored meeting. */
     public record Scheduled(Meeting meeting, boolean created) {}
 
-    /** An issuing result; {@code created} is false when the meeting's notice had already been issued. */
-    public record Issued(Meeting meeting, MeetingNotice notice, boolean created) {}
+    /**
+     * An issuing result; {@code created} is false when the meeting's notice had already been issued.
+     * {@code delivery} counts recipients by current delivery outcome, so a repeated issue shows any
+     * recipient the notice never reached instead of reporting the stored notice as if all was well.
+     */
+    public record Issued(
+            Meeting meeting,
+            MeetingNotice notice,
+            boolean created,
+            Map<DeliveryProof.DeliveryOutcome, Integer> delivery) {}
 
-    public record MeetingView(Meeting meeting, Optional<MeetingNotice> notice) {}
+    /** A meeting and, once issued, its notice with recipient counts by current delivery outcome. */
+    public record MeetingView(
+            Meeting meeting,
+            Optional<MeetingNotice> notice,
+            Map<DeliveryProof.DeliveryOutcome, Integer> delivery) {}
 
     public record RecipientProof(NoticeRecipient recipient, DeliveryProof proof) {}
 
@@ -105,6 +120,7 @@ public class MeetingNoticeService {
      * Schedules a meeting. The meeting must be at least the society's notice period (in clear days)
      * after now, so a notice issued now would be lawful under the society's rules.
      *
+     * @throws NoticePolicyRequiredException if the society has not confirmed its notice period
      * @throws NoticePeriodViolationException if the meeting is inside the notice period
      * @throws MeetingConflictException if the idempotency key was used for a different meeting
      */
@@ -130,7 +146,7 @@ public class MeetingNoticeService {
             return new Scheduled(sameMeeting(existing.get(), type, cleanTitle, cleanAgenda, cleanVenue, meetingAt), false);
         }
 
-        int noticeDays = currentPolicy(tenantId).minimumNoticeDays();
+        int noticeDays = requirePolicy(tenantId).minimumNoticeDays();
         Instant now = now();
         requireNoticePeriod(now, meetingAt, noticeDays);
         Meeting meeting = new Meeting(
@@ -163,7 +179,12 @@ public class MeetingNoticeService {
      * notice period is checked again against the issue time and the society's current period, taking
      * the stricter of that and the period the meeting was scheduled under.
      *
+     * <p>If a resident's preferred provider has become unavailable since they chose it, delivery starts
+     * on the next available channel along the SOC-31 route instead (in-app when none is left on the
+     * route), so no notice is queued on a channel that cannot send. The recipient row keeps both.
+     *
      * @throws MeetingNotFoundException if the meeting is not in the request's society
+     * @throws NoticePolicyRequiredException if the society has not confirmed its notice period
      * @throws NoticePeriodViolationException if issuing now would give too little notice
      */
     @Transactional
@@ -172,16 +193,16 @@ public class MeetingNoticeService {
         Meeting meeting = meeting(tenantId, meetingId);
         Optional<MeetingNotice> existing = notices.findByMeeting(tenantId, meetingId);
         if (existing.isPresent()) {
-            return new Issued(meeting, existing.get(), false);
+            return new Issued(meeting, existing.get(), false, summarize(recipientProofs(tenantId, existing.get())));
         }
 
-        int noticeDays = Math.max(meeting.requiredNoticeDays(), currentPolicy(tenantId).minimumNoticeDays());
+        int noticeDays = Math.max(meeting.requiredNoticeDays(), requirePolicy(tenantId).minimumNoticeDays());
         Instant now = now();
         requireNoticePeriod(now, meeting.scheduledAt(), noticeDays);
 
         NoticeContent content = NoticeContent.of(meeting, now, noticeDays);
         List<UUID> recipients = residents.approvedResidentIds(tenantId);
-        Map<UUID, String> channels = preferences.preferredChannels(tenantId, recipients);
+        Map<UUID, ResidentDelivery> channels = preferences.deliveryChannels(tenantId, recipients);
         MeetingNotice notice = new MeetingNotice(
                 UUID.randomUUID(),
                 meetingId,
@@ -194,32 +215,45 @@ public class MeetingNoticeService {
         if (!notices.insertNotice(tenantId, notice)) {
             MeetingNotice concurrent = notices.findByMeeting(tenantId, meetingId)
                     .orElseThrow(() -> new MeetingConflictException("The meeting notice could not be issued"));
-            return new Issued(meeting, concurrent, false);
+            return new Issued(meeting, concurrent, false, summarize(recipientProofs(tenantId, concurrent)));
         }
+        int rerouted = 0;
         for (UUID residentId : recipients) {
-            String channel = channels.get(residentId);
-            UUID eventId = notifications.notifyResident(
-                    new NotificationRequest(tenantId, residentId, channel, content.title(), content.body()));
-            notices.insertRecipient(tenantId, notice.id(), new NoticeRecipient(residentId, channel, eventId, now));
+            ResidentDelivery delivery = channels.get(residentId);
+            UUID eventId = notifications.notifyResident(new NotificationRequest(
+                    tenantId, residentId, delivery.firstChannel(), content.title(), content.body()));
+            notices.insertRecipient(
+                    tenantId,
+                    notice.id(),
+                    new NoticeRecipient(residentId, delivery.preferredChannel(), delivery.firstChannel(), eventId, now));
+            if (!delivery.firstChannel().equals(delivery.preferredChannel())) {
+                rerouted++;
+            }
         }
         logger.atInfo()
                 .addKeyValue("meetingId", meetingId)
                 .addKeyValue("noticeId", notice.id())
                 .addKeyValue("recipientCount", recipients.size())
+                .addKeyValue("reroutedRecipientCount", rerouted)
                 .log("Meeting notice issued");
-        return new Issued(meeting, notice, true);
+        return new Issued(meeting, notice, true, summarize(recipientProofs(tenantId, notice)));
     }
 
     @Transactional
     public MeetingView meetingView(UUID tenantId, UUID meetingId) {
         tenantSql.setTenant(tenantId);
         Meeting meeting = meeting(tenantId, meetingId);
-        return new MeetingView(meeting, notices.findByMeeting(tenantId, meetingId));
+        Optional<MeetingNotice> notice = notices.findByMeeting(tenantId, meetingId);
+        return new MeetingView(
+                meeting,
+                notice,
+                notice.map(issued -> summarize(recipientProofs(tenantId, issued))).orElse(null));
     }
 
     /**
-     * Proof of delivery for the meeting's notice: per recipient, the preferred channel, the summary
-     * outcome, and SOC-31's full attempt history for their notification event.
+     * Proof of delivery for the meeting's notice: per recipient, the preferred and first channels, the
+     * summary outcome derived from the event's outbox state and remaining fallback route, and SOC-31's
+     * full attempt history for their notification event.
      *
      * @throws MeetingNotFoundException if the meeting is absent or its notice has not been issued
      */
@@ -232,20 +266,8 @@ public class MeetingNoticeService {
         Meeting meeting = meeting(tenantId, meetingId);
         MeetingNotice notice = notices.findByMeeting(tenantId, meetingId)
                 .orElseThrow(() -> new MeetingNotFoundException("The meeting's notice has not been issued"));
-        List<NoticeRecipient> recipients = notices.recipients(tenantId, notice.id());
-        Map<UUID, List<NotificationDeliveryAttempt>> attempts = deliveryLog.attemptsByEvent(
-                tenantId, recipients.stream().map(NoticeRecipient::notificationEventId).toList());
-
-        Map<DeliveryProof.DeliveryOutcome, Integer> summary = new EnumMap<>(DeliveryProof.DeliveryOutcome.class);
-        for (DeliveryProof.DeliveryOutcome outcome : DeliveryProof.DeliveryOutcome.values()) {
-            summary.put(outcome, 0);
-        }
-        List<RecipientProof> proofs = recipients.stream()
-                .map(recipient -> new RecipientProof(
-                        recipient,
-                        DeliveryProof.from(attempts.getOrDefault(recipient.notificationEventId(), List.of()))))
-                .toList();
-        proofs.forEach(proof -> summary.merge(proof.proof().outcome(), 1, Integer::sum));
+        List<RecipientProof> proofs = recipientProofs(tenantId, notice);
+        Map<DeliveryProof.DeliveryOutcome, Integer> summary = summarize(proofs);
 
         long from = Math.min((long) page * size, proofs.size());
         int to = (int) Math.min(from + size, proofs.size());
@@ -258,8 +280,35 @@ public class MeetingNoticeService {
                 .orElseThrow(() -> new MeetingNotFoundException("The meeting was not found"));
     }
 
-    private NoticePolicy currentPolicy(UUID tenantId) {
-        return policies.find(tenantId).orElseGet(NoticePolicy::defaultPolicy);
+    private List<RecipientProof> recipientProofs(UUID tenantId, MeetingNotice notice) {
+        List<NoticeRecipient> recipients = notices.recipients(tenantId, notice.id());
+        Map<UUID, NotificationDispatch> dispatches = deliveryLog.dispatches(
+                tenantId, recipients.stream().map(NoticeRecipient::notificationEventId).toList());
+        return recipients.stream()
+                .map(recipient -> new RecipientProof(
+                        recipient,
+                        DeliveryProof.from(
+                                NotificationChannel.routeFrom(recipient.firstChannel()),
+                                dispatches.getOrDefault(
+                                        recipient.notificationEventId(),
+                                        new NotificationDispatch(
+                                                recipient.notificationEventId(),
+                                                NotificationDispatch.OutboxState.QUEUED,
+                                                List.of())))))
+                .toList();
+    }
+
+    private static Map<DeliveryProof.DeliveryOutcome, Integer> summarize(List<RecipientProof> proofs) {
+        Map<DeliveryProof.DeliveryOutcome, Integer> summary = new EnumMap<>(DeliveryProof.DeliveryOutcome.class);
+        for (DeliveryProof.DeliveryOutcome outcome : DeliveryProof.DeliveryOutcome.values()) {
+            summary.put(outcome, 0);
+        }
+        proofs.forEach(proof -> summary.merge(proof.proof().outcome(), 1, Integer::sum));
+        return summary;
+    }
+
+    private NoticePolicy requirePolicy(UUID tenantId) {
+        return policies.find(tenantId).orElseThrow(NoticePolicyRequiredException::new);
     }
 
     private static void requireNoticePeriod(Instant issuedAt, Instant meetingAt, int noticeDays) {

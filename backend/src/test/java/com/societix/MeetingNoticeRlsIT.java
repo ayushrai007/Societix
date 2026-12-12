@@ -182,8 +182,8 @@ class MeetingNoticeRlsIT {
         return jdbcTemplate.update(
                 """
                 insert into governance_notice_recipient (tenant_id, notice_id, resident_id, preferred_channel,
-                    notification_event_id)
-                values (?, ?, ?, 'in-app', ?)
+                    first_channel, notification_event_id)
+                values (?, ?, ?, 'in-app', 'in-app', ?)
                 """,
                 society,
                 notice,
