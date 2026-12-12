@@ -116,7 +116,13 @@ class TreasuryHandoverRecordsService implements TreasuryHandoverRecords {
     @Transactional(readOnly = true)
     public void requireNoSignatoryChangesAfter(UUID societyId, Collection<UUID> bankAccountIds, LocalDate date) {
         tenantSql.setTenant(societyId);
-        for (UUID accountId : Set.copyOf(bankAccountIds)) {
+        List<UUID> orderedAccountIds = bankAccountIds.stream().distinct().sorted().toList();
+        for (UUID accountId : orderedAccountIds) {
+            if (!accounts.lock(accountId)) {
+                throw new TreasuryHandoverException("Bank account " + accountId + " was not found in this society");
+            }
+        }
+        for (UUID accountId : orderedAccountIds) {
             LocalDate latest = accounts.latestSignatoryStart(accountId);
             if (latest != null && latest.isAfter(date)) {
                 throw new TreasuryHandoverException("Bank account " + accountId + " has a signatory change after " + date);
