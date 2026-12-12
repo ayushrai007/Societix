@@ -185,6 +185,10 @@ class TreasuryRecordsIT {
                 .isEqualTo(1);
         assertThat(fixtures.count(society.tenant(), "outbox", "event_type = 'treasury.bank-signatories.changed'"))
                 .isEqualTo(2);
+        assertThat(fixtures.count(society.tenant(), "audit_log",
+                        "action = 'BANK_SIGNATORIES_CHANGED' and operation_id in (select (payload ->> 'changeId')::uuid "
+                                + "from outbox where event_type = 'treasury.bank-signatories.changed')"))
+                .isEqualTo(2);
         perform(get("/api/v1/bank-accounts"), society.auditor())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].ifsc").value("HDFC0000123"));
