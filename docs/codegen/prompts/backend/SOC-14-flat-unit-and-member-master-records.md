@@ -5,13 +5,13 @@
 
 ## Context
 Backlog item **SOC-14** · component **Platform** · suggested sprint **W2** ·
-size **2 point(s)** · priority **Highest**.
+size **5 point(s)** · priority **Highest**.
 
 ## Goal
-Create and manage flat/unit records and resident member mappings (owners and tenants) per society, tenant-scoped under PostgreSQL Row-Level Security (RLS). Required structural master data for billing, VAN assignment, and accounting migration.
+Create society-scoped unit records and link residents to units through membership onboarding. Proposed units become canonical only when membership approval succeeds; store owner/tenant occupancy separately from authorization roles. The staged SOC-14 work adds the schema first, then approval integration, then Secretary lifecycle operations.
 
 ## Preconditions (must already exist)
-SOC-10, SOC-13.
+SOC-10, SOC-11, SOC-12, SOC-13.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
 ## Deliverables
@@ -20,9 +20,10 @@ Produce the code **and tests** for this task, following the per-task loop in the
 every acceptance criterion below. Keep strictly to this task's scope.
 
 ## Acceptance criteria (all must be demonstrably met)
-- can create, update, and list flats/units with unit number, wing, floor, and carpet area
-- can associate resident members (owners and tenants) with flats
-- all flat and member records are strictly tenant-scoped under RLS
+- resident requests identify an existing unit or propose unit details and record OWNER/TENANT occupancy
+- approval creates proposed units and active occupancy with the membership; rejection creates neither
+- Secretary lifecycle operations preserve ended occupancy history
+- all unit, application, and occupancy records have forced, fail-closed RLS and cross-tenant tests
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

@@ -8,10 +8,10 @@ Backlog item **SOC-101** · component **Treasury** · suggested sprint **W3** ·
 size **3 point(s)** · priority **Highest**.
 
 ## Goal
-Generate monthly invoices for each flat. Support the common formulas: flat rate, by carpet area (per sq.ft), by metered usage (water), or a mix. Where to start: a BillingFormula strategy per type + an invoice generator job.
+Generate monthly invoices for approved SOC-14 units. Configure each society's base maintenance plan and rates for flat-rate or carpet-area billing. SOC-101 owns the policy for whether vacant units are billed. Metered water is a later add-on; keep charge composition extensible for a future decorator without adding meter data to SOC-14.
 
 ## Preconditions (must already exist)
-SOC-14, SOC-20, SOC-100.
+SOC-14 (approved unit and occupancy records), SOC-20, SOC-100.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
 > **Accounting periods (SOC-100 part 2):** ledger postings need an accounting period that accepts
@@ -27,8 +27,9 @@ Produce the code **and tests** for this task, following the per-task loop in the
 every acceptance criterion below. Keep strictly to this task's scope.
 
 ## Acceptance criteria (all must be demonstrably met)
-- can generate invoices for all flats in a society
+- can generate invoices for eligible approved units in a society according to its vacant-unit billing policy
 - supports flat-rate and per-sq-ft at minimum
+- billing type, rate, and vacant-unit eligibility are configurable per society
 - raising an invoice writes a billing.invoice.raised event
 
 ## Tests to write
