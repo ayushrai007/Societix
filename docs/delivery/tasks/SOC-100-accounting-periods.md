@@ -73,11 +73,11 @@ across two tickets.
    the Treasurer and Secretary.
 6. **[Rec]** Existing societies are backfilled idempotently. Use both a migration and the
    job, sharing one SQL function, so deploys get immediate coverage and repeats are harmless:
-   - V16 creates the `MONTHLY` policy and the current financial year's periods for every society
+   - V17 creates the `MONTHLY` policy and the current financial year's periods for every society
      that has no periods yet.
    - A society that already has period rows (only test fixtures today) is set to `MANUAL`, and its
      rows are left untouched.
-   - If existing rows overlap or cross a financial-year boundary, V16 fails with a clear message
+   - If existing rows overlap or cross a financial-year boundary, V17 fails with a clear message
      instead of rewriting data.
 
 ### R4. Switching mode
@@ -176,8 +176,8 @@ across two tickets.
 
 This is for the implementation PR; reviewers may change any of it.
 
-**Migration `V16__create_accounting_period_lifecycle.sql` (reserved).** It follows SOC-31's applied
-V14 and SOC-14's V15. If V16 is taken when the implementation is ready, use the next free version.
+**Migration `V17__create_accounting_period_lifecycle.sql` (reserved).** It follows SOC-31's applied
+V14, SOC-40's V15, and SOC-14's V16. If V17 is taken when the implementation is ready, use the next free version.
 It contains:
 
 - `accounting_period`: add `financial_year_start`, `origin` (`GENERATED` or `MANUAL`), `label`, and
@@ -232,7 +232,7 @@ and `treasury.financial-year.closed`. Document them in `docs/api/events.md`.
    A `MANUAL` society gets none.
 3. **AC-3** The daily job creates the next financial year's periods from 1 March, using the mode in
    force for that year. Running it again creates nothing new.
-4. **AC-4** V16 backfills every existing society idempotently, under the non-superuser,
+4. **AC-4** V17 backfills every existing society idempotently, under the non-superuser,
    non-`BYPASSRLS` migration role.
 5. **AC-5** Overlapping periods are rejected by the database. Generated and manual periods leave no
    gaps.
@@ -281,7 +281,7 @@ and `treasury.financial-year.closed`. Document them in `docs/api/events.md`.
 | 15 | `everyTransitionWritesAuditRowAndOutboxEventAtomically`, plus `periodEventsAreAppendOnly` | AC-12 |
 | 16 | `societiesCannotReadOrChangeEachOthersPeriodsAndMissingContextFailsClosed`: every new table, plus API `404`s | AC-13 |
 | 17 | `AccountingPeriodMigrationRoleIT`: upgrades from V12 to latest under the deploy role, backfills, sets pre-existing rows to `MANUAL`, and is safe to run again. | AC-4 |
-| 18 | `approvedPayoutExecutesOnceOnboardingPeriodsExist`: SOC-106 end to end with no fixture period. It lives in part 2A, which merges after SOC-14 (V15 before V16). | AC-14 |
+| 18 | `approvedPayoutExecutesOnceOnboardingPeriodsExist`: SOC-106 end to end with no fixture period. It lives in part 2A, which merges after SOC-14 (V16 before V17). | AC-14 |
 | 19 | `AccountingPeriodCalendarTest` (unit): financial-year boundaries, February in 2027 and 2028, onboarding on 31 March and 1 April, and labels. | AC-1, AC-3 |
 
 ## Cross-SOC impact
@@ -306,7 +306,7 @@ and `treasury.financial-year.closed`. Document them in `docs/api/events.md`.
 
 **[Rec]** Ship two implementation PRs under SOC-100, each kept near the repository's 400-line guide:
 
-- **Part 2A (3 points):** V16, policy and generation, onboarding and backfill, the daily job,
+- **Part 2A (3 points):** V17, policy and generation, onboarding and backfill, the daily job,
   manual-period and mode-change requests, the posting rule with entry kinds, and the trigger. Tests
   1–8, 10, 16–19. Scheduled for Sat 5 to Mon 7 Dec, before Milestone 3, because SOC-103's posting
   needs it.
