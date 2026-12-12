@@ -1,0 +1,664 @@
+package com.societix;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.societix.SocietyFixtures.Member;
+import com.societix.platform.society.internal.SocietyOnboardingService;
+import com.societix.treasury.domain.ProviderPayoutConfirmation;
+import com.societix.treasury.internal.PayoutService;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * SOC-164 acceptance coverage for the committee handover, against real PostgreSQL.
+ *
+ * <ol>
+ *   <li>An outgoing committee can generate a handover pack:
+ *       {@link #outgoingCommitteeGeneratesDurableVersionedHandoverPack()}.</li>
+ *   <li>It includes contracts, signatories, and open tickets:
+ *       {@link #handoverPackIncludesContractsSignatoriesAndOpenTickets()}.</li>
+ *   <li>Access transfers to the incoming committee:
+ *       {@link #accessTransfersToIncomingCommittee()} and, for atomicity,
+ *       {@link #failedTransferChangesNothing()}.</li>
+ * </ol>
+ */
+@SpringBootTest(properties = "societix.outbox.poller.enabled=false")
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+class CommitteeHandoverIT {
+
+    private static final String[] GOVERNANCE_TABLES = {
+        "committee_term", "committee_term_seat", "committee_handover", "committee_handover_signatory_plan",
+        "committee_handover_pack", "committee_access_change", "committee_handover_acknowledgement"
+    };
+
+    private final MockMvc mockMvc;
+    private final SocietyFixtures fixtures;
+    private final JdbcTemplate jdbcTemplate;
+    private final PayoutService payouts;
+    private final PostgreSQLContainer postgres;
+
+    @Autowired
+    CommitteeHandoverIT(
+            MockMvc mockMvc,
+            SocietyOnboardingService onboarding,
+            JdbcTemplate jdbcTemplate,
+            JsonMapper jsonMapper,
+            PlatformTransactionManager transactionManager,
+            PayoutService payouts,
+            PostgreSQLContainer postgres) {
+        this.mockMvc = mockMvc;
+        this.postgres = postgres;
+        this.jdbcTemplate = jdbcTemplate;
+        this.payouts = payouts;
+        this.fixtures = new SocietyFixtures(onboarding, jdbcTemplate, jsonMapper, transactionManager);
+    }
+
+    /** Acceptance criterion 1: an outgoing committee can generate a handover pack. */
+    @Test
+    void outgoingCommitteeGeneratesDurableVersionedHandoverPack() throws Exception {
+        Scenario scenario = scenario();
+        UUID handover = scenario.handover();
+
+        JsonNode first = json(perform(post("/api/v1/committee-handovers/{id}/packs", handover), scenario.committeeMember())
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "/api/v1/committee-handovers/" + handover + "/packs/1"))
+                .andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.generatedByMembershipId").value(scenario.committeeMember().membershipId().toString()))
+                .andExpect(jsonPath("$.content.schema").value("societix.committee-handover-pack/v1")));
+        perform(post("/api/v1/committee-handovers/{id}/packs", handover), scenario.treasurer())
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.version").value(2));
+
+        JsonNode versions = json(perform(get("/api/v1/committee-handovers/{id}/packs", handover), scenario.secretary())
+                .andExpect(status().isOk()));
+        assertThat(versions).hasSize(2);
+        assertThat(versions.get(0).get("version").asInt()).isEqualTo(2);
+        assertThat(versions.get(0).get("content").isNull()).isTrue();
+        perform(get("/api/v1/committee-handovers/{id}/packs/1", handover), scenario.secretary())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.contentSha256").value(first.get("contentSha256").asString()))
+                .andExpect(jsonPath("$.content.handoverId").value(handover.toString()));
+
+        String recomputed = fixtures.inTenant(scenario.tenant(), () -> jdbcTemplate.queryForObject(
+                "select encode(sha256(convert_to(content::text, 'UTF8')), 'hex') from committee_handover_pack "
+                        + "where handover_id = ? and version = 1",
+                String.class,
+                handover));
+        assertThat(recomputed).isEqualTo(first.get("contentSha256").asString());
+        // The runtime role has no UPDATE on packs, and even the schema owner is stopped by the trigger.
+        assertThatThrownBy(() -> fixtures.inTenant(scenario.tenant(), () -> jdbcTemplate.update(
+                        "update committee_handover_pack set content = '{}'::jsonb where handover_id = ?", handover)))
+                .rootCause()
+                .isInstanceOf(SQLException.class)
+                .extracting(error -> ((SQLException) error).getSQLState())
+                .isEqualTo("42501");
+        assertThatThrownBy(() -> ownerUpdate("update committee_handover_pack set content = '{}'::jsonb where handover_id = ?",
+                        handover))
+                .isInstanceOf(SQLException.class)
+                .extracting(error -> ((SQLException) error).getSQLState())
+                .isEqualTo("23514");
+        assertThatThrownBy(() -> ownerUpdate("delete from committee_handover_pack where handover_id = ?", handover))
+                .isInstanceOf(SQLException.class)
+                .extracting(error -> ((SQLException) error).getSQLState())
+                .isEqualTo("23514");
+
+        perform(post("/api/v1/committee-handovers/{id}/packs", handover), scenario.resident())
+                .andExpect(status().isForbidden());
+        perform(post("/api/v1/committee-handovers/{id}/packs", handover), scenario.incomingSecretary())
+                .andExpect(status().isForbidden());
+        Member outsider = fixtures.member(scenario.tenant(), "OWNER", "COMMITTEE_MEMBER");
+        perform(post("/api/v1/committee-handovers/{id}/packs", handover), outsider)
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(jsonPath("$.code").value("SOC-403-GOVERNANCE"));
+        assertThat(fixtures.count(scenario.tenant(), "committee_handover_pack", "handover_id = ?", handover)).isEqualTo(2);
+        assertThat(fixtures.count(scenario.tenant(), "outbox",
+                        "event_type = 'governance.committee.handover.pack-generated' and payload ->> 'handoverId' = ?",
+                        handover.toString()))
+                .isEqualTo(2);
+    }
+
+    /** Acceptance criterion 2: the pack includes contracts, signatories, and open tickets. */
+    @Test
+    void handoverPackIncludesContractsSignatoriesAndOpenTickets() throws Exception {
+        Scenario scenario = scenario();
+        UUID contract = uuid(perform(post("/api/v1/vendor-contracts"), scenario.treasurer(), Map.of(
+                        "vendorReference", "vendor-lift",
+                        "vendorName", "Lift Care Services",
+                        "scope", "Annual maintenance of both lifts",
+                        "contractValueMinor", 1_200_000,
+                        "startsOn", "2025-04-01",
+                        "endsOn", "2027-03-31",
+                        "renewalType", "AUTO_RENEW",
+                        "renewalNoticeDays", 30,
+                        "documentReference", "contracts/2025/lift-amc.pdf"))
+                .andExpect(status().isCreated()));
+        UUID terminated = uuid(perform(post("/api/v1/vendor-contracts"), scenario.treasurer(), Map.of(
+                        "vendorReference", "vendor-old",
+                        "vendorName", "Old Cleaning Co",
+                        "scope", "Common area cleaning",
+                        "contractValueMinor", 50_000,
+                        "startsOn", "2024-04-01",
+                        "renewalType", "NONE"))
+                .andExpect(status().isCreated()));
+        perform(post("/api/v1/vendor-contracts/{id}/termination", terminated), scenario.secretary(),
+                        Map.of("terminatedOn", "2025-03-31"))
+                .andExpect(status().isOk());
+        executedPayout(scenario, "vendor-lift", "executed-lift");
+        payouts.request(scenario.tenant(), scenario.treasurer().userId(), "vendor-lift", LocalDate.parse("2026-11-30"),
+                50_000, 9_000, 1_000, "pending-lift");
+
+        UUID openTicket = raiseTicket(scenario.resident(), "Lift B stops between floors");
+        UUID inProgress = raiseTicket(scenario.resident(), "Garden tap leaking");
+        UUID closed = raiseTicket(scenario.resident(), "Gym light fixed");
+        perform(put("/api/v1/tickets/{id}/assignee", inProgress), scenario.committeeMember(),
+                        Map.of("assigneeMembershipId", scenario.committeeMember().membershipId().toString()))
+                .andExpect(status().isOk());
+        perform(put("/api/v1/tickets/{id}/status", inProgress), scenario.committeeMember(), Map.of("status", "IN_PROGRESS"))
+                .andExpect(status().isOk());
+        perform(put("/api/v1/tickets/{id}/status", closed), scenario.committeeMember(), Map.of("status", "CLOSED"))
+                .andExpect(status().isOk());
+
+        JsonNode pack = json(perform(post("/api/v1/committee-handovers/{id}/packs", scenario.handover()), scenario.secretary())
+                        .andExpect(status().isCreated()))
+                .get("content");
+
+        JsonNode contracts = pack.get("vendorContracts");
+        assertThat(contracts).hasSize(1);
+        JsonNode lift = contracts.get(0);
+        assertThat(lift.get("contractId").asString()).isEqualTo(contract.toString());
+        assertThat(lift.get("vendorReference").asString()).isEqualTo("vendor-lift");
+        assertThat(lift.get("contractValueMinor").asLong()).isEqualTo(1_200_000);
+        assertThat(lift.get("endsOn").asString()).isEqualTo("2027-03-31");
+        assertThat(lift.get("renewalType").asString()).isEqualTo("AUTO_RENEW");
+        assertThat(lift.get("renewalNoticeDays").asInt()).isEqualTo(30);
+        assertThat(lift.get("documentReference").asString()).isEqualTo("contracts/2025/lift-amc.pdf");
+        assertThat(lift.get("executedPayoutCount").asInt()).isEqualTo(1);
+        assertThat(lift.get("executedPayoutsNetMinor").asLong()).isEqualTo(116_000);
+        assertThat(lift.get("pendingPayoutCount").asInt()).isEqualTo(1);
+
+        JsonNode account = pack.get("bankAccounts").get(0);
+        assertThat(pack.get("bankAccounts")).hasSize(1);
+        assertThat(account.get("bankAccountId").asString()).isEqualTo(scenario.bankAccount().toString());
+        assertThat(account.get("accountNumberLast4").asString()).isEqualTo("4321");
+        assertThat(ids(account.get("currentSignatories"), "membershipId"))
+                .containsExactlyInAnyOrder(scenario.secretary().membershipId(), scenario.treasurer().membershipId());
+        assertThat(ids(account.get("plannedSignatoryMembershipIds"), null)).containsExactlyInAnyOrder(
+                scenario.incomingSecretary().membershipId(), scenario.incomingTreasurer().membershipId());
+
+        JsonNode tickets = pack.get("openTickets");
+        assertThat(ids(tickets, "ticketId")).containsExactly(openTicket, inProgress);
+        assertThat(tickets.get(1).get("status").asString()).isEqualTo("IN_PROGRESS");
+        assertThat(tickets.get(1).get("assigneeMembershipId").asString())
+                .isEqualTo(scenario.committeeMember().membershipId().toString());
+        assertThat(tickets.get(0).has("description")).isFalse();
+
+        assertThat(pack.get("openPayouts")).hasSize(1);
+        assertThat(pack.get("openPayouts").get(0).get("status").asString()).isEqualTo("REQUESTED");
+        assertThat(pack.get("committee").get("outgoing").get("seats")).hasSize(3);
+        assertThat(pack.get("committee").get("incoming").get("seats")).hasSize(3);
+        assertThat(pack.get("committee").get("outgoing").get("startsOn").asString()).isEqualTo("2025-04-01");
+        assertThat(pack.get("financialReports").get("trialBalance").asString())
+                .startsWith("/api/v1/ledger/trial-balance?from=2025-04-01&to=");
+        assertThat(pack.get("financialReports").get("balanceSheet").asString())
+                .startsWith("/api/v1/ledger/reports/balance-sheet?from=2025-04-01&to=");
+        assertThat(pack.get("summary").get("openTicketCount").asInt()).isEqualTo(2);
+        assertThat(pack.get("summary").get("vendorContractCount").asInt()).isEqualTo(1);
+        assertThat(pack.toString()).doesNotContain("phone").doesNotContain("Garden tap leaking in detail");
+    }
+
+    /** Acceptance criterion 3: access transfers to the incoming committee. */
+    @Test
+    void accessTransfersToIncomingCommittee() throws Exception {
+        Scenario scenario = scenario();
+        UUID handover = scenario.handover();
+        perform(post("/api/v1/committee-handovers/{id}/packs", handover), scenario.secretary())
+                .andExpect(status().isCreated());
+        RequestPostProcessor outgoingSecretaryToken = fixtures.as(scenario.secretary());
+        RequestPostProcessor continuingMemberToken = fixtures.as(scenario.committeeMember());
+
+        perform(post("/api/v1/committee-handovers/{id}/transfer", handover), scenario.secretary(), Map.of("packVersion", 1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("TRANSFERRED"))
+                .andExpect(jsonPath("$.transferredPackVersion").value(1))
+                .andExpect(jsonPath("$.outgoingCommittee.status").value("ENDED"))
+                .andExpect(jsonPath("$.incomingCommittee.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.accessChanges.length()").value(4));
+
+        // Outgoing members lose committee roles; their old tokens stop working at once.
+        assertThat(fixtures.rolesOf(scenario.secretary())).containsExactly("OWNER");
+        assertThat(fixtures.rolesOf(scenario.treasurer())).containsExactly("OWNER");
+        assertThat(fixtures.versionOf(scenario.secretary())).isEqualTo(2);
+        mockMvc.perform(get("/api/v1/committee-handovers/{id}", handover).with(outgoingSecretaryToken))
+                .andExpect(status().isForbidden());
+        perform(get("/api/v1/committee-handovers/{id}/packs/latest", handover), scenario.secretary())
+                .andExpect(status().isForbidden());
+        perform(post("/api/v1/committee-handovers/{id}/packs", handover), scenario.secretary())
+                .andExpect(status().isForbidden());
+
+        // Incoming members gain them; a re-elected member keeps working without a new token.
+        assertThat(fixtures.rolesOf(scenario.incomingSecretary())).containsExactly("OWNER", "SECRETARY");
+        assertThat(fixtures.rolesOf(scenario.incomingTreasurer())).containsExactly("TENANT", "TREASURER");
+        assertThat(fixtures.rolesOf(scenario.committeeMember())).containsExactly("COMMITTEE_MEMBER", "OWNER");
+        assertThat(fixtures.versionOf(scenario.committeeMember())).isEqualTo(1);
+        mockMvc.perform(get("/api/v1/committee-handovers/{id}", handover).with(continuingMemberToken))
+                .andExpect(status().isOk());
+        perform(get("/api/v1/vendor-contracts"), scenario.incomingSecretary()).andExpect(status().isOk());
+        perform(get("/api/v1/committee-handovers/{id}/packs/latest", handover), scenario.incomingSecretary())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1));
+        for (Member changed : List.of(scenario.secretary(), scenario.treasurer(), scenario.incomingSecretary(),
+                scenario.incomingTreasurer())) {
+            assertThat(fixtures.count(scenario.tenant(), "outbox",
+                            "event_type = 'platform.membership.claims.sync' and payload ->> 'membershipId' = ?",
+                            changed.membershipId().toString()))
+                    .isEqualTo(1);
+            assertThat(fixtures.count(scenario.tenant(), "committee_access_change",
+                            "handover_id = ? and membership_id = ?", handover, changed.membershipId()))
+                    .isEqualTo(1);
+        }
+        assertThat(fixtures.count(scenario.tenant(), "committee_access_change",
+                        "membership_id = ? and roles_before = '[\"OWNER\", \"SECRETARY\"]'::jsonb "
+                                + "and roles_after = '[\"OWNER\"]'::jsonb",
+                        scenario.secretary().membershipId()))
+                .isEqualTo(1);
+
+        // Terms close and open on the transfer date, and bank signatories move with the committee.
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        assertThat(fixtures.count(scenario.tenant(), "committee_term", "status = 'ENDED' and ends_on = ?", today))
+                .isEqualTo(1);
+        assertThat(fixtures.count(scenario.tenant(), "committee_term", "status = 'ACTIVE' and starts_on = ?", today))
+                .isEqualTo(1);
+        perform(get("/api/v1/bank-accounts/{id}", scenario.bankAccount()), scenario.incomingSecretary())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentSignatoryMembershipIds.length()").value(2))
+                .andExpect(jsonPath("$.signatories.length()").value(4));
+        assertThat(fixtures.count(scenario.tenant(), "bank_signatory",
+                        "effective_to is null and membership_id in (?, ?)",
+                        scenario.incomingSecretary().membershipId(), scenario.incomingTreasurer().membershipId()))
+                .isEqualTo(2);
+        assertThat(fixtures.count(scenario.tenant(), "bank_signatory",
+                        "effective_to = ? and ended_reference = ? and membership_id in (?, ?)",
+                        today, "committee-handover:" + handover,
+                        scenario.secretary().membershipId(), scenario.treasurer().membershipId()))
+                .isEqualTo(2);
+
+        // The incoming committee acknowledges the pack; repeating it changes nothing.
+        perform(post("/api/v1/committee-handovers/{id}/acknowledgements", handover), scenario.incomingSecretary())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACKNOWLEDGED"))
+                .andExpect(jsonPath("$.acknowledgements.length()").value(1))
+                .andExpect(jsonPath("$.acknowledgements[0].packVersion").value(1));
+        perform(post("/api/v1/committee-handovers/{id}/acknowledgements", handover), scenario.incomingSecretary())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.acknowledgements.length()").value(1));
+        perform(post("/api/v1/committee-handovers/{id}/acknowledgements", handover), scenario.incomingTreasurer())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.acknowledgements.length()").value(2));
+        assertThat(fixtures.count(scenario.tenant(), "outbox",
+                        "event_type = 'governance.committee.handover.transferred' and payload ->> 'handoverId' = ?",
+                        handover.toString()))
+                .isEqualTo(1);
+        assertThat(fixtures.count(scenario.tenant(), "outbox",
+                        "event_type = 'governance.committee.handover.acknowledged' and payload ->> 'handoverId' = ?",
+                        handover.toString()))
+                .isEqualTo(2);
+    }
+
+    /** Access transfer is atomic: a failing step leaves roles, terms and signatories untouched. */
+    @Test
+    void failedTransferChangesNothing() throws Exception {
+        Scenario scenario = scenario(true);
+        UUID handover = scenario.handover();
+        perform(post("/api/v1/committee-handovers/{id}/packs", handover), scenario.secretary())
+                .andExpect(status().isCreated());
+        // The planned signatory who is not on the committee is suspended before the transfer.
+        fixtures.inTenant(scenario.tenant(), () -> jdbcTemplate.update(
+                "update society_membership set status = 'SUSPENDED' where id = ?", scenario.resident().membershipId()));
+
+        perform(post("/api/v1/committee-handovers/{id}/transfer", handover), scenario.secretary(), Map.of("packVersion", 1))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-GOVERNANCE"));
+
+        assertThat(fixtures.rolesOf(scenario.secretary())).containsExactly("OWNER", "SECRETARY");
+        assertThat(fixtures.rolesOf(scenario.incomingSecretary())).containsExactly("OWNER");
+        assertThat(fixtures.versionOf(scenario.secretary())).isEqualTo(1);
+        assertThat(fixtures.versionOf(scenario.incomingSecretary())).isEqualTo(1);
+        assertThat(fixtures.count(scenario.tenant(), "committee_access_change", "true")).isZero();
+        assertThat(fixtures.count(scenario.tenant(), "committee_handover", "status = 'DRAFT'")).isEqualTo(1);
+        assertThat(fixtures.count(scenario.tenant(), "committee_term", "status = 'ACTIVE' and ends_on is null")).isEqualTo(1);
+        assertThat(fixtures.count(scenario.tenant(), "bank_signatory", "effective_to is not null")).isZero();
+        assertThat(fixtures.count(scenario.tenant(), "outbox", "event_type = 'platform.membership.claims.sync'")).isZero();
+    }
+
+    @Test
+    void transferNeedsTheOutgoingSecretaryAndTheLatestReviewedPack() throws Exception {
+        Scenario scenario = scenario();
+        UUID handover = scenario.handover();
+        perform(post("/api/v1/committee-handovers/{id}/transfer", handover), scenario.secretary(), Map.of("packVersion", 1))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Generate the handover pack before transferring access"));
+        perform(post("/api/v1/committee-handovers/{id}/packs", handover), scenario.secretary()).andExpect(status().isCreated());
+        perform(post("/api/v1/committee-handovers/{id}/packs", handover), scenario.secretary()).andExpect(status().isCreated());
+
+        perform(post("/api/v1/committee-handovers/{id}/transfer", handover), scenario.secretary(), Map.of("packVersion", 1))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Pack version 2 is the latest; review it before transferring"));
+        perform(post("/api/v1/committee-handovers/{id}/transfer", handover), scenario.treasurer(), Map.of("packVersion", 2))
+                .andExpect(status().isForbidden());
+        perform(post("/api/v1/committee-handovers/{id}/transfer", handover), scenario.secretary(), Map.of())
+                .andExpect(status().isBadRequest());
+        perform(post("/api/v1/committee-handovers/{id}/acknowledgements", handover), scenario.committeeMember())
+                .andExpect(status().isConflict());
+        assertThat(fixtures.rolesOf(scenario.secretary())).containsExactly("OWNER", "SECRETARY");
+
+        perform(post("/api/v1/committee-handovers/{id}/transfer", handover), scenario.secretary(), Map.of("packVersion", 2))
+                .andExpect(status().isOk());
+        perform(post("/api/v1/committee-handovers/{id}/transfer", handover), scenario.incomingSecretary(),
+                        Map.of("packVersion", 2))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("TRANSFERRED"));
+        assertThat(fixtures.count(scenario.tenant(), "committee_access_change", "handover_id = ?", handover)).isEqualTo(4);
+    }
+
+    @Test
+    void cancelledHandoverWithdrawsIncomingTermAndAllowsANewOne() throws Exception {
+        Scenario scenario = scenario();
+        perform(post("/api/v1/committee-handovers"), scenario.secretary(), handoverBody(scenario))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("The society already has a handover in progress"));
+
+        perform(post("/api/v1/committee-handovers/{id}/cancel", scenario.handover()), scenario.secretary())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.incomingCommittee.status").value("WITHDRAWN"));
+        perform(post("/api/v1/committee-handovers/{id}/packs", scenario.handover()), scenario.secretary())
+                .andExpect(status().isConflict());
+        perform(post("/api/v1/committee-handovers"), scenario.secretary(), handoverBody(scenario))
+                .andExpect(status().isCreated());
+        assertThat(fixtures.rolesOf(scenario.secretary())).containsExactly("OWNER", "SECRETARY");
+    }
+
+    @Test
+    void sittingCommitteeAndIncomingSeatsAreValidated() throws Exception {
+        UUID tenant = fixtures.society();
+        Member secretary = fixtures.member(tenant, "OWNER", "SECRETARY");
+        Member treasurer = fixtures.member(tenant, "OWNER", "TREASURER");
+        Member guard = fixtures.memberOfType(tenant, "SECURITY_GUARD", "GUARD");
+
+        perform(post("/api/v1/committee-terms"), secretary, Map.of(
+                        "startsOn", "2025-04-01",
+                        "seats", List.of(seat(secretary, "SECRETARY"))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("The seats must match the committee roles members currently hold"));
+        perform(post("/api/v1/committee-terms"), secretary, Map.of(
+                        "startsOn", "2025-04-01",
+                        "seats", List.of(seat(secretary, "SECRETARY"), seat(treasurer, "OWNER"))))
+                .andExpect(status().isBadRequest());
+        perform(post("/api/v1/committee-terms"), treasurer, Map.of(
+                        "startsOn", "2025-04-01",
+                        "seats", List.of(seat(secretary, "SECRETARY"), seat(treasurer, "TREASURER"))))
+                .andExpect(status().isForbidden());
+        perform(post("/api/v1/committee-handovers"), secretary, Map.of(
+                        "electedOn", "2026-11-01",
+                        "incomingSeats", List.of(seat(treasurer, "SECRETARY"))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Record the sitting committee before starting a handover"));
+
+        perform(post("/api/v1/committee-terms"), secretary, Map.of(
+                        "startsOn", "2025-04-01",
+                        "seats", List.of(seat(secretary, "SECRETARY"), seat(treasurer, "TREASURER"))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("ACTIVE"));
+        perform(post("/api/v1/committee-handovers"), secretary, Map.of(
+                        "electedOn", "2026-11-01",
+                        "incomingSeats", List.of(seat(treasurer, "TREASURER"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("A committee must include a secretary"));
+        perform(post("/api/v1/committee-handovers"), secretary, Map.of(
+                        "electedOn", "2026-11-01",
+                        "incomingSeats", List.of(seat(guard, "SECRETARY"))))
+                .andExpect(status().isBadRequest());
+        perform(post("/api/v1/committee-handovers"), secretary, Map.of(
+                        "electedOn", "2026-11-01",
+                        "incomingSeats", List.of(seat(treasurer, "SECRETARY")),
+                        "signatoryPlan", List.of(Map.of(
+                                "bankAccountId", UUID.randomUUID().toString(),
+                                "signatoryMembershipIds", List.of(treasurer.membershipId().toString())))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Every planned bank account must belong to this society"));
+    }
+
+    /**
+     * SOC-13 / mandatory tenancy test: every new governance table isolates societies for reads and
+     * writes and returns nothing without a valid society. Another society's handover is not found
+     * through the API.
+     */
+    @Test
+    void governanceTablesIsolateSocietiesAndFailClosed() throws Exception {
+        Scenario societyA = transferredAndAcknowledged();
+        Scenario societyB = transferredAndAcknowledged();
+
+        for (String table : GOVERNANCE_TABLES) {
+            assertThat(fixtures.count(societyA.tenant(), table, "true")).as(table).isPositive();
+            assertThat(fixtures.count(societyA.tenant(), table, "tenant_id = ?", societyB.tenant())).as(table).isZero();
+            assertThat(fixtures.count(societyB.tenant(), table, "tenant_id = ?", societyA.tenant())).as(table).isZero();
+            assertThat(fixtures.count(null, table, "true")).as(table).isZero();
+            assertThat(fixtures.count("not-a-uuid", table, "true")).as(table).isZero();
+        }
+        assertThat(fixtures.inTenant(societyA.tenant(), () -> jdbcTemplate.update(
+                        "update committee_handover set status = 'CANCELLED' where id = ?", societyB.handover())))
+                .isZero();
+        assertThat(fixtures.inTenant(societyA.tenant(), () -> jdbcTemplate.update(
+                        "update committee_term set status = 'ENDED' where tenant_id = ?", societyB.tenant())))
+                .isZero();
+        assertThatThrownBy(() -> fixtures.inTenant(societyA.tenant(), () -> jdbcTemplate.update(
+                        "insert into committee_term(id, tenant_id, status, recorded_by_membership_id) "
+                                + "values (?, ?, 'PROPOSED', ?)",
+                        UUID.randomUUID(), societyB.tenant(), societyB.secretary().membershipId())))
+                .rootCause()
+                .isInstanceOf(SQLException.class)
+                .extracting(error -> ((SQLException) error).getSQLState())
+                .isEqualTo("42501");
+        assertThatThrownBy(() -> fixtures.inTenant(null, () -> jdbcTemplate.update(
+                        "insert into committee_term(id, tenant_id, status, recorded_by_membership_id) "
+                                + "values (?, ?, 'PROPOSED', ?)",
+                        UUID.randomUUID(), societyB.tenant(), societyB.secretary().membershipId())))
+                .rootCause()
+                .isInstanceOf(SQLException.class)
+                .extracting(error -> ((SQLException) error).getSQLState())
+                .isEqualTo("42501");
+        assertThat(fixtures.count(societyB.tenant(), "committee_handover", "id = ? and status = 'ACKNOWLEDGED'",
+                        societyB.handover()))
+                .isEqualTo(1);
+
+        perform(get("/api/v1/committee-handovers/{id}", societyB.handover()), societyA.incomingSecretary())
+                .andExpect(status().isNotFound());
+        perform(get("/api/v1/committee-handovers/{id}/packs/latest", societyB.handover()), societyA.incomingSecretary())
+                .andExpect(status().isNotFound());
+        perform(post("/api/v1/committee-handovers/{id}/acknowledgements", societyB.handover()), societyA.incomingSecretary())
+                .andExpect(status().isNotFound());
+        perform(get("/api/v1/committee-terms"), societyA.incomingSecretary())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2));
+    }
+
+    private void ownerUpdate(String sql, UUID argument) throws SQLException {
+        try (Connection connection = DriverManager.getConnection(
+                        postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, argument);
+            statement.executeUpdate();
+        }
+    }
+
+    private Scenario transferredAndAcknowledged() throws Exception {
+        Scenario scenario = scenario();
+        perform(post("/api/v1/committee-handovers/{id}/packs", scenario.handover()), scenario.secretary())
+                .andExpect(status().isCreated());
+        perform(post("/api/v1/committee-handovers/{id}/transfer", scenario.handover()), scenario.secretary(),
+                        Map.of("packVersion", 1))
+                .andExpect(status().isOk());
+        perform(post("/api/v1/committee-handovers/{id}/acknowledgements", scenario.handover()),
+                        scenario.incomingSecretary())
+                .andExpect(status().isOk());
+        return scenario;
+    }
+
+    /**
+     * A society whose sitting committee (secretary, treasurer, committee member) hands over to an
+     * incoming committee (a new secretary and treasurer, with the committee member re-elected), moving
+     * the bank account's signatories from the outgoing to the incoming secretary and treasurer.
+     */
+    private Scenario scenario() throws Exception {
+        return scenario(false);
+    }
+
+    private Scenario scenario(boolean residentAlsoPlannedSignatory) throws Exception {
+        UUID tenant = fixtures.society();
+        Member secretary = fixtures.member(tenant, "OWNER", "SECRETARY");
+        Member treasurer = fixtures.member(tenant, "OWNER", "TREASURER");
+        Member committeeMember = fixtures.member(tenant, "OWNER", "COMMITTEE_MEMBER");
+        Member incomingSecretary = fixtures.member(tenant, "OWNER");
+        Member incomingTreasurer = fixtures.member(tenant, "TENANT");
+        Member resident = fixtures.member(tenant, "OWNER");
+
+        perform(post("/api/v1/committee-terms"), secretary, Map.of(
+                        "electedOn", "2025-03-15",
+                        "startsOn", "2025-04-01",
+                        "seats", List.of(
+                                seat(secretary, "SECRETARY"), seat(treasurer, "TREASURER"),
+                                seat(committeeMember, "COMMITTEE_MEMBER"))))
+                .andExpect(status().isCreated());
+        UUID bankAccount = uuid(perform(post("/api/v1/bank-accounts"), treasurer, Map.of(
+                        "accountLabel", "Maintenance collections",
+                        "bankName", "State Bank of India",
+                        "ifsc", "SBIN0001234",
+                        "accountNumberLast4", "4321",
+                        "signatoryMembershipIds", List.of(
+                                secretary.membershipId().toString(), treasurer.membershipId().toString()),
+                        "signatoriesEffectiveFrom", "2025-04-01"))
+                .andExpect(status().isCreated()));
+
+        Scenario partial = new Scenario(tenant, secretary, treasurer, committeeMember, incomingSecretary,
+                incomingTreasurer, resident, bankAccount, null);
+        List<String> plannedSignatories = new ArrayList<>(List.of(
+                incomingSecretary.membershipId().toString(), incomingTreasurer.membershipId().toString()));
+        if (residentAlsoPlannedSignatory) {
+            plannedSignatories.add(resident.membershipId().toString());
+        }
+        Map<String, Object> body = new HashMap<>(handoverBody(partial));
+        body.put("signatoryPlan", List.of(Map.of(
+                "bankAccountId", bankAccount.toString(), "signatoryMembershipIds", plannedSignatories)));
+        UUID handover = uuid(perform(post("/api/v1/committee-handovers"), secretary, body)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("DRAFT"))
+                .andExpect(jsonPath("$.outgoingCommittee.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.incomingCommittee.status").value("PROPOSED")));
+        return new Scenario(tenant, secretary, treasurer, committeeMember, incomingSecretary, incomingTreasurer,
+                resident, bankAccount, handover);
+    }
+
+    private Map<String, Object> handoverBody(Scenario scenario) {
+        return Map.of(
+                "electedOn", "2026-11-01",
+                "incomingSeats", List.of(
+                        seat(scenario.incomingSecretary(), "SECRETARY"),
+                        seat(scenario.incomingTreasurer(), "TREASURER"),
+                        seat(scenario.committeeMember(), "COMMITTEE_MEMBER")));
+    }
+
+    private void executedPayout(Scenario scenario, String vendorReference, String key) {
+        fixtures.inTenant(scenario.tenant(), () -> jdbcTemplate.update(
+                "insert into accounting_period(tenant_id, starts_on, ends_on) values (?, '2026-04-01', '2027-03-31')",
+                scenario.tenant()));
+        UUID payout = payouts.request(scenario.tenant(), scenario.treasurer().userId(), vendorReference,
+                        LocalDate.parse("2026-11-23"), 100_000, 18_000, 2_000, key)
+                .id();
+        payouts.approve(scenario.tenant(), scenario.committeeMember().userId(), payout, key + "-approve");
+        payouts.submitForExecution(scenario.tenant(), scenario.treasurer().userId(), payout, key + "-submit");
+        payouts.confirmProviderExecution(
+                scenario.tenant(), new ProviderPayoutConfirmation(payout, "UTR-" + key, "pa-" + key, 116_000));
+    }
+
+    private UUID raiseTicket(Member reporter, String title) throws Exception {
+        return uuid(perform(post("/api/v1/tickets"), reporter, Map.of(
+                        "title", title, "description", "Reported by a resident", "category", "MAINTENANCE"))
+                .andExpect(status().isCreated()));
+    }
+
+    private Map<String, String> seat(Member member, String role) {
+        return Map.of("membershipId", member.membershipId().toString(), "role", role);
+    }
+
+    private ResultActions perform(
+            org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request, Member member)
+            throws Exception {
+        return mockMvc.perform(request.with(fixtures.as(member)));
+    }
+
+    private ResultActions perform(
+            org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request, Member member, Object body)
+            throws Exception {
+        return mockMvc.perform(request.with(fixtures.as(member))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(fixtures.json(body)));
+    }
+
+    private JsonNode json(ResultActions result) throws Exception {
+        return fixtures.read(result.andReturn().getResponse().getContentAsString());
+    }
+
+    private UUID uuid(ResultActions result) throws Exception {
+        return UUID.fromString(json(result).get("id").asString());
+    }
+
+    private List<UUID> ids(JsonNode array, String field) {
+        List<UUID> ids = new ArrayList<>();
+        array.forEach(node -> ids.add(UUID.fromString((field == null ? node : node.get(field)).asString())));
+        return ids;
+    }
+
+    private record Scenario(
+            UUID tenant,
+            Member secretary,
+            Member treasurer,
+            Member committeeMember,
+            Member incomingSecretary,
+            Member incomingTreasurer,
+            Member resident,
+            UUID bankAccount,
+            UUID handover) {}
+}
