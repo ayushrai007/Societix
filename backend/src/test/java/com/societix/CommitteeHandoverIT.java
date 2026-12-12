@@ -150,6 +150,53 @@ class CommitteeHandoverIT {
                 .isEqualTo(2);
     }
 
+    @Test
+    void scheduledSignatoryChangePreventsHandoverCreation() throws Exception {
+        Scenario scenario = preparedScenario();
+        scheduleFutureSignatoryChange(scenario);
+
+        perform(post("/api/v1/committee-handovers"), scenario.secretary(), handoverRequest(scenario))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString(
+                        scenario.bankAccount().toString())));
+        assertThat(fixtures.count(scenario.tenant(), "committee_handover", "true")).isZero();
+        assertThat(fixtures.count(scenario.tenant(), "committee_term", "status = 'PROPOSED'")).isZero();
+    }
+
+    @Test
+    void scheduledSignatoryChangePreventsPackGeneration() throws Exception {
+        Scenario scenario = scenario();
+        scheduleFutureSignatoryChange(scenario);
+
+        perform(post("/api/v1/committee-handovers/{id}/packs", scenario.handover()), scenario.secretary())
+                .andExpect(status().isConflict())
+                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString(
+                        scenario.bankAccount().toString())));
+        assertThat(fixtures.count(scenario.tenant(), "committee_handover_pack", "true")).isZero();
+    }
+
+    @Test
+    void scheduledSignatoryChangePreventsTransferAtomically() throws Exception {
+        Scenario scenario = scenario();
+        perform(post("/api/v1/committee-handovers/{id}/packs", scenario.handover()), scenario.secretary())
+                .andExpect(status().isCreated());
+        scheduleFutureSignatoryChange(scenario);
+
+        perform(post("/api/v1/committee-handovers/{id}/transfer", scenario.handover()), scenario.secretary(),
+                        Map.of("packVersion", 1))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString(
+                        scenario.bankAccount().toString())));
+        assertThat(fixtures.count(
+                        scenario.tenant(), "committee_handover", "id = ? and status = 'DRAFT'", scenario.handover()))
+                .isEqualTo(1);
+        assertThat(fixtures.count(scenario.tenant(), "committee_access_change", "handover_id = ?", scenario.handover()))
+                .isZero();
+    }
+
     /** Acceptance criterion 2: the pack includes contracts, signatories, and open tickets. */
     @Test
     void handoverPackIncludesContractsSignatoriesAndOpenTickets() throws Exception {
@@ -558,6 +605,34 @@ class CommitteeHandoverIT {
     }
 
     private Scenario scenario(boolean residentAlsoPlannedSignatory) throws Exception {
+        Scenario partial = preparedScenario();
+        List<String> plannedSignatories = new ArrayList<>(List.of(
+                partial.incomingSecretary().membershipId().toString(),
+                partial.incomingTreasurer().membershipId().toString()));
+        if (residentAlsoPlannedSignatory) {
+            plannedSignatories.add(partial.resident().membershipId().toString());
+        }
+        Map<String, Object> body = new HashMap<>(handoverBody(partial));
+        body.put("signatoryPlan", List.of(Map.of(
+                "bankAccountId", partial.bankAccount().toString(), "signatoryMembershipIds", plannedSignatories)));
+        UUID handover = uuid(perform(post("/api/v1/committee-handovers"), partial.secretary(), body)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("DRAFT"))
+                .andExpect(jsonPath("$.outgoingCommittee.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.incomingCommittee.status").value("PROPOSED")));
+        return new Scenario(
+                partial.tenant(),
+                partial.secretary(),
+                partial.treasurer(),
+                partial.committeeMember(),
+                partial.incomingSecretary(),
+                partial.incomingTreasurer(),
+                partial.resident(),
+                partial.bankAccount(),
+                handover);
+    }
+
+    private Scenario preparedScenario() throws Exception {
         UUID tenant = fixtures.society();
         Member secretary = fixtures.member(tenant, "OWNER", "SECRETARY");
         Member treasurer = fixtures.member(tenant, "OWNER", "TREASURER");
@@ -583,23 +658,25 @@ class CommitteeHandoverIT {
                         "signatoriesEffectiveFrom", "2025-04-01"))
                 .andExpect(status().isCreated()));
 
-        Scenario partial = new Scenario(tenant, secretary, treasurer, committeeMember, incomingSecretary,
-                incomingTreasurer, resident, bankAccount, null);
-        List<String> plannedSignatories = new ArrayList<>(List.of(
-                incomingSecretary.membershipId().toString(), incomingTreasurer.membershipId().toString()));
-        if (residentAlsoPlannedSignatory) {
-            plannedSignatories.add(resident.membershipId().toString());
-        }
-        Map<String, Object> body = new HashMap<>(handoverBody(partial));
-        body.put("signatoryPlan", List.of(Map.of(
-                "bankAccountId", bankAccount.toString(), "signatoryMembershipIds", plannedSignatories)));
-        UUID handover = uuid(perform(post("/api/v1/committee-handovers"), secretary, body)
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.status").value("DRAFT"))
-                .andExpect(jsonPath("$.outgoingCommittee.status").value("ACTIVE"))
-                .andExpect(jsonPath("$.incomingCommittee.status").value("PROPOSED")));
         return new Scenario(tenant, secretary, treasurer, committeeMember, incomingSecretary, incomingTreasurer,
-                resident, bankAccount, handover);
+                resident, bankAccount, null);
+    }
+
+    private Map<String, Object> handoverRequest(Scenario scenario) {
+        Map<String, Object> body = new HashMap<>(handoverBody(scenario));
+        body.put("signatoryPlan", List.of(Map.of(
+                "bankAccountId", scenario.bankAccount().toString(),
+                "signatoryMembershipIds", List.of(
+                        scenario.incomingSecretary().membershipId().toString(),
+                        scenario.incomingTreasurer().membershipId().toString()))));
+        return body;
+    }
+
+    private void scheduleFutureSignatoryChange(Scenario scenario) throws Exception {
+        perform(put("/api/v1/bank-accounts/{id}/signatories", scenario.bankAccount()), scenario.secretary(), Map.of(
+                        "signatoryMembershipIds", List.of(scenario.resident().membershipId().toString()),
+                        "effectiveFrom", LocalDate.now(ZoneOffset.UTC).plusDays(30).toString()))
+                .andExpect(status().isOk());
     }
 
     private Map<String, Object> handoverBody(Scenario scenario) {

@@ -81,6 +81,18 @@ class TreasuryRecordsIT {
                 .andExpect(jsonPath("$.currentSignatoryMembershipIds.length()").value(2))
                 .andExpect(jsonPath("$.currentSignatoryMembershipIds", hasItem(society.treasurer().membershipId().toString())))
                 .andExpect(jsonPath("$.scheduledSignatories.length()").value(1));
+        long rowsAfterFirstChange = fixtures.count(
+                society.tenant(), "bank_signatory", "bank_account_id = ?", accountId);
+        perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), Map.of(
+                        "signatoryMembershipIds", List.of(
+                                society.secretary().membershipId().toString(),
+                                society.treasurer().membershipId().toString()),
+                        "effectiveFrom", "2027-02-01"))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(jsonPath("$.detail").value("A different signatory change already takes effect on 2027-02-01"));
+        assertThat(fixtures.count(society.tenant(), "bank_signatory", "bank_account_id = ?", accountId))
+                .isEqualTo(rowsAfterFirstChange);
         perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), Map.of(
                         "signatoryMembershipIds", List.of(
                                 society.treasurer().membershipId().toString(), replacement.membershipId().toString()),

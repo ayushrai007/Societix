@@ -138,6 +138,10 @@ public class BankAccountService {
         if (current.equals(next)) {
             return;
         }
+        if (effectiveFrom.equals(latest)) {
+            throw TreasuryRecordException.conflict(
+                    "A different signatory change already takes effect on " + effectiveFrom);
+        }
         for (UUID leaving : current) {
             if (!next.contains(leaving)) {
                 accounts.endSignatory(accountId, leaving, effectiveFrom, changeReference);

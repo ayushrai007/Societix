@@ -93,6 +93,9 @@ Signatory periods include `effectiveFrom` and exclude `effectiveTo`. APIs resolv
 signatories in UTC today; packs use their generation date. Future changes remain scheduled and do
 not alter today's set. Changes append in date order, and transfer returns `409` atomically if a
 planned account already has a later scheduled change.
+Handover creation and pack generation perform the same check, so they also return `409` naming the
+account before persisting an unusable handover or pack. A second different change on an already-used
+effective date returns `409`; an identical set on that date remains an idempotent no-op.
 
 ## Vendor contracts
 
