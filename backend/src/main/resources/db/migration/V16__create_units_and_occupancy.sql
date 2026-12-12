@@ -7,7 +7,10 @@ CREATE TABLE society_unit (
     unit_label VARCHAR(80) NOT NULL CHECK (length(btrim(unit_label)) > 0),
     wing VARCHAR(80),
     floor_label VARCHAR(40),
-    carpet_area_sqft NUMERIC(10,2) CHECK (carpet_area_sqft IS NULL OR carpet_area_sqft > 0),
+    carpet_area_sqft NUMERIC(10,2) CHECK (
+        carpet_area_sqft IS NULL OR (carpet_area_sqft > 0
+            AND carpet_area_sqft NOT IN ('NaN'::numeric, 'Infinity'::numeric, '-Infinity'::numeric))
+    ),
     lifecycle_state VARCHAR(16) NOT NULL DEFAULT 'ACTIVE'
         CHECK (lifecycle_state IN ('ACTIVE', 'VACANT', 'INACTIVE')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -35,7 +38,9 @@ CREATE TABLE unit_application (
                 AND proposed_floor_label IS NULL AND proposed_carpet_area_sqft IS NULL)
         OR (unit_id IS NULL AND proposed_unit_label IS NOT NULL
                 AND length(btrim(proposed_unit_label)) > 0
-                AND (proposed_carpet_area_sqft IS NULL OR proposed_carpet_area_sqft > 0)))
+                AND (proposed_carpet_area_sqft IS NULL OR (proposed_carpet_area_sqft > 0
+                    AND proposed_carpet_area_sqft NOT IN ('NaN'::numeric, 'Infinity'::numeric,
+                        '-Infinity'::numeric)))))
 );
 
 CREATE TABLE unit_occupancy (

@@ -12,6 +12,8 @@ Core gate flow: guard logs a visitor, resident gets a notification to approve/de
 
 ## Preconditions (must already exist)
 SOC-12, SOC-13, SOC-30 (backend half); SOC-120, SOC-121 (tablet half).
+SOC-14 must also be complete through its unit-schema, membership-to-unit approval, and unit-directory
+slices, so approved resident memberships can be resolved to their approved units and occupancy mappings.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
 If SOC-122 adds tenant-owned tables, use migration V18 after SOC-40 V15, SOC-14 V16, and SOC-100 part 2 V17.

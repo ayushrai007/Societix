@@ -117,6 +117,31 @@ class UnitSchemaRlsIT {
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
+    @Test
+    void carpetAreaConstraintsRejectNaNValues() {
+        Fixture tenant = fixture("nan-area");
+
+        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
+                    setTenant(tenant.societyId());
+                    jdbc.update("INSERT INTO society_unit (id, tenant_id, unit_label, carpet_area_sqft) "
+                                    + "VALUES (?, ?, ?, 'NaN')",
+                            UUID.randomUUID(), tenant.societyId(), "NAN-UNIT");
+                }))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        UUID pendingMembershipId = createMembership(tenant.societyId());
+        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
+                    setTenant(tenant.societyId());
+                    jdbc.update("""
+                            INSERT INTO unit_application (id, tenant_id, membership_id, proposed_unit_label,
+                                    proposed_carpet_area_sqft, relationship)
+                            VALUES (?, ?, ?, 'NAN-PROPOSAL', 'NaN', 'OWNER')
+                            """,
+                            UUID.randomUUID(), tenant.societyId(), pendingMembershipId);
+                }))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
     private Fixture fixture(String suffix) {
         UUID societyId = societies.onboard(new CreateSocietyRequest(
                 "Unit schema " + suffix + " " + UUID.randomUUID(), "Test Road", "MH")).getId();
