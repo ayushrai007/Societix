@@ -6,13 +6,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.societix.TestcontainersConfiguration;
 import com.societix.platform.society.api.CreateSocietyRequest;
 import com.societix.platform.society.internal.SocietyOnboardingService;
-import java.util.UUID;
+import java.math.BigDecimal;
 import java.sql.SQLException;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -90,47 +90,57 @@ class UnitSchemaRlsIT {
                             UUID.randomUUID(), tenantB.societyId(), "FOREIGN-TENANT");
                 }))
                 .isInstanceOf(DataAccessException.class)
-                .satisfies(exception -> {
-                    SQLException sqlException = (SQLException) exception.getCause();
-                    assertThat(sqlException.getSQLState()).isEqualTo("42501");
-                });
+                .satisfies(exception -> assertSqlState(exception, "42501"));
 
         UUID additionalMembershipId = createMembership(tenantA.societyId());
-        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
+        assertSqlState("23503", () -> transactions.executeWithoutResult(status -> {
                     setTenant(tenantA.societyId());
                     jdbc.update("""
                             INSERT INTO unit_application (id, tenant_id, membership_id, unit_id, relationship)
                             VALUES (?, ?, ?, ?, 'OWNER')
                             """,
                             UUID.randomUUID(), tenantA.societyId(), tenantB.membershipId(), tenantA.unitId());
-                }))
-                .isInstanceOf(DataIntegrityViolationException.class);
+                }));
 
-        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
+        assertSqlState("23503", () -> transactions.executeWithoutResult(status -> {
                     setTenant(tenantA.societyId());
                     jdbc.update("""
                             INSERT INTO unit_occupancy (id, tenant_id, unit_id, membership_id, relationship)
                             VALUES (?, ?, ?, ?, 'OWNER')
                             """,
                             UUID.randomUUID(), tenantA.societyId(), tenantB.unitId(), additionalMembershipId);
-                }))
-                .isInstanceOf(DataIntegrityViolationException.class);
+                }));
+    }
+
+    @Test
+    void unitLabelsAreUniqueWithinSocietyAndReusableAcrossSocieties() {
+        Fixture tenantA = fixture("label-A");
+        Fixture tenantB = fixture("label-B");
+
+        insertUnit(tenantA.societyId(), "SHARED-LABEL");
+        assertSqlState("23505", () -> insertUnit(tenantA.societyId(), "SHARED-LABEL"));
+
+        Integer insertedForTenantB = transactions.execute(status -> {
+            setTenant(tenantB.societyId());
+            return jdbc.update("INSERT INTO society_unit (id, tenant_id, unit_label) VALUES (?, ?, ?)",
+                    UUID.randomUUID(), tenantB.societyId(), "SHARED-LABEL");
+        });
+        assertThat(insertedForTenantB).isEqualTo(1);
     }
 
     @Test
     void carpetAreaConstraintsRejectNaNValues() {
         Fixture tenant = fixture("nan-area");
 
-        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
+        assertSqlState("23514", () -> transactions.executeWithoutResult(status -> {
                     setTenant(tenant.societyId());
                     jdbc.update("INSERT INTO society_unit (id, tenant_id, unit_label, carpet_area_sqft) "
                                     + "VALUES (?, ?, ?, 'NaN')",
                             UUID.randomUUID(), tenant.societyId(), "NAN-UNIT");
-                }))
-                .isInstanceOf(DataIntegrityViolationException.class);
+                }));
 
         UUID pendingMembershipId = createMembership(tenant.societyId());
-        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
+        assertSqlState("23514", () -> transactions.executeWithoutResult(status -> {
                     setTenant(tenant.societyId());
                     jdbc.update("""
                             INSERT INTO unit_application (id, tenant_id, membership_id, proposed_unit_label,
@@ -138,8 +148,51 @@ class UnitSchemaRlsIT {
                             VALUES (?, ?, ?, 'NAN-PROPOSAL', 'NaN', 'OWNER')
                             """,
                             UUID.randomUUID(), tenant.societyId(), pendingMembershipId);
-                }))
-                .isInstanceOf(DataIntegrityViolationException.class);
+                }));
+    }
+
+    @Test
+    void unitAndProposedCarpetAreasMustBePositiveWhenProvided() {
+        Fixture tenant = fixture("invalid-area");
+
+        for (BigDecimal area : new BigDecimal[] {BigDecimal.ZERO, BigDecimal.valueOf(-1)}) {
+            assertSqlState("23514", () -> insertUnit(tenant.societyId(), "INVALID-" + UUID.randomUUID(), area));
+
+            UUID pendingMembershipId = createMembership(tenant.societyId());
+            assertSqlState("23514", () -> transactions.executeWithoutResult(status -> {
+                        setTenant(tenant.societyId());
+                        jdbc.update("""
+                                INSERT INTO unit_application (id, tenant_id, membership_id, proposed_unit_label,
+                                        proposed_carpet_area_sqft, relationship)
+                                VALUES (?, ?, ?, ?, ?, 'OWNER')
+                                """,
+                                UUID.randomUUID(), tenant.societyId(), pendingMembershipId,
+                                "INVALID-PROPOSAL-" + UUID.randomUUID(), area);
+                    }));
+        }
+    }
+
+    private void insertUnit(UUID societyId, String label) {
+        insertUnit(societyId, label, null);
+    }
+
+    private void insertUnit(UUID societyId, String label, BigDecimal area) {
+        transactions.executeWithoutResult(status -> {
+            setTenant(societyId);
+            jdbc.update("INSERT INTO society_unit (id, tenant_id, unit_label, carpet_area_sqft) VALUES (?, ?, ?, ?)",
+                    UUID.randomUUID(), societyId, label, area);
+        });
+    }
+
+    private void assertSqlState(Throwable exception, String expectedSqlState) {
+        SQLException sqlException = (SQLException) exception.getCause();
+        assertThat(sqlException.getSQLState()).isEqualTo(expectedSqlState);
+    }
+
+    private void assertSqlState(String expectedSqlState, Runnable operation) {
+        assertThatThrownBy(operation::run)
+                .isInstanceOf(DataAccessException.class)
+                .satisfies(exception -> assertSqlState(exception, expectedSqlState));
     }
 
     private Fixture fixture(String suffix) {
