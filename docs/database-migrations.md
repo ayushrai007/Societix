@@ -22,7 +22,8 @@ backend/src/main/resources/db/migration/
 ├── V11__create_ledger.sql              # SOC-100 chart of accounts, balanced ledger, fund seeds
 ├── V12__create_vendor_payouts.sql      # SOC-106 maker-checker vendor payouts and payout accounts
 ├── V14__create_notification_delivery_attempts.sql # SOC-31 channel attempts and delivery timestamps
-└── V15__create_audit_log.sql           # SOC-40 tenant audit chains and triggers
+├── V15__create_audit_log.sql           # SOC-40 tenant audit chains and triggers
+└── V18__create_committee_handover.sql  # SOC-164 contracts, signatories, committee terms, handover packs, tickets
 ```
 
 Recent and reserved versions (Flyway rejects a lower version that arrives after a higher one is
@@ -35,6 +36,8 @@ applied, so coordinate rollout in version order):
 | V14 | SOC-31 ([#29](https://github.com/ayushrai007/Societix/pull/29)) | `V14__create_notification_delivery_attempts.sql`: tenant-scoped delivery attempt status and timestamps |
 | V15 | SOC-40 ([#30](https://github.com/ayushrai007/Societix/pull/30)) | Audit log and chain |
 | V16 | SOC-120/121/122 ([#32](https://github.com/ayushrai007/Societix/pull/32)) | Gate operations |
+| V17 | SOC-160 (branch `fm/soc-160`) | AGM meeting notices and channel preferences |
+| V18 | SOC-164 | `V18__create_committee_handover.sql`: vendor contracts, bank signatories, committee terms, handover packs, tickets; adds the two SOC-164 audit actions |
 
 Apply the reserved V13 migration and the SOC-31 notification migration (V14) before V15 on shared databases.
 

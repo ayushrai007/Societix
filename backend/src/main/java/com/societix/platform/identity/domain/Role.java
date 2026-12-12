@@ -1,8 +1,12 @@
 package com.societix.platform.identity.domain;
 
+import java.util.EnumSet;
 import java.util.Optional;
+import java.util.Set;
+import org.springframework.modulith.NamedInterface;
 
 /** Societix roles carried in validated Firebase claims and checked by backend authorization. */
+@NamedInterface("roles")
 public enum Role {
     PLATFORM_ADMIN,
     SECRETARY,
@@ -15,6 +19,13 @@ public enum Role {
 
     public String authority() {
         return "ROLE_" + name();
+    }
+
+    /** The roles a society's managing committee holds, and that a committee handover transfers. */
+    public static final Set<Role> COMMITTEE_ROLES = Set.copyOf(EnumSet.of(SECRETARY, TREASURER, COMMITTEE_MEMBER));
+
+    public boolean isCommitteeRole() {
+        return COMMITTEE_ROLES.contains(this);
     }
 
     public boolean isAssignableToSocietyMembership() {
