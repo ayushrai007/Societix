@@ -148,8 +148,8 @@ configured. SOC-160 does not claim real WhatsApp or SMS delivery.
 - the preferred channel, the first channel delivery started on, the notification event ID, and when
   it was queued;
 - `outcome`: `DELIVERED` (a channel confirmed delivery), `SENT` (a provider accepted it without
-  confirming delivery yet), `OUTCOME_UNKNOWN` (a provider result was ambiguous), `FAILED`, or
-  `PENDING`;
+  confirming delivery yet), `OUTCOME_UNKNOWN` (a provider result was ambiguous, or a provider call
+  may have been sent; see below), `FAILED`, or `PENDING`;
 - `outcomeChannel` and `outcomeAt`: the channel that delivered or sent it, and when;
 - `attempts`: every channel attempt with its number, status, `attemptedAt`, `deliveredAt`, and
   `updatedAt`.
