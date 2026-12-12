@@ -21,17 +21,22 @@ backend/src/main/resources/db/migration/
 ├── V10__create_resident_notifications.sql # SOC-30 in-app inbox and WhatsApp submission state
 ├── V11__create_ledger.sql              # SOC-100 chart of accounts, balanced ledger, fund seeds
 ├── V12__create_vendor_payouts.sql      # SOC-106 maker-checker vendor payouts and payout accounts
-└── V14__create_notification_delivery_attempts.sql # SOC-31 channel attempts and delivery timestamps
+├── V14__create_notification_delivery_attempts.sql # SOC-31 channel attempts and delivery timestamps
+└── V15__create_audit_log.sql           # SOC-40 tenant audit chains and triggers
 ```
 
-Reserved versions for open work (Flyway rejects a lower version that arrives after a higher one is
-applied, so these merge in order; take the next free number if a reservation lapses):
+Recent and reserved versions (Flyway rejects a lower version that arrives after a higher one is
+applied, so coordinate rollout in version order):
 
 | Version | Task | Contents |
 |---|---|---|
 | V12 | SOC-106 (PR #25) | `V12__create_vendor_payouts.sql`: vendor payouts and payout ledger accounts |
 | V13 | SOC-100 part 2 | `V13__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle and posting trigger ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
-| V14 | SOC-31 | `V14__create_notification_delivery_attempts.sql`: tenant-scoped delivery attempt status and timestamps; merge after V13 |
+| V14 | SOC-31 ([#29](https://github.com/ayushrai007/Societix/pull/29)) | `V14__create_notification_delivery_attempts.sql`: tenant-scoped delivery attempt status and timestamps |
+| V15 | SOC-40 ([#30](https://github.com/ayushrai007/Societix/pull/30)) | Audit log and chain |
+| V16 | SOC-120/121/122 ([#32](https://github.com/ayushrai007/Societix/pull/32)) | Gate operations |
+
+Apply the reserved V13 migration and the SOC-31 notification migration (V14) before V15 on shared databases.
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were
