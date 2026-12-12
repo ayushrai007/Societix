@@ -1,15 +1,19 @@
 package com.societix.platform.identity.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.societix.TestcontainersConfiguration;
 import com.societix.platform.society.api.CreateSocietyRequest;
 import com.societix.platform.society.internal.SocietyOnboardingService;
 import java.util.UUID;
+import java.sql.SQLException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -75,6 +79,44 @@ class UnitSchemaRlsIT {
         }
     }
 
+    @Test
+    void runtimeRoleRejectsForeignTenantInsertsAndCrossSocietyReferences() {
+        Fixture tenantA = fixture("insert-A");
+        Fixture tenantB = fixture("insert-B");
+
+        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
+                    setTenant(tenantA.societyId());
+                    jdbc.update("INSERT INTO society_unit (id, tenant_id, unit_label) VALUES (?, ?, ?)",
+                            UUID.randomUUID(), tenantB.societyId(), "FOREIGN-TENANT");
+                }))
+                .isInstanceOf(DataAccessException.class)
+                .satisfies(exception -> {
+                    SQLException sqlException = (SQLException) exception.getCause();
+                    assertThat(sqlException.getSQLState()).isEqualTo("42501");
+                });
+
+        UUID additionalMembershipId = createMembership(tenantA.societyId());
+        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
+                    setTenant(tenantA.societyId());
+                    jdbc.update("""
+                            INSERT INTO unit_application (id, tenant_id, membership_id, unit_id, relationship)
+                            VALUES (?, ?, ?, ?, 'OWNER')
+                            """,
+                            UUID.randomUUID(), tenantA.societyId(), tenantB.membershipId(), tenantA.unitId());
+                }))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
+                    setTenant(tenantA.societyId());
+                    jdbc.update("""
+                            INSERT INTO unit_occupancy (id, tenant_id, unit_id, membership_id, relationship)
+                            VALUES (?, ?, ?, ?, 'OWNER')
+                            """,
+                            UUID.randomUUID(), tenantA.societyId(), tenantB.unitId(), additionalMembershipId);
+                }))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
     private Fixture fixture(String suffix) {
         UUID societyId = societies.onboard(new CreateSocietyRequest(
                 "Unit schema " + suffix + " " + UUID.randomUUID(), "Test Road", "MH")).getId();
@@ -95,6 +137,20 @@ class UnitSchemaRlsIT {
                     UUID.randomUUID(), societyId, unitId, membershipId);
         });
         return new Fixture(societyId, unitId, membershipId);
+    }
+
+    private UUID createMembership(UUID societyId) {
+        UUID identityId = UUID.randomUUID();
+        UUID membershipId = UUID.randomUUID();
+        transactions.executeWithoutResult(status -> {
+            setTenant(societyId);
+            jdbc.update("INSERT INTO identity_account (id, firebase_uid, phone_number_cipher) VALUES (?, ?, ?)",
+                    identityId, "unit-schema-extra-" + UUID.randomUUID(), new byte[] {1});
+            jdbc.update("INSERT INTO society_membership (id, tenant_id, identity_id, membership_type, status) "
+                            + "VALUES (?, ?, ?, 'RESIDENT', 'APPROVED')",
+                    membershipId, societyId, identityId);
+        });
+        return membershipId;
     }
 
     private int count(String table, UUID id) {

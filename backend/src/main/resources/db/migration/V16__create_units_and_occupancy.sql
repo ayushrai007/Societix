@@ -55,8 +55,6 @@ CREATE UNIQUE INDEX society_unit_occupancy_one_active_membership
     ON unit_occupancy (tenant_id, membership_id) WHERE ended_at IS NULL;
 CREATE INDEX society_unit_occupancy_unit_history
     ON unit_occupancy (tenant_id, unit_id, started_at DESC);
-CREATE INDEX unit_application_pending_membership
-    ON unit_application (tenant_id, membership_id);
 
 DO $$
 DECLARE table_name TEXT;
