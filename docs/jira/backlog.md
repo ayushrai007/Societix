@@ -1,6 +1,6 @@
 # Societix — Jira Backlog (readable mirror)
 **What this is:** every epic and task for the whole project, mirroring `societix-backlog.csv` exactly (same IDs). Import the CSV into Jira, or read here to plan.
-**Totals:** 11 epics · 46 tasks · 132 story points (~1 point ≈ 1 developer-day).
+**Totals:** 11 epics · 46 tasks · 135 story points (~1 point ≈ 1 developer-day).
 > Task size target: 1–3 days. A few genuinely bigger items are 5 points and marked **PAIR TASK** where two of us should build together.
 > Sprints W1–W8 are 1-week calendar sprints (Mon 9 Nov 2026 – Fri 1 Jan 2027) from the backend time plan in [05-building-it.md](../05-building-it.md); mobile tasks are scheduled for Post-1-Jan.
 
@@ -82,7 +82,7 @@ _Repo, build, local infra, CI skeleton, walking skeleton._
 
 _Login, roles, and keeping each society's data private (RLS)._
 
-**5 tasks · 14 points**
+**5 tasks · 17 points**
 
 ### SOC-10 — Define the Society (tenant) entity and onboarding
 
@@ -128,16 +128,18 @@ _Login, roles, and keeping each society's data private (RLS)._
 - a query with no society set returns zero rows (fail-closed)
 - there is an automated test proving cross-society reads are blocked
 
-### SOC-14 — Flat/Unit and Member master records
+### SOC-14 — Flat/unit and member master records
 
-- **Points:** 2  |  **Priority:** Highest  |  **Sprint:** W2  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-0,tenancy`
+- **Points:** 5 (re-estimated for approval and occupancy history)  |  **Priority:** Highest  |  **Sprint:** W2  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-0,tenancy`
 
-**Description:** Create and manage flat/unit records and resident member mappings (owners and tenants) per society, tenant-scoped under PostgreSQL Row-Level Security (RLS). Required structural master data for billing, VAN assignment, and accounting migration.
+**Description:** Residents submit an existing unit or proposed unit details with their membership request. Secretary approval creates any proposed unit and activates owner/tenant occupancy atomically with membership approval. Secretary lifecycle management follows in a stacked SOC-14 PR. SOC-14 supplies approved unit data to SOC-101; SOC-101 owns billing rates and vacant-unit eligibility.
 
 **Acceptance criteria:**
-- can create, update, and list flats/units with unit number, wing, floor, and carpet area
-- can associate resident members (owners and tenants) with flats
-- all flat and member records are strictly tenant-scoped under RLS
+- resident requests identify an existing active/vacant unit or propose a unit and record OWNER/TENANT occupancy
+- Secretary approval atomically creates proposed units and active occupancy with the membership; rejection creates neither
+- Secretary can list/update units, vacate occupied units, and deactivate only unoccupied units; history remains available
+- unit labels are unique within a society; carpet area is optional, positive when supplied, and stored as NUMERIC
+- forced, fail-closed RLS and a cross-society integration test cover unit, application, and occupancy tables
 
 ## Epic: Foundations: Outbox & Jobs
 
@@ -261,11 +263,12 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 - **Points:** 3  |  **Priority:** Highest  |  **Sprint:** W3  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury`
 
-**Description:** Generate monthly invoices for each flat. Support the common formulas: flat rate, by carpet area (per sq.ft), by metered usage (water), or a mix. Where to start: a BillingFormula strategy per type + an invoice generator job.
+**Description:** Depends on SOC-14 approved unit and occupancy records. Configure a society's base maintenance plan and rates for flat-rate or carpet-area billing. Metered water is a later add-on. The society billing policy determines whether vacant units are charged.
 
 **Acceptance criteria:**
 - can generate invoices for all flats in a society
 - supports flat-rate and per-sq-ft at minimum
+- billing type, rate, and vacant-unit eligibility are configurable per society
 - raising an invoice writes a billing.invoice.raised event
 
 ### SOC-102 — Give each flat a payment number (VAN / UPI VPA)

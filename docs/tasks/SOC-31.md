@@ -29,8 +29,9 @@ Run from `backend/` with Java 25 and Docker available:
 ./mvnw -Dit.test=NotificationServiceIT,FlywayMigrationTest verify
 ```
 
-V14 must be merged after the reserved V13 SOC-100 migration. The SMS adapter requires a later
-provider integration before SMS can deliver messages.
+V14 is applied on `master`. SOC-40 uses V15, SOC-14 uses V16, and SOC-100 part 2 is reserved for V17; later migrations
+must use a higher version. The SMS adapter requires a later provider integration before SMS can
+deliver messages.
 
 A definite temporary rejection (such as WhatsApp HTTP 429) can be retried on subsequent
 outbox dispatches when the remaining channels fail. Each channel is capped at three attempts,

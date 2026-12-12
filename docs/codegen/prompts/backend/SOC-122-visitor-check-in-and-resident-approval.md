@@ -14,6 +14,9 @@ Core gate flow: guard logs a visitor, resident gets a notification to approve/de
 SOC-12, SOC-13, SOC-30 (backend half); SOC-120, SOC-121 (tablet half).
 If a precondition is missing, **stop and tell me** instead of building around it.
 
+If SOC-122 adds tenant-owned tables, use migration V18 after SOC-40 V15, SOC-14 V16, and SOC-100 part 2 V17.
+Recheck `docs/database-migrations.md` before implementation in case the sequence has changed.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

@@ -37,7 +37,7 @@ Both pair tasks carry an explicit **5-day dedicated buffer** immediately followi
 
 ## Effort Re-Check & Scope Reality
 
-The active backlog defines **46 tasks across 11 epics, totaling 132 story points** (1 point ≈ 1 developer-day).
+The active backlog defines **46 tasks across 11 epics, totaling 135 story points** (1 point ≈ 1 developer-day).
 By contrast, the historical archived plan ([`archive/delivery/execution-plan-3-devs.md`](archive/delivery/execution-plan-3-devs.md) §2)
 estimated **55–65 story-weeks (~275–325 dev-days)** across 12–14 two-week sprints (~6–7 months) to deliver full scope.
 
@@ -254,7 +254,7 @@ A task is not complete when code is written on a local machine — it is done on
 ## Known Backlog Gaps
 
 - **Flat and Member Master CRUD — resolved:** This gap is now covered by
-  **SOC-14 Flat/Unit and Member master records** (2 pts, Shree, Foundations: Auth & Tenancy). It is
+  **SOC-14 Flat/unit and member master records** (5 pts, Shree, Foundations: Auth & Tenancy). It is
   scheduled on Shree's former buffer days, Sun 22 Nov (W2) and Mon 23 Nov (W3), so it merges before
   SOC-101 starts on Tue 24 Nov. SOC-14 is now a precondition of billing (SOC-101), VAN assignment
   (SOC-102), and the Tally/Excel import (SOC-200). No other task moves and the 1 Jan 2027 end date is
