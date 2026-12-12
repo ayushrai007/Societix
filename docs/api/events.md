@@ -99,3 +99,39 @@ it as money having reached the vendor. No PA adapter is wired yet.
 If mutable ledger prerequisites become unavailable after submission, confirmation remains visibly
 failed and emits no `treasury.payout.executed` event; the payout remains `SUBMITTED` for operator
 reconciliation.
+
+## `treasury.contract.*` and `treasury.bank-*` (SOC-164)
+
+**Producers:** `treasury.internal.VendorContractService`, `treasury.internal.BankAccountService`
+
+| Event | When | Payload |
+|---|---|---|
+| `treasury.contract.recorded` | A vendor contract is recorded. | `contractId`, `vendorReference` |
+| `treasury.contract.terminated` | A contract is ended early. | `contractId`, `terminatedOn` |
+| `treasury.bank-account.recorded` | A bank account is recorded. | `bankAccountId` |
+| `treasury.bank-signatories.changed` | An account's signatories change, at creation, directly, or through a committee handover. | `changeId`, `bankAccountId`, `effectiveFrom`, `changeReference`, `signatoryMembershipIds` |
+
+`changeId` is the operation ID of the matching `BANK_SIGNATORIES_CHANGED` audit log entry.
+`changeReference` is `bank-account-created`, `signatory-change:<membershipId>` or
+`committee-handover:<handoverId>`. No event carries an account number, IFSC, name or phone number.
+
+## `governance.committee.*` and `governance.ticket.*` (SOC-164)
+
+**Producers:** `governance.internal.CommitteeTermService`, `CommitteeHandoverService`, `TicketService`
+
+| Event | When | Payload (besides `status`) |
+|---|---|---|
+| `governance.committee.term.recorded` | The sitting committee is recorded. | `termId` |
+| `governance.committee.handover.created` | The outgoing secretary starts a handover. | `handoverId` |
+| `governance.committee.handover.pack-generated` | A new pack version is generated. | `handoverId`, `packVersion`, `contentSha256` |
+| `governance.committee.handover.transferred` | Committee access moves to the incoming committee. | `handoverId`, `packVersion`, `outgoingTermId`, `incomingTermId`, `changedMembershipIds`, `signatoryChangedBankAccountIds` |
+| `governance.committee.handover.cancelled` | A draft handover is cancelled. | `handoverId` |
+| `governance.committee.handover.acknowledged` | An incoming member acknowledges the pack (once per member). | `handoverId`, `membershipId`, `packVersion` |
+| `governance.ticket.raised` | A member raises a ticket. | `ticketId`, `category` |
+| `governance.ticket.assigned` | A committee member assigns it. | `ticketId`, `assigneeMembershipId` |
+| `governance.ticket.status-changed` | Its status changes. | `ticketId`, `fromStatus` |
+
+The transfer also writes one `platform.membership.claims.sync` event per membership whose roles
+changed, so Firebase claims follow the new committee. Ticket titles, descriptions and notes never
+appear in events. No handler consumes the governance events yet; future handlers must be idempotent
+by event ID.

@@ -8,6 +8,7 @@ import com.societix.governance.domain.CommitteeTermStatus;
 import com.societix.governance.domain.GovernanceException;
 import com.societix.governance.domain.HandoverPack;
 import com.societix.governance.domain.HandoverStatus;
+import com.societix.platform.audit.AuditLog;
 import com.societix.platform.identity.access.CommitteeAccessTransfer;
 import com.societix.platform.identity.access.MembershipAccess;
 import com.societix.platform.identity.access.MembershipAccessException;
@@ -38,9 +39,9 @@ import tools.jackson.databind.json.JsonMapper;
  * incoming committee and granted to the incoming members (each change bumps the member's
  * authorization version, so old tokens stop working at once), the planned bank signatories are
  * installed, the outgoing term ends and the incoming term starts. Each role change is recorded in
- * {@code committee_access_change} and the handover writes {@code governance.committee.handover.*}
- * outbox events in the same transaction. The tamper-evident audit log (SOC-40) is not on master yet,
- * so these append-only rows and events are the audit trail for now.
+ * {@code committee_access_change}, the transfer appends a {@code COMMITTEE_ACCESS_TRANSFERRED}
+ * entry (operation id: the handover id) to the tamper-evident audit log (SOC-40), and the handover
+ * writes {@code governance.committee.handover.*} outbox events, all in the same transaction.
  */
 @Service
 public class CommitteeHandoverService {
@@ -55,6 +56,7 @@ public class CommitteeHandoverService {
     private final GovernanceActor actor;
     private final OutboxWriter outbox;
     private final JsonMapper jsonMapper;
+    private final AuditLog auditLog;
 
     public CommitteeHandoverService(
             TenantSql tenantSql,
@@ -66,7 +68,9 @@ public class CommitteeHandoverService {
             HandoverPackAssembler assembler,
             GovernanceActor actor,
             OutboxWriter outbox,
-            JsonMapper jsonMapper) {
+            JsonMapper jsonMapper,
+            AuditLog auditLog) {
+        this.auditLog = auditLog;
         this.tenantSql = tenantSql;
         this.handovers = handovers;
         this.terms = terms;
@@ -270,6 +274,7 @@ public class CommitteeHandoverService {
         if (handovers.markTransferred(handoverId, transferrer, now, packVersion) != 1) {
             throw GovernanceException.conflict("The handover changed during the transfer");
         }
+        auditLog.append(societyId, AuditLog.Action.COMMITTEE_ACCESS_TRANSFERRED, handoverId);
         ObjectNode payload = payload(handoverId, HandoverStatus.TRANSFERRED)
                 .put("packVersion", packVersion)
                 .put("outgoingTermId", outgoing.id().toString())

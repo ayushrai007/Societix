@@ -1,5 +1,6 @@
 package com.societix.treasury.internal;
 
+import com.societix.platform.audit.AuditLog;
 import com.societix.platform.identity.access.MembershipAccess;
 import com.societix.platform.identity.access.MembershipAccessException;
 import com.societix.platform.identity.domain.TenantSql;
@@ -26,7 +27,9 @@ import tools.jackson.databind.json.JsonMapper;
  * Society bank accounts and their signatories (SOC-164).
  *
  * <p>Signatory rows are never deleted: a change ends the current rows on the change date and inserts
- * the new ones, so the history of who could sign, and why it changed, is kept. Logs and events carry
+ * the new ones, so the history of who could sign, and why it changed, is kept. Every change appends
+ * a {@code BANK_SIGNATORIES_CHANGED} entry to the tamper-evident audit log (SOC-40), whose operation
+ * id is the event's {@code changeId}. Logs and events carry
  * ids only; the account is identified by its label and last four digits, never a full number.
  */
 @Service
@@ -39,13 +42,16 @@ public class BankAccountService {
     private final MembershipAccess memberships;
     private final OutboxWriter outbox;
     private final JsonMapper jsonMapper;
+    private final AuditLog auditLog;
 
     public BankAccountService(
             TenantSql tenantSql,
             BankAccountRepository accounts,
             MembershipAccess memberships,
             OutboxWriter outbox,
-            JsonMapper jsonMapper) {
+            JsonMapper jsonMapper,
+            AuditLog auditLog) {
+        this.auditLog = auditLog;
         this.tenantSql = tenantSql;
         this.accounts = accounts;
         this.memberships = memberships;
@@ -159,7 +165,10 @@ public class BankAccountService {
 
     private void signatoriesChangedEvent(
             UUID societyId, UUID accountId, Set<UUID> signatories, LocalDate effectiveFrom, String changeReference) {
+        UUID changeId = UUID.randomUUID();
+        auditLog.append(societyId, AuditLog.Action.BANK_SIGNATORIES_CHANGED, changeId);
         ObjectNode payload = jsonMapper.createObjectNode()
+                .put("changeId", changeId.toString())
                 .put("bankAccountId", accountId.toString())
                 .put("effectiveFrom", effectiveFrom.toString())
                 .put("changeReference", changeReference);

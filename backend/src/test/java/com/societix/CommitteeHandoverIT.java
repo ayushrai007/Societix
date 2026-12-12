@@ -315,6 +315,13 @@ class CommitteeHandoverIT {
                         scenario.secretary().membershipId(), scenario.treasurer().membershipId()))
                 .isEqualTo(2);
 
+        // The transfer and the signatory change are in the tamper-evident audit log (SOC-40).
+        assertThat(fixtures.count(scenario.tenant(), "audit_log",
+                        "action = 'COMMITTEE_ACCESS_TRANSFERRED' and operation_id = ?", handover))
+                .isEqualTo(1);
+        assertThat(fixtures.count(scenario.tenant(), "audit_log", "action = 'BANK_SIGNATORIES_CHANGED'"))
+                .isEqualTo(2);
+
         // The incoming committee acknowledges the pack; repeating it changes nothing.
         perform(post("/api/v1/committee-handovers/{id}/acknowledgements", handover), scenario.incomingSecretary())
                 .andExpect(status().isOk())
@@ -361,6 +368,8 @@ class CommitteeHandoverIT {
         assertThat(fixtures.count(scenario.tenant(), "committee_term", "status = 'ACTIVE' and ends_on is null")).isEqualTo(1);
         assertThat(fixtures.count(scenario.tenant(), "bank_signatory", "effective_to is not null")).isZero();
         assertThat(fixtures.count(scenario.tenant(), "outbox", "event_type = 'platform.membership.claims.sync'")).isZero();
+        assertThat(fixtures.count(scenario.tenant(), "audit_log", "action = 'COMMITTEE_ACCESS_TRANSFERRED'")).isZero();
+        assertThat(fixtures.count(scenario.tenant(), "audit_log", "action = 'BANK_SIGNATORIES_CHANGED'")).isEqualTo(1);
     }
 
     @Test

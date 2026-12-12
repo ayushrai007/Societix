@@ -367,6 +367,14 @@ CREATE TRIGGER ticket_update
     BEFORE UPDATE ON ticket
     FOR EACH ROW EXECUTE FUNCTION validate_ticket_update();
 
+-- SOC-40: committee access transfers and bank signatory changes are sensitive actions too.
+ALTER TABLE audit_log DROP CONSTRAINT audit_log_action_check;
+ALTER TABLE audit_log ADD CONSTRAINT audit_log_action_check CHECK (action IN (
+    'LEDGER_POSTED', 'PAYOUT_REQUESTED', 'PAYOUT_APPROVED', 'PAYOUT_SUBMITTED',
+    'PAYOUT_EXECUTED', 'VOTE_RECORDED', 'DATA_DELETED',
+    'COMMITTEE_ACCESS_TRANSFERRED', 'BANK_SIGNATORIES_CHANGED'
+));
+
 GRANT SELECT, INSERT ON vendor_contract, bank_account, bank_signatory, committee_term,
         committee_term_seat, committee_handover, committee_handover_signatory_plan,
         committee_handover_pack, committee_access_change, committee_handover_acknowledgement,
