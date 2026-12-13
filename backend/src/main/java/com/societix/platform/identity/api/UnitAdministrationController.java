@@ -41,6 +41,20 @@ public class UnitAdministrationController {
         return units.update(requestTenant(), unitId, request);
     }
 
+    @GetMapping("/{unitId}/occupancy-history")
+    public UnitOccupancyHistoryPageResponse occupancyHistory(
+            @PathVariable UUID unitId,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "50") @Min(1) @Max(100) int size) {
+        return units.occupancyHistory(requestTenant(), unitId, page, size);
+    }
+
+    @PutMapping("/{unitId}/lifecycle")
+    public UnitResponse updateLifecycle(
+            @PathVariable UUID unitId, @Valid @RequestBody UnitLifecycleUpdateRequest request) {
+        return units.updateLifecycle(requestTenant(), unitId, request.lifecycleState());
+    }
+
     private static UUID requestTenant() {
         return RequestTenantContext.require();
     }
