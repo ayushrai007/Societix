@@ -58,8 +58,8 @@ public class MembershipAdministrationController {
     public MembershipResponse approve(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID membershipId,
-            @Valid @RequestBody RoleAssignmentBody body) {
-        return memberships.approve(requestTenant(), membershipId, body.roles(), jwt.getSubject());
+            @Valid @RequestBody MembershipApprovalBody body) {
+        return memberships.approve(requestTenant(), membershipId, body.roles(), jwt.getSubject(), body.unitId());
     }
 
     @PostMapping("/membership-requests/{membershipId}/reject")
