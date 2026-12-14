@@ -12,7 +12,16 @@ Add an importer for a competitor (MyGate) export - residents, vehicles, visitor 
 
 ## Preconditions (must already exist)
 SOC-200.
+Also required after the 2026-12 review: SOC-126 (vehicle register), SOC-200 job model.
 If a precondition is missing, **stop and tell me** instead of building around it.
+
+## Review deltas (NoBrokerHood comparison, 2026-12)
+These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: RES-10, PRK-01.
+
+- PRK-01: without the register this task cannot meet its acceptance criteria.
+
+### Do-not-copy rules
+- **DNC-12:** Gate personal data is kept at most 30 days after the visit ends. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
@@ -23,6 +32,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - a MyGate export imports residents and vehicles
 - duplicates are detected, not doubled
 - unmapped fields are reported, not silently dropped
+- vehicles import into the vehicle register with masked display and the uniqueness rule
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

@@ -14,6 +14,11 @@ Let a society run old + Societix side-by-side for a period and compare outputs b
 SOC-200.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
+## Review deltas (NoBrokerHood comparison, 2026-12)
+These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: FIN-09.
+
+- FIN-09: ledger-level reports come from SOC-110.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy
@@ -23,6 +28,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - both systems can process the same period
 - a comparison report highlights differences
 - cut-over is gated on a clean comparison
+- the comparison covers per-member statements of account and per-account general ledger totals
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

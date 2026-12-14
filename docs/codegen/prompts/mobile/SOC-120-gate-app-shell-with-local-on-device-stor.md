@@ -14,6 +14,14 @@ Create the React Native gate tablet app that stores visitor records in a small o
 SOC-11, SOC-122 (backend half).
 If a precondition is missing, **stop and tell me** instead of building around it.
 
+## Review deltas (NoBrokerHood comparison, 2026-12)
+These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: GATE-07.
+
+- GATE-07: entry_point(name, kind PEDESTRIAN/VEHICLE/SERVICE); gate_device.entry_point_id and gate_visit.entry_point_id; guard_shift. PR #32 (draft) builds this task; record the gap there rather than on its branch.
+
+### Do-not-copy rules
+- **DNC-08:** No biometric attendance. Attendance comes from gate entries and exits; store an ID-verification outcome (who verified, when, document type, last four digits) rather than document images unless a police-verification process requires a copy.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy
@@ -23,6 +31,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - the app runs on a tablet and stores a check-in locally
 - works with the network switched off
 - local records persist across app restarts
+- each gate device belongs to a named entry point, and a guard shift (device, guard, start, end) is recorded with re-authentication at handover
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

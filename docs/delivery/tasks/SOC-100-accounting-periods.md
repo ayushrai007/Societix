@@ -330,3 +330,73 @@ code.
    tenant enumeration?
 5. Should the automated-consumer redirect rule (R7.5) apply, or should those consumers retry and park
    on `409`?
+
+## Review deltas (NoBrokerHood comparison, 2026-12)
+
+The NoBrokerHood comparison (item **FIN-01**) keeps this plan as written and adds three deltas. The
+reasons are in the change register, `docs/reviews/nobrokerhood-comparison-changes.md`. The sections
+above are unchanged. Everything here is **Planned (SOC-100 part 2)** and goes into V17. V17 is not
+merged, so its contents may still change in review.
+
+### Delta 1. Seal journals once committed
+
+**Risk.** V11 blocks `UPDATE` and `DELETE` on journals and checks at commit that each transaction
+balances. It does not stop a later database transaction from inserting **new** `ledger_entry` rows
+with an old `txn_id`. Two extra lines of equal size (for example Dr expense 500, Cr bank 500) keep the
+old journal balanced, so the deferred check passes. The R7 posting rule fires on
+`ledger_transaction` insert only, so the extra lines would also skip the period check. A posted
+journal, even one in a `CLOSED` period, could then change silently.
+
+**Change.** Add a `BEFORE INSERT ON ledger_entry` trigger. It rejects a line whose `txn_id` belongs to
+a `ledger_transaction` committed in an earlier database transaction. Two ways to detect that are on
+the table; choose one in the V17 PR:
+
+| Option | How | Watch out for |
+|---|---|---|
+| A. Compare `xmin` | The header row's `xmin` must be the current transaction's id. | A header inserted inside a savepoint gets a sub-transaction id, so the check could wrongly reject it (inferred). Test that case. |
+| B. `sealed_at` on the header | The deferred balance trigger sets `ledger_transaction.sealed_at` at commit. The new trigger rejects lines for a sealed header. | The V11 update-blocking trigger must allow exactly this one column change, once, from the deferred trigger only. |
+
+**Tests to add to `AccountingPeriodIT`:** appending a balanced pair of lines to a committed journal
+fails, through direct SQL and under the runtime role; adding lines to a journal inside the same
+database transaction that created it still works.
+
+### Delta 2. Read API for periods
+
+- `GET /api/v1/ledger/periods?status&from&to`: a keyset-paged list. Roles: `TREASURER`, `SECRETARY`,
+  `AUDITOR`.
+- `GET /api/v1/ledger/periods/{id}`: one period with its status, dates, financial year and close
+  actors. Another society's id returns `404`.
+
+The treasurer screens need these, and so does SOC-202 import verification. The plan above already
+lists `GET /accounting-periods?financialYear=2026`. The V17 PR should settle on one path prefix, not
+ship both.
+
+### Delta 3. Opening balances: a decision is needed now
+
+The cross-SOC table (SOC-200 row) leaves two options open for a society's history. The comparison
+asks for the choice now, because SOC-200, SOC-202 and the first pilot depend on it.
+
+**Recommended, not decided: opening balances only.**
+
+- `POST /api/v1/ledger/opening-balances {asOf, lines[], narration}` with `Idempotency-Key`. A
+  `TREASURER` makes it. A different `SECRETARY` or `AUDITOR` approves it (maker-checker).
+- It is one-shot per society. A second request after approval returns `409`.
+- It posts one balanced journal into the first `OPEN` period, dated on that period's first day.
+- Any difference is posted to a new equity account, "Opening balance difference". That account must
+  be zero after approval. A non-zero difference blocks approval and shows which side is short.
+- Corrections after approval are ordinary adjustments, never edits (DNC-03).
+
+**Alternative (kept open).** Create the earlier financial years' periods through a dedicated import
+path. Post the history as ordinary entries tagged with the import source. Then close those periods
+with maker-checker. This gives full history in Societix, but needs many more periods, a bigger import
+and a longer verification.
+
+Record the final choice in this plan and in SOC-200's plan before either is built.
+
+### Related, but not part 2
+
+- **Manual vouchers (FIN-08)** are **SOC-109**, not part 2. Part 2 keeps only the minimal
+  `POST /api/v1/ledger/adjustments` it already plans. SOC-109 later adds voucher types, series
+  numbers and maker-checker, and reuses the same period rules.
+- **Never delete posted entries (DNC-03).** No setting, role or job may delete a posted journal or
+  line. Corrections are reversals or adjustments in an open period, and closed periods stay sealed.

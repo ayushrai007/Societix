@@ -12,7 +12,17 @@ Let residents choose who can see their details (e.g. hide phone number) without 
 
 ## Preconditions (must already exist)
 SOC-13.
+Also required after the 2026-12 review: SOC-144 (access log) for reveal logging; SOC-16 for names in the directory.
 If a precondition is missing, **stop and tell me** instead of building around it.
+
+## Review deltas (NoBrokerHood comparison, 2026-12)
+These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: RES-07, PLT-14.
+
+- RES-07: the admin list is today the largest personal-data exposure.
+
+### Do-not-copy rules
+- **DNC-07:** No tenant data on third-party surfaces: dashboards come from Societix's own API, and reports are delivered only as links to role-checked downloads, never as attachments to arbitrary addresses.
+- **DNC-02:** Collect no health, quarantine or similar household data; pets, vehicles and emergency contacts only with a stated purpose and revocation.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
@@ -23,6 +33,9 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - a resident can hide their phone number from the directory
 - masking doesn't break their gate/visitor access
 - consent choices are stored and auditable
+- GET /api/v1/memberships returns phoneMasked by default, pages with limit and cursor, and filters by status, role, unit and text
+- POST /api/v1/memberships/{id}/phone-reveal {purpose} returns the full number and writes an access-log row
+- GET /api/v1/directory for residents applies each member's consent choices
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

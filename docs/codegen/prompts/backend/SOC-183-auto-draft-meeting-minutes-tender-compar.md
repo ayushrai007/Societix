@@ -12,7 +12,16 @@ Two smaller copilot features: turn meeting notes into a formatted draft of minut
 
 ## Preconditions (must already exist)
 SOC-160, SOC-180.
+Also required after the 2026-12 review: SOC-168 (minutes record) and SOC-115 (quotations).
 If a precondition is missing, **stop and tell me** instead of building around it.
+
+## Review deltas (NoBrokerHood comparison, 2026-12)
+These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: GOV-07, VEN-04.
+
+- GOV-07 and VEN-04: without these stores the outputs have nowhere to land and nothing to compare.
+
+### Do-not-copy rules
+- **DNC-13:** The assistant never raises a ticket on its own. It proposes a draft that the user confirms, and the conversation stays in its own access-controlled store.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
@@ -23,6 +32,8 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - notes produce a readable draft of minutes
 - multiple vendor quotes produce a comparison table
 - outputs are editable by the user before saving
+- draft minutes are saved as a DRAFT revision of the meeting's minutes record
+- tender comparison reads structured quotation rows for one purchase request
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

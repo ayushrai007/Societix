@@ -14,6 +14,14 @@ Make the NL->data path safe: never run raw AI-generated SQL on production. Use a
 SOC-181.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
+## Review deltas (NoBrokerHood comparison, 2026-12)
+These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: AI-04.
+
+- AI-04: the allow-list of queryable reports is docs/api/reports.md.
+
+### Do-not-copy rules
+- **DNC-13:** The assistant never raises a ticket on its own. It proposes a draft that the user confirms, and the conversation stays in its own access-controlled store.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy
@@ -23,6 +31,8 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - AI cannot execute arbitrary SQL
 - all generated queries are validated + parameterised + tenant-scoped
 - an injection attempt is blocked and logged
+- every query template is a SELECT-only view run under the runtime role with RLS and the caller's unit scope
+- no copilot tool can write data
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

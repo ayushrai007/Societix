@@ -79,12 +79,29 @@ secretary's verified token only; none of them accepts a society ID. See
 
 Every approval, role change, and suspension change increments `authorizationVersion` and appends a
 claims-sync event in the same Postgres transaction. Protected requests compare the signed token to
-the current RLS-scoped membership row, so an old token is rejected immediately. Role names are
-centralized temporarily for SOC-11; SOC-12 will replace them with its `Role` enum.
+the current RLS-scoped membership row, so an old token is rejected immediately. Role names come
+from the SOC-12 `Role` enum (`PLATFORM_ADMIN`, `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER`,
+`OWNER`, `TENANT`, `GUARD`, `AUDITOR`); only `PLATFORM_ADMIN` cannot be assigned to a society
+membership.
 
 Resident requests that were already `PENDING` before the unit-application migration have no unit
 application and cannot be approved. Before production rollout, reject and resubmit those requests
 with unit details, or otherwise resolve them before enabling resident approvals.
+
+## Known limits (planned)
+
+The behaviour above is what is built. These limits are known and planned to change:
+
+- **One society per person.** Only one pending or approved membership may exist for a Firebase
+  identity, so a person who owns flats in two societies cannot join the second one (it returns
+  `409`). Planned (SOC-15, RES-01): membership in more than one society, with the selected society
+  validated by the server.
+- **Phones in clear.** `GET /api/v1/memberships` returns each member's full verified phone number.
+  Planned (SOC-142, RES-07): masked by default, with logged, purpose-limited reveals.
+- **No display name.** Neither the identity nor the membership stores a name, so the Secretary sees
+  only a phone number. Planned (SOC-16, RES-02): a display name and an optional email.
+- **Bare arrays, no paging.** The list endpoints return plain arrays. Planned (SOC-50): the list
+  shapes in [API conventions](conventions.md).
 
 ## Contact number update
 

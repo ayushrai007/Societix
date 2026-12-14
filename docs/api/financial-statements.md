@@ -42,3 +42,27 @@ curl -s \
 
 Reversed ranges return RFC 9457 `application/problem+json` with code
 `SOC-400-FINANCIAL-STATEMENT`.
+
+## Planned follow-ups
+
+The endpoints above are built. The items below are **Planned (SOC-110)** unless another ticket is
+named. The reasons are in `docs/reviews/nobrokerhood-comparison-changes.md`.
+
+- **Income & Expenditure (FIN-09).** User-facing text will call the P&L report "Income &
+  Expenditure", because housing societies are non-profit and report I&E, not profit and loss
+  (inferred). The path `/api/v1/ledger/reports/pnl` stays the same.
+- **Report pack (FIN-09),** in this order:
+  1. member statement of account per unit (also resident-facing, see [billing](billing.md));
+  2. general ledger for one account, with a running balance;
+  3. cash book and bank book;
+  4. receivables ageing (0-30, 31-90, 91-180, over 180 days);
+  5. receipt register and bill register;
+  6. TDS payable by section and PAN (needs the vendor master, SOC-112);
+  7. GST output and input summary;
+  8. day book.
+- **Fiscal-year statements (RPT-05).** `GET /api/v1/ledger/trial-balance?financialYear=2026-27`
+  resolves the year from the accounting periods (SOC-100 part 2). It adds `openingMinor` and
+  `closingMinor` per account and an envelope with `isBalanced` and `asOf`. The balance sheet and
+  Income & Expenditure gain comparative columns for the previous financial year.
+- **Large ranges (RPT-01).** Long date ranges and exports move to asynchronous report runs with
+  expiring downloads (Planned, SOC-25). The synchronous endpoints stay for short ranges.

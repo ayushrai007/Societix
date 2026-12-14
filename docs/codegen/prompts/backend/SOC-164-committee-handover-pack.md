@@ -14,6 +14,14 @@ When a committee changes, produce a pack transferring records, vendor contracts,
 SOC-160.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
+## Review deltas (NoBrokerHood comparison, 2026-12)
+These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: HD-01, VEN-05, GOV-03, FIN-12, PLT-08, PLT-23.
+
+- HD-01, VEN-05, GOV-03, FIN-12, PLT-08 and PLT-23 are listed per change in the register under PR #39.
+
+### Do-not-copy rules
+- **DNC-14:** One vendor master with roles; never a second, unrelated vendor list.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy
@@ -23,6 +31,8 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - an outgoing committee can generate a handover pack
 - it includes contracts, signatories, and open tickets
 - access transfers to the incoming committee
+- foreign keys between tenant tables include tenant_id
+- every new event type is registered with a consumer or as audit-only
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

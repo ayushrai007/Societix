@@ -8,6 +8,11 @@ the link at the end of its section to the detailed spec in the archive.
 Each module is a folder in the backend with a clear boundary. Terms are explained on first use; all
 of them are also in the [Glossary](06-glossary.md).
 
+Each capability below is marked **Built** (on `master`), **In PR** (an open pull request) or
+**Planned** (a backlog ticket), so this page promises only what is or will be built. The
+[NoBrokerHood comparison register](reviews/nobrokerhood-comparison-changes.md) records why the
+2026-12 review changed parts of this page (item ids such as FIN-19 point into it).
+
 ---
 
 ## M1 — Treasury (the money) {#m1}
@@ -16,22 +21,36 @@ of them are also in the [Glossary](06-glossary.md).
 matching money to flats in a spreadsheet.
 
 **What it does:**
-- **Creates bills automatically** each month. Different societies charge differently (flat rate, or
-  by flat size, or by water usage) — the "billing engine" handles all those formulas.
-- **Collects payments with zero manual matching.** Each flat gets its own unique payment
-  number/address (a **VAN** / **UPI VPA**). When money arrives there, we instantly know which flat
-  paid and mark their bill settled — the Treasurer does nothing.
-- **Chases defaulters on autopilot.** If a bill isn't paid, a reminder sequence (the **cadence**)
-  runs by itself: a nudge on day 1, an SMS/call on day 10, a late fee on day 15, a formal notice on
-  day 30 — and it stops the moment they pay.
+- **Creates bills each month** *(Planned, SOC-101)*. A bill run is previewed before it is posted.
+  Different societies charge differently (flat rate, by carpet or super area, by flat type, by
+  allotted parking slot, and later by water usage); the "billing engine" handles those formulas, and
+  each bill records who owes it and carries GST where it applies.
+- **Collects payments automatically on the happy path** *(Planned, SOC-102/103)*. Each flat gets
+  its own payment number/address (a **VAN** / **UPI VPA**). When money arrives there, we know which
+  flat paid and settle its bill without manual matching. **It is not zero-touch for everything:**
+  cheques, cash, transfers to the society's own bank account, bounces, disputes and unmatched money
+  go to an exception queue the Treasurer works through *(Planned, SOC-107/108)*.
+- **Chases defaulters by rule** *(Planned, SOC-104)*. A reminder sequence (the **cadence**) runs by
+  itself from a configurable rule table (defaults: a nudge on day 1, an SMS/call on day 10, interest
+  or a late fee from day 15, a formal notice on day 30). Interest follows the society's registered
+  bylaws, which Societix does not assume. Reminders stop when the member pays, disputes or is
+  deferred. Essential services are never cut for defaulters.
+- **Lets mistakes be corrected without deleting anything** *(Planned, SOC-101/109)*: cancellations,
+  credit and debit notes and manual vouchers are reversals with their own journals.
 - **Keeps proper accounts** using a **double-entry ledger** (the standard accounting method where
-  every transaction is recorded as a matching debit and credit, so the books always balance). It can
-  produce the standard financial statements automatically.
+  every transaction is recorded as a matching debit and credit, so the books always balance)
+  *(Built, SOC-100 part 1)*. It produces the trial balance, P&L (to be shown as income & expenditure) and balance sheet
+  *(Built, SOC-105)*; the fuller statutory pack follows *(Planned, SOC-110)*.
 - **Organises the books into accounting periods** (monthly by default, or one per April–March
-  financial year, or custom ranges). Periods are created automatically. The Treasurer closes each
-  one and a second person confirms, so finished months can't be quietly changed.
+  financial year, or custom ranges) *(Planned, SOC-100 part 2)*. Periods will be created
+  automatically. The Treasurer closes each one and a second person confirms, so finished months
+  can't be quietly changed.
 - **Pays vendors safely** with **maker-checker** approval (one person requests, another approves) and
-  tracks the relevant taxes (TDS/GST).
+  tracks the relevant taxes (TDS/GST) *(Built, SOC-106; execution needs SOC-100 part 2; the full
+  lifecycle and a vendor master are Planned, SOC-111/112)*.
+
+Worked journal examples: [`api/billing-journals.md`](api/billing-journals.md). Planned billing
+contract: [`api/billing.md`](api/billing.md).
 
 **Why it matters:** this is the single biggest time-saver for the committee and the feature that
 makes societies want to pay for Societix. We build it first.
@@ -48,13 +67,20 @@ out a set number of days ahead, enough people must attend (**quorum**) for votes
 counting by show-of-hands is disputable.
 
 **What it does:**
-- Sends the legally-required **meeting notices** and proves they were delivered.
+- Sends the legally-required **meeting notices** and proves they were delivered *(In PR #38,
+  SOC-160)*. Delivery and reading are recorded separately, because only delivery to the registered
+  channel is the proof, and "read" is extra evidence.
 - Tracks attendance live so the committee knows when **quorum** is met and voting can begin
   (including votes delegated to others — **proxies**).
 - Runs **secret, verifiable online voting**: your vote is private, but the final count can be proven
   correct and can't be tampered with. (The clever cryptography for this is in the archive — you don't
   need it to understand the feature.)
-- Produces a clean **handover pack** when one committee hands over to the next.
+- Produces a clean **handover pack** when one committee hands over to the next *(In PR #39,
+  SOC-164)*.
+- Keeps the society's **documents** (bylaws, registration, audit reports, minutes) and general
+  **circulars** and **non-binding polls** *(Planned, SOC-165..168)*.
+- Counts votes **per flat from ownership records**, not from app roles, with a voter roll frozen
+  when the notice goes out *(Planned, SOC-161/162, after SOC-17)*.
 
 **Why it matters:** removes the biggest source of society disputes (meetings and votes). Built in
 phase 2, after Treasury.
@@ -75,6 +101,11 @@ from the society's finances and rulebook.
 - **Drafts meeting minutes** automatically from notes.
 - Looks up **society rules / state laws** and answers rule questions.
 - Compares **vendor quotes** side by side.
+
+**Build order** *(Planned, SOC-180..183)*: the first slice answers "how do I…?" questions from
+Societix's own help articles, with links to the right screen. Financial questions come once
+billing data exists. Answers always cite their sources or say they don't know; the assistant can
+read only what the asking member may see, never writes data, and never raises a ticket on its own.
 
 **How it works (briefly):** it uses **RAG** (Retrieval-Augmented Generation) — it first *finds* the
 relevant society data, then asks an AI to *write* an answer based only on that data, with citations,
@@ -98,8 +129,13 @@ in a basement with no internet.
 - Logs **visitors** and notifies the resident for approval.
 - Lets residents **pre-approve guests with a QR code** for fast entry.
 - Reads **vehicle number plates** automatically (ANPR) for known vehicles.
-- **Works completely offline.** The guard's tablet stores everything locally and syncs to the server
-  when internet returns. A check-in must complete in under 1.5 seconds even with no connection.
+- **Works offline.** The guard's tablet stores everything locally and syncs to the server
+  when internet returns. A check-in on the local path must take under 1.5 seconds at the 95th
+  percentile on the reference device (see [`standards/nfr.md`](standards/nfr.md)). Asking a resident
+  needs the network; when nobody answers, a written society policy decides (deny, escalate, or the
+  guard decides with a reason) — silence never means yes.
+- Records **visitor categories, entrances and exits** so the society knows who is inside
+  *(In PR #32 for flat routing; Planned, SOC-122/123 for the rest)*.
 
 **How the offline magic works (briefly):** the tablet keeps its own small database and, on
 reconnect, merges its changes with the server's automatically — using a technique called a **CRDT**
@@ -122,7 +158,10 @@ GDPR-equivalent data-protection law) makes that legally dangerous, and residents
 **What it does:**
 - **Guarantees no ads and no third-party trackers** — and we check this automatically so one can
   never sneak in.
-- **Auto-deletes visitor data** (photos, phone numbers) after 30 days, so nothing is hoarded.
+- **Auto-deletes visitor data** (names, photos, phone numbers, vehicle numbers) 30 days after the
+  visit ends, so nothing is hoarded. A society may choose a shorter window, never a longer one.
+- Gives members their **data rights** (access, correction, erasure, grievance) and logs every
+  reveal of a phone number and every export *(Planned, SOC-143/144)*.
 - Lets residents **control who sees their details** (e.g. hide their phone number in the directory)
   without losing access.
 
@@ -152,6 +191,34 @@ into) is solid.
 ➡️ Deep detail: [`archive/modules/module-6-smart-switch.md`](archive/modules/module-6-smart-switch.md).
 
 ---
+
+## Operations modules (beyond the six)
+
+The 2026-12 review found everyday society operations that the six modules do not cover. They are
+deliberate, smaller modules, built only on top of the shared records (units, ownership, books):
+
+- **Residents & units** *(Built, SOC-14; Planned, SOC-15..18 and SOC-60/61)*: one person may belong
+  to several societies; ownership, residence and who pays are kept apart; blocks/wings are part of a
+  flat's identity; move-in/move-out and ownership transfers are dated requests, so an owner who lets
+  out a flat keeps their membership and vote, and old arrears never move to a buyer.
+- **Helpdesk** *(Planned, SOC-220..222)*: residents raise complaints for their flat or a common
+  area; tickets have a reference, priority, category, assignee, SLA timers and up to three
+  escalation levels. The ticket tables that PR #39 starts inside governance move to their own
+  `helpdesk` module, which the handover pack reads.
+- **Amenities** *(Planned, SOC-240..242)*: booking the clubhouse, courts or guest rooms by slot,
+  with optional approval, fees and refundable deposits. **Scope decision:** not in the first paid
+  release; built after billing and receipts, because paid bookings need receipts and deposits.
+- **Assets & maintenance** *(Planned, SOC-260/261)*: an asset register and planned service
+  schedules (lifts, fire systems, generators). **Scope decision:** register and schedules first;
+  store inventory is later and mainly for large townships.
+- **Parking & vehicles** *(Planned, SOC-126/127, in the Gate epic)*: a vehicle register (needed by
+  number-plate reading and the MyGate import) and dated parking allotments.
+- **Vendors & procurement** *(Planned, SOC-112..115, in the Treasury epic)*: one vendor master,
+  vendor bills, reusable approval chains and purchase requests, quotations and orders.
+
+Societix deliberately does **not** copy some comparator behaviour (ads and cross-selling, health
+registries, deleting posted vouchers, gate data kept beyond 30 days, unbounded configuration, and
+others). The full list is in the register's do-not-copy section.
 
 ## How they fit together
 

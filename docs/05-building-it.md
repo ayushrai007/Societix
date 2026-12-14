@@ -41,7 +41,7 @@ The active backlog defines **46 tasks across 11 epics, totaling 135 story points
 By contrast, the historical archived plan ([`archive/delivery/execution-plan-3-devs.md`](archive/delivery/execution-plan-3-devs.md) §2)
 estimated **55–65 story-weeks (~275–325 dev-days)** across 12–14 two-week sprints (~6–7 months) to deliver full scope.
 
-The 132-point backlog is an aggressive, tightly scoped estimate based on strict vertical slices and
+The 135-point backlog is an aggressive, tightly scoped estimate based on strict vertical slices and
 modular monolith boundaries. When re-checking effort against production reality, the following tasks
 are most likely to be underestimated:
 
@@ -261,6 +261,22 @@ A task is not complete when code is written on a local machine — it is done on
   unchanged.
 
 ---
+
+## Review Follow-ups (Unscheduled)
+
+The NoBrokerHood comparison review (December 2026) added **52 follow-up tasks (176 points)** to the
+backlog with Sprint `Backlog`; the reasons are in
+[`reviews/nobrokerhood-comparison-changes.md`](reviews/nobrokerhood-comparison-changes.md). They do
+not change the W1–W8 schedule above, and scheduling them is a team decision. Several are
+preconditions of scheduled tasks: SOC-17 (ownership) and SOC-23 (business date) come before SOC-101
+billing, SOC-24 (event registry) before PR #39 merges, SOC-126 (vehicle register) before SOC-124 and
+SOC-201, SOC-165 (document repository) before SOC-180 indexes bylaws, and SOC-17 before SOC-161/162.
+SOC-101 also needs re-estimating before it starts: the review sizes its scope well above 3 points.
+
+Owner note: the team table above still lists SOC-10 under Ayush and the day-by-day grid places
+SOC-160/161/163/164 in other columns; the backlog records the actual owners (SOC-10 was built by
+Aditya in PR #13, and PR #28 moved SOC-160..164 to Aditya). The team-table rows are left as they are
+here because open PR #40 edits the same lines.
 
 ## Where to Go Next
 

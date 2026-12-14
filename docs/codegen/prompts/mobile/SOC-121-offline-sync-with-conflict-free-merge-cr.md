@@ -16,6 +16,14 @@ When the internet returns, the tablet syncs local changes up and server changes 
 SOC-120.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
+## Review deltas (NoBrokerHood comparison, 2026-12)
+These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: GATE-14.
+
+- GATE-14: the archive state diagram assumed local-only decisions; resident approval needs the network. Updated diagrams are in docs/archive/modules/module-4-gate-infra.md until docs/api/gate.md ships with PR #32.
+
+### Do-not-copy rules
+- **DNC-12:** Gate personal data is kept at most 30 days after the visit ends. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy
@@ -25,6 +33,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - after a long offline period, all local check-ins reach the server with zero loss
 - re-syncing the same records doesn't duplicate them
 - a merge conflict resolves deterministically
+- the sync protocol and a two-gate conflict are documented as sequence diagrams next to the gate API
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

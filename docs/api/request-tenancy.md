@@ -26,6 +26,15 @@ society-scoped request.
 Every authenticated endpoint that reads or changes one society's data uses the request society:
 
 - Membership administration (`/api/v1/memberships/**`).
+- Membership requests (`GET /api/v1/membership-requests/pending`,
+  `POST /api/v1/membership-requests/{membershipId}/approve`,
+  `POST /api/v1/membership-requests/{membershipId}/reject`). See
+  [membership onboarding](membership-onboarding.md).
+- Units (`GET /api/v1/units`, `PUT /api/v1/units/{unitId}`,
+  `GET /api/v1/units/{unitId}/occupancy-history`, `PUT /api/v1/units/{unitId}/lifecycle`). See
+  [units](units.md).
+- Audit log (`GET /api/v1/audit-log`, `GET /api/v1/audit-log/checkpoint`,
+  `POST /api/v1/audit-log/verification`). See [audit log](audit-log.md).
 - Financial statements (`GET /api/v1/ledger/trial-balance`, `GET /api/v1/ledger/reports/pnl`,
   `GET /api/v1/ledger/reports/balance-sheet`). See [financial statements](financial-statements.md).
 - Vendor payouts (`POST /api/v1/payouts`, `POST /api/v1/payouts/{id}/approve`,
@@ -36,7 +45,7 @@ Every authenticated endpoint that reads or changes one society's data uses the r
 | Situation | Result |
 |---|---|
 | Valid, current society token | The request sees only that society's rows. |
-| Request includes a society field in a body, query parameter, or header that the endpoint does not accept as input | The field is ignored; the request uses the token society and cannot read or change another society's rows. |
+| Request includes a society field in a body, query parameter, or header that the endpoint does not accept as input | The field is ignored; the request uses the token society and cannot read or change another society's rows. (Target, SOC-50: unknown body fields are rejected with `400`; see [API conventions](conventions.md) §8.) |
 | An endpoint accepts an explicit society selector and it differs from the token society | `403 Forbidden` (`application/problem+json`) before tenant data is read or changed. |
 | Request addresses another society's record by ID (for example a membership ID) | Not found (`404`) or conflict (`409`), as for a record that does not exist; the record is not changed. |
 | Token with a missing, malformed, stale, or unapproved society | `403 Forbidden` before any handler runs. |
@@ -56,6 +65,14 @@ These requests have no society bound by the filter, so they choose the society e
 
 Background work (scheduled jobs and outbox handlers) never runs inside a request. It sets
 `app.tenant_id` explicitly in each transaction, one society at a time.
+
+## Choosing a society (planned, SOC-15)
+
+Today a person can hold only one pending or approved membership, so the token names exactly one
+society. SOC-15 (RES-01) will let one person belong to more than one society. When it does, the
+selected society is a choice the server validates for the session: the server checks it against
+the caller's current approved membership every time. It is never a trusted request parameter, and
+a client-supplied society ID never decides the scope on its own (DNC-06).
 
 ## Rules for backend code
 

@@ -14,6 +14,11 @@ After import, check the loaded opening balances against the source totals and fl
 SOC-200.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
+## Review deltas (NoBrokerHood comparison, 2026-12)
+These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: FIN-16, FIN-01.
+
+- FIN-16 and FIN-01 Delta 2.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy
@@ -23,6 +28,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - imported totals are compared to source totals
 - any variance is flagged line-by-line
 - a zero-variance import is marked verified
+- totals are compared per mapped account (external_account_map) for the imported period
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

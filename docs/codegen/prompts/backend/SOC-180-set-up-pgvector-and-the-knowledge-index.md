@@ -14,7 +14,18 @@ Enable the pgvector extension and build the index of searchable society knowledg
 
 ## Preconditions (must already exist)
 SOC-5, SOC-13.
+Also required after the 2026-12 review: SOC-165 for BYLAW; SOC-168 for MOM; SOC-115 for QUOTE. Index only kinds whose store exists.
 If a precondition is missing, **stop and tell me** instead of building around it.
+
+## Review deltas (NoBrokerHood comparison, 2026-12)
+These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: AI-01, AI-05.
+
+- AI-05: an index built from sources that do not exist is a demo. Mark BYLAW blocked on SOC-165.
+- The embedding size is an open decision recorded in docs/archive/README.md.
+
+### Do-not-copy rules
+- **DNC-13:** The assistant never raises a ticket on its own. It proposes a draft that the user confirms, and the conversation stays in its own access-controlled store.
+- **DNC-16:** Breadth follows the shared records: household and units, then periods and books, then billing and receipts, then gate on units, then notices. Voting and AI follow once the electorate and invoices exist.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
@@ -25,6 +36,8 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - pgvector is enabled via migration
 - society documents can be embedded and stored
 - search returns the most relevant chunks for a query, tenant-scoped
+- each corpus kind (HELP, LEDGER, BYLAW, NOTICE, MOM, QUOTE) names its owning table, version or effective date and re-index trigger; kinds without a store are not indexed
+- a superseded or deleted source is removed or flagged within 24 hours, and an erasure removes its embeddings
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

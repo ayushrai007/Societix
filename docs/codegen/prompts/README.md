@@ -75,6 +75,70 @@ merge before the next one. **Do them in order — later tasks assume earlier one
 | 44 | SOC-182 Safe NL→data queries | [backend/SOC-182](backend/SOC-182-safe-natural-language-to-data-queries.md) |
 | 45 | SOC-183 Auto-minutes + tender compare | [backend/SOC-183](backend/SOC-183-auto-draft-meeting-minutes-tender-compar.md) |
 
+## Phase 3 — Review follow-ups (unscheduled)
+
+Added by the NoBrokerHood comparison review; reasons are in
+[`../../reviews/nobrokerhood-comparison-changes.md`](../../reviews/nobrokerhood-comparison-changes.md).
+They carry Sprint `Backlog`. The order below follows their dependencies. Some are preconditions of
+Phase 1 and 2 tasks: build SOC-17 and SOC-23 before SOC-101, SOC-24 before PR #39 merges, SOC-126
+before SOC-124 and SOC-201, SOC-165 before SOC-180 indexes bylaws, and SOC-17 before SOC-161/162.
+The Phase 1 and 2 prompts that changed carry a "Review deltas" section.
+
+| Order | Task | Prompt |
+|---|---|---|
+| 46 | SOC-24 Event type registry: no event without a consumer | [backend/SOC-24](backend/SOC-24-event-type-registry-no-event-without-a-c.md) |
+| 47 | SOC-23 Society timezone, business date and tenant job-run ledger | [backend/SOC-23](backend/SOC-23-society-timezone-business-date-and-tenan.md) |
+| 48 | SOC-50 Align the code with the API conventions | [backend/SOC-50](backend/SOC-50-align-the-code-with-the-api-conventions.md) |
+| 49 | SOC-15 Membership in more than one society | [backend/SOC-15](backend/SOC-15-membership-in-more-than-one-society.md) |
+| 50 | SOC-16 Member display name and optional email | [backend/SOC-16](backend/SOC-16-member-display-name-and-optional-email.md) |
+| 51 | SOC-17 Separate unit ownership, residence and membership | [backend/SOC-17](backend/SOC-17-separate-unit-ownership-residence-and-me.md) |
+| 52 | SOC-18 Blocks/wings in unit identity, and unit billing attributes | [backend/SOC-18](backend/SOC-18-blocks-wings-in-unit-identity-and-unit-b.md) |
+| 53 | SOC-19 Unit-scoped object authorization | [backend/SOC-19](backend/SOC-19-unit-scoped-object-authorization.md) |
+| 54 | SOC-44 Tenant-qualified foreign-key check | [backend/SOC-44](backend/SOC-44-tenant-qualified-foreign-key-check.md) |
+| 55 | SOC-51 Capability matrix, facility-manager and accountant roles | [backend/SOC-51](backend/SOC-51-capability-matrix-facility-manager-and-a.md) |
+| 56 | SOC-52 Private file and attachment service | [backend/SOC-52](backend/SOC-52-private-file-and-attachment-service.md) |
+| 57 | SOC-53 Per-society settings registry | [backend/SOC-53](backend/SOC-53-per-society-settings-registry.md) |
+| 58 | SOC-54 Every Location header resolves | [backend/SOC-54](backend/SOC-54-every-location-header-resolves.md) |
+| 59 | SOC-32 Resident notification inbox with read state | [backend/SOC-32](backend/SOC-32-resident-notification-inbox-with-read-st.md) |
+| 60 | SOC-33 Message classes, quiet hours, digest and a READ delivery state | [backend/SOC-33](backend/SOC-33-message-classes-quiet-hours-digest-and-a.md) |
+| 61 | SOC-42 Audit-log queries by business record | [backend/SOC-42](backend/SOC-42-audit-log-queries-by-business-record.md) |
+| 62 | SOC-43 Readiness probe and configuration contract | [backend/SOC-43](backend/SOC-43-readiness-probe-and-configuration-contra.md) |
+| 63 | SOC-7 Machine-readable API contract (OpenAPI) and drift check | [backend/SOC-7](backend/SOC-7-machine-readable-api-contract-openapi-an.md) |
+| 64 | SOC-8 Current diagrams and a Flyway-generated ERD | [backend/SOC-8](backend/SOC-8-current-diagrams-and-a-flyway-generated-.md) |
+| 65 | SOC-9 Label simulated demo flows | [backend/SOC-9](backend/SOC-9-label-simulated-demo-flows.md) |
+| 66 | SOC-111 Finish the payout lifecycle | [backend/SOC-111](backend/SOC-111-finish-the-payout-lifecycle.md) |
+| 67 | SOC-112 Vendor master with approved bank revisions | [backend/SOC-112](backend/SOC-112-vendor-master-with-approved-bank-revisio.md) |
+| 68 | SOC-107 General receipts: manual entry, claims, allocation, advances, bounces | [backend/SOC-107](backend/SOC-107-general-receipts-manual-entry-claims-all.md) |
+| 69 | SOC-108 Bank-statement reconciliation and suspense account | [backend/SOC-108](backend/SOC-108-bank-statement-reconciliation-and-suspen.md) |
+| 70 | SOC-109 Manual vouchers with types, series and maker-checker | [backend/SOC-109](backend/SOC-109-manual-vouchers-with-types-series-and-ma.md) |
+| 71 | SOC-110 Statutory report pack and fiscal-year statements | [backend/SOC-110](backend/SOC-110-statutory-report-pack-and-fiscal-year-st.md) |
+| 72 | SOC-60 Move-in and move-out requests with document checklists | [backend/SOC-60](backend/SOC-60-move-in-and-move-out-requests-with-docum.md) |
+| 73 | SOC-61 Ownership transfer as a dated event | [backend/SOC-61](backend/SOC-61-ownership-transfer-as-a-dated-event.md) |
+| 74 | SOC-144 Access log for reveals, exports and downloads | [backend/SOC-144](backend/SOC-144-access-log-for-reveals-exports-and-downl.md) |
+| 75 | SOC-25 Asynchronous report runs with expiring downloads | [backend/SOC-25](backend/SOC-25-asynchronous-report-runs-with-expiring-d.md) |
+| 76 | SOC-143 DPDP data-principal rights service and data map | [backend/SOC-143](backend/SOC-143-dpdp-data-principal-rights-service-and-d.md) |
+| 77 | SOC-126 Vehicle register | [backend/SOC-126](backend/SOC-126-vehicle-register.md) |
+| 78 | SOC-125 Workers: society staff and household help | [backend/SOC-125](backend/SOC-125-workers-society-staff-and-household-help.md) |
+| 79 | SOC-127 Parking areas, slots and dated allotments | [backend/SOC-127](backend/SOC-127-parking-areas-slots-and-dated-allotments.md) |
+| 80 | SOC-165 Society document repository | [backend/SOC-165](backend/SOC-165-society-document-repository.md) |
+| 81 | SOC-166 General notices and circulars | [backend/SOC-166](backend/SOC-166-general-notices-and-circulars.md) |
+| 82 | SOC-168 Minutes as versioned records | [backend/SOC-168](backend/SOC-168-minutes-as-versioned-records.md) |
+| 83 | SOC-169 Committee posts, delegation and public roster | [backend/SOC-169](backend/SOC-169-committee-posts-delegation-and-public-ro.md) |
+| 84 | SOC-167 Non-binding polls | [backend/SOC-167](backend/SOC-167-non-binding-polls.md) |
+| 85 | SOC-114 Reusable approval chains and an approvals inbox | [backend/SOC-114](backend/SOC-114-reusable-approval-chains-and-an-approval.md) |
+| 86 | SOC-113 Vendor bills and payment against bills | [backend/SOC-113](backend/SOC-113-vendor-bills-and-payment-against-bills.md) |
+| 87 | SOC-115 Purchase requests, quotations and purchase orders | [backend/SOC-115](backend/SOC-115-purchase-requests-quotations-and-purchas.md) |
+| 88 | SOC-55 Committee dashboard summary | [backend/SOC-55](backend/SOC-55-committee-dashboard-summary.md) |
+| 89 | SOC-204 Society data export package | [backend/SOC-204](backend/SOC-204-society-data-export-package.md) |
+| 90 | SOC-220 Helpdesk module owns tickets | [backend/SOC-220](backend/SOC-220-helpdesk-module-owns-tickets.md) |
+| 91 | SOC-221 Complaint tickets: categories, priority, reference, unit, reopen | [backend/SOC-221](backend/SOC-221-complaint-tickets-categories-priority-re.md) |
+| 92 | SOC-222 Assignment rules, SLA timers and escalation | [backend/SOC-222](backend/SOC-222-assignment-rules-sla-timers-and-escalati.md) |
+| 93 | SOC-240 Amenity resources, slots and versioned policy | [backend/SOC-240](backend/SOC-240-amenity-resources-slots-and-versioned-po.md) |
+| 94 | SOC-241 Amenity holds and conflict-safe bookings | [backend/SOC-241](backend/SOC-241-amenity-holds-and-conflict-safe-bookings.md) |
+| 95 | SOC-242 Amenity fees and refundable deposits | [backend/SOC-242](backend/SOC-242-amenity-fees-and-refundable-deposits.md) |
+| 96 | SOC-260 Asset register | [backend/SOC-260](backend/SOC-260-asset-register.md) |
+| 97 | SOC-261 Planned preventive maintenance schedules | [backend/SOC-261](backend/SOC-261-planned-preventive-maintenance-schedules.md) |
+
 ## Reminders
 
 - **Order matters.** Each prompt lists its preconditions; if one isn't built, Claude is told to stop

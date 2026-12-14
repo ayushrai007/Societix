@@ -12,6 +12,7 @@ Build the importer that reads a society's old accounting data (Tally XML / Excel
 
 ## Preconditions (must already exist)
 SOC-10, SOC-14, SOC-100.
+Also required after the 2026-12 review: SOC-18 (blocks, so imported labels reconcile).
 If a precondition is missing, **stop and tell me** instead of building around it.
 
 > **Accounting periods (SOC-100 part 2):** onboarding creates periods for the current financial year
@@ -19,6 +20,14 @@ If a precondition is missing, **stop and tell me** instead of building around it
 > earlier financial-year periods created through a dedicated import path and then closed with
 > maker-checker. The other imports opening balances only, into the first `OPEN` period. See the
 > impact matrix in [`SOC-100-accounting-periods.md`](../../../delivery/tasks/SOC-100-accounting-periods.md).
+
+## Review deltas (NoBrokerHood comparison, 2026-12)
+These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: FIN-16, RES-10.
+
+- RES-10 and FIN-16: an unmapped ledger silently drops a balance; explicit mapping is what makes Smart-Switch credible.
+
+### Do-not-copy rules
+- **DNC-03:** Never delete a posted ledger entry or voucher. Corrections are reversals or adjustments in an open period; closed periods are sealed.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
@@ -29,6 +38,9 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - a Tally/Excel export is parsed and loaded
 - records map to our ledger and member master
 - a mapping/summary report is produced
+- POST /api/v1/imports returns 202 and a job; GET /api/v1/imports/{id} previews rows and errors; POST /api/v1/imports/{id}/commit needs expectedVersion and, for financial kinds, a second reviewer
+- re-running the same file is a no-op because rows are keyed by source key
+- commit is refused while any source ledger with a non-zero balance is unmapped (external_account_map, PUT /api/v1/imports/mappings/{system})
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

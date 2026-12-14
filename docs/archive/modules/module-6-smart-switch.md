@@ -175,6 +175,29 @@ M1 emits its usual `billing.invoice.raised` / ledger events for the opening entr
 - **External:** source systems' export formats (Tally XML, Excel, MyGate, ADDA); object storage for
   uploaded files.
 
+## Review deltas (2026-12)
+
+The NoBrokerHood comparison changes this archived design in three ways. All are Planned, not built.
+The reasons are in the change register `docs/reviews/nobrokerhood-comparison-changes.md`.
+
+- **RES-10. Import job model (SOC-200, SOC-201).** Every import is a job:
+  `POST /api/v1/imports {kind: UNITS | MEMBERS | OPENING_BALANCES, fileId}` returns `202`.
+  `GET /api/v1/imports/{id}` returns a preview with row-level errors. Each row carries a stable
+  source key, so re-running the same file changes nothing. `POST /api/v1/imports/{id}/commit` takes
+  `expectedVersion`. Financial kinds (opening balances) need a second reviewer, who must be a
+  different user from the one who uploaded.
+- **FIN-16. Account mapping (SOC-200, SOC-202).** An `external_account_map` table maps each source
+  ledger (Tally, Excel, MyGate) to a Societix account, bill head or unit, with a validity range.
+  It is edited through `PUT /api/v1/imports/mappings/{system}`. A commit is refused while any source
+  ledger with a non-zero balance is unmapped, so no balance is dropped silently. SOC-202 compares
+  totals per mapped account. Opening balances post through the ledger's opening-balance path
+  (SOC-100 part 2, FIN-01 Delta 3, recommended and not yet decided).
+- **PLT-18. Exit export package (SOC-204).** Societies can leave with their books.
+  `POST /api/v1/exports/society` (`202`) runs an asynchronous report job (SOC-25). It produces a ZIP
+  with a manifest, one CSV per entity with versioned headers and stable ids, the ledger in a
+  Tally-importable form, files with their SHA-256, and a reconciliation summary. It needs Secretary
+  and Treasurer approval, and the download grant lasts 24 hours.
+
 ## 10. Open questions
 
 - Reconciliation tolerance defaults and who sets them per society.

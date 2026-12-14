@@ -14,7 +14,16 @@ The hardest governance piece: online ballots that are secret (no one sees how yo
 
 ## Preconditions (must already exist)
 SOC-40, SOC-161.
+Also required after the 2026-12 review: SOC-17 (unit ownership).
 If a precondition is missing, **stop and tell me** instead of building around it.
+
+## Review deltas (NoBrokerHood comparison, 2026-12)
+These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: GOV-06.
+
+- GOV-06: define co-owner handling per bylaw; abstentions and recount need an independent review before claiming binding secret voting.
+
+### Do-not-copy rules
+- **DNC-16:** Breadth follows the shared records: household and units, then periods and books, then billing and receipts, then gate on units, then notices. Voting and AI follow once the electorate and invoices exist.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
@@ -25,6 +34,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - an eligible owner casts exactly one weighted vote per unit
 - the tally is verifiable without revealing individual votes
 - duplicate or ineligible votes are rejected and logged
+- eligibility is checked against the frozen voter roll, never against roles
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

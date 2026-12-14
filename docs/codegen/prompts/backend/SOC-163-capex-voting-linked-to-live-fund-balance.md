@@ -14,6 +14,12 @@ When voting on spending from a fund, show the live balance from the Treasury led
 SOC-100, SOC-161.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
+## Review deltas (NoBrokerHood comparison, 2026-12)
+These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: FIN-10, VEN-04.
+
+- FIN-10 budgets are a parked 'could' item; do not build them here.
+- VEN-04 quotations (SOC-115) are the natural attachment for a capex resolution once they exist.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

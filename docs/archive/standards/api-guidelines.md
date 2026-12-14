@@ -1,5 +1,21 @@
 # API Guidelines — REST Design Rules
 
+> [!WARNING]
+> **Superseded.** The active rules are in [`../../api/conventions.md`](../../api/conventions.md)
+> (PLT-01). This page is kept for history. Rules here that conflict with the code or the active
+> page:
+> - List envelope `{data, page{...}}` (§4–5). Now `{items, nextCursor}`, or `{items, page, size,
+>   totalElements}` for admin lists capped at 100.
+> - "No verbs in paths" (§2). Command sub-resources such as `/payouts/{id}/approve` are accepted.
+> - Unknown fields rejected (§4). The code ignores them today; rejecting them is a SOC-50 target.
+> - Error codes `SOC-404-RESOURCE`, `SOC-409-STATE`, `SOC-422-MAKER-CHECKER`, `SOC-429-RATE-LIMIT`
+>   (§6). The catalogue now uses `NOT-FOUND`, `INVALID-TRANSITION`, `409 MAKER-CHECKER` and
+>   `RATE-LIMITED`. `traceId` is a target, not shipped.
+> - Idempotency keys in Redis (§7). Now stored in PostgreSQL.
+> - OIDC token with `tenant_id` (§8). Societix uses Firebase ID tokens with a `tenantId` claim
+>   checked against the membership. There is no `RESIDENT` role.
+> - OpenAPI at `/v3/api-docs` (§1, §12). Not built; planned in SOC-7.
+
 **Document:** `SOC-DOC-API` · **Status:** Standard (prescriptive)
 
 The design rules every Societix HTTP API must follow. The concrete endpoint catalogue and webhook

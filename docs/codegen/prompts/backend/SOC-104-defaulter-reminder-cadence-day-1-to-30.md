@@ -12,6 +12,7 @@ Automatic chasing of unpaid bills: day 1 gentle in-app/WhatsApp nudge, day 10 SM
 
 ## Preconditions (must already exist)
 SOC-22, SOC-30, SOC-40, SOC-103.
+Also required after the 2026-12 review: SOC-23 (business date, job_run), SOC-53 (settings), SOC-33 (quiet hours) if merged.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
 > **Accounting periods (SOC-100 part 2):** ledger postings need an accounting period that accepts
@@ -21,15 +22,28 @@ If a precondition is missing, **stop and tell me** instead of building around it
 > event's date is in a period that is not `OPEN`, post on the processing date in the current `OPEN`
 > period instead of failing.
 
+## Review deltas (NoBrokerHood comparison, 2026-12)
+These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: FIN-05, FIN-06.
+
+- FIN-05: interest_rule, interest_assessment, dues_waiver, dues_dispute and billing_deferment as in docs/api/billing.md. Interest in co-operative societies is set by bylaws and state rules (inferred); every line must be explainable.
+- FIN-06: reminder_rule(step, days_after_due, channel_set, template_key, min_outstanding_minor, applies_to_bill_heads, active).
+
+### Do-not-copy rules
+- **DNC-11:** Never restrict essential services for defaulters (gate entry, visitor approval for the household, emergency features, notices, the member's own statements and dispute tools). Only discretionary amenities may be restricted, and only where a bylaw says so, with the bylaw reference recorded.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy
 every acceptance criterion below. Keep strictly to this task's scope.
 
 ## Acceptance criteria (all must be demonstrably met)
-- an unpaid invoice triggers the right reminder at each stage
+- an unpaid invoice triggers the reminder defined for each configured step (seeded +1/+10/+15/+30), claimed once per (invoice, step) in job_run
 - paying mid-cadence cancels remaining reminders
 - each stage change writes an event and is audited
+- interest and late fees follow a dated interest_rule (method, rate, grace days, cap, rounding, bylaw reference) and post as their own invoice line or debit note
+- GET /api/v1/billing/arrears?asOf returns principal, interest, late fee, advance, oldest due date and ageing bucket per unit
+- a waiver needs an approver different from the requester; an open dispute or deferment stops reminders for that invoice
+- non-urgent reminders respect society quiet hours
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

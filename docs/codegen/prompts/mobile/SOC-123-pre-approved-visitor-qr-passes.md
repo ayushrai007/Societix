@@ -14,6 +14,15 @@ Residents pre-approve a guest in their app and get a QR code; the guard scans it
 SOC-122.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
+## Review deltas (NoBrokerHood comparison, 2026-12)
+These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: GATE-04, GATE-11.
+
+- GATE-04: the QR carries a short signed token, not the pass data; rotate the society key by kid.
+- GATE-11: a delivery pass can be marked leave-at-gate.
+
+### Do-not-copy rules
+- **DNC-12:** Gate personal data is kept at most 30 days after the visit ends. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy
@@ -23,6 +32,9 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - a resident can create a time-limited guest QR
 - the guard app validates a scanned QR
 - an expired/invalid QR is rejected
+- visitor_pass has unit, issuer, category, validity window, max_entries, entries_used and revocation; POST /api/v1/visitor-passes (201, Idempotency-Key), POST /api/v1/visitor-passes/{id}/revoke and GET /api/v1/me/visitor-passes work
+- the tablet verifies a pass offline from a signed token (pass id, unit, window, key id)
+- two offline scans beyond max_entries are both recorded and the losing scan is flagged for review on sync
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

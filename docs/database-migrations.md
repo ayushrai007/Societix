@@ -26,6 +26,10 @@ backend/src/main/resources/db/migration/
 └── V16__create_units_and_occupancy.sql # SOC-14 tenant-scoped unit and occupancy records
 ```
 
+V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
+and SOC-100 (ledger) used those numbers before they were renumbered to V9, V10 and V11 at merge, so
+the numbers are not reused in case a branch build ever applied them.
+
 V13 is intentionally unused because V14 and V15 are already in the migration history. Flyway
 rejects applying an older migration after a higher version has been applied.
 
@@ -39,7 +43,20 @@ reservation lapses):
 | V15 | SOC-40 ([#30](https://github.com/ayushrai007/Societix/pull/30)) | Audit log and chain |
 | V16 | SOC-14 | `V16__create_units_and_occupancy.sql`: tenant-scoped unit applications, unit master, and occupancy history |
 | V17 | SOC-100 part 2 | `V17__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle and posting trigger ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
-| V18 | SOC-120/121/122 | Planned gate operations; finalize migration contents in the relevant implementation PR |
+| V18 | SOC-120/121/122 ([#32](https://github.com/ayushrai007/Societix/pull/32), open) | `V18__create_gate_operations.sql`: gate devices, gate operations addressed to a unit, and visit recipients |
+| V19 | SOC-160 ([#38](https://github.com/ayushrai007/Societix/pull/38), open) | Meeting notices, notice recipients, notice policy and channel preferences |
+| V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39), open) | Committee terms and seats, handover packs, vendor contracts, bank signatories and tickets |
+
+No version after V20 is reserved. The follow-up tickets added by the
+[NoBrokerHood comparison review](reviews/nobrokerhood-comparison-changes.md) (for example SOC-15 to
+SOC-19, SOC-23, SOC-111, SOC-112, SOC-126) take the next free number when their PR is opened, V21 or
+later. Changes the review asks for in the open PRs #32, #38 and #39 stay inside V18, V19 and V20
+while those migrations are unmerged; once a migration is merged, a change to its schema is always a
+new migration.
+
+Merge order for the open migration PRs: #38 (V19) first, then #39 (V20) rebased onto it with one
+unified `GovernanceExceptionHandler`. #32 already uses V18; it must merge before any V19 or V20
+migration reaches an environment, or it must be renumbered above the highest applied version.
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were
@@ -82,6 +99,11 @@ Examples: `V2__create_society_table.sql`, `V3__add_unit_number_index.sql`.
   applied file and refuses to start if one changes. To fix a mistake, add a new migration.
 - **Never delete a migration** that has been applied anywhere.
 - One logical change per migration; keep them small.
+- **Tenant-qualified foreign keys.** A foreign key from one tenant table to another tenant table must
+  include `tenant_id` (for example `FOREIGN KEY (tenant_id, unit_id) REFERENCES society_unit (tenant_id, id)`,
+  as V16 does). Row-level security stops cross-tenant reads, but a single-column key would let a bug link
+  tenant A's row to tenant B's row without an error. Only the global tables (`identity_account`,
+  `society`) may be referenced by `id` alone. An automated check is planned in SOC-44 (review item PLT-23).
 - No personal data in migrations (no seed rows with real names, phones, or emails).
 
 ## Running the backend against a local database

@@ -3,6 +3,10 @@
 Prompt: [SOC-14](../codegen/prompts/backend/SOC-14-flat-unit-and-member-master-records.md).
 Migration: `V16__create_units_and_occupancy.sql`.
 
+Status: **Done.** Merged into `master` in four slices: PR #33 (schema), PR #34 (membership unit
+approval), PR #35 (unit directory) and PR #36 (lifecycle and occupancy history), between
+2026-12-12 and 2026-12-13.
+
 ## First slice: schema and tenant isolation
 
 V16 creates the society-scoped unit master, membership unit application, and owner/tenant occupancy
@@ -71,3 +75,34 @@ Verification performed for this delivery:
 - Passed on 2026-12-12: `cd backend && ./mvnw verify` — 115 integration tests passed; no failures, errors, or skipped tests.
 
 Both commands were run with Java 25; Docker was available for Testcontainers integration tests. No suggested-only commands are recorded for this delivery.
+
+## Known limits (planned follow-ups)
+
+The shipped behaviour described above is unchanged. These limits are known (RES-13). The reasons
+are in `docs/reviews/nobrokerhood-comparison-changes.md`.
+
+- **One active occupancy per membership.** A membership can be linked to only one unit at a
+  time, so an owner of two flats in the same society cannot be linked to both. Planned (SOC-17,
+  RES-03).
+- **Only `OWNER` and `TENANT`.** There is no family member, co-owner share, or "owner not
+  residing" relationship. Planned (SOC-17, RES-03).
+- **Vacating suspends owners too.** Moving a unit to `VACANT` suspends every approved occupant
+  membership, including owners who let out the flat or leave it empty. They lose society access
+  while they still owe maintenance and hold a vote. Planned (SOC-17, RES-03): vacating ends
+  residence only; ownership and membership stay.
+- **Unit label is the identity.** Labels are unique per society and `wing` is free text, so two
+  towers that both have a flat "101" must use labels such as "A-101" and "B-101", and nothing stops
+  "A-101" being recorded in wing "B". Planned (SOC-18, RES-08): blocks or wings as records, part of
+  the unit's uniqueness, with label history.
+- **Offset paging.** Lists use `page`/`size` with a cap of 100. This is allowed for capped admin
+  lists, but larger or append-only lists move to cursor paging (see
+  [API conventions](../api/conventions.md), SOC-50).
+- **One society per person.** An identity can hold only one pending or approved membership, so a
+  person with flats in two societies cannot join both. Planned (SOC-15, RES-01).
+
+## Note on the NoBrokerHood comparison baseline
+
+The NoBrokerHood comparison audited Societix at commit `3411308` (SOC-40, PR #30), before SOC-14.
+Its finding that Societix had "no unit registry" is therefore partly closed by V16: a society-scoped
+unit register, unit applications and dated occupancy history now exist. The limits above are what
+remains of that finding.

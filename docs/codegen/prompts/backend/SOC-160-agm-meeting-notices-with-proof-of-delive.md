@@ -14,6 +14,15 @@ Create and send the legally-required meeting notices the right number of days in
 SOC-30.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
+## Review deltas (NoBrokerHood comparison, 2026-12)
+These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: GOV-02, GOV-01.
+
+- GOV-02: PR #38 currently stores a WhatsApp read callback as DELIVERED; PR #41 does the same for Twilio. Precedence: READ > DELIVERED > SENT > ACCEPTED > OUTCOME_UNKNOWN > FAILED. What counts as legal proof (delivery to the registered channel, not reading) is inferred; confirm with counsel.
+- GOV-01: keep SOC-160's append-only and proof guarantees so the notice can later become the MEETING_NOTICE kind of SOC-166.
+
+### Do-not-copy rules
+- **DNC-10:** Only the committee sends notices. Vendors never message residents through Societix.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy
@@ -23,6 +32,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - a notice can be scheduled with the required notice period
 - delivery is recorded as proof
 - residents receive it on their preferred channel
+- a read callback is stored as READ with read_at, never folded into DELIVERED, and the proof shows delivered_at and read_at per recipient
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).
