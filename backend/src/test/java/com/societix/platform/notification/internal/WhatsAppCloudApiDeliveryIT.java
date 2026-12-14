@@ -201,6 +201,44 @@ class WhatsAppCloudApiDeliveryIT {
         provider.verify();
     }
 
+    @Test
+    void twilioFailureFallsBackOnceAndCallbacksCannotUpdateAnotherTenant() {
+        UUID tenant = testTenant("Twilio callback tenant");
+        UUID other = testTenant("Unrelated callback tenant");
+        UUID event = enqueue(tenant, "whatsapp", "Notice");
+        var builder = RestClient.builder().baseUrl("https://api.twilio.com");
+        var provider = MockRestServiceServer.bindTo(builder).build();
+        String account = "AC" + "0".repeat(32);
+        String endpoint = "https://api.twilio.com/2010-04-01/Accounts/" + account + "/Messages.json";
+        provider.expect(requestTo(endpoint))
+                .andRespond(withSuccess("{\"sid\":\"SM" + "1".repeat(32) + "\"}", MediaType.APPLICATION_JSON));
+        provider.expect(requestTo(endpoint))
+                .andRespond(withSuccess("{\"sid\":\"SM" + "2".repeat(32) + "\"}", MediaType.APPLICATION_JSON));
+        var gateway = new TwilioMessagingGateway((society, resident) -> "+919876543210", jsonMapper,
+                builder.build(), account, "test-token", "+15005550006", "+14155238886", "", "https://example.com",
+                false);
+        var config = new TwilioMessagingConfiguration();
+        var handler = new NotificationRequestedHandler(List.of(inApp,
+                new WhatsAppNotificationChannel(config.twilioWhatsAppGateway(gateway)),
+                new SmsNotificationChannel(config.twilioSmsGateway(gateway))), attempts);
+        var processor = new OutboxEventProcessor(jdbcTemplate, jsonMapper, List.of(handler));
+        var dispatcher = new NotificationFallbackDispatcher(jdbcTemplate, jsonMapper, handler);
+
+        assertThat(process(tenant, event, processor)).isTrue();
+        assertThat(attempts.recordTwilioStatus(other, event, "whatsapp", "FAILED")).isFalse();
+        assertThat(states(tenant, event)).containsExactly("whatsapp:SENT");
+        for (int callback = 0; callback < 2; callback++) {
+            assertThat(attempts.recordTwilioStatus(tenant, event, "whatsapp", "FAILED")).isTrue();
+            transactions.executeWithoutResult(status -> dispatcher.fallbackAfterWhatsAppFailure(tenant, event));
+        }
+        attempts.recordTwilioStatus(tenant, event, "sms", "DELIVERED");
+        OffsetDateTime delivered = deliveredAt(tenant, event);
+        attempts.recordTwilioStatus(tenant, event, "sms", "DELIVERED");
+        assertThat(delivered).isNotNull().isEqualTo(deliveredAt(tenant, event));
+        assertThat(states(tenant, event)).containsExactly("sms:DELIVERED", "whatsapp:FAILED");
+        provider.verify();
+    }
+
     private UUID testTenant(String name) {
         return onboarding.onboard(new CreateSocietyRequest(name, "5 Notification Road, Pune", "MH")).getId();
     }

@@ -27,7 +27,8 @@ public class MembershipResidentContactResolver implements ResidentContactResolve
      * {@code societyId}.
      */
     @Override
-    @Transactional(readOnly = true, propagation = Propagation.MANDATORY)
+    @Transactional(readOnly = true, propagation = Propagation.MANDATORY,
+            noRollbackFor = {IllegalStateException.class, IllegalArgumentException.class})
     public String resolveWhatsAppNumber(UUID societyId, UUID residentId) {
         UUID activeTenant = activeTenant();
         if (!activeTenant.equals(societyId)) {

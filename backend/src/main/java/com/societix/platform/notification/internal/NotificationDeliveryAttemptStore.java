@@ -158,6 +158,25 @@ class NotificationDeliveryAttemptStore {
         }
     }
 
+    /** Returns true if a failed callback can resume fallback, including after a callback retry. */
+    @Transactional(timeout = 10)
+    boolean recordTwilioStatus(UUID societyId, UUID eventId, String channel, String status) {
+        bindTenant(societyId);
+        Optional<Attempt> attempt = latestAttempt(societyId, eventId, channel);
+        if (attempt.isEmpty()) {
+            return false;
+        }
+        jdbcTemplate.update("""
+                UPDATE notification_delivery_attempt
+                SET status = ?, updated_at = now(),
+                    delivered_at = CASE WHEN ? = 'DELIVERED' THEN now() END
+                WHERE tenant_id = ? AND event_id = ? AND channel_key = ? AND attempt_number = ?
+                  AND (status IN ('STARTED', 'UNKNOWN') OR (status = 'SENT' AND ? <> 'SENT'))
+                """, status, status, societyId, eventId, channel, attempt.get().number(), status);
+        return "FAILED".equals(status)
+                && latestAttempt(societyId, eventId, channel).filter(row -> "FAILED".equals(row.status())).isPresent();
+    }
+
     private void bindTenant(UUID societyId) {
         jdbcTemplate.queryForObject(
                 "select set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
