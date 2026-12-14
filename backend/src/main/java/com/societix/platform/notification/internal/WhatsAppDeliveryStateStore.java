@@ -22,9 +22,11 @@ class WhatsAppDeliveryStateStore {
     }
 
     private final JdbcTemplate jdbcTemplate;
+    private final NotificationDeliveryAttemptStore notificationAttempts;
 
-    WhatsAppDeliveryStateStore(JdbcTemplate jdbcTemplate) {
+    WhatsAppDeliveryStateStore(JdbcTemplate jdbcTemplate, NotificationDeliveryAttemptStore notificationAttempts) {
         this.jdbcTemplate = jdbcTemplate;
+        this.notificationAttempts = notificationAttempts;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
@@ -138,6 +140,7 @@ class WhatsAppDeliveryStateStore {
                 providerMessageId,
                 societyId,
                 eventId);
+        notificationAttempts.recordWhatsAppStatus(societyId, eventId, providerStatus);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)

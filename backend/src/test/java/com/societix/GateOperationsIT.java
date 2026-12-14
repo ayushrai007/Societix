@@ -15,6 +15,7 @@ import com.societix.gate.api.GateController.Decision;
 import com.societix.gate.api.GateController.Operation;
 import com.societix.gate.api.GateController.Push;
 import com.societix.gate.internal.GateOperations;
+import com.societix.platform.identity.resident.ResidentDirectory.Unit;
 import com.societix.platform.outbox.internal.OutboxEventProcessor;
 import java.time.Instant;
 import java.util.List;
@@ -49,12 +50,14 @@ class GateOperationsIT {
     @Autowired JsonMapper json;
 
     @Test
-    void replaysMergeDeterministicallyAndDeliverOnlyOneResidentNotification() {
+    void replaysMergeDeterministicallyAndNotifyEachApprovedOccupantOnce() {
         UUID tenant = society();
         UUID resident = resident(tenant);
+        UUID coResident = member(tenant, "RESIDENT", "TENANT");
+        Unit flat = flat(tenant, resident, coResident);
         UUID visit = UUID.randomUUID();
-        CheckIn newer = checkIn(resident, visit, "Newer", "1770000000000:000000000001");
-        CheckIn older = checkIn(resident, visit, "Older", "1770000000000:000000000000");
+        CheckIn newer = checkIn(flat, resident, visit, "Newer", "1770000000000:000000000001");
+        CheckIn older = checkIn(flat, resident, visit, "Older", "1770000000000:000000000000");
         inTenant(tenant, () -> gate.push(tenant, resident, push(newer, older)));
         var replay = inTenant(tenant, () -> gate.push(tenant, resident, push(older, newer)));
         assertThat(replay.accepted()).containsExactly(older.operationId(), newer.operationId());
@@ -65,37 +68,40 @@ class GateOperationsIT {
         assertThat(logged).hasSize(2);
         logged.forEach(event -> assertThat(processor.process(tenant, event)).isTrue());
         var notification = events(tenant, "notification.requested");
-        assertThat(notification).hasSize(1);
-        assertThat(processor.process(tenant, notification.getFirst())).isTrue();
-        assertThat(inTenant(tenant, () -> jdbc.queryForObject(
-                "SELECT count(*) FROM resident_notification WHERE resident_id = ?", Integer.class, resident)))
-                .isEqualTo(1);
+        assertThat(notification).hasSize(2);
+        notification.forEach(event -> assertThat(processor.process(tenant, event)).isTrue());
+        assertThat(inTenant(tenant, () -> jdbc.queryForList(
+                "SELECT resident_id FROM resident_notification", UUID.class)))
+                .containsExactlyInAnyOrder(resident, coResident);
+        assertThat(inTenant(tenant, () -> gate.pending(tenant, coResident))).hasSize(1);
 
         for (int replayNumber = 0; replayNumber < 2; replayNumber++) {
             var choice = inTenant(tenant, () -> gate.decide(tenant, resident, visit, Decision.APPROVED));
             assertThat(choice.kind()).isEqualTo("APPROVED");
         }
         assertThat(inTenant(tenant, () -> gate.pending(tenant, resident))).isEmpty();
+        assertThat(inTenant(tenant, () -> gate.pending(tenant, coResident))).isEmpty();
         assertThat(inTenant(tenant, () -> gate.pull(tenant, 0))).extracting(Operation::kind)
                 .containsExactly("CHECK_IN", "CHECK_IN", "APPROVED");
     }
 
     @Test
-    void tenantCannotReadAnothersOperationsOrCheckInAgainstAnothersResident() {
+    void tenantCannotReadAnotherSocietysDirectoryOrCheckInAgainstItsUnit() {
         UUID tenant = society();
         UUID resident = resident(tenant);
         UUID other = society();
-        CheckIn operation = checkIn(resident, UUID.randomUUID(), "Visitor", "1770000000000:000000000000");
+        CheckIn operation = checkIn(flat(tenant, resident), resident, UUID.randomUUID(), "Visitor", "1770000000000:000000000000");
         inTenant(tenant, () -> gate.push(tenant, resident, push(operation)));
         assertThat(inTenant(other, () -> gate.pull(tenant, 0))).isEmpty();
+        assertThat(inTenant(other, () -> gate.units(tenant, null))).isEmpty();
         var rejected = inTenant(other, () -> gate.push(other, resident, push(operation)));
         assertThat(rejected.rejected()).containsExactly(operation.operationId());
         assertThat(inTenant(other, () -> gate.pull(other, 0))).isEmpty();
         assertThat(jdbc.queryForList("SELECT * FROM gate_operation")).isEmpty();
         assertThatThrownBy(() -> inTenant(other, () -> jdbc.update("""
-                INSERT INTO gate_operation (tenant_id, operation_id, visit_id, resident_id, kind, recorded_by)
+                INSERT INTO gate_operation (tenant_id, operation_id, visit_id, unit_id, kind, recorded_by)
                 VALUES (?, ?, ?, ?, 'DENIED', ?)
-                """, tenant, UUID.randomUUID().toString(), UUID.randomUUID(), resident, resident)))
+                """, tenant, UUID.randomUUID().toString(), UUID.randomUUID(), operation.unitId(), resident)))
                 .isInstanceOf(DataAccessException.class);
     }
 
@@ -106,8 +112,17 @@ class GateOperationsIT {
         UUID recipient = resident(tenant);
         UUID neighbour = resident(tenant);
         UUID visit = UUID.randomUUID();
-        var operation = checkIn(recipient, visit, "Visitor", "1770000000000:000000000000");
+        Unit flat = flat(tenant, recipient);
+        var operation = checkIn(flat, guard, visit, "Visitor", "1770000000000:000000000000");
         String push = json.writeValueAsString(push(operation));
+
+        mvc.perform(get("/api/v1/gate/units").with(token(tenant, guard, "GUARD")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].unitId").value(flat.unitId().toString()))
+                .andExpect(jsonPath("$[0].routingVersion").value(flat.routingVersion()))
+                .andExpect(jsonPath("$[0].residentId").doesNotExist());
+        mvc.perform(get("/api/v1/gate/units").with(token(tenant, recipient, "OWNER")))
+                .andExpect(status().isForbidden());
 
         mvc.perform(post("/api/v1/gate/sync").with(token(tenant, recipient, "OWNER"))
                         .contentType("application/json").content(push))
@@ -150,9 +165,10 @@ class GateOperationsIT {
         UUID recipient = resident(tenant);
         UUID guardA = member(tenant, "SECURITY_GUARD", "GUARD");
         UUID guardB = member(tenant, "SECURITY_GUARD", "GUARD");
-        var original = new CheckIn(UUID.randomUUID(), recipient, guardA, "Visitor",
+        Unit flat = flat(tenant, recipient);
+        var original = new CheckIn(UUID.randomUUID(), flat.unitId(), flat.routingVersion(), guardA, "Visitor",
                 device + ":000000000001", "1770000000000:000000000000");
-        var future = new CheckIn(UUID.randomUUID(), recipient, guardB, "Visitor",
+        var future = new CheckIn(UUID.randomUUID(), flat.unitId(), flat.routingVersion(), guardB, "Visitor",
                 device + ":000000000002", Instant.now().plusSeconds(600).toEpochMilli() + ":000000000000");
         mvc.perform(post("/api/v1/gate/sync").with(token(tenant, guardB, "GUARD"))
                         .contentType("application/json").content(json.writeValueAsString(push(original, future))))
@@ -189,9 +205,58 @@ class GateOperationsIT {
                 "SELECT id FROM outbox WHERE event_type = ?", UUID.class, type));
     }
 
-    private CheckIn checkIn(UUID resident, UUID visit, String name, String hlc) {
-        return new CheckIn(visit, resident, resident, name,
+    @Test
+    void staleDirectoryCannotRouteToNewOccupantsAndFormerOccupantsLoseAccess() {
+        UUID tenant = society();
+        UUID former = resident(tenant);
+        UUID incoming = resident(tenant);
+        Unit stale = flat(tenant, former);
+        var original = checkIn(stale, former, UUID.randomUUID(), "Before move", "1770000000000:000000000000");
+        assertThat(inTenant(tenant, () -> gate.push(tenant, former, push(original))).accepted())
+                .containsExactly(original.operationId());
+        inTenant(tenant, () -> {
+            jdbc.update("UPDATE unit_occupancy SET ended_at = now() WHERE unit_id = ?", stale.unitId());
+            return occupy(tenant, stale.unitId(), incoming);
+        });
+        var offline = checkIn(stale, former, UUID.randomUUID(), "Offline arrival", "1770000000000:000000000001");
+        assertThat(inTenant(tenant, () -> gate.push(tenant, former, push(offline))).rejected())
+                .containsExactly(offline.operationId());
+        assertThat(inTenant(tenant, () -> gate.push(tenant, former, push(original))).accepted())
+                .containsExactly(original.operationId());
+        assertThat(inTenant(tenant, () -> gate.pending(tenant, former))).isEmpty();
+        assertThat(inTenant(tenant, () -> gate.pending(tenant, incoming))).isEmpty();
+        assertThat(inTenant(tenant, () -> gate.notificationRecipients(tenant, stale.unitId(), original.visitId())))
+                .isEmpty();
+        assertThatThrownBy(() -> inTenant(tenant, () -> gate.decide(tenant, former, original.visitId(), Decision.DENIED)))
+                .isInstanceOf(com.societix.gate.internal.GateDecisionException.class);
+    }
+
+    private CheckIn checkIn(Unit flat, UUID guard, UUID visit, String name, String hlc) {
+        return new CheckIn(visit, flat.unitId(), flat.routingVersion(), guard, name,
                 device + ":" + "%012d".formatted(counter.incrementAndGet()), hlc);
+    }
+
+    private Unit flat(UUID tenant, UUID... occupants) {
+        return inTenant(tenant, () -> {
+            UUID id = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO society_unit (id, tenant_id, unit_label, wing, floor_label)
+                    VALUES (?, ?, ?, 'North', '2')
+                    """, id, tenant, "Flat " + id);
+            for (UUID resident : occupants) {
+                occupy(tenant, id, resident);
+            }
+            return gate.units(tenant, null).stream().filter(unit -> unit.unitId().equals(id)).findFirst().orElseThrow();
+        });
+    }
+
+    private int occupy(UUID tenant, UUID unit, UUID resident) {
+        return jdbc.update("""
+                INSERT INTO unit_occupancy (id, tenant_id, unit_id, membership_id, relationship)
+                SELECT ?, tenant_id, ?, id,
+                    CASE WHEN roles @> '["TENANT"]'::jsonb THEN 'TENANT' ELSE 'OWNER' END
+                FROM society_membership WHERE tenant_id = ? AND identity_id = ?
+                """, UUID.randomUUID(), unit, tenant, resident);
     }
 
     private UUID society() {

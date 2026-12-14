@@ -36,7 +36,7 @@ export async function gateSession(user: User) {
 }
 
 function guardSession(tenantId: string, guardId: string) {
-  return { kind: 'GUARD' as const, partition: 'gate.society.' + tenantId, tenantId, guardId };
+  return { kind: 'GUARD' as const, partition: 'gate.units.' + tenantId, tenantId, guardId };
 }
 
 export async function deviceSecret(partition: string, purpose: 'database' | 'sync') {
@@ -46,8 +46,4 @@ export async function deviceSecret(partition: string, purpose: 'database' | 'syn
   const key = Array.from(await getRandomBytesAsync(32), byte => byte.toString(16).padStart(2, '0')).join('');
   await setItemAsync(keyName, key);
   return key;
-}
-
-export function isResidentId(value: string) {
-  return uuid.test(value);
 }

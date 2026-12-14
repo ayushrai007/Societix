@@ -5,8 +5,8 @@ import NetInfo from '@react-native-community/netinfo';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, FlatList, SafeAreaView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { gateApi } from './src/api';
-import { synchronize, type Operation, type Visit } from './src/protocol';
-import { deviceSecret, gateSession, isResidentId } from './src/session';
+import { refreshUnits, synchronize, type Operation, type Unit, type Visit } from './src/protocol';
+import { deviceSecret, gateSession } from './src/session';
 import { openGateStore } from './src/store';
 
 type Store = Awaited<ReturnType<typeof openGateStore>>;
@@ -101,7 +101,7 @@ function Workspace({ user }: { user: User }) {
   return <>
     <Button title="Sign out" onPress={() => void endShift()} disabled={!store && !resident && !error} />
     {error && <Text accessibilityLiveRegion="polite">{error}</Text>}
-    {store ? <GuardDesk user={user} store={store.store} guardId={store.guardId} device={store.device} /> : resident ? <ResidentDesk user={user} residentId={resident} /> :
+    {store ? <GuardDesk user={user} store={store.store} guardId={store.guardId} device={store.device} /> : resident ? <ResidentDesk user={user} /> :
       <Text accessibilityLiveRegion="polite">{!error && 'Loading your society…'}</Text>}
   </>;
 }
@@ -110,12 +110,21 @@ function GuardDesk({ user, store, guardId, device }: {
   user: User; store: Store; guardId: string; device: { tenantId: string; id: string; secret: string };
 }) {
   const api = useMemo(() => gateApi(user, device), [user, device]);
-  const [resident, setResident] = useState('');
+  const [search, setSearch] = useState('');
+  const [units, setUnits] = useState<Unit[]>([]);
+  const [unit, setUnit] = useState<Unit>();
+  const [directoryRevision, setDirectoryRevision] = useState(0);
   const [name, setName] = useState('');
   const [status, setStatus] = useState('');
   const [syncStatus, setSyncStatus] = useState('Waiting to sync');
   const [visits, setVisits] = useState<Visit[]>([]);
   const saving = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    void store.searchUnits(search).then(results => { if (active) setUnits(results); }).catch(() => {});
+    return () => { active = false; };
+  }, [search, store, directoryRevision]);
 
   useEffect(() => {
     let active = true;
@@ -125,6 +134,8 @@ function GuardDesk({ user, store, guardId, device }: {
       syncing = true;
       try {
         await synchronize(store, api);
+        await refreshUnits(store, api.units);
+        if (active) setDirectoryRevision(revision => revision + 1);
         const rows = await store.visits();
         if (active) {
           setVisits(rows);
@@ -151,13 +162,13 @@ function GuardDesk({ user, store, guardId, device }: {
 
   async function save() {
     if (saving.current) return;
-    if (!isResidentId(resident.trim()) || !name.trim()) {
-      setStatus('Enter the resident ID and visitor name.');
+    if (!unit || !name.trim()) {
+      setStatus('Select a flat and enter the visitor name.');
       return;
     }
     saving.current = true;
     try {
-      await store.checkIn(resident.trim().toLowerCase(), name.trim(), guardId);
+      await store.checkIn(unit.unitId, name.trim(), guardId);
       setName('');
       setStatus('Check-in saved on this tablet.');
       void store.visits().then(setVisits).catch(() => {});
@@ -170,19 +181,27 @@ function GuardDesk({ user, store, guardId, device }: {
 
   return <>
     <Text style={styles.heading}>Visitor check-in</Text>
-    <TextInput style={styles.input} value={resident} onChangeText={setResident} placeholder="Resident ID"
-      autoCapitalize="none" autoCorrect={false} maxLength={36} accessibilityLabel="Resident ID" />
+    <TextInput style={styles.input} value={search} onChangeText={value => { setSearch(value); setUnit(undefined); }}
+      placeholder="Find a flat" autoCorrect={false} accessibilityLabel="Find a flat" />
+    {unit ? <Text>Selected flat: {unit.label}{unit.wing ? ' · ' + unit.wing : ''}</Text> :
+      <View style={styles.unitPicker}>
+        <FlatList data={units} keyExtractor={item => item.unitId} keyboardShouldPersistTaps="handled"
+          ListEmptyComponent={<Text>No matching flats in the tablet directory.</Text>}
+          renderItem={({ item }) => <Button title={[item.label, item.wing, item.floor].filter(Boolean).join(' · ')}
+            onPress={() => setUnit(item)} />} />
+      </View>}
+    {unit && <Button title="Change flat" onPress={() => setUnit(undefined)} />}
     <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="Visitor name"
       maxLength={120} accessibilityLabel="Visitor name" />
     <Button title="Save check-in" onPress={save} />
     <Text accessibilityLiveRegion="polite">{status}</Text>
     <Text accessibilityLiveRegion="polite">{syncStatus}</Text>
     <FlatList data={visits} keyExtractor={visit => visit.visitId} renderItem={({ item }) =>
-      <Text style={styles.row}>{item.visitorName} · {item.rejected ? 'Sync rejected. Check resident ID and tablet time.' : item.decision}</Text>} />
+      <Text style={styles.row}>{item.visitorName} · {item.rejected ? 'Sync rejected. Refresh the flat directory and check tablet time.' : item.decision}</Text>} />
   </>;
 }
 
-function ResidentDesk({ user, residentId }: { user: User; residentId: string }) {
+function ResidentDesk({ user }: { user: User }) {
   const api = useMemo(() => gateApi(user), [user]);
   const [visits, setVisits] = useState<Operation[]>([]);
   const [message, setMessage] = useState('');
@@ -211,7 +230,6 @@ function ResidentDesk({ user, residentId }: { user: User; residentId: string }) 
   }
   return <>
     <Text style={styles.heading}>Visitors waiting</Text>
-    <Text selectable>Resident ID: {residentId}</Text>
     <Text accessibilityLiveRegion="polite">{message}</Text>
     <FlatList data={visits} keyExtractor={visit => visit.visitId} renderItem={({ item }) =>
       <View style={styles.row}>
@@ -228,4 +246,5 @@ const styles = StyleSheet.create({
   heading: { fontSize: 24, fontWeight: '600', color: '#0f1c3f' },
   input: { minHeight: 52, padding: 12, borderColor: '#586882', borderWidth: 1, borderRadius: 8 },
   row: { paddingVertical: 12 },
+  unitPicker: { maxHeight: 160 },
 });

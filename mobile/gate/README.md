@@ -1,44 +1,46 @@
 # Societix Gate for Android tablets
 
-This app covers SOC-120, SOC-121 and SOC-122. It uses Firebase phone sign-in, an encrypted
-on-device SQLite operation log, and the backend gate sync and decision APIs.
+This app covers SOC-120, SOC-121 and SOC-122. It uses Firebase phone sign-in, encrypted
+on-device SQLite, and the backend gate sync and decision APIs.
 
 ## Run locally
 
-1. Install Node 26, Java and the Android SDK. Connect an Android tablet or launch an Android emulator.
-2. Register `com.societix.gate` with the same Firebase project as the backend. Configure Phone Auth and
+1. Install Node 26, Java and the Android SDK. Connect a tablet or launch an Android emulator.
+2. Register `com.societix.gate` in the backend's Firebase project. Configure Phone Auth and
    the signing certificate fingerprints. Save its Android config outside source control.
-3. Start the backend with its PostgreSQL, Redis, Firebase and outbox configuration. Expose it to the
-   tablet at an HTTPS URL.
-4. From `mobile/gate`, run `npm ci`, then
+3. Run the backend with PostgreSQL, Redis, Firebase and the outbox poller. Use an HTTPS API URL.
+4. In `mobile/gate`, run `npm ci`, then
    `SOCIETIX_GOOGLE_SERVICES_FILE=/absolute/path/to/google-services.json EXPO_PUBLIC_API_URL=https://your-api npm run android`.
    The native Firebase and SQLCipher modules require a development build.
-5. Sign in once online with an approved `GUARD` account. The resident view shows the resident ID to
-   enter at the gate when exercising the draft. Do not approve the gate flow until SOC-14 supplies
-   flat routing and the offline directory.
+5. Sign in online with an approved guard and let the flat directory sync once. A Secretary can
+   create the flat and approve its resident and occupancy using SOC-14. Search by flat label or wing.
 
-## Verify
+## Device acceptance checklist
 
-- Save a visitor in airplane mode. Force-stop the app, relaunch while offline, and confirm the
-  visitor is still listed. Measure from tapping **Save check-in** to the saved confirmation on the
-  target tablet. The target is under 1.5 seconds.
-- Reconnect the tablet and verify the resident can see the visitor and approve or deny. The result
-  appears on the gate tablet after sync.
-- Run `npm run check` and `npm test` here. Run
-  `./mvnw -Dtest=ModularityTest -Dit.test=GateOperationsIT verify` from `backend` with Java 25 and Docker.
+- Select a cached flat and save a check-in in airplane mode. Measure from tapping **Save check-in**
+  to the saved confirmation on the target tablet. The target is under 1.5 seconds.
+- Force-stop and relaunch offline. Confirm the same flat can still be found and the check-in is
+  still listed. Reconnect and verify both approved occupants can see the request.
+- Approve or deny as one occupant. Confirm the guard receives the decision and the request is
+  removed for the other occupant. On the next visit, confirm the opposite decision also works.
+- Simulate an interrupted upload and a guard shift after reconnection. Verify the next guard can
+  upload pending records and an exact replay creates no second notification.
 
-The sync protocol retains unacknowledged local operations and retries them. The server accepts exact
-replays, rejects changed content under a reused operation ID, and uses HLC then operation ID to
-resolve competing check-ins for one visit. A resident decision is immutable and can be replayed
-with the same value. Visitor names are absent from the outbox and notification payloads. Scheduled
-redaction and purging of visitor data must be integrated with SOC-141 before production rollout.
+Run `npm run check` and `npm test` here. From `backend`, run
+`./mvnw -Dtest=ModularityTest -Dit.test=GateOperationsIT verify` with Java 25 and Docker.
+The Node tests exercise the same store code with real SQLite. The checklist verifies the native
+SQLCipher and Firebase behavior.
 
-The PostgreSQL migration is V16. Apply any earlier reserved migrations before V16 on shared
-databases. The Node tests use real SQLite to exercise the same store code across a close and
-reopen. The device checklist also verifies the native SQLCipher and Firebase configuration.
+## Rollout
 
-A tablet keeps one encrypted store per society. An online shift handoff keeps the previous
-guard's pending check-ins available to the next guard. Offline sign-out is blocked because
-Firebase requires connectivity for the next sign-in. The previous, per-account development
-database format is separate from the society store. Sync any data from the old draft before
-installing this version on a development device.
+The gate migration is V18. Coordinate shared database rollout after V17. The tablet retains a
+separate encrypted store per society across guard handoffs. Guards must connect to sign out
+because Firebase requires connectivity for the next sign-in.
+
+The older draft used individual resident IDs and a separate local store. If a development tablet
+has data from that draft, sync it against its matching backend before upgrading. The flat-based
+app uses a new store and never silently reassigns old visits to a flat.
+
+A changed occupancy invalidates a cached routing version. Rejected check-ins remain visible on the
+tablet for review rather than being sent to someone who moved in later. Scheduled visitor-data
+redaction and purging are tracked in SOC-141 and are required before production rollout.

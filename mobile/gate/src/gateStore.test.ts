@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { initializeGateStore, type GateDatabase } from './gateStore.ts';
-import { synchronize } from './protocol.ts';
+import { refreshUnits, synchronize } from './protocol.ts';
 
 function open(file: string): GateDatabase {
   const db = new DatabaseSync(file);
@@ -38,19 +38,22 @@ test('the next guard syncs their predecessor’s backlog after reopening the soc
   const folder = mkdtempSync(join(tmpdir(), 'gate-store-'));
   const file = join(folder, 'gate.db');
   try {
-    const residentId = randomUUID();
+    const unitId = randomUUID();
     const first = await initializeGateStore(open(file), randomUUID);
+    await first.replaceUnits([{ unitId, label: '301', wing: 'North', floor: '3', routingVersion: 'a'.repeat(64) }]);
     const guardA = randomUUID();
     const guardB = randomUUID();
-    await first.checkIn(residentId, 'Local visitor', guardA);
+    await first.checkIn(unitId, 'Local visitor', guardA);
     const [original] = await first.pending();
     await first.close();
 
     const restarted = await initializeGateStore(open(file), randomUUID);
     try {
       assert.deepEqual(await restarted.pending(), [original]);
+      assert.equal((await restarted.searchUnits('north'))[0].unitId, unitId);
+      assert.equal(original.routingVersion, 'a'.repeat(64));
       assert.equal((await restarted.visits())[0].visitorName, 'Local visitor');
-      await restarted.checkIn(residentId, 'Next visitor', guardB);
+      await restarted.checkIn(unitId, 'Next visitor', guardB);
       const [, next] = await restarted.pending();
       assert.equal(next.operationId.split(':')[0], original.operationId.split(':')[0]);
       assert.ok(next.operationId > original.operationId);
@@ -73,9 +76,9 @@ test('the next guard syncs their predecessor’s backlog after reopening the soc
 });
 
 test('SQLite projects the same visit for different delivery orders and replays', async () => {
-  const residentId = randomUUID();
+  const unitId = randomUUID();
   const visitId = randomUUID();
-  const base = { residentId, visitId, kind: 'CHECK_IN' as const };
+  const base = { unitId, visitId, kind: 'CHECK_IN' as const };
   const earlier = { ...base, cursor: '1', operationId: randomUUID(), visitorName: 'Earlier',
     hlc: '1770000000000:000000000001' };
   const later = { ...base, cursor: '2', operationId: randomUUID(), visitorName: 'Later',
@@ -103,12 +106,33 @@ test('a far-future pull does not move the tablet clock forward', async () => {
   const store = await initializeGateStore(open(':memory:'), randomUUID);
   try {
     await store.merge([{
-      residentId: randomUUID(), visitId: randomUUID(), cursor: '1', operationId: randomUUID(),
+      unitId: randomUUID(), visitId: randomUUID(), cursor: '1', operationId: randomUUID(),
       kind: 'CHECK_IN', visitorName: 'Visitor', hlc: '9999999999999:000000000000',
     }]);
-    await store.checkIn(randomUUID(), 'Local visitor', randomUUID());
+    const unitId = randomUUID();
+    await store.replaceUnits([{ unitId, label: '301', wing: null, floor: null, routingVersion: 'a'.repeat(64) }]);
+    await store.checkIn(unitId, 'Local visitor', randomUUID());
     const [local] = await store.pending();
     assert.ok(Number(local.hlc.split(':')[0]) <= Date.now());
+  } finally {
+    await store.close();
+  }
+});
+
+
+test('interrupted directory refresh keeps the previous offline snapshot', async () => {
+  const store = await initializeGateStore(open(':memory:'), randomUUID);
+  const unit = { unitId: randomUUID(), label: '301', wing: null, floor: null, routingVersion: 'a'.repeat(64) };
+  try {
+    await store.replaceUnits([unit]);
+    const page = Array.from({ length: 100 }, (_, i) => ({ ...unit, unitId: randomUUID(), label: String(i) }));
+    await assert.rejects(refreshUnits(store, async after => {
+      if (after) throw new Error('Disconnected');
+      return page;
+    }));
+    assert.equal((await store.searchUnits('301'))[0].unitId, unit.unitId);
+    await assert.rejects(store.checkIn(randomUUID(), 'Unknown flat', randomUUID()), /cached directory/);
+    assert.deepEqual(await store.pending(), []);
   } finally {
     await store.close();
   }

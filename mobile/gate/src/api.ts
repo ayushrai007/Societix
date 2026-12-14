@@ -1,5 +1,5 @@
 import { getIdTokenResult, type User } from '@react-native-firebase/auth';
-import type { CheckIn, Operation, PushResult } from './protocol';
+import type { CheckIn, Operation, PushResult, Unit } from './protocol';
 
 export function gateApi(user: User, device?: { tenantId: string; id: string; secret: string }) {
   async function request<T>(path: string, body?: unknown, method?: string): Promise<T> {
@@ -30,6 +30,8 @@ export function gateApi(user: User, device?: { tenantId: string; id: string; sec
       if (!device) throw new Error('Gate device registration required');
       return request<PushResult>('/sync', { deviceId: device.id, deviceKey: device.secret, operations });
     },
+    units: (after?: string) =>
+      request<Unit[]>('/units' + (after ? '?after=' + encodeURIComponent(after) : '')),
     pull: (after: string) => request<Operation[]>('/sync?after=' + encodeURIComponent(after)),
     pending: () => request<Operation[]>('/visits'),
     decide: (visitId: string, decision: 'APPROVED' | 'DENIED') =>

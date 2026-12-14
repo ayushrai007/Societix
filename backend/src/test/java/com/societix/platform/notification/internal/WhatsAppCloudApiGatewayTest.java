@@ -12,6 +12,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.societix.platform.notification.ResidentContactResolver;
+import com.societix.platform.notification.NotificationDeliveryException;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -80,9 +81,10 @@ class WhatsAppCloudApiGatewayTest {
 
         assertThatThrownBy(() -> gateway.send(
                         UUID.randomUUID(), UUID.randomUUID(), "Private title", BODY, UUID.randomUUID()))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("WhatsApp Cloud API delivery failed")
-                .hasNoCause();
+                .isInstanceOf(NotificationDeliveryException.class)
+                .hasMessage("WhatsApp Cloud API delivery outcome is unknown")
+                .satisfies(error -> assertThat(((NotificationDeliveryException) error).outcomeUnknown())
+                        .isTrue());
 
         server.verify();
         assertThat(output.getAll())
@@ -99,8 +101,10 @@ class WhatsAppCloudApiGatewayTest {
 
         assertThatThrownBy(() -> gateway.send(
                         UUID.randomUUID(), UUID.randomUUID(), "Title", "Body", UUID.randomUUID()))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Resident WhatsApp contact is missing or invalid");
+                .isInstanceOf(NotificationDeliveryException.class)
+                .hasMessage("Resident WhatsApp contact is missing or invalid")
+                .satisfies(error -> assertThat(((NotificationDeliveryException) error).outcomeUnknown())
+                        .isFalse());
 
         server.verify();
     }

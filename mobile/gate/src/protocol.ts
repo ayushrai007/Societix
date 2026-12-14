@@ -1,7 +1,8 @@
 export type CheckIn = {
   operationId: string;
   visitId: string;
-  residentId: string;
+  unitId: string;
+  routingVersion: string;
   capturedBy: string;
   visitorName: string;
   hlc: string;
@@ -11,11 +12,34 @@ export type Operation = {
   cursor: string;
   operationId: string;
   visitId: string;
-  residentId: string;
+  unitId: string;
   kind: 'CHECK_IN' | 'APPROVED' | 'DENIED';
   visitorName: string | null;
   hlc: string | null;
 };
+
+export type Unit = {
+  unitId: string;
+  label: string;
+  wing: string | null;
+  floor: string | null;
+  routingVersion: string;
+};
+
+export async function refreshUnits(
+  store: { replaceUnits(units: Unit[]): Promise<void> },
+  load: (after?: string) => Promise<Unit[]>,
+) {
+  const units: Unit[] = [];
+  let after: string | undefined;
+  for (;;) {
+    const page = await load(after);
+    units.push(...page);
+    if (page.length < 100) break;
+    after = page[page.length - 1].unitId;
+  }
+  await store.replaceUnits(units);
+}
 
 export type PushResult = { accepted: string[]; rejected: string[] };
 export type Visit = CheckIn & { decision: 'WAITING' | 'APPROVED' | 'DENIED'; rejected: boolean };

@@ -12,9 +12,11 @@ import org.springframework.stereotype.Component;
 public class GateVisitNotification implements OutboxEventHandler {
     static final String EVENT_TYPE = "gate.visit.logged";
     private final NotificationService notifications;
+    private final GateOperations gate;
 
-    public GateVisitNotification(NotificationService notifications) {
+    public GateVisitNotification(NotificationService notifications, GateOperations gate) {
         this.notifications = notifications;
+        this.gate = gate;
     }
 
     @Override
@@ -30,10 +32,13 @@ public class GateVisitNotification implements OutboxEventHandler {
     @Override
     public void handle(OutboxMessage message) {
         if (message.payload().path("firstCheckIn").asBoolean()) {
-            UUID resident = UUID.fromString(message.payload().path("residentId").asText());
-            notifications.notifyResident(new NotificationRequest(message.societyId(), resident,
-                    NotificationChannel.IN_APP, "Visitor waiting",
-                    "A visitor has checked in. Open Gate Visits to approve or deny."));
+            UUID visit = UUID.fromString(message.payload().path("visitId").asText());
+            UUID unit = UUID.fromString(message.payload().path("unitId").asText());
+            for (UUID resident : gate.notificationRecipients(message.societyId(), unit, visit)) {
+                notifications.notifyResident(new NotificationRequest(message.societyId(), resident,
+                        NotificationChannel.IN_APP, "Visitor waiting",
+                        "A visitor has checked in. Open Gate Visits to approve or deny."));
+            }
         }
     }
 }

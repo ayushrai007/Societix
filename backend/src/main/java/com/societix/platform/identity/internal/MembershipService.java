@@ -4,6 +4,11 @@ import com.societix.platform.identity.api.MembershipResponse;
 import com.societix.platform.identity.api.ManagedMembershipResponse;
 import com.societix.platform.identity.api.OnboardingStatusResponse;
 import com.societix.platform.identity.api.PendingMembershipResponse;
+import com.societix.platform.identity.api.UnitApplicationDetailsResponse;
+import com.societix.platform.identity.api.UnitApplicationRequest;
+import com.societix.platform.identity.data.UnitApplicationRepository;
+import com.societix.platform.identity.domain.UnitApplicationDetails;
+import com.societix.platform.identity.domain.UnitLifecycleState;
 import com.societix.platform.identity.domain.MembershipStatus;
 import com.societix.platform.identity.domain.MembershipType;
 import com.societix.platform.identity.domain.PhoneNumberProtector;
@@ -38,6 +43,7 @@ public class MembershipService {
     private final TenantSql tenantSql;
     private final OutboxWriter outboxWriter;
     private final FirebaseClaimsClient firebaseClaimsClient;
+    private final UnitApplicationRepository unitApplications;
 
     public MembershipService(
             JdbcTemplate jdbcTemplate,
@@ -45,23 +51,37 @@ public class MembershipService {
             PhoneNumberProtector phoneNumberProtector,
             TenantSql tenantSql,
             OutboxWriter outboxWriter,
-            FirebaseClaimsClient firebaseClaimsClient) {
+            FirebaseClaimsClient firebaseClaimsClient,
+            UnitApplicationRepository unitApplications) {
         this.jdbcTemplate = jdbcTemplate;
         this.jsonMapper = jsonMapper;
         this.phoneNumberProtector = phoneNumberProtector;
         this.tenantSql = tenantSql;
         this.outboxWriter = outboxWriter;
         this.firebaseClaimsClient = firebaseClaimsClient;
+        this.unitApplications = unitApplications;
     }
 
     @Transactional
     public MembershipResponse requestMembership(
-            String firebaseUid, String verifiedPhoneNumber, UUID societyId, MembershipType membershipType) {
+            String firebaseUid,
+            String verifiedPhoneNumber,
+            UUID societyId,
+            MembershipType membershipType,
+            UnitApplicationRequest unitApplication) {
         requirePhoneProtectionConfigured();
+        validateUnitApplication(membershipType, unitApplication);
         byte[] encryptedPhone = phoneNumberProtector.encrypt(verifiedPhoneNumber);
         tenantSql.setTenant(societyId);
         if (jdbcTemplate.queryForObject("SELECT count(*) FROM society WHERE id = ?", Integer.class, societyId) == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Society was not found");
+        }
+        if (unitApplication != null && unitApplication.unitId() != null) {
+            UnitLifecycleState state = unitApplications.selectableUnitState(societyId, unitApplication.unitId())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Society unit was not found"));
+            if (state == UnitLifecycleState.INACTIVE) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Inactive units cannot receive membership requests");
+            }
         }
 
         UUID identityId = jdbcTemplate.queryForObject(
@@ -89,6 +109,9 @@ public class MembershipService {
         } catch (DataIntegrityViolationException exception) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT, "A membership request for this account is already active", exception);
+        }
+        if (unitApplication != null) {
+            unitApplications.createApplication(societyId, membershipId, unitApplication);
         }
         return getMembership(societyId, membershipId);
     }
@@ -131,6 +154,7 @@ public class MembershipService {
     public List<PendingMembershipResponse> pendingMemberships(UUID societyId) {
         requirePhoneProtectionConfigured();
         tenantSql.setTenant(societyId);
+        var applicationDetails = unitApplications.findPendingDetails(societyId);
         return jdbcTemplate.query(
                 """
                 SELECT sm.id, sm.membership_type, ia.phone_number_cipher, sm.requested_at
@@ -139,11 +163,7 @@ public class MembershipService {
                 WHERE sm.tenant_id = ? AND sm.status = 'PENDING'
                 ORDER BY sm.requested_at, sm.id
                 """,
-                (rs, rowNum) -> new PendingMembershipResponse(
-                        rs.getObject("id", UUID.class),
-                        MembershipType.valueOf(rs.getString("membership_type")),
-                        phoneNumberProtector.decrypt(rs.getBytes("phone_number_cipher")),
-                        rs.getTimestamp("requested_at").toInstant()),
+                (rs, rowNum) -> pendingMembershipResponse(rs, applicationDetails),
                 societyId);
     }
 
@@ -181,6 +201,7 @@ public class MembershipService {
                 == 0) {
             return List.of();
         }
+        var applicationDetails = unitApplications.findPendingDetails(societyId);
         return jdbcTemplate.query(
                 """
                 SELECT sm.id, sm.membership_type, ia.phone_number_cipher, sm.requested_at
@@ -189,11 +210,7 @@ public class MembershipService {
                 WHERE sm.tenant_id = ? AND sm.status = 'PENDING' AND sm.membership_type = 'RESIDENT'
                 ORDER BY sm.requested_at, sm.id
                 """,
-                (rs, rowNum) -> new PendingMembershipResponse(
-                        rs.getObject("id", UUID.class),
-                        MembershipType.valueOf(rs.getString("membership_type")),
-                        phoneNumberProtector.decrypt(rs.getBytes("phone_number_cipher")),
-                        rs.getTimestamp("requested_at").toInstant()),
+                (rs, rowNum) -> pendingMembershipResponse(rs, applicationDetails),
                 societyId);
     }
 
@@ -230,10 +247,21 @@ public class MembershipService {
     @Transactional
     public MembershipResponse approve(
             UUID societyId, UUID membershipId, Set<Role> roles, String approverFirebaseUid) {
+        return approve(societyId, membershipId, roles, approverFirebaseUid, null);
+    }
+
+    @Transactional
+    public MembershipResponse approve(
+            UUID societyId, UUID membershipId, Set<Role> roles, String approverFirebaseUid, UUID selectedUnitId) {
         requireFirebaseClaimsSyncConfigured();
         tenantSql.setTenant(societyId);
         MembershipType membershipType = requirePendingMembership(societyId, membershipId);
         Set<Role> assignedRoles = validateRoles(membershipType, roles);
+        if (membershipType == MembershipType.RESIDENT) {
+            approveUnitApplication(societyId, membershipId, selectedUnitId);
+        } else if (selectedUnitId != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Security guard approvals cannot select a unit");
+        }
         String roleJson = writeJson(assignedRoles);
         List<ChangedMembership> changed = jdbcTemplate.query(
                 """
@@ -330,6 +358,36 @@ public class MembershipService {
         return getMembership(societyId, membershipId);
     }
 
+    @Transactional
+    public MembershipResponse suspendIfApproved(UUID societyId, UUID membershipId) {
+        requireFirebaseClaimsSyncConfigured();
+        tenantSql.setTenant(societyId);
+        lockSociety(societyId);
+        MembershipStatus currentStatus = jdbcTemplate.queryForObject(
+                "SELECT status FROM society_membership WHERE tenant_id = ? AND id = ? FOR UPDATE",
+                (rs, rowNum) -> MembershipStatus.valueOf(rs.getString(1)),
+                societyId,
+                membershipId);
+        if (currentStatus == MembershipStatus.SUSPENDED) {
+            return getMembership(societyId, membershipId);
+        }
+        if (currentStatus != MembershipStatus.APPROVED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only approved occupants can be suspended");
+        }
+        preserveSecretary(societyId, membershipId, false);
+        int updated = jdbcTemplate.update(
+                "UPDATE society_membership SET status = 'SUSPENDED', "
+                        + "authorization_version = authorization_version + 1 "
+                        + "WHERE id = ? AND tenant_id = ? AND status = 'APPROVED'",
+                membershipId,
+                societyId);
+        if (updated != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Member status could not be changed");
+        }
+        appendClaimsSync(societyId, membershipId);
+        return getMembership(societyId, membershipId);
+    }
+
     @Transactional(readOnly = true)
     public MembershipResponse getMembership(UUID societyId, UUID membershipId) {
         tenantSql.setTenant(societyId);
@@ -353,6 +411,70 @@ public class MembershipService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Pending membership request was not found");
         }
         return memberships.getFirst();
+    }
+
+    private void validateUnitApplication(MembershipType membershipType, UnitApplicationRequest application) {
+        if (membershipType == MembershipType.RESIDENT) {
+            if (application == null || !application.hasExactlyOneUnitSelection() || application.relationship() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Resident requests require one unit and an OWNER or TENANT relationship");
+            }
+        } else if (application != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Security guard requests cannot include a unit");
+        }
+    }
+
+    private void approveUnitApplication(UUID societyId, UUID membershipId, UUID selectedUnitId) {
+        UnitApplicationDetails application = unitApplications.findForApproval(societyId, membershipId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Resident request has no unit application"));
+        UUID unitId;
+        if (application.unitId() != null && selectedUnitId != null && !application.unitId().equals(selectedUnitId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Approval cannot replace the requested unit");
+        }
+        if (application.unitId() == null && selectedUnitId == null) {
+            try {
+                unitId = unitApplications.createProposedUnit(societyId, application);
+            } catch (DataIntegrityViolationException exception) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "A unit with this label already exists", exception);
+            }
+        } else {
+            unitId = application.unitId() == null ? selectedUnitId : application.unitId();
+            UnitLifecycleState state = unitApplications.lockUnitState(societyId, unitId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Selected unit is no longer available"));
+            if (state == UnitLifecycleState.INACTIVE) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Inactive units cannot receive occupancy");
+            }
+            if (state == UnitLifecycleState.VACANT) {
+                unitApplications.activateVacantUnit(societyId, unitId);
+            }
+        }
+        try {
+            unitApplications.createOccupancy(societyId, unitId, membershipId, application.relationship());
+        } catch (DataIntegrityViolationException exception) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Membership already has an active unit occupancy", exception);
+        }
+    }
+
+    private PendingMembershipResponse pendingMembershipResponse(
+            ResultSet rs, java.util.Map<UUID, UnitApplicationDetails> applicationDetails) throws SQLException {
+        UUID membershipId = rs.getObject("id", UUID.class);
+        UnitApplicationDetails details = applicationDetails.get(membershipId);
+        UnitApplicationDetailsResponse application = details == null
+                ? null
+                : new UnitApplicationDetailsResponse(
+                        details.unitId(),
+                        details.unitLabel(),
+                        details.wing(),
+                        details.floorLabel(),
+                        details.carpetAreaSqft(),
+                        details.lifecycleState(),
+                        details.relationship(),
+                        details.unitId() == null);
+        return new PendingMembershipResponse(
+                membershipId,
+                MembershipType.valueOf(rs.getString("membership_type")),
+                phoneNumberProtector.decrypt(rs.getBytes("phone_number_cipher")),
+                rs.getTimestamp("requested_at").toInstant(),
+                application);
     }
 
     private Set<Role> validateRoles(MembershipType membershipType, Set<Role> roles) {

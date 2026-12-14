@@ -3,6 +3,7 @@ package com.societix.gate.api;
 import com.societix.gate.internal.GateOperations;
 import com.societix.platform.BadRequestException;
 import com.societix.platform.tenancy.RequestTenantContext;
+import com.societix.platform.identity.resident.ResidentDirectory.Unit;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -51,14 +52,20 @@ public class GateController {
         throw new BadRequestException("Invalid sync cursor", "Expected a non-negative cursor", "SOC-400-VALIDATION");
     }
 
+    @GetMapping("/units")
+    @PreAuthorize("hasRole('GUARD')")
+    public List<Unit> units(@RequestParam(required = false) UUID after) {
+        return operations.units(RequestTenantContext.require(), after);
+    }
+
     @GetMapping("/visits")
-    @PreAuthorize("hasAnyRole('OWNER', 'TENANT', 'SECRETARY', 'TREASURER', 'COMMITTEE_MEMBER')")
+    @PreAuthorize("hasAnyRole('OWNER', 'TENANT', 'SECRETARY', 'TREASURER', 'COMMITTEE_MEMBER', 'AUDITOR')")
     public List<Operation> pending(@AuthenticationPrincipal Jwt jwt) {
         return operations.pending(RequestTenantContext.require(), UUID.fromString(jwt.getClaimAsString("userId")));
     }
 
     @PutMapping("/visits/{visitId}/decision")
-    @PreAuthorize("hasAnyRole('OWNER', 'TENANT', 'SECRETARY', 'TREASURER', 'COMMITTEE_MEMBER')")
+    @PreAuthorize("hasAnyRole('OWNER', 'TENANT', 'SECRETARY', 'TREASURER', 'COMMITTEE_MEMBER', 'AUDITOR')")
     public Operation decide(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID visitId,
                             @Valid @RequestBody Decide request) {
         return operations.decide(RequestTenantContext.require(), UUID.fromString(jwt.getClaimAsString("userId")),
@@ -76,7 +83,8 @@ public class GateController {
 
     public record CheckIn(
             @NotNull UUID visitId,
-            @NotNull UUID residentId,
+            @NotNull UUID unitId,
+            @NotNull @Pattern(regexp = "[0-9a-f]{64}") String routingVersion,
             @NotNull UUID capturedBy,
             @NotBlank @Size(max = 120) String visitorName,
             @NotNull @Pattern(regexp = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[0-9]{12}") String operationId,
@@ -88,6 +96,6 @@ public class GateController {
 
     public record PushResult(List<String> accepted, List<String> rejected) {}
 
-    public record Operation(String cursor, String operationId, UUID visitId, UUID residentId,
+    public record Operation(String cursor, String operationId, UUID visitId, UUID unitId,
                             String kind, String visitorName, String hlc) {}
 }
