@@ -21,6 +21,7 @@ CREATE TABLE gate_operation (
     visit_id UUID NOT NULL,
     unit_id UUID NOT NULL,
     routing_version TEXT,
+    retry_of TEXT CHECK (retry_of IS NULL OR retry_of <> operation_id),
     kind TEXT NOT NULL,
     received_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     recorded_by UUID NOT NULL,
@@ -37,7 +38,7 @@ CREATE TABLE gate_operation (
             AND captured_by IS NOT NULL AND device_id IS NOT NULL
             AND routing_version IS NOT NULL AND routing_version ~ '^[0-9a-f]{64}$')
         OR (kind IN ('APPROVED', 'DENIED') AND visitor_name IS NULL AND hlc IS NULL
-            AND captured_by IS NULL AND device_id IS NULL AND routing_version IS NULL)
+            AND captured_by IS NULL AND device_id IS NULL AND routing_version IS NULL AND retry_of IS NULL)
     )
 );
 CREATE INDEX gate_operations_visit ON gate_operation (tenant_id, visit_id);
@@ -56,6 +57,7 @@ GRANT SELECT, INSERT ON gate_operation TO "${app_runtime_role}";
 GRANT USAGE ON SEQUENCE gate_operation_cursor_seq TO "${app_runtime_role}";
 
 -- The first accepted check-in freezes the occupancy episodes entitled to act on the visit.
+-- This supporting identity-schema key lets the gate foreign key enforce the SOC-14 tenant boundary.
 ALTER TABLE unit_occupancy ADD CONSTRAINT gate_occupancy_tenant_key UNIQUE (tenant_id, id);
 CREATE TABLE gate_visit_recipient (
     tenant_id UUID NOT NULL REFERENCES society(id),

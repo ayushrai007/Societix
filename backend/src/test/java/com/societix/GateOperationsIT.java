@@ -17,6 +17,7 @@ import com.societix.gate.api.GateController.Push;
 import com.societix.gate.internal.GateOperations;
 import com.societix.platform.identity.resident.ResidentDirectory.Unit;
 import com.societix.platform.outbox.internal.OutboxEventProcessor;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -229,6 +230,96 @@ class GateOperationsIT {
                 .isEmpty();
         assertThatThrownBy(() -> inTenant(tenant, () -> gate.decide(tenant, former, original.visitId(), Decision.DENIED)))
                 .isInstanceOf(com.societix.gate.internal.GateDecisionException.class);
+    }
+
+    @Test
+    void confirmedRetryDeliversTheSavedVisitAfterAnOccupantJoins() {
+        UUID tenant = society();
+        UUID guard = member(tenant, "SECURITY_GUARD", "GUARD");
+        UUID originalOccupant = resident(tenant);
+        UUID newOccupant = resident(tenant);
+        Unit stale = flat(tenant, originalOccupant);
+        var offline = checkIn(stale, guard, UUID.randomUUID(), "Saved visitor", "1770000000000:000000000000");
+        inTenant(tenant, () -> occupy(tenant, stale.unitId(), newOccupant));
+        assertThat(inTenant(tenant, () -> gate.push(tenant, guard, push(offline))).rejected())
+                .containsExactly(offline.operationId());
+        assertThat(events(tenant, "gate.visit.logged")).isEmpty();
+
+        Unit current = inTenant(tenant, () -> gate.units(tenant, null)).getFirst();
+        var retry = new CheckIn(offline.visitId(), current.unitId(), current.routingVersion(),
+                offline.capturedBy(), offline.visitorName(), device + ":000000000002",
+                "1770000000000:000000000001", offline.operationId());
+        assertThat(inTenant(tenant, () -> gate.push(tenant, guard, push(retry))).accepted())
+                .containsExactly(retry.operationId());
+        assertThat(inTenant(tenant, () -> gate.push(tenant, guard, push(retry))).accepted())
+                .containsExactly(retry.operationId());
+        assertThat(inTenant(tenant, () -> gate.pull(tenant, 0))).extracting(Operation::visitId)
+                .containsExactly(offline.visitId());
+        assertThat(inTenant(tenant, () -> jdbc.queryForObject(
+                "SELECT retry_of FROM gate_operation WHERE operation_id = ?", String.class, retry.operationId())))
+                .isEqualTo(offline.operationId());
+
+        var logged = events(tenant, "gate.visit.logged");
+        assertThat(logged).hasSize(1);
+        logged.forEach(event -> assertThat(processor.process(tenant, event)).isTrue());
+        events(tenant, "notification.requested").forEach(event ->
+                assertThat(processor.process(tenant, event)).isTrue());
+        assertThat(inTenant(tenant, () -> jdbc.queryForList("SELECT resident_id FROM resident_notification", UUID.class)))
+                .containsExactlyInAnyOrder(originalOccupant, newOccupant);
+    }
+
+    @Test
+    void deviceAndRecipientTablesRejectForeignTenantReadsAndWrites() {
+        UUID tenantA = society();
+        UUID tenantB = society();
+        UUID resident = resident(tenantA);
+        UUID guard = member(tenantA, "SECURITY_GUARD", "GUARD");
+        Unit flat = flat(tenantA, resident);
+        var operation = checkIn(flat, guard, UUID.randomUUID(), "Saved visitor", "1770000000000:000000000000");
+        inTenant(tenantA, () -> gate.push(tenantA, guard, push(operation)));
+
+        assertThat(inTenant(tenantA, () -> jdbc.queryForList("SELECT device_id FROM gate_device", UUID.class)))
+                .containsExactly(device);
+        assertThat(inTenant(tenantA, () -> jdbc.queryForList("SELECT resident_id FROM gate_visit_recipient", UUID.class)))
+                .containsExactly(resident);
+        assertThat(inTenant(tenantB, () -> jdbc.queryForList("SELECT * FROM gate_device"))).isEmpty();
+        assertThat(inTenant(tenantB, () -> jdbc.queryForList("SELECT * FROM gate_visit_recipient"))).isEmpty();
+        assertThat(jdbc.queryForList("SELECT * FROM gate_device")).isEmpty();
+        assertThat(jdbc.queryForList("SELECT * FROM gate_visit_recipient")).isEmpty();
+
+        var occupancy = inTenant(tenantA, () -> jdbc.queryForObject(
+                "SELECT occupancy_id FROM gate_visit_recipient", UUID.class));
+        assertRlsDenied(() -> inTenant(tenantB, () -> jdbc.update(
+                "INSERT INTO gate_device VALUES (?, ?, decode(repeat('00', 32), 'hex'))", tenantA, UUID.randomUUID())));
+        assertRlsDenied(() -> inTenant(tenantB, () -> jdbc.update(
+                "INSERT INTO gate_visit_recipient VALUES (?, ?, ?, ?)", tenantA, UUID.randomUUID(), occupancy, resident)));
+    }
+
+    @Test
+    void suspendedOccupantIsNotNotifiedOrAuthorized() {
+        UUID tenant = society();
+        UUID approved = resident(tenant);
+        UUID suspended = resident(tenant);
+        Unit shared = flat(tenant, approved, suspended);
+        inTenant(tenant, () -> jdbc.update(
+                "UPDATE society_membership SET status = 'SUSPENDED' WHERE identity_id = ?", suspended));
+        Unit current = inTenant(tenant, () -> gate.units(tenant, null)).getFirst();
+        assertThat(current.routingVersion()).isNotEqualTo(shared.routingVersion());
+
+        var operation = checkIn(current, approved, UUID.randomUUID(), "Visitor", "1770000000000:000000000000");
+        assertThat(inTenant(tenant, () -> gate.push(tenant, approved, push(operation))).accepted())
+                .containsExactly(operation.operationId());
+        assertThat(inTenant(tenant, () -> gate.notificationRecipients(tenant, shared.unitId(), operation.visitId())))
+                .containsExactly(approved);
+        assertThat(inTenant(tenant, () -> gate.pending(tenant, suspended))).isEmpty();
+        assertThatThrownBy(() -> inTenant(tenant, () -> gate.decide(tenant, suspended, operation.visitId(), Decision.DENIED)))
+                .isInstanceOf(com.societix.gate.internal.GateDecisionException.class);
+    }
+
+    private void assertRlsDenied(Runnable attempt) {
+        assertThatThrownBy(attempt::run).isInstanceOfSatisfying(DataAccessException.class, failure ->
+                assertThat(failure.getMostSpecificCause()).isInstanceOfSatisfying(
+                        SQLException.class, sql -> assertThat(sql.getSQLState()).isEqualTo("42501")));
     }
 
     private CheckIn checkIn(Unit flat, UUID guard, UUID visit, String name, String hlc) {

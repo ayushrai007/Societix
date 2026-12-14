@@ -11,7 +11,7 @@ export interface GateDatabase {
   closeAsync(): Promise<void>;
 }
 
-const columns = 'operation_id AS operationId, visit_id AS visitId, unit_id AS unitId, routing_version AS routingVersion, captured_by AS capturedBy, visitor_name AS visitorName, hlc';
+const columns = 'operation_id AS operationId, visit_id AS visitId, unit_id AS unitId, routing_version AS routingVersion, captured_by AS capturedBy, visitor_name AS visitorName, hlc, retry_of AS retryOf';
 
 export async function initializeGateStore(db: GateDatabase, createId: () => string) {
   await db.execAsync(`
@@ -32,7 +32,17 @@ export async function initializeGateStore(db: GateDatabase, createId: () => stri
       CREATE INDEX IF NOT EXISTS gate_sync_status ON gate_operation (sync_status, hlc);
       CREATE INDEX IF NOT EXISTS gate_visit ON gate_operation (visit_id, kind, hlc);
     `);
-  await db.runAsync('INSERT OR IGNORE INTO sync_state VALUES (1, ?, 0, ?, NULL)', createId(), '0');
+  // Upgrade the existing encrypted flat store without discarding any waiting or rejected rows.
+  await db.withTransactionAsync(async () => {
+    const existing = await db.getAllAsync<{ name: string }>('PRAGMA table_info(gate_operation)');
+    if (!existing.some(column => column.name === 'retry_of')) {
+      await db.execAsync('ALTER TABLE gate_operation ADD COLUMN retry_of TEXT');
+    }
+    if (!existing.some(column => column.name === 'superseded_by')) {
+      await db.execAsync('ALTER TABLE gate_operation ADD COLUMN superseded_by TEXT');
+    }
+    await db.runAsync('INSERT OR IGNORE INTO sync_state VALUES (1, ?, 0, ?, NULL)', createId(), '0');
+  });
   return new GateStore(db, createId);
 }
 
@@ -89,25 +99,58 @@ class GateStore implements SyncStore {
     `, search.trim()));
   }
 
-  async checkIn(unitId: string, visitorName: string, guardId: string) {
-    const visitId = this.createId();
-    await this.transaction(async tx => {
+  checkIn(unitId: string, visitorName: string, guardId: string) {
+    return this.transaction(async tx => {
       const unit = await tx.getFirstAsync<{ routing_version: string }>(
         'SELECT routing_version FROM unit_directory WHERE unit_id = ?', unitId);
       if (!unit) throw new Error('Select a flat from the cached directory');
-      const state = await tx.getFirstAsync<{device_id: string; counter: number; hlc: string | null}>(
-        'SELECT device_id, counter, hlc FROM sync_state WHERE id = 1');
-      if (!state) throw new Error('Missing sync state');
-      const counter = state.counter + 1;
-      const now = Date.now();
-      const previous = state.hlc && isAcceptableHlc(state.hlc, now) ? state.hlc : null;
-      const hlc = nextHlc(previous, now);
-      const operationId = state.device_id + ':' + counter.toString().padStart(12, '0');
-      await tx.runAsync(
-        "INSERT INTO gate_operation VALUES (?, ?, ?, ?, 'CHECK_IN', ?, ?, ?, 'WAITING')",
-        operationId, visitId, unitId, unit.routing_version, visitorName, hlc, guardId);
-      await tx.runAsync('UPDATE sync_state SET counter = ?, hlc = ? WHERE id = 1', counter, hlc);
+      await this.queueCheckIn(tx, this.createId(), unitId, unit.routing_version, visitorName, guardId, null);
     });
+  }
+
+  retryUnit(operationId: string) {
+    return this.run(() => this.db.getFirstAsync<Unit>(`
+      SELECT unit.unit_id AS unitId, unit.label, unit.wing, unit.floor, unit.routing_version AS routingVersion
+      FROM gate_operation op JOIN unit_directory unit ON unit.unit_id = op.unit_id
+      WHERE op.operation_id = ? AND op.sync_status = 'REJECTED' AND op.superseded_by IS NULL
+    `, operationId));
+  }
+
+  retryCheckIn(operationId: string, confirmedVersion: string) {
+    return this.transaction(async tx => {
+      const original = await tx.getFirstAsync<CheckIn>(`
+        SELECT ${columns} FROM gate_operation
+        WHERE operation_id = ? AND sync_status = 'REJECTED' AND superseded_by IS NULL
+      `, operationId);
+      if (!original) throw new Error('Check-in is no longer waiting for retry');
+      const unit = await tx.getFirstAsync<{ routing_version: string }>(
+        'SELECT routing_version FROM unit_directory WHERE unit_id = ?', original.unitId);
+      if (unit?.routing_version !== confirmedVersion) throw new Error('Confirm the current flat again');
+
+      const replacement = await this.queueCheckIn(tx, original.visitId, original.unitId,
+        confirmedVersion, original.visitorName, original.capturedBy, operationId);
+      await tx.runAsync('UPDATE gate_operation SET superseded_by = ? WHERE operation_id = ?',
+        replacement, operationId);
+    });
+  }
+
+  private async queueCheckIn(tx: GateDatabase, visitId: string, unitId: string, routingVersion: string,
+    visitorName: string, guardId: string, retryOf: string | null) {
+    const state = await tx.getFirstAsync<{ device_id: string; counter: number; hlc: string | null }>(
+      'SELECT device_id, counter, hlc FROM sync_state WHERE id = 1');
+    if (!state) throw new Error('Missing sync state');
+    const counter = state.counter + 1;
+    const now = Date.now();
+    const previous = state.hlc && isAcceptableHlc(state.hlc, now) ? state.hlc : null;
+    const hlc = nextHlc(previous, now);
+    const operationId = state.device_id + ':' + counter.toString().padStart(12, '0');
+    await tx.runAsync(`
+      INSERT INTO gate_operation (operation_id, visit_id, unit_id, routing_version, kind,
+        visitor_name, hlc, captured_by, sync_status, retry_of)
+      VALUES (?, ?, ?, ?, 'CHECK_IN', ?, ?, ?, 'WAITING', ?)
+    `, operationId, visitId, unitId, routingVersion, visitorName, hlc, guardId, retryOf);
+    await tx.runAsync('UPDATE sync_state SET counter = ?, hlc = ? WHERE id = 1', counter, hlc);
+    return operationId;
   }
 
   pending() {
@@ -136,7 +179,8 @@ class GateStore implements SyncStore {
     await this.transaction(async tx => {
       for (const op of rows) {
         await tx.runAsync(`
-          INSERT INTO gate_operation VALUES (?, ?, ?, NULL, ?, ?, ?, NULL, 'SYNCED')
+          INSERT INTO gate_operation (operation_id, visit_id, unit_id, kind, visitor_name, hlc, sync_status)
+          VALUES (?, ?, ?, ?, ?, ?, 'SYNCED')
           ON CONFLICT (operation_id) DO NOTHING
         `, op.operationId, op.visitId, op.unitId, op.kind, op.visitorName, op.hlc);
         if (op.hlc && isAcceptableHlc(op.hlc, Date.now())) {
@@ -156,8 +200,8 @@ class GateStore implements SyncStore {
         SELECT gate_operation.*, row_number() OVER (
           PARTITION BY visit_id ORDER BY hlc DESC, operation_id DESC
         ) AS rank
-        FROM gate_operation WHERE kind = 'CHECK_IN'
-      ) ranked WHERE rank = 1 ORDER BY hlc DESC LIMIT 100
+        FROM gate_operation WHERE kind = 'CHECK_IN' AND superseded_by IS NULL
+      ) ranked WHERE rank = 1 ORDER BY rejected DESC, hlc DESC LIMIT 100
     `));
   }
 }

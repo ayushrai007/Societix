@@ -179,6 +179,31 @@ function GuardDesk({ user, store, guardId, device }: {
     }
   }
 
+  async function confirmRetry(visit: Visit) {
+    try {
+      await refreshUnits(store, api.units);
+      setDirectoryRevision(revision => revision + 1);
+      const flat = await store.retryUnit(visit.operationId);
+      if (!flat) {
+        setStatus('This flat is no longer available. The original check-in is still saved.');
+        return;
+      }
+      Alert.alert('Retry saved check-in',
+        `Confirm the visitor is still expected by the current occupants of ${flat.label}. ` +
+        'Check the tablet time before retrying.', [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Retry check-in', onPress: () => {
+            void store.retryCheckIn(visit.operationId, flat.routingVersion).then(async () => {
+              setStatus('Check-in queued to sync.');
+              setVisits(await store.visits());
+            }).catch(() => setStatus('Could not queue the retry. Refresh and confirm the flat again.'));
+          } },
+        ]);
+    } catch {
+      setStatus('Connect to refresh the flat before retrying. Your check-in is still saved.');
+    }
+  }
+
   return <>
     <Text style={styles.heading}>Visitor check-in</Text>
     <TextInput style={styles.input} value={search} onChangeText={value => { setSearch(value); setUnit(undefined); }}
@@ -197,7 +222,10 @@ function GuardDesk({ user, store, guardId, device }: {
     <Text accessibilityLiveRegion="polite">{status}</Text>
     <Text accessibilityLiveRegion="polite">{syncStatus}</Text>
     <FlatList data={visits} keyExtractor={visit => visit.visitId} renderItem={({ item }) =>
-      <Text style={styles.row}>{item.visitorName} · {item.rejected ? 'Sync rejected. Refresh the flat directory and check tablet time.' : item.decision}</Text>} />
+      <View style={styles.row}>
+        <Text>{item.visitorName} · {item.rejected ? 'Needs review' : item.decision}</Text>
+        {item.rejected && <Button title="Review and retry" onPress={() => void confirmRetry(item)} />}
+      </View>} />
   </>;
 }
 

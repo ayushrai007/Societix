@@ -4,6 +4,7 @@ export type CheckIn = {
   unitId: string;
   routingVersion: string;
   capturedBy: string;
+  retryOf?: string | null;
   visitorName: string;
   hlc: string;
 };

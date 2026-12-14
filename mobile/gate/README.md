@@ -33,7 +33,8 @@ SQLCipher and Firebase behavior.
 
 ## Rollout
 
-The gate migration is V18. Coordinate shared database rollout after V17. The tablet retains a
+The gate migration is V18. Coordinate shared database rollout after V17. If V18 is applied while V17 is still unapplied and
+unshipped, assign the accounting-period migration the next free version above the applied migrations. The tablet retains a
 separate encrypted store per society across guard handoffs. Guards must connect to sign out
 because Firebase requires connectivity for the next sign-in.
 
@@ -41,6 +42,8 @@ The older draft used individual resident IDs and a separate local store. If a de
 has data from that draft, sync it against its matching backend before upgrading. The flat-based
 app uses a new store and never silently reassigns old visits to a flat.
 
-A changed occupancy invalidates a cached routing version. Rejected check-ins remain visible on the
-tablet for review rather than being sent to someone who moved in later. Scheduled visitor-data
+A changed occupancy invalidates a cached routing version. Use **Review and retry** on the saved
+check-in after verifying the visitor is still expected by the current occupants. If the tablet
+time is wrong, correct it first. The retry keeps the original visit and links to the rejected
+operation. If the flat is unavailable, the original remains visible. Scheduled visitor-data
 redaction and purging are tracked in SOC-141 and are required before production rollout.

@@ -12,7 +12,8 @@ occupancy. A visit belongs to one unit and has one shared decision.
 | PUT `/api/v1/gate/visits/{visitId}/decision` | Addressed resident | Send `{"decision":"APPROVED"}` or `{"decision":"DENIED"}`. Repeating the same decision returns the existing operation. |
 
 A check-in supplies UUIDs `visitId`, `unitId` and `capturedBy`, the flat's cached 64-character
-hex `routingVersion`, and a `visitorName` of at most 120 characters. It also supplies
+hex `routingVersion`, and a `visitorName` of at most 120 characters. A guard-confirmed retry includes `retryOf`, the
+original operation ID on the same device, and keeps the visit ID and captured-by guard. It also supplies
 `operationId` (device UUID, colon, 12-digit counter) and `hlc` (13-digit epoch milliseconds,
 colon, 12-digit logical counter). The server stores the authenticated uploading guard and receipt
 time separately from the device's stated guard and HLC.
@@ -24,7 +25,10 @@ Keep the key in device storage and send it only over HTTPS.
 Exact replays are accepted without another event. Changed replays, wrong device prefixes,
 unknown or stale flats, and new operations more than five minutes ahead of server time are
 rejected individually. When an occupancy changes, its routing version changes. A stale
-check-in remains on the tablet for the guard to review and cannot notify the new occupants.
+check-in remains on the tablet for review. **Review and retry** refreshes the directory and asks
+the guard to confirm that the visitor is expected by the current occupants. It queues a linked
+replacement without requiring the guard to retype the visit. A clock rejection can be retried the
+same way after correcting the tablet time. If the flat is no longer available, the original stays visible.
 Malformed requests fail validation, and an invalid device credential denies the whole push.
 
 Responses use `cursor`, `operationId`, `visitId`, `unitId`, `kind`, `visitorName` and `hlc`.

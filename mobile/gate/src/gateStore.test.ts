@@ -137,3 +137,40 @@ test('interrupted directory refresh keeps the previous offline snapshot', async 
     await store.close();
   }
 });
+
+test('a rejected check-in retries with the confirmed directory and keeps the saved visit', async () => {
+  const db = open(':memory:');
+  const store = await initializeGateStore(db, randomUUID);
+  const unit = { unitId: randomUUID(), label: '301', wing: null, floor: null, routingVersion: 'a'.repeat(64) };
+  try {
+    await store.replaceUnits([unit]);
+    await store.checkIn(unit.unitId, 'Saved visitor', randomUUID());
+    const [original] = await store.pending();
+    await store.acknowledge({ accepted: [], rejected: [original.operationId] });
+    assert.equal((await store.visits())[0].rejected, 1);
+
+    const refreshed = { ...unit, routingVersion: 'b'.repeat(64) };
+    await store.replaceUnits([refreshed]);
+    assert.deepEqual({ ...await store.retryUnit(original.operationId) }, refreshed);
+    await assert.rejects(store.retryCheckIn(original.operationId, unit.routingVersion), /Confirm/);
+    await db.runAsync("UPDATE sync_state SET hlc = '9999999999999:000000000000' WHERE id = 1");
+    await store.retryCheckIn(original.operationId, refreshed.routingVersion);
+    await assert.rejects(store.retryCheckIn(original.operationId, refreshed.routingVersion), /no longer/);
+    const [retry] = await store.pending();
+    assert.equal(retry.visitId, original.visitId);
+    assert.equal(retry.visitorName, original.visitorName);
+    assert.equal(retry.capturedBy, original.capturedBy);
+    assert.equal(retry.retryOf, original.operationId);
+    assert.equal(retry.routingVersion, refreshed.routingVersion);
+    assert.ok(Number(retry.hlc.split(':')[0]) <= Date.now());
+    assert.notEqual(retry.operationId, original.operationId);
+    assert.deepEqual((await store.visits()).map(visit => visit.operationId), [retry.operationId]);
+    await synchronize(store, {
+      push: async operations => ({ accepted: operations.map(operation => operation.operationId), rejected: [] }),
+      pull: async () => [],
+    });
+    assert.deepEqual(await store.pending(), []);
+  } finally {
+    await store.close();
+  }
+});

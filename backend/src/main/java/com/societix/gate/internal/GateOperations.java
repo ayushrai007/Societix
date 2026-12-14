@@ -64,15 +64,17 @@ public class GateOperations {
     }
 
     private boolean saveCheckIn(UUID tenant, UUID uploadingGuard, UUID device, CheckIn candidate, long latestAllowed) {
-        if (!candidate.operationId().startsWith(device + ":")) {
+        if (!candidate.operationId().startsWith(device + ":")
+                || (candidate.retryOf() != null && (!candidate.retryOf().startsWith(device + ":")
+                        || candidate.retryOf().equals(candidate.operationId())))) {
             return false;
         }
         var replay = jdbc.query("""
                 SELECT kind = 'CHECK_IN' AND visit_id = ? AND unit_id = ? AND routing_version = ? AND visitor_name = ?
-                    AND hlc = ? AND captured_by = ?
+                    AND hlc = ? AND captured_by = ? AND retry_of IS NOT DISTINCT FROM ?
                 FROM gate_operation WHERE tenant_id = ? AND operation_id = ?
                 """, (row, index) -> row.getBoolean(1), candidate.visitId(), candidate.unitId(), candidate.routingVersion(),
-                candidate.visitorName(), candidate.hlc(), candidate.capturedBy(), tenant, candidate.operationId());
+                candidate.visitorName(), candidate.hlc(), candidate.capturedBy(), candidate.retryOf(), tenant, candidate.operationId());
         if (!replay.isEmpty()) {
             return replay.getFirst();
         }
@@ -97,10 +99,10 @@ public class GateOperations {
         jdbc.update("""
                 INSERT INTO gate_operation (
                     tenant_id, operation_id, visit_id, unit_id, routing_version, kind, visitor_name, hlc,
-                    recorded_by, captured_by, device_id)
-                VALUES (?, ?, ?, ?, ?, 'CHECK_IN', ?, ?, ?, ?, ?)
+                    recorded_by, captured_by, device_id, retry_of)
+                VALUES (?, ?, ?, ?, ?, 'CHECK_IN', ?, ?, ?, ?, ?, ?)
                 """, tenant, candidate.operationId(), candidate.visitId(), candidate.unitId(), candidate.routingVersion(),
-                candidate.visitorName(), candidate.hlc(), uploadingGuard, candidate.capturedBy(), device);
+                candidate.visitorName(), candidate.hlc(), uploadingGuard, candidate.capturedBy(), device, candidate.retryOf());
         if (first.isEmpty()) {
             for (var occupant : occupants) {
                 jdbc.update("""

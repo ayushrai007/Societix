@@ -88,7 +88,13 @@ public class GateController {
             @NotNull UUID capturedBy,
             @NotBlank @Size(max = 120) String visitorName,
             @NotNull @Pattern(regexp = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[0-9]{12}") String operationId,
-            @NotNull @Pattern(regexp = "[0-9]{13}:[0-9]{12}") String hlc) {}
+            @NotNull @Pattern(regexp = "[0-9]{13}:[0-9]{12}") String hlc,
+            @Pattern(regexp = "[0-9a-f-]{36}:[0-9]{12}") String retryOf) {
+        public CheckIn(UUID visitId, UUID unitId, String routingVersion, UUID capturedBy, String visitorName,
+                       String operationId, String hlc) {
+            this(visitId, unitId, routingVersion, capturedBy, visitorName, operationId, hlc, null);
+        }
+    }
 
     public enum Decision { APPROVED, DENIED }
 

@@ -40,7 +40,7 @@ reservation lapses):
 | V15 | SOC-40 ([#30](https://github.com/ayushrai007/Societix/pull/30)) | Audit log and chain |
 | V16 | SOC-14 | `V16__create_units_and_occupancy.sql`: tenant-scoped unit applications, unit master, and occupancy history |
 | V17 | SOC-100 part 2 | `V17__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle and posting trigger ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
-| V18 | SOC-120/121/122 | Gate operations and flat routing ([#32](https://github.com/ayushrai007/Societix/pull/32)). Coordinate rollout after V17. |
+| V18 | SOC-120/121/122 | Gate operations and flat routing ([#32](https://github.com/ayushrai007/Societix/pull/32)). Coordinate rollout after V17. If V18 is applied first, SOC-100 part 2 must take the next free version above it. |
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were
