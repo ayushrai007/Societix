@@ -243,13 +243,13 @@ cd backend
   -Dit.test='RequestTenantIsolationIT,SocietyMembershipRlsIT,MembershipServiceIT,SocietyOnboardingIT'
 ```
 
-To run only the accounting-period (SOC-100 part 2A) tests:
+To run only the accounting-period (SOC-100 part 2) tests:
 
 ```bash
 cd backend
 ./mvnw verify \
-  -Dtest='AccountingPeriodCalendarTest,FlywayMigrationTest' \
-  -Dit.test='AccountingPeriodIT,AccountingPeriodMigrationRoleIT,LedgerIT,PayoutIT'
+  -Dtest='AccountingPeriodCalendarTest,JournalLineTest,FlywayMigrationTest' \
+  -Dit.test='AccountingPeriodIT,AccountingPeriodCloseIT,AccountingPeriodMigrationRoleIT,LedgerIT,PayoutIT'
 ```
 
 ## 10. Troubleshooting

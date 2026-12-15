@@ -1,9 +1,9 @@
 # Accounting periods API
 
-Every ledger posting belongs to one accounting period of its society. SOC-100 part 2A creates the
-periods automatically, lets a society change how they are laid out, and decides which postings a
-period accepts. Closing, rejecting, reopening, the financial-year close and the adjustments endpoint
-are SOC-100 part 2B; see the [plan](../delivery/tasks/SOC-100-accounting-periods.md).
+Every ledger posting belongs to one accounting period of its society. Periods are created
+automatically. A society can change how they are laid out, and closes each one with two people once it
+has ended. The status of a period decides which postings it accepts. The rules come from the
+[SOC-100 plan](../delivery/tasks/SOC-100-accounting-periods.md).
 
 The society always comes from the verified sign-in token ([request tenancy](request-tenancy.md)).
 Another society's period or request returns `404`. Errors are `application/problem+json`.
@@ -95,6 +95,54 @@ change could still affect, with the mode currently planned for it:
 `nextChangeFrom` and `nextMode` are `null` while a manual period ends before 31 March, because its
 financial year is only partly covered.
 
+## Close a period
+
+```mermaid
+stateDiagram-v2
+    [*] --> OPEN
+    OPEN --> CLOSING: start-close
+    CLOSING --> OPEN: reject-close
+    CLOSING --> CLOSED: confirm-close
+    CLOSED --> CLOSING: approved REOPEN request
+```
+
+Each call takes an `Idempotency-Key` header and returns the period.
+
+| Call | Role | Rules (otherwise `409`) |
+|---|---|---|
+| `POST /api/v1/accounting-periods/{id}/start-close` | `TREASURER` | The period is `OPEN` and has ended (India date), and every earlier period is `CLOSED`. |
+| `POST /api/v1/accounting-periods/{id}/confirm-close` | `SECRETARY` or `AUDITOR` | The period is `CLOSING`, somebody else started the close, and the period's total debits equal its total credits. |
+| `POST /api/v1/accounting-periods/{id}/reject-close` with `{"reason": "..."}` | The starter, or any `SECRETARY` or `AUDITOR` | The period is `CLOSING` and was never reopened. It returns to `OPEN`. |
+
+People are compared by user ID, so a treasurer who is also the secretary cannot confirm their own close.
+Another treasurer who did not start the close gets `403` when rejecting it.
+
+While a period is `CLOSING`, only adjustments can be posted into it. Closing does not post a journal, and
+it does not yet check for unmatched payments; SOC-103 adds that check.
+
+## Post an adjustment
+
+`POST /api/v1/ledger/adjustments` with an `Idempotency-Key` header. Role: `TREASURER`. It returns `201`.
+
+```json
+{
+  "date": "2026-04-30",
+  "reason": "Accrue the April water bill",
+  "lines": [
+    {"accountCode": "5000", "debitMinor": 50000, "memo": "April water"},
+    {"accountCode": "1000", "creditMinor": 50000}
+  ]
+}
+```
+
+Amounts are in paise. Each line has either a positive `debitMinor` or a positive `creditMinor`, there are 2
+to 100 lines, and total debits equal total credits. Every `accountCode` is an active account of the society.
+`reason` is required, up to 500 characters; `memo` is optional, up to 200. A date in a `CLOSED` period, or in
+no period, returns `409`: correct a closed month with an adjustment in an open one, or reopen it.
+
+The response repeats the input with the journal's `id`, `periodId`, `postedBy` and `postedAt`. A posted
+adjustment cannot be changed; post another one to correct it.
+
 ## Change periods: raise a request
 
 `POST /api/v1/accounting-period-requests` with an `Idempotency-Key` header. Role: `TREASURER`. It
@@ -104,20 +152,32 @@ returns `201` with a `PENDING` request, and nothing changes until a different us
 {"kind": "MODE_CHANGE", "mode": "ANNUAL", "reason": "One period a year is enough"}
 {"kind": "MANUAL_CREATE", "startsOn": "2026-04-01", "endsOn": "2026-06-30"}
 {"kind": "MANUAL_EDIT", "periodId": 12, "endsOn": "2026-07-31"}
+{"kind": "REOPEN", "periodId": 12, "reason": "The April electricity bill was missing"}
+{"kind": "FINANCIAL_YEAR_CLOSE", "financialYear": 2026}
 ```
 
-`reason` is optional, up to 500 characters. A field that does not belong to the `kind` returns `400`.
+`reason` is required for `REOPEN` and optional for the rest, up to 500 characters. A field that does not
+belong to the `kind` returns `400`.
 
 | Kind | Rules (otherwise `409`) |
 |---|---|
 | `MODE_CHANGE` | Applies from `effectiveFrom`, the first financial year without periods. Existing periods never change. Leaving `MANUAL` needs the last period to end on 31 March. |
 | `MANUAL_CREATE` | The year must use `MANUAL` mode. The period starts the day after the latest one ends. A society's first manual period may start on any date. |
 | `MANUAL_EDIT` | Moves the end of an `OPEN` manual period. If another period follows, its start moves too, and it must also be `OPEN` and manual. No existing posting may end up outside its period. |
+| `REOPEN` | The period is the most recent `CLOSED` one, its financial year is open, and no later period is `CLOSING`. |
+| `FINANCIAL_YEAR_CLOSE` | Every period of the year is `CLOSED`, the periods reach 31 March, and no other request is pending. |
+
+An approved `REOPEN` puts the period back to `CLOSING`, not `OPEN`, so it accepts adjustments only. Its
+close cannot be rejected; it is closed again with `confirm-close`, by somebody other than the treasurer who
+requested the reopen.
+
+An approved `FINANCIAL_YEAR_CLOSE` is permanent. No period of that year can be added, changed or reopened.
+Post later corrections as adjustments in the current `OPEN` period.
 
 ## Decide a request
 
-Both calls take an `Idempotency-Key` header. Role: `SECRETARY`, and never the user who raised the
-request, whatever roles they hold.
+Both calls take an `Idempotency-Key` header. Role: `SECRETARY`; an `AUDITOR` may also decide `REOPEN` and
+`FINANCIAL_YEAR_CLOSE`. The user who raised the request can never decide it, whatever roles they hold.
 
 - `POST /api/v1/accounting-period-requests/{id}/approve` checks the request again and applies it.
 - `POST /api/v1/accounting-period-requests/{id}/reject` with `{"reason": "..."}` (required).
@@ -131,6 +191,7 @@ Both return the request:
   "status": "APPROVED",
   "mode": "ANNUAL",
   "effectiveFrom": "2027-04-01",
+  "financialYearStart": null,
   "periodId": null,
   "startsOn": null,
   "endsOn": null,
@@ -143,22 +204,28 @@ Both return the request:
 }
 ```
 
-After `MANUAL_CREATE` is approved, `periodId` is the new period. Repeating a call with the same key,
-user and body returns the same result; reusing a key for something else returns `409`.
+`effectiveFrom` is set for `MODE_CHANGE`, and `financialYearStart` for `FINANCIAL_YEAR_CLOSE`. After
+`MANUAL_CREATE` is approved, `periodId` is the new period.
 
 There is no endpoint to list requests yet, so the checker needs the request ID from the maker.
+
+## Repeating a call
+
+Repeating a call with the same `Idempotency-Key`, user and input never repeats the action. An adjustment
+returns the posted journal, even after its period has closed. A close step or a request returns the period or
+the request as it is now. Reusing a key for something else returns `409`.
 
 ## Errors
 
 | Status | Code | When |
 |---|---|---|
-| `400` | `SOC-400-ACCOUNTING-PERIOD` | Invalid filter, kind, dates or missing `Idempotency-Key` |
+| `400` | `SOC-400-ACCOUNTING-PERIOD` | Invalid filter, kind, dates or adjustment lines, or missing `Idempotency-Key` |
 | `400` | `SOC-400-VALIDATION` | A body field fails validation, such as a blank rejection reason |
-| `403` | | The role is missing |
-| `404` | `SOC-404-ACCOUNTING-PERIOD` | No such period or request in this society |
-| `409` | `SOC-409-ACCOUNTING-PERIOD` | A rule above refuses the change, the maker decides their own request, or it was already decided |
+| `403` | | The role is missing, or it may not decide this kind of request or reject this close |
+| `404` | `SOC-404-ACCOUNTING-PERIOD` | No such period, request or financial year in this society |
+| `409` | `SOC-409-ACCOUNTING-PERIOD` | A rule above refuses the change or posting, the same person acts twice, the request was already decided, or the key was used for something else |
 
-The outbox events are in [events.md](events.md#treasuryperiod).
+The outbox events are in [events.md](events.md#treasuryperiod-and-treasuryfinancial-yearclosed).
 
 ## Try it locally
 
@@ -175,4 +242,21 @@ curl -s -X POST "$API/accounting-period-requests" -H "Authorization: Bearer $TRE
   -d '{"kind":"MODE_CHANGE","mode":"ANNUAL"}'
 curl -s -X POST "$API/accounting-period-requests/$REQUEST_ID/approve" \
   -H "Authorization: Bearer $SECRETARY_TOKEN" -H 'Idempotency-Key: mode-1-approve'
+```
+
+To close a period, pick the earliest one and post an adjustment while it is `CLOSING`. A period can close only
+after its last day: a new `MONTHLY` society can close its first one from 1 May, and an `ANNUAL` one from the next
+1 April.
+
+```bash
+PERIOD_ID=$(curl -s "$API/accounting-periods?limit=1" -H "Authorization: Bearer $TREASURER_TOKEN" | jq '.items[0].id')
+PERIOD_DATE=$(curl -s "$API/accounting-periods/$PERIOD_ID" -H "Authorization: Bearer $TREASURER_TOKEN" | jq -r .startsOn)
+curl -s -X POST "$API/accounting-periods/$PERIOD_ID/start-close" \
+  -H "Authorization: Bearer $TREASURER_TOKEN" -H 'Idempotency-Key: close-1'
+curl -s -X POST "$API/ledger/adjustments" -H "Authorization: Bearer $TREASURER_TOKEN" \
+  -H 'Content-Type: application/json' -H 'Idempotency-Key: adjust-1' \
+  -d "{\"date\":\"$PERIOD_DATE\",\"reason\":\"Accrue the water bill\",\"lines\":[
+       {\"accountCode\":\"5000\",\"debitMinor\":50000},{\"accountCode\":\"1000\",\"creditMinor\":50000}]}"
+curl -s -X POST "$API/accounting-periods/$PERIOD_ID/confirm-close" \
+  -H "Authorization: Bearer $SECRETARY_TOKEN" -H 'Idempotency-Key: confirm-1'
 ```

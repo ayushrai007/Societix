@@ -24,7 +24,8 @@ backend/src/main/resources/db/migration/
 ├── V14__create_notification_delivery_attempts.sql # SOC-31 channel attempts and delivery timestamps
 ├── V15__create_audit_log.sql           # SOC-40 tenant audit chains and triggers
 ├── V16__create_units_and_occupancy.sql # SOC-14 tenant-scoped unit and occupancy records
-└── V17__create_accounting_period_lifecycle.sql # SOC-100 part 2 period modes, generation, posting rule, journal sealing
+├── V17__create_accounting_period_lifecycle.sql # SOC-100 part 2 period modes, generation, posting rule, journal sealing
+└── V22__guard_accounting_period_close.sql # SOC-100 part 2B close, reopen and year-close guards
 ```
 
 V13 is intentionally unused because V14 and V15 are already in the migration history. Flyway
@@ -44,6 +45,10 @@ reservation lapses):
 | V16 | SOC-14 | `V16__create_units_and_occupancy.sql`: tenant-scoped unit applications, unit master, and occupancy history |
 | V17 | SOC-100 part 2 | `V17__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle, posting trigger and journal sealing ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
 | V18 | SOC-120/121/122 | Planned gate operations; finalize migration contents in the relevant implementation PR |
+| V19 | SOC-160 ([#38](https://github.com/ayushrai007/Societix/pull/38), open) | Meeting notices and channel preferences |
+| V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39), open) | Committee handover |
+| V21 | SOC-180 | Proposed; no pull request yet |
+| V22 | SOC-100 part 2B | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close, and the idempotency key of a close step |
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were
@@ -136,6 +141,11 @@ can install it.
 V17 gives every society without periods the `MONTHLY` mode and the current financial year. A society
 that already has periods becomes `MANUAL` and keeps its rows. If existing periods overlap or cross
 31 March, V17 stops with a message and changes nothing; correct those rows, then start again.
+
+V22 (SOC-100 part 2B) adds a nullable column, one partial unique index and two guard triggers. It adds no
+table, grants no privilege, and rewrites no row. Like every migration, it must reach a database after the
+lower versions: if V22 is applied first, Flyway refuses V18 to V21 afterwards. If it is ready to merge before
+them, renumber whichever merges later.
 
 Creating a `BYPASSRLS` role requires a PostgreSQL superuser; `CREATEROLE` alone is not enough.
 The local Compose owner is the PostgreSQL bootstrap superuser. Production must run this callback

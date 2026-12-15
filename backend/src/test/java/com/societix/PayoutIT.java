@@ -23,6 +23,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Map;
@@ -638,10 +639,13 @@ class PayoutIT {
                 .isZero();
     }
 
+    /** Sets a state directly, skipping the triggers that would demand a real, finished and confirmed period. */
     private void ownerUpdate(String sql, UUID tenantId) throws SQLException {
         try (Connection connection = DriverManager.getConnection(
                         postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                Statement session = connection.createStatement();
                 PreparedStatement statement = connection.prepareStatement(sql)) {
+            session.execute("set session_replication_role = replica");
             statement.setObject(1, tenantId);
             statement.executeUpdate();
         }
