@@ -13,6 +13,14 @@ import java.util.UUID;
  */
 public record NotificationDispatch(UUID eventId, OutboxState outboxState, List<NotificationDeliveryAttempt> attempts) {
 
+    /** SQL for an {@code outbox} row's {@link OutboxState}, shared by every query that reports it. */
+    public static final String OUTBOX_STATE_SQL =
+            """
+            CASE WHEN processed_at IS NOT NULL THEN 'PROCESSED'
+                 WHEN failed_at IS NOT NULL THEN 'PARKED'
+                 ELSE 'QUEUED' END
+            """;
+
     public enum OutboxState {
         QUEUED,
         PROCESSED,

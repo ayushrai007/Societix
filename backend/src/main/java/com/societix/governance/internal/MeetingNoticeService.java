@@ -3,6 +3,7 @@ package com.societix.governance.internal;
 import com.societix.governance.data.MeetingNoticeRepository;
 import com.societix.governance.data.MeetingRepository;
 import com.societix.governance.data.NoticePolicyRepository;
+import com.societix.governance.domain.DeliveryGroup;
 import com.societix.governance.domain.DeliveryProof;
 import com.societix.governance.domain.GovernanceRequestException;
 import com.societix.governance.domain.Meeting;
@@ -193,7 +194,7 @@ public class MeetingNoticeService {
         Meeting meeting = meeting(tenantId, meetingId);
         Optional<MeetingNotice> existing = notices.findByMeeting(tenantId, meetingId);
         if (existing.isPresent()) {
-            return new Issued(meeting, existing.get(), false, summarize(recipientProofs(tenantId, existing.get())));
+            return new Issued(meeting, existing.get(), false, deliveryTotals(tenantId, existing.get()));
         }
 
         int noticeDays = Math.max(meeting.requiredNoticeDays(), requirePolicy(tenantId).minimumNoticeDays());
@@ -215,7 +216,7 @@ public class MeetingNoticeService {
         if (!notices.insertNotice(tenantId, notice)) {
             MeetingNotice concurrent = notices.findByMeeting(tenantId, meetingId)
                     .orElseThrow(() -> new MeetingConflictException("The meeting notice could not be issued"));
-            return new Issued(meeting, concurrent, false, summarize(recipientProofs(tenantId, concurrent)));
+            return new Issued(meeting, concurrent, false, deliveryTotals(tenantId, concurrent));
         }
         int rerouted = 0;
         for (UUID residentId : recipients) {
@@ -241,7 +242,7 @@ public class MeetingNoticeService {
                 .addKeyValue("recipientCount", recipients.size())
                 .addKeyValue("reroutedRecipientCount", rerouted)
                 .log("Meeting notice issued");
-        return new Issued(meeting, notice, true, summarize(recipientProofs(tenantId, notice)));
+        return new Issued(meeting, notice, true, deliveryTotals(tenantId, notice));
     }
 
     @Transactional
@@ -252,13 +253,16 @@ public class MeetingNoticeService {
         return new MeetingView(
                 meeting,
                 notice,
-                notice.map(issued -> summarize(recipientProofs(tenantId, issued))).orElse(null));
+                notice.map(issued -> deliveryTotals(tenantId, issued)).orElse(null));
     }
 
     /**
      * Proof of delivery for the meeting's notice: per recipient, the preferred and first channels, the
      * summary outcome derived from the event's outbox state and remaining fallback route, and SOC-31's
      * full attempt history for their notification event.
+     *
+     * <p>Only the requested page of recipients and their attempts are read. The totals cover the whole
+     * notice and are counted by the database.
      *
      * @throws MeetingNotFoundException if the meeting is absent or its notice has not been issued
      */
@@ -271,13 +275,11 @@ public class MeetingNoticeService {
         Meeting meeting = meeting(tenantId, meetingId);
         MeetingNotice notice = notices.findByMeeting(tenantId, meetingId)
                 .orElseThrow(() -> new MeetingNotFoundException("The meeting's notice has not been issued"));
-        List<RecipientProof> proofs = recipientProofs(tenantId, notice);
-        Map<DeliveryProof.DeliveryOutcome, Integer> summary = summarize(proofs);
-
-        long from = Math.min((long) page * size, proofs.size());
-        int to = (int) Math.min(from + size, proofs.size());
+        Map<DeliveryProof.DeliveryOutcome, Integer> summary = deliveryTotals(tenantId, notice);
+        int totalRecipients = summary.values().stream().mapToInt(Integer::intValue).sum();
+        List<NoticeRecipient> recipients = notices.recipientPage(tenantId, notice.id(), size, (long) page * size);
         return new NoticeProof(
-                meeting, notice, summary, proofs.subList((int) from, to), page, size, proofs.size());
+                meeting, notice, summary, recipientProofs(tenantId, recipients), page, size, totalRecipients);
     }
 
     private Meeting meeting(UUID tenantId, UUID meetingId) {
@@ -285,31 +287,31 @@ public class MeetingNoticeService {
                 .orElseThrow(() -> new MeetingNotFoundException("The meeting was not found"));
     }
 
-    private List<RecipientProof> recipientProofs(UUID tenantId, MeetingNotice notice) {
-        List<NoticeRecipient> recipients = notices.recipients(tenantId, notice.id());
+    private List<RecipientProof> recipientProofs(UUID tenantId, List<NoticeRecipient> recipients) {
         Map<UUID, NotificationDispatch> dispatches = deliveryLog.dispatches(
                 tenantId, recipients.stream().map(NoticeRecipient::notificationEventId).toList());
+        // Every recipient has a foreign key to its outbox event, so its dispatch is always present.
         return recipients.stream()
                 .map(recipient -> new RecipientProof(
                         recipient,
                         DeliveryProof.from(
                                 NotificationChannel.routeFrom(recipient.firstChannel()),
-                                dispatches.getOrDefault(
-                                        recipient.notificationEventId(),
-                                        new NotificationDispatch(
-                                                recipient.notificationEventId(),
-                                                NotificationDispatch.OutboxState.QUEUED,
-                                                List.of())))))
+                                dispatches.get(recipient.notificationEventId()))))
                 .toList();
     }
 
-    private static Map<DeliveryProof.DeliveryOutcome, Integer> summarize(List<RecipientProof> proofs) {
-        Map<DeliveryProof.DeliveryOutcome, Integer> summary = new EnumMap<>(DeliveryProof.DeliveryOutcome.class);
+    /** Recipients of the whole notice by current outcome, under the same rules as each recipient's proof. */
+    private Map<DeliveryProof.DeliveryOutcome, Integer> deliveryTotals(UUID tenantId, MeetingNotice notice) {
+        Map<DeliveryProof.DeliveryOutcome, Integer> totals = new EnumMap<>(DeliveryProof.DeliveryOutcome.class);
         for (DeliveryProof.DeliveryOutcome outcome : DeliveryProof.DeliveryOutcome.values()) {
-            summary.put(outcome, 0);
+            totals.put(outcome, 0);
         }
-        proofs.forEach(proof -> summary.merge(proof.proof().outcome(), 1, Integer::sum));
-        return summary;
+        for (DeliveryGroup group : notices.deliveryGroups(tenantId, notice.id())) {
+            DeliveryProof.DeliveryOutcome outcome = DeliveryProof.outcomeOf(
+                    NotificationChannel.routeFrom(group.firstChannel()), group.outboxState(), group.attempts());
+            totals.merge(outcome, group.recipients(), Integer::sum);
+        }
+        return totals;
     }
 
     private NoticePolicy requirePolicy(UUID tenantId) {

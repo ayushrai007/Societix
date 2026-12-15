@@ -6,7 +6,6 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.function.BinaryOperator;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -45,6 +44,9 @@ public record DeliveryProof(
         PENDING
     }
 
+    /** The part of a channel attempt that decides the outcome. */
+    public record AttemptState(String channelKey, int attemptNumber, String status) {}
+
     /**
      * @param route the channels the event may be attempted on, in order, starting at its first channel
      * @param dispatch the event's outbox state and attempts
@@ -54,58 +56,82 @@ public record DeliveryProof(
                 .sorted(Comparator.comparing(NotificationDeliveryAttempt::attemptedAt)
                         .thenComparingInt(NotificationDeliveryAttempt::attemptNumber))
                 .toList();
-        Optional<NotificationDeliveryAttempt> delivered = firstWithStatus(history, "DELIVERED");
-        if (delivered.isPresent()) {
-            return new DeliveryProof(
-                    DeliveryOutcome.DELIVERED, delivered.get().channelKey(), delivered.get().deliveredAt(), history);
-        }
-        Optional<NotificationDeliveryAttempt> sent = firstWithStatus(history, "SENT");
-        if (sent.isPresent()) {
-            return new DeliveryProof(DeliveryOutcome.SENT, sent.get().channelKey(), sent.get().updatedAt(), history);
-        }
-        if (firstWithStatus(history, "UNKNOWN").isPresent()) {
-            return new DeliveryProof(DeliveryOutcome.OUTCOME_UNKNOWN, null, null, history);
-        }
-        Map<String, NotificationDeliveryAttempt> latest = latestPerChannel(history);
-        if (dispatch.outboxState() == NotificationDispatch.OutboxState.PARKED || routeExhausted(route, latest)) {
-            DeliveryOutcome terminal =
-                    providerCallMayHaveSent(latest) ? DeliveryOutcome.OUTCOME_UNKNOWN : DeliveryOutcome.FAILED;
-            return new DeliveryProof(terminal, null, null, history);
-        }
-        return new DeliveryProof(DeliveryOutcome.PENDING, null, null, history);
+        DeliveryOutcome outcome = outcomeOf(
+                route,
+                dispatch.outboxState(),
+                history.stream()
+                        .map(attempt -> new AttemptState(
+                                attempt.channelKey(), attempt.attemptNumber(), attempt.status()))
+                        .toList());
+        return switch (outcome) {
+            case DELIVERED -> {
+                NotificationDeliveryAttempt delivered = firstWithStatus(history, "DELIVERED");
+                yield new DeliveryProof(outcome, delivered.channelKey(), delivered.deliveredAt(), history);
+            }
+            case SENT -> {
+                NotificationDeliveryAttempt sent = firstWithStatus(history, "SENT");
+                yield new DeliveryProof(outcome, sent.channelKey(), sent.updatedAt(), history);
+            }
+            case OUTCOME_UNKNOWN, FAILED, PENDING -> new DeliveryProof(outcome, null, null, history);
+        };
     }
 
-    private static Map<String, NotificationDeliveryAttempt> latestPerChannel(List<NotificationDeliveryAttempt> history) {
-        return history.stream()
+    /**
+     * The one definition of the outcome rules. A recipient's row and the totals over a whole notice both
+     * use it, so they cannot disagree.
+     */
+    public static DeliveryOutcome outcomeOf(
+            List<String> route, NotificationDispatch.OutboxState outboxState, List<AttemptState> attempts) {
+        if (hasStatus(attempts, "DELIVERED")) {
+            return DeliveryOutcome.DELIVERED;
+        }
+        if (hasStatus(attempts, "SENT")) {
+            return DeliveryOutcome.SENT;
+        }
+        if (hasStatus(attempts, "UNKNOWN")) {
+            return DeliveryOutcome.OUTCOME_UNKNOWN;
+        }
+        Map<String, AttemptState> latest = latestPerChannel(attempts);
+        if (outboxState == NotificationDispatch.OutboxState.PARKED || routeExhausted(route, latest)) {
+            return providerCallMayHaveSent(latest) ? DeliveryOutcome.OUTCOME_UNKNOWN : DeliveryOutcome.FAILED;
+        }
+        return DeliveryOutcome.PENDING;
+    }
+
+    private static Map<String, AttemptState> latestPerChannel(List<AttemptState> attempts) {
+        return attempts.stream()
                 .collect(Collectors.toMap(
-                        NotificationDeliveryAttempt::channelKey,
+                        AttemptState::channelKey,
                         Function.identity(),
-                        BinaryOperator.maxBy(Comparator.comparingInt(NotificationDeliveryAttempt::attemptNumber))));
+                        BinaryOperator.maxBy(Comparator.comparingInt(AttemptState::attemptNumber))));
     }
 
     /**
      * A provider channel left in {@code STARTED} may have reached the provider before the process stopped;
      * SOC-31 treats it as an unknown outcome and never resends it. An in-app write rolls back instead.
      */
-    private static boolean providerCallMayHaveSent(Map<String, NotificationDeliveryAttempt> latest) {
+    private static boolean providerCallMayHaveSent(Map<String, AttemptState> latest) {
         return latest.values().stream()
                 .anyMatch(attempt -> !"in-app".equals(attempt.channelKey()) && "STARTED".equals(attempt.status()));
     }
 
     /** Every channel on the route has an attempt and its latest attempt can never be retried. */
-    private static boolean routeExhausted(List<String> route, Map<String, NotificationDeliveryAttempt> latest) {
+    private static boolean routeExhausted(List<String> route, Map<String, AttemptState> latest) {
         return !route.isEmpty()
                 && route.stream().allMatch(channel -> latest.containsKey(channel) && definitivelyFailed(latest.get(channel)));
     }
 
-    private static boolean definitivelyFailed(NotificationDeliveryAttempt latest) {
+    private static boolean definitivelyFailed(AttemptState latest) {
         return "FAILED".equals(latest.status())
                 || ("RETRYABLE".equals(latest.status())
                         && latest.attemptNumber() >= NotificationDeliveryAttempt.MAX_ATTEMPTS_PER_CHANNEL);
     }
 
-    private static Optional<NotificationDeliveryAttempt> firstWithStatus(
-            List<NotificationDeliveryAttempt> history, String status) {
-        return history.stream().filter(attempt -> status.equals(attempt.status())).findFirst();
+    private static boolean hasStatus(List<AttemptState> attempts, String status) {
+        return attempts.stream().anyMatch(attempt -> status.equals(attempt.status()));
+    }
+
+    private static NotificationDeliveryAttempt firstWithStatus(List<NotificationDeliveryAttempt> history, String status) {
+        return history.stream().filter(attempt -> status.equals(attempt.status())).findFirst().orElseThrow();
     }
 }

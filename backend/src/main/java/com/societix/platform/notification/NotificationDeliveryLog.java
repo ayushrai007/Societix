@@ -48,13 +48,10 @@ public class NotificationDeliveryLog {
                 connection -> {
                     var statement = connection.prepareStatement(
                             """
-                            SELECT id,
-                                   CASE WHEN processed_at IS NOT NULL THEN 'PROCESSED'
-                                        WHEN failed_at IS NOT NULL THEN 'PARKED'
-                                        ELSE 'QUEUED' END AS state
+                            SELECT id, %s AS state
                             FROM outbox
                             WHERE tenant_id = ? AND id = ANY (?)
-                            """);
+                            """.formatted(NotificationDispatch.OUTBOX_STATE_SQL));
                     statement.setObject(1, societyId);
                     statement.setArray(2, connection.createArrayOf("uuid", ids));
                     return statement;
