@@ -45,7 +45,7 @@ Still needed. Planned (SOC-122):
 - Resident view: `GET /api/v1/me/visits` for the caller's own units. PR #32 serves the resident's
   pending list at `GET /api/v1/gate/visits` today, so one of the two routes has to move.
 
-Schema goes into PR #32's V18 if it has not merged, otherwise a new migration (V21 or later).
+Schema goes into PR #32's V18 if it has not merged, otherwise a new migration (V23 or later).
 
 ### GATE-02 · Category and entry mode are two fields
 

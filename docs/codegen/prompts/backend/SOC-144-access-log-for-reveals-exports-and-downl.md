@@ -18,7 +18,7 @@ SOC-40.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
 ## Design notes
-- Schema changes go in a new migration with the next free version from docs/database-migrations.md (V21 or later); never edit a merged migration.
+- Schema changes go in a new migration with the next free version from docs/database-migrations.md (V23 or later); never edit a merged migration.
 
 ## Do-not-copy rules
 - **DNC-07:** No tenant data on third-party surfaces: dashboards come from Societix's own API, and reports are delivered only as links to role-checked downloads, never as attachments to arbitrary addresses.

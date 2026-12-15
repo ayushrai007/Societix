@@ -19,7 +19,7 @@ If a precondition is missing, **stop and tell me** instead of building around it
 
 ## Design notes
 - Contract: docs/api/billing.md. Journals: docs/api/billing-journals.md.
-- Schema changes go in a new migration with the next free version from docs/database-migrations.md (V21 or later); never edit a merged migration.
+- Schema changes go in a new migration with the next free version from docs/database-migrations.md (V23 or later); never edit a merged migration.
 
 ## Do-not-copy rules
 - **DNC-03:** Never delete a posted ledger entry or voucher. Corrections are reversals or adjustments in an open period; closed periods are sealed.

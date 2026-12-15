@@ -26,8 +26,8 @@ our own words; nothing from its UI text, routes, assets or branding is reproduce
   accountant where it says so.
 - **Migrations:** never edit a merged migration. A change to shipped schema is a new migration in
   its ticket, numbered by the reservation table in
-  [`docs/database-migrations.md`](../database-migrations.md) (V17 SOC-100 part 2, V18 PR #32,
-  V19 PR #38, V20 PR #39, then the next free number, V21 or later). Changes to an open PR's
+  [`docs/database-migrations.md`](../database-migrations.md) (V17 PR #43, V18 PR #32, V19
+  PR #38, V20 PR #39, V21 proposed for SOC-180, V22 PR #44, then V23 or later), and applied in that order. Changes to an open PR's
   unmerged migration stay inside that migration.
 - **Open PR branches were not touched.** Each change an open PR needs is written here for its author.
   Only the ticket docs on `master` were edited.
@@ -41,7 +41,9 @@ were re-read:
 |---|---|
 | PR [#32](https://github.com/ayushrai007/Societix/pull/32) was rebased onto `master`, renamed its migration to `V18__create_gate_operations.sql`, and now addresses each visit to a `society_unit` with a routing version, fans the approval out to the unit's current occupants (`gate_visit_recipient`) and lets the first decision win. | **GATE-01 adjusted:** the unit addressing, fan-out and first-decision rule are done; states, exit, expiry, entry point, category and the committee list remain. **PLT-22 adjusted:** the V16 clash is gone; only the #38/#39 order remains. |
 | PR [#41](https://github.com/ayushrai007/Societix/pull/41) (SOC-31 Twilio delivery, opened after the review) maps a "read" status callback to `DELIVERED`. | **GOV-02 widened** to PR #41 (inferred from its code, not from the review). |
-| PRs [#38](https://github.com/ayushrai007/Societix/pull/38), [#39](https://github.com/ayushrai007/Societix/pull/39), [#40](https://github.com/ayushrai007/Societix/pull/40) | Unchanged since the review (#38 and #39 still fork from `15504bc`). |
+| PR [#40](https://github.com/ayushrai007/Societix/pull/40) merged on 2026-12-15 | SOC-180..183 belong to Aditya. This PR keeps that and now also lists SOC-10 under Aditya in `docs/05-building-it.md`. |
+| PRs [#43](https://github.com/ayushrai007/Societix/pull/43) and [#44](https://github.com/ayushrai007/Societix/pull/44) (SOC-100 part 2A and 2B, opened after the review) | They use V17 and V22. The full order is in [`docs/database-migrations.md`](../database-migrations.md#order-of-the-reserved-versions). |
+| PRs [#38](https://github.com/ayushrai007/Societix/pull/38), [#39](https://github.com/ayushrai007/Societix/pull/39) | Unchanged since the review (#38 and #39 still fork from `15504bc`). |
 
 **No item was dropped as already done.** Two were adjusted (GATE-01, PLT-22) and one was widened
 (GOV-02), as above. Every master-side claim the review makes about missing endpoints, columns and
@@ -107,13 +109,6 @@ Rules for this PR: DNC-06, DNC-08, DNC-12. Migration: all of the above stays in 
 | GOV-09 | should | Add the handover (`DRAFT → TRANSFERRED → ACKNOWLEDGED / CANCELLED`) and committee-term (`PROPOSED → ACTIVE → ENDED / WITHDRAWN`) state diagrams to `docs/api/committee-handover.md`. Drafts are in the archive module-2 doc on `master`. | The archive diagrams show none of this. | SOC-164 |
 | PLT-22 | must | Rebase onto #38 after it merges (see above). | Duplicate handler, migration table conflict. | — |
 
-#### PR [#40](https://github.com/ayushrai007/Societix/pull/40) — assign SOC-180..183 to Aditya
-
-| Item | Priority | What to change in the PR | Why | Ticket |
-|---|---|---|---|---|
-| AI-01..05 | must/should | Nothing in scope. This register's PR edits the descriptions and acceptance criteria of SOC-180..183 on `master` but not their assignee lines, so #40 needs only a trivial rebase where the CSV records overlap. | Keep the two docs changes independent. | SOC-180..183 |
-| PLT-11 | must | When rebasing, consider also moving SOC-10 from the Ayush row of the team table in `docs/05-building-it.md` (it was built by Aditya in PR #13); this register's PR left that row alone because #40 edits it. | Owner lists disagree across three docs. | — |
-
 #### PR [#41](https://github.com/ayushrai007/Societix/pull/41) — Twilio SMS and WhatsApp delivery (SOC-31; not in the review, inferred)
 
 | Item | Priority | What to change in the PR | Why | Ticket |
@@ -165,6 +160,7 @@ migration where schema changes).
 | [#33](https://github.com/ayushrai007/Societix/pull/33)–[#36](https://github.com/ayushrai007/Societix/pull/36) | SOC-14 | RES-08, RES-09 | must / should | Unit label unique per society with free-text wing; add blocks and billing attributes. | Two towers can both have flat 101; formulas need attributes to read. | SOC-18 (new) |
 | [#33](https://github.com/ayushrai007/Societix/pull/33)–[#36](https://github.com/ayushrai007/Societix/pull/36) | SOC-14 | RES-13 | must | SOC-14 showed To Do; add Known limits and the research-baseline note. | Teammates read the backlog as the source of truth. | This PR |
 | [#33](https://github.com/ayushrai007/Societix/pull/33)–[#36](https://github.com/ayushrai007/Societix/pull/36) | SOC-14 | PLT-01 | must | Units use offset paging; allowed only for capped admin lists per the new conventions. | One list shape. | SOC-50 (new) |
+| [#40](https://github.com/ayushrai007/Societix/pull/40) | SOC-180..183 owners | AI-01..05 | must / should | Nothing: it only moved SOC-180..183 to Aditya. The review's changes to these tasks are in their backlog entries and prompts. | Owner and scope changes stay separate. | SOC-180..183 |
 
 ## Upcoming tickets: what changed on `master`
 

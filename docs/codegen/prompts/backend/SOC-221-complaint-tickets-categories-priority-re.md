@@ -19,7 +19,7 @@ If a precondition is missing, **stop and tell me** instead of building around it
 
 ## Design notes
 - HD-04 visit slots and canned replies and HD-05 work permits are parked 'could' items.
-- Schema changes go in a new migration with the next free version from docs/database-migrations.md (V21 or later); never edit a merged migration.
+- Schema changes go in a new migration with the next free version from docs/database-migrations.md (V23 or later); never edit a merged migration.
 
 ## Do-not-copy rules
 - **DNC-13:** The assistant never raises a ticket on its own. It proposes a draft that the user confirms, and the conversation stays in its own access-controlled store.

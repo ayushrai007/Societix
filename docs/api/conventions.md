@@ -18,8 +18,22 @@ Item ids such as PLT-01 point to the NoBrokerHood comparison register,
 
 ## 1. One API surface
 
-- **Current.** All endpoints live under `/api/v1`. The major version is in the path. There is no
-  second API surface (DNC-04).
+- **Current.** Every **versioned product API** lives under `/api/v1`: the endpoints that Societix's own
+  clients call. The major version is in the path. There is no second product API (DNC-04).
+- **Current.** Operational endpoints and provider callbacks are outside `/api/v1` and have no version.
+  These are all of them:
+
+  | Path | Purpose | Access |
+  |---|---|---|
+  | `GET /health` | Overall health: `200` when up, otherwise `503` | Public |
+  | `GET /actuator/health` | Spring Boot health, status only | Public |
+  | `GET /actuator/metrics/**` | Metrics | `PLATFORM_ADMIN`, and only while `SOCIETIX_SOCIETY_CREATION_ENABLED` is on; otherwise denied |
+  | `GET` and `POST /webhooks/whatsapp` | Meta's setup check and delivery callbacks. Exists only when WhatsApp is enabled. | No user token: `GET` needs the verify token, `POST` needs Meta's `X-Hub-Signature-256` |
+
+  All other `/actuator/**` paths are denied.
+- **Target.** A new provider callback goes under `/webhooks/<provider>` and must verify the provider's
+  signature, because the provider, not Societix, sets the format. Nothing else is added outside
+  `/api/v1`. The other rules on this page (paging, errors, versions) do not apply to these paths.
 - **Current.** Within `v1`, changes are additive: new endpoints and new optional fields. A breaking
   change needs `/api/v2`.
 - **Target (SOC-50).** List endpoints take domain filters (`status`, `unitId`, `from`, `to`) plus a

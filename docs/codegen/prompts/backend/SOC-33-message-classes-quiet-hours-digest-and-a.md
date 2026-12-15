@@ -19,7 +19,7 @@ If a precondition is missing, **stop and tell me** instead of building around it
 
 ## Design notes
 - GOV-02 needs this state for statutory proof; keep delivered_at and read_at separate.
-- Schema changes go in a new migration with the next free version from docs/database-migrations.md (V21 or later); never edit a merged migration.
+- Schema changes go in a new migration with the next free version from docs/database-migrations.md (V23 or later); never edit a merged migration.
 
 ## Do-not-copy rules
 - **DNC-10:** Only the committee sends notices. Vendors never message residents through Societix.

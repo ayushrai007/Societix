@@ -30,11 +30,10 @@ V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-
 and SOC-100 (ledger) used those numbers before they were renumbered to V9, V10 and V11 at merge, so
 the numbers are not reused in case a branch build ever applied them.
 
-V13 is intentionally unused because V14 and V15 are already in the migration history. Flyway
-rejects applying an older migration after a higher version has been applied.
+V13 is intentionally unused because V14 and V15 are already in the migration history. A gap in the
+numbers is fine. A version that arrives late is not: see [the order rule](#order-of-the-reserved-versions).
 
-Recent and reserved versions (keep migrations in this order; take the next free number if a
-reservation lapses):
+Recent and reserved versions:
 
 | Version | Task | Contents |
 |---|---|---|
@@ -42,21 +41,52 @@ reservation lapses):
 | V14 | SOC-31 ([#29](https://github.com/ayushrai007/Societix/pull/29)) | `V14__create_notification_delivery_attempts.sql`: tenant-scoped delivery attempt status and timestamps |
 | V15 | SOC-40 ([#30](https://github.com/ayushrai007/Societix/pull/30)) | Audit log and chain |
 | V16 | SOC-14 | `V16__create_units_and_occupancy.sql`: tenant-scoped unit applications, unit master, and occupancy history |
-| V17 | SOC-100 part 2 | `V17__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle and posting trigger ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
+| V17 | SOC-100 part 2A ([#43](https://github.com/ayushrai007/Societix/pull/43), open) | `V17__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle and posting trigger ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
 | V18 | SOC-120/121/122 ([#32](https://github.com/ayushrai007/Societix/pull/32), open) | `V18__create_gate_operations.sql`: gate devices, gate operations addressed to a unit, and visit recipients |
 | V19 | SOC-160 ([#38](https://github.com/ayushrai007/Societix/pull/38), open) | Meeting notices, notice recipients, notice policy and channel preferences |
 | V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39), open) | Committee terms and seats, handover packs, vendor contracts, bank signatories and tickets |
+| V21 | SOC-180 (no PR yet) | Proposed, not firmly reserved: pgvector and the knowledge index |
+| V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), open, stacked on #43) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close |
 
-No version after V20 is reserved. The follow-up tickets added by the
-[NoBrokerHood comparison review](reviews/nobrokerhood-comparison-changes.md) (for example SOC-15 to
-SOC-19, SOC-23, SOC-111, SOC-112, SOC-126) take the next free number when their PR is opened, V21 or
-later. Changes the review asks for in the open PRs #32, #38 and #39 stay inside V18, V19 and V20
-while those migrations are unmerged; once a migration is merged, a change to its schema is always a
-new migration.
+### Order of the reserved versions
 
-Merge order for the open migration PRs: #38 (V19) first, then #39 (V20) rebased onto it with one
-unified `GovernanceExceptionHandler`. #32 already uses V18; it must merge before any V19 or V20
-migration reaches an environment, or it must be renumbered above the highest applied version.
+Versions must reach every shared database in ascending order:
+
+**V17 ([#43](https://github.com/ayushrai007/Societix/pull/43)) → V18 ([#32](https://github.com/ayushrai007/Societix/pull/32)) → V19 ([#38](https://github.com/ayushrai007/Societix/pull/38)) → V20 ([#39](https://github.com/ayushrai007/Societix/pull/39)) → V21 (proposed, SOC-180) → V22 ([#44](https://github.com/ayushrai007/Societix/pull/44))**
+
+**Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
+`false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then
+appears, Flyway does not run it. Validation fails with `Detected resolved migration not applied to
+database`, and the application does not start.
+
+**`outOfOrder` stays off.** Turning it on would let environments run the same files in different
+orders. Do not use it, or `ignoreMigrationPatterns`, to get past this error.
+
+**If a reservation lapses.** A reservation holds a number only while no higher version has landed.
+Once a higher version is on `master`, the lower number is lost, even if its PR is ready:
+
+1. Before it merges, the waiting PR renames its migration to the next free version. That is above
+   every version on `master` and every number reserved in the table.
+2. The same PR updates this table and every mention of the old number in its code, tests and docs.
+3. Any developer database that already ran the old number must be recreated, because Flyway finds an
+   applied version that no longer has a file.
+
+For example, if #32 (V18) merges before #43, SOC-100 part 2A can no longer use V17. #44 depends on #43,
+so it must then move above part 2A's new number. In the same way, if #44 (V22) merges before V18 to
+V21, every one of those still waiting takes a new number.
+
+**CI does not catch this.** Its tests migrate an empty database, where all the files run in order
+whatever order they merged in. Whoever merges a migration must check this table first.
+
+**Other merge constraints:**
+- #39 rebases onto #38 after it merges, with one unified `GovernanceExceptionHandler`.
+- SOC-180 is free to take a different number. If #44 is ready first, SOC-180 gives up V21.
+
+**New work takes V23 or later.** This includes the follow-up tickets added by the
+[NoBrokerHood comparison review](reviews/nobrokerhood-comparison-changes.md), for example SOC-15 to
+SOC-19, SOC-23, SOC-111, SOC-112 and SOC-126. They take the next free number when their PR is opened.
+Changes the review asks for in the open PRs #32, #38 and #39 stay inside their unmerged migrations.
+Once a migration is merged, a change to its schema is always a new migration.
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were
@@ -79,7 +109,8 @@ Examples: `V2__create_society_table.sql`, `V3__add_unit_number_index.sql`.
 ## How to add a new migration
 
 1. Look in `backend/src/main/resources/db/migration/` and find the highest version number.
-2. Create a new file with the next number, e.g. `V2__create_society_table.sql`.
+2. Check the reserved versions above, then create a new file with the next free number, e.g.
+   `V2__create_society_table.sql`.
 3. Write plain PostgreSQL SQL in it. For any new tenant table, put the
    `ENABLE ROW LEVEL SECURITY` and `CREATE POLICY` statements in the **same** migration (see
    [codegen conventions](codegen/01-conventions.md)).

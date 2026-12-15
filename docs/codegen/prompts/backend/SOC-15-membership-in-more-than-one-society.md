@@ -19,7 +19,7 @@ If a precondition is missing, **stop and tell me** instead of building around it
 
 ## Design notes
 - Migration order from the review: bind every read to the selected society first, then backfill, then swap the index; keep a read-only rollback path.
-- Schema changes go in a new migration with the next free version from docs/database-migrations.md (V21 or later); never edit a merged migration.
+- Schema changes go in a new migration with the next free version from docs/database-migrations.md (V23 or later); never edit a merged migration.
 
 ## Do-not-copy rules
 - **DNC-06:** The tenant comes from the verified membership and token. A selected society is a server-validated session choice, never a trusted request parameter.

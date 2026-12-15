@@ -20,7 +20,7 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Design notes
 - Statuses: SUBMITTED, DOCS_VERIFIED, DUES_CLEARED, SCHEDULED, COMPLETED, CANCELLED, REJECTED.
 - GATE-08 material passes and AMN-03 lift booking are later links, not preconditions.
-- Schema changes go in a new migration with the next free version from docs/database-migrations.md (V21 or later); never edit a merged migration.
+- Schema changes go in a new migration with the next free version from docs/database-migrations.md (V23 or later); never edit a merged migration.
 
 ## Do-not-copy rules
 - **DNC-02:** Collect no health, quarantine or similar household data; pets, vehicles and emergency contacts only with a stated purpose and revocation.

@@ -17,14 +17,14 @@ each engineer owns an explicit primary area for delivery and review depth.
 
 | Engineer | Primary Ownership | Also Reviews / Helps With |
 |---|---|---|
-| **Aditya** (`Adityarajkishan`, Dev A) | Project setup, Flyway migrations, Docker Compose dev environment, CI pipeline, Tenancy RLS (SOC-13), Chart of accounts & Ledger (SOC-100), Accounting periods & period close (SOC-100 part 2), Financial Statements (SOC-105), Maker-Checker payouts (SOC-106), AGM notices & Quorum engine (SOC-160, SOC-161), Secret verifiable e-voting (SOC-162), Capex voting (SOC-163), Handover pack (SOC-164), pgvector & AI copilot (SOC-180, SOC-181, SOC-182, SOC-183), Smart-Switch Migration (SOC-200, SOC-202, SOC-203), and Pair tasks. | Security, database migrations & privacy checks |
+| **Aditya** (`Adityarajkishan`, Dev A) | Project setup, Flyway migrations, Docker Compose dev environment, CI pipeline, Tenant onboarding entity (SOC-10), Tenancy RLS (SOC-13), Chart of accounts & Ledger (SOC-100), Accounting periods & period close (SOC-100 part 2), Financial Statements (SOC-105), Maker-Checker payouts (SOC-106), AGM notices & Quorum engine (SOC-160, SOC-161), Secret verifiable e-voting (SOC-162), Capex voting (SOC-163), Handover pack (SOC-164), pgvector & AI copilot (SOC-180, SOC-181, SOC-182, SOC-183), Smart-Switch Migration (SOC-200, SOC-202, SOC-203), and Pair tasks. | Security, database migrations & privacy checks |
 | **Shree** (`ssharan100`, Dev B) | Modular monolith backend scaffold (SOC-2), Walking skeleton (SOC-6), Auth & Login (SOC-11, SOC-12), Flat & Member master records (SOC-14), Health/metrics (SOC-41), Tracker CI gate (SOC-140), Billing engine & VANs (SOC-101, SOC-102), Defaulter cadence (SOC-104), and Pair tasks. | API consistency & financial logic |
-| **Ayush** (`ayushrai007`, Dev C, Repo Owner) | Tenant onboarding entity (SOC-10), Outbox table & background poller (SOC-20, SOC-21, SOC-22), Notifications (SOC-30, SOC-31), Audit log (SOC-40), Gate visitor backend (SOC-122 backend half), Privacy auto-delete & consent (SOC-141, SOC-142), and MyGate import (SOC-201). | Edge sync & front-end architecture |
+| **Ayush** (`ayushrai007`, Dev C, Repo Owner) | Outbox table & background poller (SOC-20, SOC-21, SOC-22), Notifications (SOC-30, SOC-31), Audit log (SOC-40), Gate visitor backend (SOC-122 backend half), Privacy auto-delete & consent (SOC-141, SOC-142), and MyGate import (SOC-201). | Edge sync & front-end architecture |
 
 ### Starting assignments
 - **Shree:** SOC-2 (Scaffold backend — counted as Done), SOC-6 (Walking skeleton end-to-end check).
-- **Aditya:** SOC-1 (Repository setup — counted as Done, taken over from Ayush), SOC-3 (Docker Compose dev environment), SOC-4 (CI pipeline), SOC-5 (Database migrations with Flyway).
-- **Ayush:** SOC-10 (Society tenant entity and onboarding).
+- **Aditya:** SOC-1 (Repository setup — counted as Done, taken over from Ayush), SOC-3 (Docker Compose dev environment), SOC-4 (CI pipeline), SOC-5 (Database migrations with Flyway), SOC-10 (Society tenant entity and onboarding, built in PR #13).
+- **Ayush:** SOC-20 (Outbox table).
 
 ### Two Pair Tasks
 Two tasks are designated as **PAIR TASKS** because they carry the highest algorithmic and financial risk:
@@ -276,10 +276,10 @@ So does SOC-200. On 2026-12-15 it was decided to import the full transaction his
 source data ([plan](delivery/tasks/SOC-200-history-import.md)), and its 3 points predate that. SOC-200
 waits for SOC-100 part 2, and now also needs SOC-52 (private files) and SOC-144 (access log).
 
-Owner note: the team table above still lists SOC-10 under Ayush and the day-by-day grid places
-SOC-160/161/163/164 in other columns; the backlog records the actual owners (SOC-10 was built by
-Aditya in PR #13, and PR #28 moved SOC-160..164 to Aditya). The team-table rows are left as they are
-here because open PR #40 edits the same lines.
+Owner note: the team table above and the backlog agree. The day-by-day grid is older: it still shows
+SOC-10 and SOC-180..183 in Ayush's column, SOC-160/161/164 in Shree's and SOC-163 in Ayush's. All of
+them are Aditya's now (SOC-10 in PR #13, SOC-160..164 in PR #28, SOC-180..183 in PR #40). The grid was not
+redrawn, because re-planning Aditya's days is a team decision.
 
 ## Where to Go Next
 

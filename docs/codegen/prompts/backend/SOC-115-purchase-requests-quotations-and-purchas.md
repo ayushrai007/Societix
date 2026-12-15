@@ -18,7 +18,7 @@ SOC-112, SOC-114, SOC-52.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
 ## Design notes
-- Schema changes go in a new migration with the next free version from docs/database-migrations.md (V21 or later); never edit a merged migration.
+- Schema changes go in a new migration with the next free version from docs/database-migrations.md (V23 or later); never edit a merged migration.
 
 ## Do-not-copy rules
 - **DNC-14:** One vendor master with roles; never a second, unrelated vendor list.

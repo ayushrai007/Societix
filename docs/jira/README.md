@@ -105,9 +105,9 @@ critical **SOC-13** (data isolation) and **SOC-140** (no-trackers check) should 
 
 ## Owners (from [../05-building-it.md](../05-building-it.md))
 
-- **Aditya (GitHub: Adityarajkishan, Dev A):** Project setup, Flyway, Docker Compose, CI, Tenant entity (SOC-10, built in PR #13), Tenancy RLS (SOC-13), Chart of Accounts & Ledger (SOC-100), Financial Statements, Maker-Checker, M2 Governance (SOC-160..164, per PR #28), Migration engine (SOC-200/202/203), and Pair tasks. Starting tasks: SOC-1, SOC-3, SOC-4, SOC-5.
+- **Aditya (GitHub: Adityarajkishan, Dev A):** Project setup, Flyway, Docker Compose, CI, Tenant entity (SOC-10, built in PR #13), Tenancy RLS (SOC-13), Chart of Accounts & Ledger (SOC-100), Financial Statements, Maker-Checker, M2 Governance (SOC-160..164, per PR #28), pgvector & AI copilot (SOC-180..183, per PR #40), Migration engine (SOC-200/202/203), and Pair tasks. Starting tasks: SOC-1, SOC-3, SOC-4, SOC-5.
 - **Shree (GitHub: ssharan100, Dev B):** Spring Boot scaffold, Walking skeleton, Login/Auth (SOC-11/12), Flat & member master (SOC-14), Health/metrics (SOC-41), Tracker check (SOC-140), Billing (SOC-101/102), Defaulter cadence (SOC-104), and Pair tasks. Starting tasks: SOC-2, SOC-6.
-- **Ayush (GitHub: ayushrai007, Dev C):** Outbox & background jobs (SOC-20/21/22), Notifications (SOC-30/31), Audit log (SOC-40), Gate visitor backend (SOC-122), Privacy auto-delete & consent (SOC-141/142), pgvector & AI copilot (SOC-180/181/182/183; reassignment proposed in PR #40), and MyGate import (SOC-201). Front-end and mobile apps follow post-1 Jan.
+- **Ayush (GitHub: ayushrai007, Dev C):** Outbox & background jobs (SOC-20/21/22), Notifications (SOC-30/31), Audit log (SOC-40), Gate visitor backend (SOC-122), Privacy auto-delete & consent (SOC-141/142), and MyGate import (SOC-201). Front-end and mobile apps follow post-1 Jan.
 - Review follow-ups (`nbh-review`) are assigned to the owner of the task they follow up where that is obvious; the rest are `TBD`.
 
 The two **PAIR TASKS** (**SOC-103** payment matching, **SOC-162** e-voting) are built by Aditya and Shree

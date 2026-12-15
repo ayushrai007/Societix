@@ -22,6 +22,7 @@ These change or add to the design for this task. Reason and priority for each it
 
 - AI-05: an index built from sources that do not exist is a demo. Mark BYLAW blocked on SOC-165.
 - The embedding size is an open decision recorded in docs/archive/README.md.
+- Migration number: V21 is proposed for this task. Use it only if no higher version has merged; otherwise take the next free number. See [the order rule](../../../database-migrations.md#order-of-the-reserved-versions).
 
 ### Do-not-copy rules
 - **DNC-13:** The assistant never raises a ticket on its own. It proposes a draft that the user confirms, and the conversation stays in its own access-controlled store.

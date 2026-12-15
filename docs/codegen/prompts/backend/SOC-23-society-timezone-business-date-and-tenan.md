@@ -18,7 +18,7 @@ SOC-10, SOC-22.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
 ## Design notes
-- Schema changes go in a new migration with the next free version from docs/database-migrations.md (V21 or later); never edit a merged migration.
+- Schema changes go in a new migration with the next free version from docs/database-migrations.md (V23 or later); never edit a merged migration.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook

@@ -19,7 +19,7 @@ If a precondition is missing, **stop and tell me** instead of building around it
 
 ## Design notes
 - PRK-03 parking charges are a SOC-101 charge basis; PRK-04 visitor parking sessions are parked.
-- Schema changes go in a new migration with the next free version from docs/database-migrations.md (V21 or later); never edit a merged migration.
+- Schema changes go in a new migration with the next free version from docs/database-migrations.md (V23 or later); never edit a merged migration.
 
 ## Do-not-copy rules
 - **DNC-05:** Errors are problem+json with the real HTTP status; never a 200 response that hides a failure in the body.

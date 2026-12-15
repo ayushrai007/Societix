@@ -43,7 +43,7 @@ Ticket: SOC-160 (PR #38) and SOC-33. PRs #38 and #41 (SOC-31) currently store a 
 - Add `READ` as a distinct state. When callbacks arrive late or out of order, the higher state wins:
   `READ > DELIVERED > SENT > ACCEPTED > OUTCOME_UNKNOWN > FAILED`.
 - Add `read_at` to notice recipients and to `resident_notification`. V10 is merged, so the
-  `resident_notification` column needs a new migration (V21 or later).
+  `resident_notification` column needs a new migration (V23 or later).
 - The proof endpoint reports, per recipient, `delivered_at`, `read_at` and the channel.
 - Legal proof is delivery to the member's registered channel, not reading it (inferred; confirm with
   counsel). `read_at` is supporting evidence only.
