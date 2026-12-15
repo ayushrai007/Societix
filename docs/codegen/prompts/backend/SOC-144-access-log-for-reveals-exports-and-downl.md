@@ -11,7 +11,7 @@ review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../rev
 API shapes follow [`docs/api/conventions.md`](../../../api/conventions.md).
 
 ## Goal
-The audit log records mutations only, yet GET /api/v1/memberships returns every verified phone in clear. Add an append-only access_log (phone reveal, export, download, copilot query, directory search) separate from the mutation chain, optionally checkpointed daily into audit_log, and an auditor read endpoint.
+The audit log records mutations only, yet GET /api/v1/memberships returns every verified phone in clear. Add an append-only access_log (phone reveal, export, download, copilot query, directory search, read of retained import data) separate from the mutation chain, optionally checkpointed daily into audit_log, and an auditor read endpoint.
 
 ## Preconditions (must already exist)
 SOC-40.

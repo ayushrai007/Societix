@@ -272,6 +272,9 @@ preconditions of scheduled tasks: SOC-17 (ownership) and SOC-23 (business date) 
 billing, SOC-24 (event registry) before PR #39 merges, SOC-126 (vehicle register) before SOC-124 and
 SOC-201, SOC-165 (document repository) before SOC-180 indexes bylaws, and SOC-17 before SOC-161/162.
 SOC-101 also needs re-estimating before it starts: the review sizes its scope well above 3 points.
+So does SOC-200. On 2026-12-15 it was decided to import the full transaction history and keep unused
+source data ([plan](delivery/tasks/SOC-200-history-import.md)), and its 3 points predate that. SOC-200
+waits for SOC-100 part 2, and now also needs SOC-52 (private files) and SOC-144 (access log).
 
 Owner note: the team table above still lists SOC-10 under Ayush and the day-by-day grid places
 SOC-160/161/163/164 in other columns; the backlog records the actual owners (SOC-10 was built by

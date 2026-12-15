@@ -296,8 +296,8 @@ and `treasury.financial-year.closed`. Document them in `docs/api/events.md`.
 | **SOC-102** VAN / UPI VPA | Shree | Posts nothing to the ledger. | None | None |
 | **SOC-103** settlement posting (pair, in progress) | Aditya + Shree (captain co-owns) | Settlements must never be lost on `409`. | Keep settlements retryable on `409` (R7.5) and resolve the period in one helper. Until part 2A merges (Mon 7 Dec), test fixtures insert periods, as SOC-106 does. Switch the helper to the shared method during SOC-103's buffer days. | Block period close while unmatched payments exist (dd-01 §7). |
 | **SOC-104** late-fee posting | Shree | Late fees post as `ORDINARY` entries. | Use the shared period method and R7.5. | None |
-| **SOC-200** historical import | Aditya (captain) | Onboarding creates only the current financial year, so dates in earlier years have no period. | None now. Not started. | Create the earlier financial years' periods through a dedicated import path in the society's mode, post the history as ordinary entries tagged with the import source, then close those periods with maker-checker. Or import opening balances only, into the first `OPEN` period. Choose one in SOC-200's plan. |
-| SOC-202 / SOC-203 | Aditya (captain) | Verification and parallel run can compare figures per period. | None | Optional per-period comparison. |
+| **SOC-200** full-history import | Aditya | Onboarding creates only the current financial year, so dates in earlier years have no period. Decided 2026-12-15: import the full transaction history. | Keep the schema open for periods before a society's first one. | SOC-200 creates the earlier years' periods through its import path, posts the history tagged with the import source, then closes those periods with maker-checker. See Delta 3 and the [import plan](SOC-200-history-import.md). |
+| SOC-202 / SOC-203 | Aditya | Verification and parallel run can compare figures per period. | None | SOC-202 checks the imported history at each period end. SOC-203 compares entries after the cut-over date. |
 | SOC-10 onboarding API | Ayush | Optional `accountingPeriodMode` field (R1.4). | Part 2A updates `docs/api/societies.md`. | None |
 | SOC-40 audit log | Ayush | Part 2 keeps its own append-only events. | None | Feed period events into the hash chain. |
 | SOC-30 notifications | Ayush | `coverage-low` and pending-approval events. | None | Deliver them to the Treasurer and Secretary. |
@@ -335,8 +335,9 @@ code.
 
 The NoBrokerHood comparison (item **FIN-01**) keeps this plan as written and adds three deltas. The
 reasons are in the change register, `docs/reviews/nobrokerhood-comparison-changes.md`. The sections
-above are unchanged. Everything here is **Planned (SOC-100 part 2)** and goes into V17. V17 is not
-merged, so its contents may still change in review.
+above are unchanged, except the SOC-200 and SOC-202/203 rows of the impact table. Everything here is
+**Planned**. Deltas 1 and 2 belong to SOC-100 part 2 and V17, which is not merged, so its contents may
+still change in review. Delta 3 is built by SOC-200.
 
 ### Delta 1. Seal journals once committed
 
@@ -371,27 +372,27 @@ The treasurer screens need these, and so does SOC-202 import verification. The p
 lists `GET /accounting-periods?financialYear=2026`. The V17 PR should settle on one path prefix, not
 ship both.
 
-### Delta 3. Opening balances: a decision is needed now
+### Delta 3. Society history: decided 2026-12-15
 
-The cross-SOC table (SOC-200 row) leaves two options open for a society's history. The comparison
-asks for the choice now, because SOC-200, SOC-202 and the first pilot depend on it.
+**Decided:** SOC-200 imports a society's **full transaction history**, and keeps every other piece of
+source data for later features. The alternative, loading only the balances on one date, was not chosen,
+so part 2 has no endpoint for that.
 
-**Recommended, not decided: opening balances only.**
+In short:
+- SOC-200 creates the earlier financial years' periods through a dedicated import path, in the
+  society's mode.
+- The export's own starting balances are posted as one balanced journal on its first date. The history
+  would not tie out without it.
+- The history is posted as ordinary entries, tagged with the import source and a stable source key, so
+  a second run does not duplicate anything.
+- Those periods are then closed with maker-checker.
 
-- `POST /api/v1/ledger/opening-balances {asOf, lines[], narration}` with `Idempotency-Key`. A
-  `TREASURER` makes it. A different `SECRETARY` or `AUDITOR` approves it (maker-checker).
-- It is one-shot per society. A second request after approval returns `409`.
-- It posts one balanced journal into the first `OPEN` period, dated on that period's first day.
-- Any difference is posted to a new equity account, "Opening balance difference". That account must
-  be zero after approval. A non-zero difference blocks approval and shows which side is short.
-- Corrections after approval are ordinary adjustments, never edits (DNC-03).
+The full design, the rules for retained source data and the open questions are in
+[`SOC-200-history-import.md`](SOC-200-history-import.md).
 
-**Alternative (kept open).** Create the earlier financial years' periods through a dedicated import
-path. Post the history as ordinary entries tagged with the import source. Then close those periods
-with maker-checker. This gives full history in Societix, but needs many more periods, a bigger import
-and a longer verification.
-
-Record the final choice in this plan and in SOC-200's plan before either is built.
+**What part 2 must do:** allow periods earlier than a society's first one. R8.2 (a new period follows
+the latest) applies to the manual-period request, not to the import path. SOC-200 builds everything
+else, and still waits for part 2.
 
 ### Related, but not part 2
 

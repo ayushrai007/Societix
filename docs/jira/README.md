@@ -86,6 +86,7 @@ Some review follow-ups are preconditions of scheduled tasks and should be planne
 SOC-17 (ownership) and SOC-23 (business date) before SOC-101; SOC-24 (event registry) before PR #39
 merges; SOC-126 (vehicles) before SOC-124 and SOC-201; SOC-165 (documents) before SOC-180 indexes
 bylaws; SOC-17 before SOC-161/162.
+SOC-200 needs SOC-100 part 2, SOC-52 (private files) and SOC-144 (access log) first.
 
 ## Suggested first sprint (W1) — start here
 

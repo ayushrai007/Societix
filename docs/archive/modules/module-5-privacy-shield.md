@@ -47,6 +47,8 @@ Planned (SOC-143, with purge records in SOC-141).
   designated grievance officer. The grievance contact is published in the app.
 - **Erasure.** A job tombstones personal fields. It cascades to files (SOC-52) and to copilot
   embeddings (AI-05). It writes a deletion record that is replayed after any restore.
+- **Imported data.** Access and erasure also cover the source data that SOC-200 and SOC-201 retain. See
+  the [import plan](../../delivery/tasks/SOC-200-history-import.md#retained-source-data).
 - **Dates.** The DPDP Rules were notified in November 2025, with phased commencement of about 18
   months for most duties (inferred from public reporting). Counsel must confirm dates and duties.
 

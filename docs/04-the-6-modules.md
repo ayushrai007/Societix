@@ -181,7 +181,12 @@ every resident. Fear of migration is the #1 reason they don't switch.
 **What it does:**
 - **Imports their old data** from the tools they use today — Tally (accounting software), Excel, or a
   competitor like MyGate.
-- **Checks the imported balances** against the originals so the Treasurer trusts the opening numbers.
+- **Brings the full transaction history** *(Planned, SOC-200, after SOC-100 part 2)*, not just the
+  balances on one date. Earlier years get their own accounting periods, which are closed once checked.
+- **Keeps what it can't use yet.** The original file and any unmapped data are stored privately for
+  later features. They are never part of the books.
+- **Checks the imported books** against the originals *(Planned, SOC-202)*, so the Treasurer trusts the
+  numbers.
 - Supports a **parallel run** — running old and new side-by-side for a while — so switching over is
   risk-free.
 

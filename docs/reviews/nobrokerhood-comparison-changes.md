@@ -48,6 +48,20 @@ were re-read:
 handlers was confirmed (for example: no payout GET, no `springdoc`, no `society.timezone`, only two
 outbox handlers, `platform.membership.claims.sync` missing from `docs/api/events.md`).
 
+### Decision since the review (2026-12-15)
+
+**FIN-01 Delta 3 is decided: import the full transaction history, and keep all other source data for
+later features.** It replaces this register's earlier recommendation to load balances only. The design
+is in [`docs/delivery/tasks/SOC-200-history-import.md`](../delivery/tasks/SOC-200-history-import.md).
+
+| Point | Result |
+|---|---|
+| Separate balance-loading endpoint | Removed from the SOC-100 part 2 plan. The export's starting balances are one balanced journal inside the import. |
+| SOC-201 (MyGate) leftovers | **Kept the same way**, except visitor personal data, which DNC-12 limits to 30 days after the visit ended. The stored file must have that data removed too. |
+| Health or quarantine data in an export | Dropped and counted, never retained (DNC-02). |
+| How long retained source data is kept | **Open question.** No number is proposed. |
+| SOC-200 estimate | 3 points predates the decision. Re-estimate it before it starts. |
+
 ## Changes by pull request
 
 ### Open PRs
@@ -140,7 +154,7 @@ migration where schema changes).
 | [#25](https://github.com/ayushrai007/Societix/pull/25) | SOC-106 | PLT-09 | should | `Location: /payouts/{id}` has no GET. | Contract correctness. | SOC-111 (new) |
 | [#25](https://github.com/ayushrai007/Societix/pull/25) | SOC-106 | VEN-03 | should | Move payout approval onto a reusable approval-chain engine with thresholds. | One approvals inbox; societies delegate by amount (inferred). | SOC-114 (new) |
 | [#25](https://github.com/ayushrai007/Societix/pull/25) | SOC-106 | PLT-01 | must | A replayed create returns 201 again; conventions require the original status. | One idempotency behaviour for all money commands. | SOC-50 (new) |
-| [#26](https://github.com/ayushrai007/Societix/pull/26) | SOC-100 part 2 plan | FIN-01 | must | Add the three deltas (sealing, period read API, opening-balance decision) to the plan. Note: the plan's `GET /accounting-periods` and the delta's `/api/v1/ledger/periods` must collapse to one path in the V17 PR. | Payouts cannot run and no bill can post until periods exist. | This PR (plan); SOC-100 part 2 |
+| [#26](https://github.com/ayushrai007/Societix/pull/26) | SOC-100 part 2 plan | FIN-01 | must | Add the three deltas (sealing, period read API, full-history import decided 2026-12-15) to the plan. Note: the plan's `GET /accounting-periods` and the delta's `/api/v1/ledger/periods` must collapse to one path in the V17 PR. | Payouts cannot run and no bill can post until periods exist. | This PR (plan); SOC-100 part 2 |
 | [#27](https://github.com/ayushrai007/Societix/pull/27) | SOC-13 | RES-01, DNC-06 | must | The request-scoped tenant binding must take a server-validated selected society when multi-society arrives, never a client parameter. | Fail-closed tenancy. | SOC-15 (new) |
 | [#28](https://github.com/ayushrai007/Societix/pull/28) | M2 assignment | PLT-11 | must | `docs/jira/README.md` still listed SOC-160/161/164 under Shree and SOC-163 under Ayush. | Owner lists disagreed. | This PR |
 | [#29](https://github.com/ayushrai007/Societix/pull/29) | SOC-31 | PLT-15, GOV-02 | should / must | Add message classes, quiet hours, a community digest and a distinct `READ` state. | Resident attention; statutory evidence. | SOC-33 (new) |
@@ -160,7 +174,7 @@ do-not-copy rules.
 
 | Ticket | Items | Main change |
 |---|---|---|
-| SOC-100 part 2 | FIN-01 | Journal sealing, period read API, opening-balance decision (recommended one-shot, maker-checker). |
+| SOC-100 part 2 | FIN-01 | Journal sealing, period read API, and a schema that lets SOC-200 add earlier years (full-history import, decided 2026-12-15). |
 | SOC-101 | FIN-02, FIN-07, FIN-13, FIN-14, FIN-17, RES-04, PRK-03 | Bill heads, versioned charge rules, previewed bill runs, frozen payer and unit snapshot, GST lines, corrections as reversals, bill PDF at posting, resident dues. **Needs re-estimating** (review sizes it XL). New preconditions SOC-17, SOC-18, SOC-23, SOC-52, SOC-19. |
 | SOC-102 | FIN-12 | Settlement uses the bank-account master linked to a ledger account. |
 | SOC-103 | FIN-03, FIN-04, FIN-13, FIN-15 | Webhook posts through the general receipt model (SOC-107); unmatched money to suspense; resident statement. |
@@ -169,7 +183,7 @@ do-not-copy rules.
 | SOC-140 / 141 / 142 | DNC-01, GATE-10, PLT-13, RES-07, PLT-14 | No-ads rule; retention table and shorter-only window; restore replays purges; masked member list with logged reveal. |
 | SOC-160 / 161 / 162 / 163 / 164 | GOV-01..03, GOV-06, FIN-10, HD-01, VEN-05, FIN-12, PLT-08, PLT-23 | READ state; voter roll from ownership (needs SOC-17); PR #39 fixes above. |
 | SOC-180 / 181 / 182 / 183 | AI-01..05, GOV-07, VEN-04 | Help corpus first; corpus sources must exist and be versioned; citations or abstention; role and unit-scoped, read-only; confirmed ticket drafts; minutes and quotations need their stores. |
-| SOC-200 / 201 / 202 / 203 | RES-10, FIN-16, PRK-01, FIN-09 | Import jobs with preview and source keys; explicit Tally account mapping; vehicles into the register; ledger-level comparison. |
+| SOC-200 / 201 / 202 / 203 | FIN-01, RES-10, FIN-16, PRK-01, FIN-09 | Full transaction history with one starting journal; import jobs with preview and source keys; explicit Tally account mapping; unused source data retained under privacy rules; vehicles into the register; verification at each period end; ledger-level comparison. |
 
 ## New backlog tickets
 
@@ -253,8 +267,8 @@ prompts and design docs it constrains.
 | Rule | Societix does | Recorded in |
 |---|---|---|
 | DNC-01 | No advertising, tracking or cross-selling in transactional or governance flows; Societix earns by subscription. | prompts SOC-9, SOC-140; `archive/modules/module-5-privacy-shield.md` |
-| DNC-02 | Collect no health, quarantine or similar household data; pets, vehicles and emergency contacts only with a stated purpose and revocation. | prompts SOC-60, SOC-141, SOC-142, SOC-143; `archive/modules/module-5-privacy-shield.md` |
-| DNC-03 | Never delete a posted ledger entry or voucher. Corrections are reversals or adjustments in an open period; closed periods are sealed. | prompts SOC-100, SOC-101, SOC-103, SOC-107, SOC-108, SOC-109, SOC-111, SOC-113, SOC-200, SOC-242; `api/billing-journals.md`, `api/billing.md`, `archive/modules/module-1-treasury-erp.md`, `delivery/tasks/SOC-100-accounting-periods.md` |
+| DNC-02 | Collect no health, quarantine or similar household data; pets, vehicles and emergency contacts only with a stated purpose and revocation. | prompts SOC-60, SOC-141, SOC-142, SOC-143, SOC-200, SOC-201; `delivery/tasks/SOC-200-history-import.md`, `archive/modules/module-5-privacy-shield.md` |
+| DNC-03 | Never delete a posted ledger entry or voucher. Corrections are reversals or adjustments in an open period; closed periods are sealed. | prompts SOC-100, SOC-101, SOC-103, SOC-107, SOC-108, SOC-109, SOC-111, SOC-113, SOC-200, SOC-242; `api/billing-journals.md`, `api/billing.md`, `archive/modules/module-1-treasury-erp.md`, `delivery/tasks/SOC-100-accounting-periods.md`, `delivery/tasks/SOC-200-history-import.md` |
 | DNC-04 | One versioned API whose list parameters are domain filters plus a cursor; no second legacy surface and no UI-grid query parameters. | prompts SOC-7, SOC-50; `api/conventions.md` |
 | DNC-05 | Errors are problem+json with the real HTTP status; never a 200 response that hides a failure in the body. | prompts SOC-50, SOC-127; `api/conventions.md` |
 | DNC-06 | The tenant comes from the verified membership and token. A selected society is a server-validated session choice, never a trusted request parameter. | prompts SOC-15, SOC-19, SOC-54, SOC-122; `api/conventions.md`, `api/request-tenancy.md`, `archive/modules/module-4-gate-infra.md` |
@@ -263,7 +277,7 @@ prompts and design docs it constrains.
 | DNC-09 | Opinionated defaults with a small, versioned settings registry: at most three escalation levels, about ten amenity policy fields, fixed roles plus the two named personas; no free-form ACL editor. | prompts SOC-51, SOC-53, SOC-114, SOC-169, SOC-222, SOC-240 |
 | DNC-10 | Only the committee sends notices. Vendors never message residents through Societix. | prompts SOC-33, SOC-112, SOC-160, SOC-166; `archive/modules/module-2-governance-agm.md` |
 | DNC-11 | Never restrict essential services for defaulters (gate entry, visitor approval for the household, emergency features, notices, the member's own statements and dispute tools). Only discretionary amenities may be restricted, and only where a bylaw says so, with the bylaw reference recorded. | prompts SOC-60, SOC-101, SOC-104, SOC-107, SOC-240, SOC-241; `api/billing.md`, `archive/modules/module-1-treasury-erp.md` |
-| DNC-12 | Gate personal data is kept at most 30 days after the visit ends. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly. | prompts SOC-53, SOC-121, SOC-122, SOC-123, SOC-124, SOC-125, SOC-126, SOC-141, SOC-143, SOC-201; `archive/modules/module-4-gate-infra.md`, `archive/modules/module-5-privacy-shield.md` |
+| DNC-12 | Gate personal data is kept at most 30 days after the visit ends. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly. | prompts SOC-53, SOC-121, SOC-122, SOC-123, SOC-124, SOC-125, SOC-126, SOC-141, SOC-143, SOC-201; `archive/modules/module-4-gate-infra.md`, `archive/modules/module-5-privacy-shield.md`, `delivery/tasks/SOC-200-history-import.md` |
 | DNC-13 | The assistant never raises a ticket on its own. It proposes a draft that the user confirms, and the conversation stays in its own access-controlled store. | prompts SOC-168, SOC-180, SOC-181, SOC-182, SOC-183, SOC-221; `archive/modules/module-3-ai-copilot.md` |
 | DNC-14 | One vendor master with roles; never a second, unrelated vendor list. | prompts SOC-112, SOC-115, SOC-164 |
 | DNC-15 | Build from Societix's own information architecture. Never copy the comparator's route names, screen names, UI text, layout, assets or branding. | prompts SOC-127 |
@@ -304,7 +318,7 @@ against the current code and PRs.
 | RES-11 | Leases (rent agreements) for tenants | could | parked (could) | - | Applies |
 | RES-12 | Household emergency contacts and pets (opt-in, minimal) | could | parked (could) | - | Applies |
 | RES-13 | Fix the SOC-14 documentation status and research baseline | must | done in this PR | SOC-14 marked Done; Known limits in docs/tasks/SOC-14.md | Applies |
-| FIN-01 | Build SOC-100 part 2 as planned, and add journal sealing | must | SOC-100 part 2 | SOC-100 backlog/prompt, accounting-periods plan review deltas | Applies |
+| FIN-01 | Build SOC-100 part 2 as planned, and add journal sealing | must | SOC-100 part 2; SOC-200 (history) | SOC-100 and SOC-200 backlog/prompts, accounting-periods plan review deltas, new SOC-200 import plan | Applies |
 | FIN-02 | Specify the billing engine as bill heads → bill run → preview → post → invoices | must | SOC-101 | SOC-101 backlog/prompt, docs/api/billing.md | Applies |
 | FIN-03 | Receipts beyond the virtual account: manual entry, claims, allocation, advances, bounces | must | SOC-107 (new), SOC-103 | new ticket; SOC-103 backlog/prompt; billing.md | Applies |
 | FIN-04 | Bank-statement reconciliation and a suspense account | should | SOC-108 (new), SOC-103 | new ticket; billing.md | Applies |
@@ -319,7 +333,7 @@ against the current code and PRs.
 | FIN-13 | Resident-facing dues, statement of account and dispute | should | SOC-101, SOC-103 | SOC-101/103 backlog/prompts, billing.md | Applies |
 | FIN-14 | Bill documents and delivery | should | SOC-101 | SOC-101 backlog/prompt, billing.md | Applies |
 | FIN-15 | Add worked journal examples to the docs | should | done in this PR | new docs/api/billing-journals.md | Applies |
-| FIN-16 | Tally mapping and opening-balance import contract | should | SOC-200, SOC-202 | SOC-200/202 backlog/prompts, module-6 | Applies |
+| FIN-16 | Tally mapping and import contract | should | SOC-200, SOC-202 | SOC-200/202 backlog/prompts, module-6, SOC-200 import plan | Applies; widened to full history (2026-12-15) |
 | FIN-17 | GST on member bills (taxable flag, SAC, split CGST/SGST) | must | SOC-101 | SOC-101 backlog/prompt, billing.md | Applies |
 | FIN-18 | Non-member and utility billing | could | parked (could) | - | Applies |
 | FIN-19 | Correct the M1 narrative so it promises what will be built | must | done in this PR | M1 in docs/04-the-6-modules.md rewritten with Built/In PR/Planned | Applies |

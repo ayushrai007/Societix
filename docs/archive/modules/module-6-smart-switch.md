@@ -15,7 +15,7 @@ sinking funds (BRD: validated books in **< 4 hours**), and supports a **zero-dow
 that compares legacy vs Societix books over a 30-day pilot before cutover.
 
 **Trust rule.** M6 never silently "fixes" numbers. It reconciles, flags discrepancies, and requires
-human sign-off before the migrated ledger becomes M1's opening balances. The parallel run is the proof
+human sign-off before the migrated history is posted to M1. The parallel run is the proof
 that cutover is safe.
 
 **Out of scope:** ongoing operations (handed to M1/M2/M4 after cutover) and any data transformation
@@ -91,8 +91,8 @@ sequenceDiagram
     M6->>M6: verify — recompute member ledgers + sinking funds
     M6->>SEC: ReconResult report (MATCH / MISMATCH deltas)
     alt all MATCH (within tolerance)
-        SEC->>M6: approve opening balances
-        M6->>M1: promote as opening balances (double-entry)
+        SEC->>M6: approve the import (maker-checker)
+        M6->>M1: create earlier periods, post starting journal + full history
         Note over M6,M1: 30-day PARALLEL RUN begins
         loop daily
             M6->>M6: compare legacy vs Societix totals → ParallelRunEntry(drift)
@@ -111,7 +111,7 @@ stateDiagram-v2
     Uploaded --> Staged: ETL normalizes to canonical model
     Staged --> Verified: balances reconcile within tolerance
     Staged --> Failed: unrecoverable parse / data loss
-    Verified --> Parallel: promoted to M1 opening balances
+    Verified --> Parallel: full history posted to M1
     Parallel --> Cutover: 30-day drift ≈ 0, officer approves
     Parallel --> Verified: drift detected → re-reconcile
     Cutover --> [*]
@@ -129,7 +129,7 @@ platform-admin + treasurer tool.
 | GET | `/api/v1/migrations/{id}` | Job status + state | Platform admin, Treasurer |
 | PUT | `/api/v1/migrations/{id}/mappings` | Adjust field mappings | Platform admin |
 | GET | `/api/v1/migrations/{id}/recon` | Balance-verification (ReconResult) report | Treasurer, Auditor |
-| POST | `/api/v1/migrations/{id}/promote` | Approve → promote to M1 opening balances | Treasurer |
+| POST | `/api/v1/migrations/{id}/promote` | Approve → post the full history to M1 | Treasurer |
 | GET | `/api/v1/migrations/{id}/parallel-run` | Daily legacy-vs-Societix drift | Treasurer, Auditor |
 | POST | `/api/v1/migrations/{id}/cutover` | Approve final cutover | Treasurer |
 
@@ -137,8 +137,8 @@ platform-admin + treasurer tool.
 
 M6 runs mostly as a batch/staging pipeline and writes to M1 via its normal posting path.
 
-**Produces:** `audit.action.recorded` (uploads, mapping edits, promote/cutover approvals); on promote,
-M1 emits its usual `billing.invoice.raised` / ledger events for the opening entries.
+**Produces:** `audit.action.recorded` (uploads, mapping edits, promote/cutover approvals); the
+imported history raises no billing events, because it must not trigger bills or reminders.
 **Consumes:** M1 ledger state during the parallel run (to compute drift).
 
 ## 7. Acceptance criteria
@@ -153,7 +153,7 @@ M1 emits its usual `billing.invoice.raised` / ledger events for the opening entr
   within tolerance for the required sustained period.
 - **No silent mutation** — *Given* a MISMATCH, *When* verification completes, *Then* M6 never
   auto-adjusts the society's figures; a human must approve any correction.
-- **Opening balances balance** — *Given* promotion to M1, *Then* the opening double-entry set is
+- **Starting journal balances** — *Given* promotion to M1, *Then* the export's starting journal is
   balanced (debits = credits) per [dd-01](../deep-dives/dd-01-double-entry-ledger.md).
 
 ## 8. Edge cases & failure modes
@@ -177,21 +177,24 @@ M1 emits its usual `billing.invoice.raised` / ledger events for the opening entr
 
 ## Review deltas (2026-12)
 
-The NoBrokerHood comparison changes this archived design in three ways. All are Planned, not built.
+The NoBrokerHood comparison changes this archived design in four ways. All are Planned, not built.
 The reasons are in the change register `docs/reviews/nobrokerhood-comparison-changes.md`.
 
 - **RES-10. Import job model (SOC-200, SOC-201).** Every import is a job:
-  `POST /api/v1/imports {kind: UNITS | MEMBERS | OPENING_BALANCES, fileId}` returns `202`.
+  `POST /api/v1/imports {kind: UNITS | MEMBERS | LEDGER_HISTORY, fileId}` returns `202`.
   `GET /api/v1/imports/{id}` returns a preview with row-level errors. Each row carries a stable
   source key, so re-running the same file changes nothing. `POST /api/v1/imports/{id}/commit` takes
-  `expectedVersion`. Financial kinds (opening balances) need a second reviewer, who must be a
+  `expectedVersion`. Financial kinds (ledger history) need a second reviewer, who must be a
   different user from the one who uploaded.
 - **FIN-16. Account mapping (SOC-200, SOC-202).** An `external_account_map` table maps each source
   ledger (Tally, Excel, MyGate) to a Societix account, bill head or unit, with a validity range.
   It is edited through `PUT /api/v1/imports/mappings/{system}`. A commit is refused while any source
   ledger with a non-zero balance is unmapped, so no balance is dropped silently. SOC-202 compares
-  totals per mapped account. Opening balances post through the ledger's opening-balance path
-  (SOC-100 part 2, FIN-01 Delta 3, recommended and not yet decided).
+  totals per mapped account.
+- **FIN-01 Delta 3. Full history (decided 2026-12-15).** The import posts the full transaction history
+  and keeps all other source data for later features. The design is in
+  [`SOC-200-history-import.md`](../../delivery/tasks/SOC-200-history-import.md). Where the text above
+  differs, that plan wins.
 - **PLT-18. Exit export package (SOC-204).** Societies can leave with their books.
   `POST /api/v1/exports/society` (`202`) runs an asynchronous report job (SOC-25). It produces a ZIP
   with a manifest, one CSV per entity with versioned headers and stable ids, the ledger in a

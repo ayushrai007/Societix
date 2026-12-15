@@ -458,7 +458,7 @@ _Shared API conventions, object authorization helpers, files, settings and dashb
 
 - **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,files,privacy,nbh-review`
 
-**Description:** There is no file storage, yet bill PDFs, ticket photos, documents and bylaws, receipt proofs, report exports and move documents all need it, and PR #39 stores a contract document as free text. Add stored_file metadata (purpose, owner record, declared and sniffed type, sha256, status, retention class), object storage keyed by opaque id, signed upload intents, downloads only through the owning resource as 5-minute grants, an allow-list of content types with a malware scan, and a retention purge recorded in the audit log. (Review items: PLT-04.)
+**Description:** There is no file storage, yet bill PDFs, ticket photos, documents and bylaws, receipt proofs, report exports, move documents and original import files (SOC-200, SOC-201) all need it, and PR #39 stores a contract document as free text. Add stored_file metadata (purpose, owner record, declared and sniffed type, sha256, status, retention class), object storage keyed by opaque id, signed upload intents, downloads only through the owning resource as 5-minute grants, an allow-list of content types with a malware scan, and a retention purge recorded in the audit log. (Review items: PLT-04.)
 
 **Acceptance criteria:**
 - POST /api/v1/uploads returns a signed upload URL and fileId; POST /api/v1/uploads/{fileId}/complete moves it to SCANNING then AVAILABLE or REJECTED
@@ -538,7 +538,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 - **Points:** 8 (part 1: 3, merged; part 2: 5)  |  **Priority:** Highest  |  **Sprint:** W3 (part 2: W4–W6)  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury`
 
-**Description:** Create the accounting foundation: account types and a ledger where every transaction records matching debits and credits (so books always balance). Include the statutory fund accounts (sinking/repair/reserve/maintenance). See docs/04-the-6-modules.md#m1 and the archived ledger deep-dive. Part 2 adds accounting periods: MONTHLY by default, ANNUAL (April-March), or MANUAL; generated at onboarding and kept ahead by a daily job; OPEN -> CLOSING -> CLOSED with maker-checker, a restricted reopen, and financial-year close. Spec: docs/delivery/tasks/SOC-100-accounting-periods.md. Review deltas for part 2: seal journals so balanced lines cannot be appended to an old transaction, add period read endpoints, and choose the opening-balance option (recommended: one-shot maker-checker opening balances into the first OPEN period). Manual vouchers are SOC-109.
+**Description:** Create the accounting foundation: account types and a ledger where every transaction records matching debits and credits (so books always balance). Include the statutory fund accounts (sinking/repair/reserve/maintenance). See docs/04-the-6-modules.md#m1 and the archived ledger deep-dive. Part 2 adds accounting periods: MONTHLY by default, ANNUAL (April-March), or MANUAL; generated at onboarding and kept ahead by a daily job; OPEN -> CLOSING -> CLOSED with maker-checker, a restricted reopen, and financial-year close. Spec: docs/delivery/tasks/SOC-100-accounting-periods.md. Review deltas for part 2: seal journals so balanced lines cannot be appended to an old transaction, add period read endpoints, and let SOC-200 add earlier financial years before the first period (decided 2026-12-15: full transaction history is imported; plan in docs/delivery/tasks/SOC-200-history-import.md). Manual vouchers are SOC-109.
 
 **Acceptance criteria:**
 - ledger tables exist via migration
@@ -550,7 +550,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 - (part 2) close, reopen, financial-year close and manual periods are maker-checker, audited, and tenant-isolated
 - (part 2) a ledger line cannot be appended to a transaction committed earlier (journal sealing)
 - (part 2) GET /api/v1/ledger/periods?status&from&to and GET /api/v1/ledger/periods/{id} work for treasurer, secretary and auditor
-- (part 2) the opening-balance option is decided and documented; if one-shot opening balances are chosen they are maker-checker, once per society, and the difference account ends at zero
+- (part 2) the schema lets SOC-200's import path add earlier financial years' periods before a society's first period, without gaps or overlaps; part 2 builds no separate endpoint for loading balances
 
 ### SOC-101 — Multi-formula billing engine
 
@@ -907,7 +907,7 @@ _No ads, 30-day auto-delete of visitor data, resident consent._
 
 - **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy,nbh-review`
 
-**Description:** M5 promises consent, purge and masking, but no access, correction, erasure, grievance or nomination workflow exists. Write docs/privacy/data-map.md (every table and column with personal-data class, purpose, lawful basis, retention class, erasable or retained), add data_rights_request with due dates, run erasure as a job that tombstones personal fields and cascades to files and embeddings, and record deletion records that a restore must re-apply. The DPDP Rules were notified in November 2025 with phased commencement (inferred); counsel must confirm dates and duties. (Review items: PLT-13.)
+**Description:** M5 promises consent, purge and masking, but no access, correction, erasure, grievance or nomination workflow exists. Write docs/privacy/data-map.md (every table and column with personal-data class, purpose, lawful basis, retention class, erasable or retained), add data_rights_request with due dates, run erasure as a job that tombstones personal fields and cascades to files and embeddings, and record deletion records that a restore must re-apply. Access and erasure also cover retained import data (SOC-200, SOC-201): the original export files and the unmapped records. The DPDP Rules were notified in November 2025 with phased commencement (inferred); counsel must confirm dates and duties. (Review items: PLT-13.)
 
 **Acceptance criteria:**
 - docs/privacy/data-map.md covers every migration's tables and columns
@@ -915,12 +915,13 @@ _No ads, 30-day auto-delete of visitor data, resident consent._
 - an erasure tombstones personal fields, removes files and embeddings, keeps statutory accounting records, and writes a deletion record
 - a restore drill re-applies deletion records before the system goes live
 - the grievance contact is published in-app
+- access and erasure requests cover retained import data: a person's fields are removed from retained records, and the original export is replaced by a redacted copy or deleted
 
 ### SOC-144 — Access log for reveals, exports and downloads
 
 - **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy,audit,nbh-review`
 
-**Description:** The audit log records mutations only, yet GET /api/v1/memberships returns every verified phone in clear. Add an append-only access_log (phone reveal, export, download, copilot query, directory search) separate from the mutation chain, optionally checkpointed daily into audit_log, and an auditor read endpoint. (Review items: PLT-14.)
+**Description:** The audit log records mutations only, yet GET /api/v1/memberships returns every verified phone in clear. Add an append-only access_log (phone reveal, export, download, copilot query, directory search, read of retained import data) separate from the mutation chain, optionally checkpointed daily into audit_log, and an auditor read endpoint. (Review items: PLT-14.)
 
 **Acceptance criteria:**
 - phone reveals, exports, downloads, copilot queries and directory searches each write one access_log row with purpose and trace id
@@ -1123,51 +1124,61 @@ _Import old data (Tally/Excel/MyGate), verify, parallel run._
 
 - **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W5  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Migration  |  **Labels:** `phase-2,m6,migration`
 
-**Description:** Build the importer that reads a society's old accounting data (Tally XML / Excel) and loads it into our ledger and member records. Produce a mapping report. See docs/04-the-6-modules.md#m6. Review deltas: imports run as jobs with a preview, row-level errors, stable source keys and a commit that needs expectedVersion (and a second reviewer for financial kinds); Tally ledgers map explicitly to accounts, bill heads or units, and commit is refused while a source ledger with a non-zero balance is unmapped.
+**Description:** Build the importer that reads a society's old accounting data (Tally XML / Excel) and loads it into our ledger and member records. Produce a mapping report. See docs/04-the-6-modules.md#m6. Review deltas: imports run as jobs with a preview, row-level errors, stable source keys and a commit that needs expectedVersion (and a second reviewer for financial kinds); Tally ledgers map explicitly to accounts, bill heads or units, and commit is refused while a source ledger with a non-zero balance is unmapped. Decided 2026-12-15: import the full transaction history and keep all other source data for later features. Earlier financial years' periods are created through a dedicated import path, the export's starting balances are posted as one balanced journal, vouchers are posted as ordinary entries tagged with the import source, and the periods are then closed with maker-checker. Plan: docs/delivery/tasks/SOC-200-history-import.md. Waits for SOC-100 part 2. Re-estimate before starting: 3 points predates this decision.
 
 **Acceptance criteria:**
 - a Tally/Excel export is parsed and loaded
 - records map to our ledger and member master
 - a mapping/summary report is produced
 - POST /api/v1/imports returns 202 and a job; GET /api/v1/imports/{id} previews rows and errors; POST /api/v1/imports/{id}/commit needs expectedVersion and, for financial kinds, a second reviewer
-- re-running the same file is a no-op because rows are keyed by source key
-- commit is refused while any source ledger with a non-zero balance is unmapped (external_account_map, PUT /api/v1/imports/mappings/{system})
+- re-running the same file posts nothing twice because every entry carries the import source and a stable source key; a known key with different content is reported as a conflict, never overwritten
+- commit is refused while any source ledger that has a non-zero balance, or is used by a voucher being posted, is unmapped (external_account_map, PUT /api/v1/imports/mappings/{system}); retaining the ledger as source data does not satisfy this
+- the full transaction history is posted on its original dates, into earlier financial years' periods created through the import path in the society's mode, without gaps or overlaps
+- the export's starting balances are posted as one balanced journal on its first date; if they do not balance, commit is refused
+- the imported earlier periods are closed with maker-checker after SOC-202 marks the import verified
+- the import sends no resident messages and creates no bills, reminders, late fees or payouts
+- the original export file is kept in private storage (SOC-52) with its checksum, and every unmapped record or field is kept per society, keyed by source key, queryable and re-processable by a later importer version
+- retained source data never appears in ledgers, statements, reports, search or copilot answers
+- retained source data has tenant RLS with a cross-tenant test, restricted and logged access, a stated purpose and a retention rule, and is covered by SOC-143 access and erasure requests; the retention period is an open question that must be answered before a real export is imported
 
 ### SOC-201 — Import from MyGate exports
 
 - **Points:** 2  |  **Priority:** Low  |  **Sprint:** W7  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Migration  |  **Labels:** `phase-2,m6,migration`
 
-**Description:** Add an importer for a competitor (MyGate) export - residents, vehicles, visitor history - so switching societies don't re-enter residents. Where to start: a MyGate format adapter reusing the SOC-200 pipeline. Review deltas: reuse the SOC-200 job model; vehicles import into the SOC-126 vehicle register.
+**Description:** Add an importer for a competitor (MyGate) export - residents, vehicles, visitor history - so switching societies don't re-enter residents. Where to start: a MyGate format adapter reusing the SOC-200 pipeline. Review deltas: reuse the SOC-200 job model; vehicles import into the SOC-126 vehicle register. Leftover source data is kept the same way as in SOC-200 (docs/delivery/tasks/SOC-200-history-import.md), except visitor personal data, which follows the 30-day gate limit.
 
 **Acceptance criteria:**
 - a MyGate export imports residents and vehicles
 - duplicates are detected, not doubled
-- unmapped fields are reported, not silently dropped
+- unmapped resident, unit and vehicle fields are reported and retained under SOC-200's source-data rules, not silently dropped
 - vehicles import into the vehicle register with masked display and the uniqueness rule
+- visitor personal data is never kept beyond 30 days after the visit ended, in imported records, retained records or the stored file; the report counts what was dropped
 
 ### SOC-202 — Balance verification after import
 
 - **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W6  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Migration  |  **Labels:** `phase-2,m6,migration`
 
-**Description:** After import, check the loaded opening balances against the source totals and flag any mismatch line-by-line so the Treasurer trusts the numbers. Never silently drop a discrepancy. Review delta: compare totals per mapped account using the import mapping and the period read API.
+**Description:** After import, check the imported history against the source totals and flag any mismatch line-by-line so the Treasurer trusts the numbers. Never silently drop a discrepancy. Review delta: compare totals per mapped account using the import mapping and the period read API. The full transaction history is imported (decided 2026-12-15), so check the starting date, each period end and the last imported date.
 
 **Acceptance criteria:**
 - imported totals are compared to source totals
 - any variance is flagged line-by-line
 - a zero-variance import is marked verified
-- totals are compared per mapped account (external_account_map) for the imported period
+- totals are compared per mapped account (external_account_map) at the export's starting date, at every period end the source can report, and at the last imported date
+- the imported earlier periods cannot be closed until the import is marked verified
 
 ### SOC-203 — Parallel-run comparison for safe cut-over
 
 - **Points:** 2  |  **Priority:** Low  |  **Sprint:** W8  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Migration  |  **Labels:** `phase-2,m6,migration`
 
-**Description:** Let a society run old + Societix side-by-side for a period and compare outputs before switching fully, so cut-over is zero-risk. Where to start: a daily comparison report of the two systems' key figures. Review note: compare ledger-level reports (statement of account, general ledger), not only three totals.
+**Description:** Let a society run old + Societix side-by-side for a period and compare outputs before switching fully, so cut-over is zero-risk. Where to start: a daily comparison report of the two systems' key figures. Review note: compare ledger-level reports (statement of account, general ledger), not only three totals. Full history is imported up to the cut-over date (decided 2026-12-15); after it, the old system's entries are compared, not imported, so nothing is counted twice.
 
 **Acceptance criteria:**
 - both systems can process the same period
 - a comparison report highlights differences
 - cut-over is gated on a clean comparison
 - the comparison covers per-member statements of account and per-account general ledger totals
+- old-system entries dated after the last imported date are compared only and never posted
 
 ### SOC-204 — Society data export package
 

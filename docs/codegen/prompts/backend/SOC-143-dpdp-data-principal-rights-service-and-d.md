@@ -11,7 +11,7 @@ review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../rev
 API shapes follow [`docs/api/conventions.md`](../../../api/conventions.md).
 
 ## Goal
-M5 promises consent, purge and masking, but no access, correction, erasure, grievance or nomination workflow exists. Write docs/privacy/data-map.md (every table and column with personal-data class, purpose, lawful basis, retention class, erasable or retained), add data_rights_request with due dates, run erasure as a job that tombstones personal fields and cascades to files and embeddings, and record deletion records that a restore must re-apply. The DPDP Rules were notified in November 2025 with phased commencement (inferred); counsel must confirm dates and duties.
+M5 promises consent, purge and masking, but no access, correction, erasure, grievance or nomination workflow exists. Write docs/privacy/data-map.md (every table and column with personal-data class, purpose, lawful basis, retention class, erasable or retained), add data_rights_request with due dates, run erasure as a job that tombstones personal fields and cascades to files and embeddings, and record deletion records that a restore must re-apply. Access and erasure also cover retained import data (SOC-200, SOC-201): the original export files and the unmapped records. The DPDP Rules were notified in November 2025 with phased commencement (inferred); counsel must confirm dates and duties.
 
 ## Preconditions (must already exist)
 SOC-40, SOC-52, SOC-23.
@@ -35,6 +35,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - an erasure tombstones personal fields, removes files and embeddings, keeps statutory accounting records, and writes a deletion record
 - a restore drill re-applies deletion records before the system goes live
 - the grievance contact is published in-app
+- access and erasure requests cover retained import data: a person's fields are removed from retained records, and the original export is replaced by a redacted copy or deleted
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

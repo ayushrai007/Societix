@@ -11,7 +11,7 @@
 > [billing API (planned)](../../api/billing.md), [billing journals](../../api/billing-journals.md)
 > and the change register `docs/reviews/nobrokerhood-comparison-changes.md`.
 >
-> - FIN-01: journals are sealed once committed; period read API; opening balances (SOC-100 part 2).
+> - FIN-01: journals are sealed once committed; period read API (SOC-100 part 2); full-history import (SOC-200).
 > - FIN-02: bill heads, charge rules, series and previewed bill runs (SOC-101).
 > - FIN-03: general receipts, allocation, advances, claims and bounces, not only VAN (SOC-107).
 > - FIN-04: bank-statement reconciliation and a suspense account (SOC-108).
@@ -247,7 +247,7 @@ From the [Architecture topic catalogue](../01-architecture.md#5-event-driven-top
 ## 9. Dependencies
 
 - **Internal:** IAM/RBAC (maker-checker roles), Notification (reminders/receipts), Audit (every
-  posting & payout), M6 (loads opening balances), M2 (reads fund balances for capex votes),
+  posting & payout), M6 (imports the transaction history), M2 (reads fund balances for capex votes),
   M3 (indexes the ledger), M5 (consent/masking on the resident directory).
 - **External:** Payment Aggregator (Razorpay/Cashfree) for VAN/VPA + payouts; WhatsApp/SMS/IVR.
 

@@ -82,6 +82,7 @@ Added by the NoBrokerHood comparison review; reasons are in
 They carry Sprint `Backlog`. The order below follows their dependencies. Some are preconditions of
 Phase 1 and 2 tasks: build SOC-17 and SOC-23 before SOC-101, SOC-24 before PR #39 merges, SOC-126
 before SOC-124 and SOC-201, SOC-165 before SOC-180 indexes bylaws, and SOC-17 before SOC-161/162.
+SOC-200 needs SOC-100 part 2, SOC-52 (private files) and SOC-144 (access log) first.
 The Phase 1 and 2 prompts that changed carry a "Review deltas" section.
 
 | Order | Task | Prompt |
