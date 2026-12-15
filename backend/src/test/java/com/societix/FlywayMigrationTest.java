@@ -274,6 +274,20 @@ class FlywayMigrationTest {
     }
 
     @Test
+    void accountingPeriodCloseMigrationAddsGuardsWithoutWideningPrivileges() {
+        appliedMigration("22", "V22__guard_accounting_period_close.sql");
+        assertThat(jdbcTemplate.queryForList(
+                        "select tgname from pg_trigger where tgname like 'accounting_%_transition_guard' "
+                                + "and tgenabled = 'O' order by tgname",
+                        String.class))
+                .containsExactly("accounting_financial_year_transition_guard", "accounting_period_transition_guard");
+        assertThat(jdbcTemplate.queryForObject(
+                        "select not has_any_column_privilege('societix_app', 'accounting_period_event', 'UPDATE')",
+                        Boolean.class))
+                .isTrue();
+    }
+
+    @Test
     void outboxMigrationFailsWhenQueueReaderHasRoleCreationPrivileges() {
         String guardTestDatabase = "societix_outbox_attr_guard_test";
         jdbcTemplate.execute("ALTER ROLE societix_outbox_queue_reader CREATEROLE");

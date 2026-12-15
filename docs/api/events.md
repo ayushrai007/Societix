@@ -100,10 +100,10 @@ If mutable ledger prerequisites become unavailable after submission, confirmatio
 failed and emits no `treasury.payout.executed` event; the payout remains `SUBMITTED` for operator
 reconciliation.
 
-## `treasury.period.*`
+## `treasury.period.*` and `treasury.financial-year.closed`
 
-**Producers:** `treasury.internal.AccountingPeriodRequestService`, `AccountingPeriodJob`, and the
-database function `ensure_accounting_periods` (onboarding, the daily job and the V17 backfill)
+**Producers:** `treasury.internal.AccountingPeriodRequestService`, `AccountingPeriodCloseService`,
+`AccountingPeriodJob`, and the database function `ensure_accounting_periods` (onboarding, the daily job and the V17 backfill)
 
 **Handler key:** none registered yet
 
@@ -114,15 +114,22 @@ change and its append-only `accounting_period_event` row.
 | Event type | Written when | Payload |
 |---|---|---|
 | `treasury.period.created` | Periods are created: once per generated financial year, or once per approved manual period | `financialYearStart`, `origin` (`GENERATED` or `MANUAL`), `periods` (array of `periodId`, `startsOn`, `endsOn`), and `requestId` for manual periods |
-| `treasury.period.request-raised` | A treasurer raises a request | `requestId`, `kind`, `status`, `makerId`, then `mode` and `effectiveFrom`, or `periodId`, `startsOn`, `endsOn`, as the kind uses them |
-| `treasury.period.request-decided` | A different secretary approves or rejects it | As above, plus `checkerId`. An edit is announced by this event; it has no separate one. |
+| `treasury.period.request-raised` | A treasurer raises a request | `requestId`, `kind`, `status`, `makerId`, then `mode` and `effectiveFrom`, or `periodId`, `startsOn`, `endsOn`, `financialYearStart`, as the kind uses them |
+| `treasury.period.request-decided` | A different secretary, or for a reopen or year close an auditor, approves or rejects it | As above, plus `checkerId`. An edit is announced by this event; it has no separate one. |
 | `treasury.period.mode-changed` | A mode change is approved | `requestId`, `fromMode`, `toMode`, `effectiveFrom` |
 | `treasury.period.coverage-low` | A manually managed society's last period ends within 15 days; once per end date | `periodId`, `coveredUntil` |
+| `treasury.period.closing-started` | A treasurer starts closing a period | `periodId`, `startsOn`, `endsOn`, `financialYearStart`, `fromStatus`, `toStatus`, `actorId` |
+| `treasury.period.closed` | A different secretary or auditor confirms the close | As `closing-started` |
+| `treasury.period.close-rejected` | The close is rejected and the period is `OPEN` again | As `closing-started` |
+| `treasury.period.reopened` | A reopen request is approved and the period is `CLOSING` again | As `closing-started`, plus `requestId`. `actorId` is the approver. |
+| `treasury.financial-year.closed` | A financial-year close is approved; the year is locked for good | `financialYearStart`, `requestId`, `actorId` (the approver) |
 
 Dates are `YYYY-MM-DD`. Payloads hold IDs and dates only; free-text reasons stay in the database.
 
 Like `treasury.payout.*`, these events have no consumer yet, so the outbox processor retries and then
 parks them. Every onboarding now writes one `treasury.period.created`, and V17 writes one per
 backfilled society, so expect parked rows until a consumer exists. SOC-30 is the planned consumer for
-`coverage-low`, and SOC-40's audit chain may consume the rest. The close, reopen and financial-year
-events belong to SOC-100 part 2B.
+`coverage-low`, and SOC-40's audit chain may consume the rest.
+
+`POST /api/v1/ledger/adjustments` writes no event: it changes no period, and the append-only journal itself
+records who posted it, when and why.

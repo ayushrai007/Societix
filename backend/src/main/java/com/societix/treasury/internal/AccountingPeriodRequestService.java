@@ -17,24 +17,24 @@ import com.societix.treasury.domain.PeriodChange;
 import com.societix.treasury.domain.PeriodRequestKind;
 import com.societix.treasury.domain.PeriodRequestStatus;
 import java.time.Clock;
-import java.time.Instant;
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Maker-checker changes to a society's accounting periods: a mode change, or creating or editing a
- * manual period. Nothing changes until a different user approves.
+ * Maker-checker changes to a society's accounting periods: a mode change, creating or editing a manual
+ * period, reopening a closed period, or closing a financial year. Nothing changes until a different user
+ * approves.
  *
  * <p>Each request is checked when it is raised, so the maker hears about a problem early, and again on
- * approval, because periods may have changed in between. Approvals hold the society's period lock, so
- * they run one at a time and never alongside the daily job's generation.
+ * approval, because periods may have changed in between. Both hold the society's period lock, so they run
+ * one at a time and never alongside a close step or the daily job's generation.
  */
 @Service
 public class AccountingPeriodRequestService {
@@ -42,6 +42,7 @@ public class AccountingPeriodRequestService {
     private final TenantSql tenantSql;
     private final AccountingPeriodRepository periods;
     private final AccountingPeriodRequestRepository requests;
+    private final AccountingPeriodCloseService closes;
     private final OutboxWriter outbox;
     private final JsonMapper jsonMapper;
     private final Clock clock = Clock.systemUTC();
@@ -50,11 +51,13 @@ public class AccountingPeriodRequestService {
             TenantSql tenantSql,
             AccountingPeriodRepository periods,
             AccountingPeriodRequestRepository requests,
+            AccountingPeriodCloseService closes,
             OutboxWriter outbox,
             JsonMapper jsonMapper) {
         this.tenantSql = tenantSql;
         this.periods = periods;
         this.requests = requests;
+        this.closes = closes;
         this.outbox = outbox;
         this.jsonMapper = jsonMapper;
     }
@@ -63,56 +66,69 @@ public class AccountingPeriodRequestService {
     public AccountingPeriodRequest raise(
             UUID tenantId, UUID makerId, PeriodChange change, String reason, String idempotencyKey) {
         tenantSql.setTenant(tenantId);
-        String key = requireKey(idempotencyKey);
+        String key = AccountingPeriodRules.requireKey(idempotencyKey);
         String trimmedReason = reason == null || reason.isBlank() ? null : reason.trim();
+        if (change.kind() == PeriodRequestKind.REOPEN && trimmedReason == null) {
+            throw new AccountingPeriodRequestException("A REOPEN request needs a reason");
+        }
+        periods.lockSociety(tenantId);
         Optional<AccountingPeriodRequest> existing = requests.findByIdempotencyKey(key);
         if (existing.isPresent()) {
             return replay(existing.get(), makerId, change, trimmedReason);
         }
 
-        LocalDate effectiveFrom = null;
+        LocalDate financialYearStart = change.financialYearStart();
         switch (change.kind()) {
-            case MODE_CHANGE -> effectiveFrom = checkModeChange(tenantId, change.mode());
+            case MODE_CHANGE -> financialYearStart = checkModeChange(tenantId, change.mode());
             case MANUAL_CREATE -> checkManualCreate(tenantId, change);
             case MANUAL_EDIT -> checkManualEdit(change);
+            case REOPEN -> closes.checkReopen(change.periodId());
+            case FINANCIAL_YEAR_CLOSE -> closes.checkFinancialYearClose(financialYearStart, null);
         }
         AccountingPeriodRequest request = new AccountingPeriodRequest(
-                UUID.randomUUID(), change, change.periodId(), effectiveFrom, trimmedReason,
-                PeriodRequestStatus.PENDING, makerId, now(), null, null, null, null);
+                UUID.randomUUID(), change, change.periodId(), financialYearStart, trimmedReason,
+                PeriodRequestStatus.PENDING, makerId, AccountingPeriodRules.now(clock), null, null, null, null);
         if (!requests.insert(tenantId, request, key)) {
             return replay(requests.findByIdempotencyKey(key).orElseThrow(), makerId, change, trimmedReason);
         }
         periods.appendEvent(tenantId, new Event("REQUEST_RAISED", makerId, request.periodId(), request.id(),
-                effectiveFrom, null, "PENDING", trimmedReason));
+                financialYearStart, null, "PENDING", trimmedReason));
         publish(tenantId, "treasury.period.request-raised", payload(request));
         return request;
     }
 
+    /** @param secretary whether the checker is a secretary; an auditor may decide only some kinds */
     @Transactional
     public AccountingPeriodRequest approve(
-            UUID tenantId, UUID checkerId, UUID requestId, String idempotencyKey) {
-        return decide(tenantId, checkerId, requestId, idempotencyKey, PeriodRequestStatus.APPROVED, null);
+            UUID tenantId, UUID checkerId, boolean secretary, UUID requestId, String idempotencyKey) {
+        return decide(tenantId, checkerId, secretary, requestId, idempotencyKey, PeriodRequestStatus.APPROVED, null);
     }
 
     @Transactional
     public AccountingPeriodRequest reject(
-            UUID tenantId, UUID checkerId, UUID requestId, String reason, String idempotencyKey) {
+            UUID tenantId, UUID checkerId, boolean secretary, UUID requestId, String reason, String idempotencyKey) {
         return decide(
-                tenantId, checkerId, requestId, idempotencyKey, PeriodRequestStatus.REJECTED, reason.trim());
+                tenantId, checkerId, secretary, requestId, idempotencyKey, PeriodRequestStatus.REJECTED,
+                reason.trim());
     }
 
     private AccountingPeriodRequest decide(
             UUID tenantId,
             UUID checkerId,
+            boolean secretary,
             UUID requestId,
             String idempotencyKey,
             PeriodRequestStatus decision,
             String decisionReason) {
         tenantSql.setTenant(tenantId);
-        String key = requireKey(idempotencyKey);
+        String key = AccountingPeriodRules.requireKey(idempotencyKey);
         periods.lockSociety(tenantId);
         AccountingPeriodRequest current = requests.findForUpdate(requestId)
                 .orElseThrow(() -> new AccountingPeriodNotFoundException("Accounting period request was not found"));
+        PeriodRequestKind kind = current.change().kind();
+        if (!secretary && !kind.auditorMayDecide()) {
+            throw new AccessDeniedException("Only a secretary can decide this accounting period request");
+        }
         if (current.makerId().equals(checkerId)) {
             throw new AccountingPeriodConflictException("The maker cannot decide their own request");
         }
@@ -129,24 +145,33 @@ public class AccountingPeriodRequestService {
         }
 
         Long periodId = current.periodId();
-        LocalDate effectiveFrom = current.effectiveFrom();
+        LocalDate financialYearStart = current.financialYearStart();
         if (decision == PeriodRequestStatus.APPROVED) {
             PeriodChange change = current.change();
-            switch (change.kind()) {
-                case MODE_CHANGE -> effectiveFrom = checkModeChange(tenantId, change.mode());
+            switch (kind) {
+                case MODE_CHANGE -> financialYearStart = checkModeChange(tenantId, change.mode());
                 case MANUAL_CREATE -> periodId = createManualPeriod(tenantId, checkerId, current);
                 case MANUAL_EDIT -> editManualPeriod(tenantId, checkerId, current);
+                case REOPEN -> closes.checkReopen(periodId);
+                case FINANCIAL_YEAR_CLOSE -> closes.checkFinancialYearClose(financialYearStart, current.id());
             }
         }
         AccountingPeriodRequest decided = new AccountingPeriodRequest(
-                current.id(), current.change(), periodId, effectiveFrom, current.reason(), decision,
-                current.makerId(), current.requestedAt(), checkerId, decisionReason, key, now());
+                current.id(), current.change(), periodId, financialYearStart, current.reason(), decision,
+                current.makerId(), current.requestedAt(), checkerId, decisionReason, key,
+                AccountingPeriodRules.now(clock));
         requests.saveDecision(decided);
         periods.appendEvent(tenantId, new Event("REQUEST_" + decision.name(), checkerId, periodId, current.id(),
-                effectiveFrom, "PENDING", decision.name(), decisionReason));
+                financialYearStart, "PENDING", decision.name(), decisionReason));
         publish(tenantId, "treasury.period.request-decided", payload(decided));
-        if (decision == PeriodRequestStatus.APPROVED && current.change().kind() == PeriodRequestKind.MODE_CHANGE) {
-            applyModeChange(tenantId, checkerId, decided);
+        if (decision == PeriodRequestStatus.APPROVED) {
+            // These need the saved approval: the policy row refers to it, and V22 checks it.
+            switch (kind) {
+                case MODE_CHANGE -> applyModeChange(tenantId, checkerId, decided);
+                case REOPEN -> closes.reopen(tenantId, decided);
+                case FINANCIAL_YEAR_CLOSE -> closes.closeFinancialYear(tenantId, decided);
+                case MANUAL_CREATE, MANUAL_EDIT -> {}
+            }
         }
         return decided;
     }
@@ -165,7 +190,7 @@ public class AccountingPeriodRequestService {
     }
 
     private void applyModeChange(UUID tenantId, UUID checkerId, AccountingPeriodRequest request) {
-        LocalDate effectiveFrom = request.effectiveFrom();
+        LocalDate effectiveFrom = request.financialYearStart();
         AccountingPeriodMode previous = periods.modeFor(tenantId, effectiveFrom);
         AccountingPeriodMode mode = request.change().mode();
         periods.insertPolicy(tenantId, effectiveFrom, mode, request.id());
@@ -295,18 +320,6 @@ public class AccountingPeriodRequestService {
         return existing;
     }
 
-    /** PostgreSQL keeps microseconds, so a replayed response is identical to the first one. */
-    private Instant now() {
-        return clock.instant().truncatedTo(ChronoUnit.MICROS);
-    }
-
-    private static String requireKey(String value) {
-        if (value == null || value.isBlank() || value.length() > 200) {
-            throw new AccountingPeriodRequestException("Idempotency-Key must contain between 1 and 200 characters");
-        }
-        return value.trim();
-    }
-
     private void publish(UUID tenantId, String eventType, ObjectNode payload) {
         outbox.append(new OutboxEvent(tenantId, eventType, payload));
     }
@@ -321,7 +334,10 @@ public class AccountingPeriodRequestService {
                 .put("makerId", request.makerId().toString());
         if (change.mode() != null) {
             payload.put("mode", change.mode().name());
-            payload.put("effectiveFrom", request.effectiveFrom().toString());
+            payload.put("effectiveFrom", request.financialYearStart().toString());
+        }
+        if (change.financialYearStart() != null) {
+            payload.put("financialYearStart", change.financialYearStart().toString());
         }
         if (request.periodId() != null) {
             payload.put("periodId", request.periodId());
