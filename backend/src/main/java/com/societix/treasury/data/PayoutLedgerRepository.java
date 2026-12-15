@@ -26,7 +26,7 @@ public class PayoutLedgerRepository {
      * Fails before money moves if the payout journal could not be booked later.
      *
      * <p>Called on submission, so a payout is never handed to the payment aggregator when the
-     * a payout account is missing.
+     * payout account is missing.
      */
     public void requireAccountsAvailable() {
         accounts();

@@ -12,14 +12,18 @@ import com.societix.platform.society.api.CreateSocietyRequest;
 import com.societix.platform.society.domain.Society;
 import com.societix.platform.society.internal.SocietyOnboardingService;
 import com.societix.platform.tenancy.RequestTenantContext;
+import com.societix.treasury.data.PayoutLedgerRepository;
 import com.societix.treasury.domain.PayoutConflictException;
 import com.societix.treasury.domain.PayoutNotFoundException;
+import com.societix.treasury.domain.PostingPeriod;
 import com.societix.treasury.domain.ProviderPayoutConfirmation;
+import com.societix.treasury.domain.VendorPayout;
 import com.societix.treasury.internal.PayoutService;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.UUID;
@@ -29,6 +33,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
@@ -53,6 +58,7 @@ class PayoutIT {
     private final JsonMapper jsonMapper;
     private final TransactionTemplate transactions;
     private final PayoutService payouts;
+    private final PayoutLedgerRepository payoutLedger;
     private final PostgreSQLContainer postgres;
 
     @Autowired
@@ -63,6 +69,7 @@ class PayoutIT {
             JdbcTemplate jdbcTemplate,
             JsonMapper jsonMapper,
             PlatformTransactionManager transactionManager,
+            PayoutLedgerRepository payoutLedger,
             PostgreSQLContainer postgres) {
         this.mockMvc = mockMvc;
         this.payouts = payouts;
@@ -70,6 +77,7 @@ class PayoutIT {
         this.jdbcTemplate = jdbcTemplate;
         this.jsonMapper = jsonMapper;
         this.transactions = new TransactionTemplate(transactionManager);
+        this.payoutLedger = payoutLedger;
         this.postgres = postgres;
     }
 
@@ -297,6 +305,41 @@ class PayoutIT {
                 .isInstanceOf(PayoutConflictException.class)
                 .hasMessage("A required payout ledger account is unavailable");
         assertConfirmationWasNotRecorded(inactiveAccountFixture.tenant(), inactiveAccountPayout);
+    }
+
+    @Test
+    void payoutLedgerMapsOnlyPostingPeriodTriggerRejectionsToPayoutConflict() throws Exception {
+        Fixture closing = fixture();
+        long closingPeriodId = periodId(closing.tenant());
+        ownerUpdate(
+                "update accounting_period set status = 'CLOSING', closing_started_by = gen_random_uuid(), "
+                        + "closing_started_at = now() where tenant_id = ?",
+                closing.tenant());
+        assertPostingPeriodConflict(
+                closing, new PostingPeriod(closingPeriodId, LocalDate.parse("2026-11-23"), LocalDate.parse("2026-11-23")));
+
+        Fixture outside = fixture();
+        assertPostingPeriodConflict(
+                outside,
+                new PostingPeriod(
+                        periodId(outside.tenant()), LocalDate.parse("2028-01-01"), LocalDate.parse("2028-01-01")));
+
+        Fixture missing = fixture();
+        assertPostingPeriodConflict(
+                missing,
+                new PostingPeriod(Long.MAX_VALUE, LocalDate.parse("2026-11-23"), LocalDate.parse("2026-11-23")));
+
+        Fixture duplicate = fixture();
+        PostingPeriod openPeriod = new PostingPeriod(
+                periodId(duplicate.tenant()), LocalDate.parse("2026-11-23"), LocalDate.parse("2026-11-23"));
+        VendorPayout payout = payout(duplicate, "duplicate-ledger-post");
+        assertThatThrownBy(() -> inTenant(duplicate.tenant(), () -> {
+                    payoutLedger.post(payout, openPeriod, duplicate.maker().toString());
+                    payoutLedger.post(payout, openPeriod, duplicate.maker().toString());
+                    return null;
+                }))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .isNotInstanceOf(PayoutConflictException.class);
     }
 
     @Test
@@ -535,6 +578,34 @@ class PayoutIT {
     private int count(Object tenantId, String table, String predicate) {
         return inTenant(tenantId, () -> jdbcTemplate.queryForObject(
                 "select count(*) from " + table + " where " + predicate, Integer.class));
+    }
+
+    private long periodId(UUID tenantId) {
+        return inTenant(tenantId, () -> jdbcTemplate.queryForObject(
+                "select id from accounting_period where starts_on = '2026-04-01'", Long.class));
+    }
+
+    private void assertPostingPeriodConflict(Fixture fixture, PostingPeriod period) {
+        assertThatThrownBy(() -> inTenant(fixture.tenant(), () -> {
+                    payoutLedger.post(payout(fixture, UUID.randomUUID().toString()), period, fixture.maker().toString());
+                    return null;
+                }))
+                .isInstanceOf(PayoutConflictException.class)
+                .hasMessage("No open accounting period contains the payout date");
+    }
+
+    private VendorPayout payout(Fixture fixture, String idempotencyKey) {
+        return VendorPayout.request(
+                UUID.randomUUID(),
+                fixture.tenant(),
+                "vendor-42",
+                LocalDate.parse("2026-11-23"),
+                100_000,
+                18_000,
+                2_000,
+                fixture.maker(),
+                idempotencyKey,
+                Instant.now());
     }
 
     private void assertConfirmationWasNotRecorded(UUID tenantId, UUID payoutId) {
