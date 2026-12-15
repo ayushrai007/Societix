@@ -495,7 +495,7 @@ _Plain-English Q&A, auto minutes, bylaw & tender help._
 
 ### SOC-180 — Set up pgvector and the knowledge index
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W5  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W5  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
 
 **Description:** Enable the pgvector extension and build the index of searchable society knowledge (bylaws, state-law rules, ledger summaries) as embeddings. This is what the AI searches. See docs/04-the-6-modules.md#m3 and glossary (RAG/embedding).
 
@@ -506,7 +506,7 @@ _Plain-English Q&A, auto minutes, bylaw & tender help._
 
 ### SOC-181 — Natural-language financial Q&A (RAG)
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** W5  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** W5  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
 
 **Description:** Let a committee member ask plain-English questions and get grounded answers with citations, built on retrieval (find relevant data) + generation (AI writes the answer). Must stay within the user's society and answer in under 2.5s (cache repeats). See the archived RAG deep-dive.
 
@@ -517,7 +517,7 @@ _Plain-English Q&A, auto minutes, bylaw & tender help._
 
 ### SOC-182 — Safe natural-language to data queries
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W6  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W6  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
 
 **Description:** Make the NL->data path safe: never run raw AI-generated SQL on production. Use an allow-listed, parameterised, tenant-scoped query layer. Build as a pair with SOC-181. Why: an AI writing arbitrary SQL is a security hole.
 
@@ -528,7 +528,7 @@ _Plain-English Q&A, auto minutes, bylaw & tender help._
 
 ### SOC-183 — Auto-draft meeting minutes + tender comparison
 
-- **Points:** 3  |  **Priority:** Low  |  **Sprint:** W8  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
+- **Points:** 3  |  **Priority:** Low  |  **Sprint:** W8  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
 
 **Description:** Two smaller copilot features: turn meeting notes into a formatted draft of minutes, and turn a set of vendor quotes into a comparison table. Where to start: a summarise prompt + a structured-extraction prompt.
 

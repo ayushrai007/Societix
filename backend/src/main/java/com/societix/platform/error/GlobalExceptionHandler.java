@@ -2,13 +2,16 @@ package com.societix.platform.error;
 
 import com.societix.platform.BadRequestException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolationException;
 import java.util.Comparator;
 import java.util.List;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -18,6 +21,23 @@ public class GlobalExceptionHandler {
         List<ProblemResponse.FieldError> errors = exception.getBindingResult().getFieldErrors().stream()
                 .sorted(Comparator.comparing(org.springframework.validation.FieldError::getField))
                 .map(error -> new ProblemResponse.FieldError(error.getField(), error.getDefaultMessage()))
+                .toList();
+        return problem(
+                400,
+                "Validation failed",
+                "Request validation failed",
+                "SOC-400-VALIDATION",
+                request,
+                errors);
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    ResponseEntity<ProblemResponse> methodValidation(
+            ConstraintViolationException exception, HttpServletRequest request) {
+        List<ProblemResponse.FieldError> errors = exception.getConstraintViolations().stream()
+                .map(violation -> new ProblemResponse.FieldError(
+                        violation.getPropertyPath().toString(), violation.getMessage()))
+                .sorted(Comparator.comparing(ProblemResponse.FieldError::field))
                 .toList();
         return problem(
                 400,
@@ -49,6 +69,16 @@ public class GlobalExceptionHandler {
                 List.of());
     }
 
+    @ExceptionHandler(ResponseStatusException.class)
+    ResponseEntity<ProblemResponse> responseStatus(ResponseStatusException exception, HttpServletRequest request) {
+        int status = exception.getStatusCode().value();
+        String code = responseStatusCode(status);
+        HttpStatus httpStatus = HttpStatus.resolve(status);
+        String title = httpStatus == null ? "Request failed" : httpStatus.getReasonPhrase();
+        String detail = exception.getReason() == null ? title : exception.getReason();
+        return problem(status, title, detail, code, request, List.of());
+    }
+
     private ResponseEntity<ProblemResponse> problem(
             int status,
             String title,
@@ -72,10 +102,23 @@ public class GlobalExceptionHandler {
     private String errorType(String code) {
         return switch (code) {
             case "SOC-400-VALIDATION" -> "https://errors.societix.dev/validation";
+            case "SOC-400-REQUEST" -> "https://errors.societix.dev/request";
             case "SOC-401-UNAUTHENTICATED" -> "https://errors.societix.dev/unauthenticated";
             case "SOC-403-FORBIDDEN" -> "https://errors.societix.dev/forbidden";
+            case "SOC-404-NOT-FOUND" -> "https://errors.societix.dev/not-found";
+            case "SOC-409-CONFLICT" -> "https://errors.societix.dev/conflict";
             case "SOC-400-FINANCIAL-STATEMENT" -> "https://errors.societix.dev/financial-statement-request";
             default -> "https://errors.societix.dev/internal";
+        };
+    }
+
+    private String responseStatusCode(int status) {
+        return switch (status) {
+            case 400 -> "SOC-400-REQUEST";
+            case 403 -> "SOC-403-FORBIDDEN";
+            case 404 -> "SOC-404-NOT-FOUND";
+            case 409 -> "SOC-409-CONFLICT";
+            default -> "SOC-" + status + "-REQUEST";
         };
     }
 }
