@@ -99,3 +99,30 @@ it as money having reached the vendor. No PA adapter is wired yet.
 If mutable ledger prerequisites become unavailable after submission, confirmation remains visibly
 failed and emits no `treasury.payout.executed` event; the payout remains `SUBMITTED` for operator
 reconciliation.
+
+## `treasury.period.*`
+
+**Producers:** `treasury.internal.AccountingPeriodRequestService`, `AccountingPeriodJob`, and the
+database function `ensure_accounting_periods` (onboarding, the daily job and the V17 backfill)
+
+**Handler key:** none registered yet
+
+**Purpose:** record each SOC-100 accounting-period change. See
+[`accounting-periods.md`](accounting-periods.md). Each event is written in the same transaction as the
+change and its append-only `accounting_period_event` row.
+
+| Event type | Written when | Payload |
+|---|---|---|
+| `treasury.period.created` | Periods are created: once per generated financial year, or once per approved manual period | `financialYearStart`, `origin` (`GENERATED` or `MANUAL`), `periods` (array of `periodId`, `startsOn`, `endsOn`), and `requestId` for manual periods |
+| `treasury.period.request-raised` | A treasurer raises a request | `requestId`, `kind`, `status`, `makerId`, then `mode` and `effectiveFrom`, or `periodId`, `startsOn`, `endsOn`, as the kind uses them |
+| `treasury.period.request-decided` | A different secretary approves or rejects it | As above, plus `checkerId`. An edit is announced by this event; it has no separate one. |
+| `treasury.period.mode-changed` | A mode change is approved | `requestId`, `fromMode`, `toMode`, `effectiveFrom` |
+| `treasury.period.coverage-low` | A manually managed society's last period ends within 15 days; once per end date | `periodId`, `coveredUntil` |
+
+Dates are `YYYY-MM-DD`. Payloads hold IDs and dates only; free-text reasons stay in the database.
+
+Like `treasury.payout.*`, these events have no consumer yet, so the outbox processor retries and then
+parks them. Every onboarding now writes one `treasury.period.created`, and V17 writes one per
+backfilled society, so expect parked rows until a consumer exists. SOC-30 is the planned consumer for
+`coverage-low`, and SOC-40's audit chain may consume the rest. The close, reopen and financial-year
+events belong to SOC-100 part 2B.

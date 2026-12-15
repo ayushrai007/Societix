@@ -52,6 +52,8 @@ class OutboxFailureRecorderIT {
                 "Outbox Retry Test " + UUID.randomUUID(), "5 Retry Road, Pune", "MH"));
         UUID eventId = transactions.execute(status -> {
             setTenant(society.getId());
+            // Onboarding already queued treasury.period.created; leave only this test's event pending.
+            jdbcTemplate.update("update outbox set processed_at = now() where tenant_id = ?", society.getId());
             return writer.append(new OutboxEvent(
                     society.getId(), "societix.test.retry", objectMapper.createObjectNode().put("test", true)));
         });

@@ -30,6 +30,8 @@ Every authenticated endpoint that reads or changes one society's data uses the r
   `GET /api/v1/ledger/reports/balance-sheet`). See [financial statements](financial-statements.md).
 - Vendor payouts (`POST /api/v1/payouts`, `POST /api/v1/payouts/{id}/approve`,
   `POST /api/v1/payouts/{id}/execute`). See [vendor payouts](payouts.md).
+- Accounting periods (`/api/v1/accounting-periods/**`, `/api/v1/accounting-period-requests/**`). See
+  [accounting periods](accounting-periods.md).
 
 ## Responses
 
