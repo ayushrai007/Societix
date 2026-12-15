@@ -63,7 +63,7 @@ class TwilioStatusWebhookController {
                 && WHATSAPP.equals(channel)) {
             fallback.fallbackAfterWhatsAppFailure(societyId, eventId);
         }
-        return ResponseEntity.noContent().build();
+        return ResponseEntity.ok().build();
     }
 
     private static String singleValue(MultiValueMap<String, String> form, String key) {
@@ -76,6 +76,7 @@ class TwilioStatusWebhookController {
             return false;
         }
         StringBuilder signed = new StringBuilder(url);
+        // Twilio's Python SDK signs the sorted set of values for each form field.
         form.keySet().stream().sorted().forEach(key ->
                 form.get(key).stream().distinct().sorted().forEach(value -> signed.append(key).append(value)));
         try {

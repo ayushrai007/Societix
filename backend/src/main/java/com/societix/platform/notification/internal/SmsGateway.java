@@ -2,7 +2,10 @@ package com.societix.platform.notification.internal;
 
 import java.util.UUID;
 
-/** Provider boundary for future SMS delivery. The event ID is the stable provider idempotency key. */
+/**
+ * SMS provider boundary. The event ID correlates delivery attempts and callbacks in Societix.
+ * Twilio Message creation does not use it as a provider idempotency key.
+ */
 interface SmsGateway {
 
     void send(UUID societyId, UUID residentId, String title, String body, UUID eventId);

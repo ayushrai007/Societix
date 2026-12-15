@@ -9,6 +9,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.societix.TestcontainersConfiguration;
+import com.societix.platform.identity.domain.PhoneNumberProtector;
 import com.societix.platform.notification.NotificationDeliveryException;
 import com.societix.platform.notification.NotificationService;
 import com.societix.platform.outbox.OutboxEvent;
@@ -32,6 +33,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -41,6 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
 /** Verifies the provider-accepted/response-lost boundary using persistent PostgreSQL state and RLS. */
 @SpringBootTest(properties = "societix.outbox.poller.enabled=false")
 @Import(TestcontainersConfiguration.class)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @Timeout(20)
 class WhatsAppCloudApiDeliveryIT {
 
@@ -54,6 +57,8 @@ class WhatsAppCloudApiDeliveryIT {
     @Autowired private SmsNotificationChannel sms;
     @Autowired private NotificationDeliveryAttemptStore attempts;
     @Autowired private OutboxWriter outbox;
+    @Autowired private ResidentContactResolver contacts;
+    @Autowired private PhoneNumberProtector phoneNumberProtector;
 
     @Autowired
     WhatsAppCloudApiDeliveryIT(
@@ -215,8 +220,8 @@ class WhatsAppCloudApiDeliveryIT {
         provider.expect(requestTo(endpoint))
                 .andRespond(withSuccess("{\"sid\":\"SM" + "2".repeat(32) + "\"}", MediaType.APPLICATION_JSON));
         var gateway = new TwilioMessagingGateway((society, resident) -> "+919876543210", jsonMapper,
-                builder.build(), account, "test-token", "+15005550006", "+14155238886", "", "https://example.com",
-                false);
+                builder.build(), account, "test-token", "+15005550006", "+14155238886", "HX" + "0".repeat(32),
+                false, "https://example.com", false);
         var config = new TwilioMessagingConfiguration();
         var handler = new NotificationRequestedHandler(List.of(inApp,
                 new WhatsAppNotificationChannel(config.twilioWhatsAppGateway(gateway)),
@@ -234,8 +239,43 @@ class WhatsAppCloudApiDeliveryIT {
         attempts.recordTwilioStatus(tenant, event, "sms", "DELIVERED");
         OffsetDateTime delivered = deliveredAt(tenant, event);
         attempts.recordTwilioStatus(tenant, event, "sms", "DELIVERED");
+        attempts.recordTwilioStatus(tenant, event, "sms", "SENT");
+        assertThat(attempts.recordTwilioStatus(tenant, event, "sms", "FAILED")).isFalse();
+        attempts.recordTwilioStatus(tenant, event, "whatsapp", "DELIVERED");
         assertThat(delivered).isNotNull().isEqualTo(deliveredAt(tenant, event));
         assertThat(states(tenant, event)).containsExactly("sms:DELIVERED", "whatsapp:FAILED");
+        provider.verify();
+    }
+
+    @Test
+    void twilioPendingResidentFailsAndOutboxTransactionCommits() {
+        UUID tenant = testTenant("Twilio pending member tenant");
+        UUID resident = UUID.randomUUID();
+        transactions.executeWithoutResult(status -> {
+            bindTenant(tenant);
+            jdbcTemplate.update(
+                    "INSERT INTO identity_account (id, firebase_uid, phone_number_cipher) VALUES (?, ?, ?)",
+                    resident, "twilio-test-" + resident, phoneNumberProtector.encrypt("+919876543210"));
+            jdbcTemplate.update("""
+                    INSERT INTO society_membership (id, tenant_id, identity_id, membership_type, status)
+                    VALUES (?, ?, ?, 'RESIDENT', 'PENDING')
+                    """, UUID.randomUUID(), tenant, resident);
+        });
+        UUID event = enqueue(tenant, "whatsapp", "Pending resident", resident);
+        var builder = RestClient.builder().baseUrl("https://api.twilio.com");
+        var provider = MockRestServiceServer.bindTo(builder).build();
+        var gateway = new TwilioMessagingGateway(contacts, jsonMapper, builder.build(),
+                "AC" + "0".repeat(32), "test-token", "", "+14155238886", "HX" + "0".repeat(32),
+                false, "https://example.com", false);
+        var twilioWhatsApp = new WhatsAppNotificationChannel(
+                new TwilioMessagingConfiguration().twilioWhatsAppGateway(gateway));
+        var acceptingSms = new SmsNotificationChannel(org.mockito.Mockito.mock(SmsGateway.class));
+        var handler = new NotificationRequestedHandler(List.of(twilioWhatsApp, acceptingSms), attempts);
+        var processor = new OutboxEventProcessor(jdbcTemplate, jsonMapper, List.of(handler));
+
+        assertThat(process(tenant, event, processor)).isTrue();
+        assertThat(states(tenant, event)).containsExactly("sms:SENT", "whatsapp:FAILED");
+        assertThat(process(tenant, event, processor)).isFalse();
         provider.verify();
     }
 
@@ -244,11 +284,15 @@ class WhatsAppCloudApiDeliveryIT {
     }
 
     private UUID enqueue(UUID tenant, String channel, String title) {
+        return enqueue(tenant, channel, title, UUID.randomUUID());
+    }
+
+    private UUID enqueue(UUID tenant, String channel, String title, UUID resident) {
         return transactions.execute(status -> {
             bindTenant(tenant);
             return outbox.append(new OutboxEvent(tenant, NotificationService.EVENT_TYPE,
                     jsonMapper.createObjectNode().put("channelKey", channel).put("title", title)
-                            .put("body", "Test notice").put("residentId", UUID.randomUUID().toString())));
+                            .put("body", "Test notice").put("residentId", resident.toString())));
         });
     }
 

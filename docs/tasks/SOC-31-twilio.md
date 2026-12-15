@@ -28,25 +28,38 @@ as `SENT` in the test database. No SMS reaches a phone, and Twilio sends no deli
 
 ## Trial delivery to a handset
 
-1. Set `SOCIETIX_TWILIO_ENABLED=true` and `SOCIETIX_TWILIO_TEST_CREDENTIALS=false`.
-   Supply the live Account SID and Auth Token from the trial account as environment secrets.
-2. Set `SOCIETIX_TWILIO_SMS_FROM` to an SMS-capable Twilio number. Trial SMS
-   recipients must meet the verification and destination rules in the Twilio Console.
-3. Enable the WhatsApp Sandbox and join it from the test handset. Set
-   `SOCIETIX_TWILIO_WHATSAPP_FROM` to the Sandbox number in E.164 format. For a
-   free-form message, send the notification within the WhatsApp customer service
-   window after messaging the Sandbox. For an approved template using title and
-   body, set `SOCIETIX_TWILIO_WHATSAPP_CONTENT_SID` to a compatible Content SID
-   with variables `1` and `2`.
-4. Set `SOCIETIX_TWILIO_PUBLIC_BASE_URL` to the backend's externally reachable
-   HTTPS origin without a trailing slash. Twilio posts to the per-message
-   callback URL attached by Societix. Preserve that URL at the proxy.
-5. Request an SMS and a WhatsApp notification for the approved test resident.
-   Compare the outbox event ID with `notification_delivery_attempt` under the
-   resident's tenant. `SENT` indicates provider acceptance. A signed delivery
-   or read callback changes the attempt to `DELIVERED`. A confirmed WhatsApp
-   failure can create an SMS attempt for the same event.
+Configure the backend with `SOCIETIX_TWILIO_ENABLED=true` and
+`SOCIETIX_TWILIO_TEST_CREDENTIALS=false`. Inject the trial account's live Account SID and Auth
+Token as environment secrets. Set `SOCIETIX_TWILIO_PUBLIC_BASE_URL` to the backend's publicly
+reachable HTTPS origin without a trailing slash. The proxy must preserve the callback URL.
 
-When enabled with live credentials, Twilio is the primary gateway for both
-channels. Leave the Meta integration disabled for a Twilio trial. When Twilio
-is disabled, the existing Meta configuration and SMS stub apply.
+- **SMS trial:** Set `SOCIETIX_TWILIO_SMS_FROM` to an SMS-capable Twilio number. Trial recipients
+  must meet the verification and destination rules in the Twilio Console.
+- **WhatsApp Sandbox:** Enable the Sandbox and join it from the handset. Set
+  `SOCIETIX_TWILIO_WHATSAPP_SANDBOX=true` and `SOCIETIX_TWILIO_WHATSAPP_FROM` to the Sandbox number
+  in E.164 format. Leave `SOCIETIX_TWILIO_WHATSAPP_CONTENT_SID` blank. Send free-form notices
+  during the 24-hour customer-service window after messaging the Sandbox. The Sandbox does
+  not accept custom templates.
+- **Registered WhatsApp sender:** Keep `SOCIETIX_TWILIO_WHATSAPP_SANDBOX=false`. Set
+  `SOCIETIX_TWILIO_WHATSAPP_FROM` to the registered sender and set
+  `SOCIETIX_TWILIO_WHATSAPP_CONTENT_SID` to an approved template with title and body in variables
+  `1` and `2`. Confirm the sender and any Messaging Service requirements on the Twilio account
+  before rollout.
+
+Disable Meta WhatsApp for the Twilio WhatsApp trial. When Twilio is disabled, the existing Meta
+configuration and SMS stub apply. India domestic SMS needs DLT registration and matching content,
+which is tracked under [SOC-31](../jira/backlog.md#soc-31--channel-fallback-and-delivery-logging).
+
+Compare the outbox event ID with `notification_delivery_attempt` under the resident's tenant.
+`SENT` means provider acceptance. A signed delivery callback records `DELIVERED`. A `read`
+callback also records `DELIVERED` until GOV-02 tracks it separately. A confirmed WhatsApp failure
+can create an SMS attempt for the same event.
+
+## Acceptance criteria and tests
+
+| SOC-31 criterion | Twilio coverage |
+|---|---|
+| A failed channel escalates | `TwilioStatusWebhookControllerTest.signedUndeliveredCallbackResumesAtSms` and `WhatsAppCloudApiDeliveryIT.twilioFailureFallsBackOnceAndCallbacksCannotUpdateAnotherTenant` |
+| Delivery attempts are logged | `WhatsAppCloudApiDeliveryIT.twilioFailureFallsBackOnceAndCallbacksCannotUpdateAnotherTenant` and `twilioPendingResidentFailsAndOutboxTransactionCommits` |
+| Repeated events do not send duplicates | The same fallback integration test replays the failed callback and sends one SMS, then checks late callbacks preserve both terminal states |
+| Callback authentication and privacy | `TwilioStatusWebhookControllerTest` covers signatures and status mappings, `TwilioStatusWebhookIT` exercises a signed form through Spring Security, and `TwilioMessagingGatewayTest.ambiguousProviderFailureDoesNotExposePrivateData` checks sanitized errors and logs |

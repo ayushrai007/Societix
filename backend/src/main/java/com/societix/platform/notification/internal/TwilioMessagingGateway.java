@@ -33,6 +33,7 @@ class TwilioMessagingGateway {
     private final String smsFrom;
     private final String whatsappFrom;
     private final String contentSid;
+    private final boolean whatsappSandbox;
     private final String publicBaseUrl;
     private final boolean testCredentials;
 
@@ -43,6 +44,7 @@ class TwilioMessagingGateway {
             @Value("${societix.notifications.twilio.sms-from}") String smsFrom,
             @Value("${societix.notifications.twilio.whatsapp-from}") String whatsappFrom,
             @Value("${societix.notifications.twilio.whatsapp-content-sid}") String contentSid,
+            @Value("${societix.notifications.twilio.whatsapp-sandbox}") boolean whatsappSandbox,
             @Value("${societix.notifications.twilio.public-base-url}") String publicBaseUrl,
             @Value("${societix.notifications.twilio.test-credentials}") boolean testCredentials) {
         this.contacts = contacts;
@@ -52,6 +54,7 @@ class TwilioMessagingGateway {
         this.smsFrom = smsFrom;
         this.whatsappFrom = whatsappFrom;
         this.contentSid = contentSid;
+        this.whatsappSandbox = whatsappSandbox;
         this.publicBaseUrl = publicBaseUrl;
         this.testCredentials = testCredentials;
         if (!accountSid.matches("AC[0-9a-fA-F]{32}") || authToken.isBlank()) {
@@ -63,6 +66,12 @@ class TwilioMessagingGateway {
                 || (testCredentials && !whatsappFrom.isEmpty())
                 || (!contentSid.isEmpty() && !contentSid.matches("HX[0-9a-fA-F]{32}"))) {
             throw new IllegalStateException("Invalid Twilio sender or template configuration");
+        }
+        if (whatsappSandbox && (whatsappFrom.isEmpty() || !contentSid.isEmpty())) {
+            throw new IllegalStateException("Twilio WhatsApp Sandbox requires a sender and no Content SID");
+        }
+        if (!whatsappSandbox && !whatsappFrom.isEmpty() && contentSid.isEmpty()) {
+            throw new IllegalStateException("Twilio WhatsApp requires an approved template outside the Sandbox");
         }
         if (!testCredentials) {
             URI uri = URI.create(publicBaseUrl);
@@ -94,7 +103,7 @@ class TwilioMessagingGateway {
         String prefix = whatsapp ? "whatsapp:" : "";
         form.add("From", prefix + from);
         form.add("To", prefix + recipient);
-        if (whatsapp && !contentSid.isEmpty()) {
+        if (whatsapp && !whatsappSandbox) {
             form.add("ContentSid", contentSid);
             form.add("ContentVariables", mapper.writeValueAsString(Map.of("1", title, "2", body)));
         } else {

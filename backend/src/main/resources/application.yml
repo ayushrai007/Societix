@@ -70,6 +70,7 @@ societix:
       sms-from: ${SOCIETIX_TWILIO_SMS_FROM:}
       whatsapp-from: ${SOCIETIX_TWILIO_WHATSAPP_FROM:}
       whatsapp-content-sid: ${SOCIETIX_TWILIO_WHATSAPP_CONTENT_SID:}
+      whatsapp-sandbox: ${SOCIETIX_TWILIO_WHATSAPP_SANDBOX:false}
       public-base-url: ${SOCIETIX_TWILIO_PUBLIC_BASE_URL:}
     whatsapp:
       enabled: ${SOCIETIX_WHATSAPP_ENABLED:false}
