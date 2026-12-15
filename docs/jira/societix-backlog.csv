@@ -347,7 +347,7 @@ Story,,M3 AI Copilot,[SOC-180] Set up pgvector and the knowledge index,"Enable t
 - society documents can be embedded and stored
 - search returns the most relevant chunks for a query, tenant-scoped
 - each corpus kind (HELP, LEDGER, BYLAW, NOTICE, MOM, QUOTE) names its owning table, version or effective date and re-index trigger; kinds without a store are not indexed
-- a superseded or deleted source is removed or flagged within 24 hours, and an erasure removes its embeddings",3,Medium,"phase-2,m3,copilot,ai",Copilot,W5,Ayush,To Do
+- a superseded or deleted source is removed or flagged within 24 hours, and an erasure removes its embeddings",3,Medium,"phase-2,m3,copilot,ai",Copilot,W5,Aditya,To Do
 Story,,M3 AI Copilot,[SOC-181] Natural-language financial Q&A (RAG),"Let a committee member ask plain-English questions and get grounded answers with citations, built on retrieval (find relevant data) + generation (AI writes the answer). Must stay within the user's society and answer in under 2.5s (cache repeats). See the archived RAG deep-dive. Review deltas: the first slice answers how-to questions from the HELP corpus with links to screens; financial Q&A follows once billing data exists. Answers cite sources with versions or abstain with an 'ask the committee' handoff; turns are deduplicated by client message id; retrieval is filtered by role and unit; a ticket is created only from a draft the user confirms.","- a NL question returns an answer grounded in the society's own data with citations
 - it never surfaces another society's data
 - a repeated query returns within 2.5s
@@ -355,17 +355,17 @@ Story,,M3 AI Copilot,[SOC-181] Natural-language financial Q&A (RAG),"Let a commi
 - retrieval filters by the caller's role and unit scope (SOC-19); other members' names and phones are redacted unless the caller holds a committee role
 - a retried turn with the same clientMessageId creates no second message
 - a ticket is created only by confirming a draft; every turn writes an access-log row (SOC-144)
-- a role downgrade mid-conversation narrows the next answer",5,Medium,"phase-2,m3,copilot,ai",Copilot,W5,Ayush,To Do
+- a role downgrade mid-conversation narrows the next answer",5,Medium,"phase-2,m3,copilot,ai",Copilot,W5,Aditya,To Do
 Story,,M3 AI Copilot,[SOC-182] Safe natural-language to data queries,"Make the NL->data path safe: never run raw AI-generated SQL on production. Use an allow-listed, parameterised, tenant-scoped query layer. Build as a pair with SOC-181. Why: an AI writing arbitrary SQL is a security hole. Review delta: all query templates are SELECT-only views run under the runtime role with RLS, filtered by role and unit scope; no tool can write.","- AI cannot execute arbitrary SQL
 - all generated queries are validated + parameterised + tenant-scoped
 - an injection attempt is blocked and logged
 - every query template is a SELECT-only view run under the runtime role with RLS and the caller's unit scope
-- no copilot tool can write data",3,Medium,"phase-2,m3,copilot,ai",Copilot,W6,Ayush,To Do
+- no copilot tool can write data",3,Medium,"phase-2,m3,copilot,ai",Copilot,W6,Aditya,To Do
 Story,,M3 AI Copilot,[SOC-183] Auto-draft meeting minutes + tender comparison,"Two smaller copilot features: turn meeting notes into a formatted draft of minutes, and turn a set of vendor quotes into a comparison table. Where to start: a summarise prompt + a structured-extraction prompt. Review deltas: draft minutes land as a DRAFT revision in the minutes record (SOC-168); tender comparison reads structured quotation rows (SOC-115) rather than free text.","- notes produce a readable draft of minutes
 - multiple vendor quotes produce a comparison table
 - outputs are editable by the user before saving
 - draft minutes are saved as a DRAFT revision of the meeting's minutes record
-- tender comparison reads structured quotation rows for one purchase request",3,Low,"phase-2,m3,copilot,ai",Copilot,W8,Ayush,To Do
+- tender comparison reads structured quotation rows for one purchase request",3,Low,"phase-2,m3,copilot,ai",Copilot,W8,Aditya,To Do
 Story,,M6 Smart-Switch Migration,[SOC-200] Import engine for Tally / Excel exports,"Build the importer that reads a society's old accounting data (Tally XML / Excel) and loads it into our ledger and member records. Produce a mapping report. See docs/04-the-6-modules.md#m6. Review deltas: imports run as jobs with a preview, row-level errors, stable source keys and a commit that needs expectedVersion (and a second reviewer for financial kinds); Tally ledgers map explicitly to accounts, bill heads or units, and commit is refused while a source ledger with a non-zero balance is unmapped. Decided 2026-12-15: import the full transaction history and keep all other source data for later features. Earlier financial years' periods are created through a dedicated import path, the export's starting balances are posted as one balanced journal, vouchers are posted as ordinary entries tagged with the import source, and the periods are then closed with maker-checker. Plan: docs/delivery/tasks/SOC-200-history-import.md. Waits for SOC-100 part 2. Re-estimate before starting: 3 points predates this decision.","- a Tally/Excel export is parsed and loaded
 - records map to our ledger and member master
 - a mapping/summary report is produced

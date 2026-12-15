@@ -17,9 +17,9 @@ each engineer owns an explicit primary area for delivery and review depth.
 
 | Engineer | Primary Ownership | Also Reviews / Helps With |
 |---|---|---|
-| **Aditya** (`Adityarajkishan`, Dev A) | Project setup, Flyway migrations, Docker Compose dev environment, CI pipeline, Tenancy RLS (SOC-13), Chart of accounts & Ledger (SOC-100), Accounting periods & period close (SOC-100 part 2), Financial Statements (SOC-105), Maker-Checker payouts (SOC-106), AGM notices & Quorum engine (SOC-160, SOC-161), Secret verifiable e-voting (SOC-162), Capex voting (SOC-163), Handover pack (SOC-164), Smart-Switch Migration (SOC-200, SOC-202, SOC-203), and Pair tasks. | Security, database migrations & privacy checks |
+| **Aditya** (`Adityarajkishan`, Dev A) | Project setup, Flyway migrations, Docker Compose dev environment, CI pipeline, Tenancy RLS (SOC-13), Chart of accounts & Ledger (SOC-100), Accounting periods & period close (SOC-100 part 2), Financial Statements (SOC-105), Maker-Checker payouts (SOC-106), AGM notices & Quorum engine (SOC-160, SOC-161), Secret verifiable e-voting (SOC-162), Capex voting (SOC-163), Handover pack (SOC-164), pgvector & AI copilot (SOC-180, SOC-181, SOC-182, SOC-183), Smart-Switch Migration (SOC-200, SOC-202, SOC-203), and Pair tasks. | Security, database migrations & privacy checks |
 | **Shree** (`ssharan100`, Dev B) | Modular monolith backend scaffold (SOC-2), Walking skeleton (SOC-6), Auth & Login (SOC-11, SOC-12), Flat & Member master records (SOC-14), Health/metrics (SOC-41), Tracker CI gate (SOC-140), Billing engine & VANs (SOC-101, SOC-102), Defaulter cadence (SOC-104), and Pair tasks. | API consistency & financial logic |
-| **Ayush** (`ayushrai007`, Dev C, Repo Owner) | Tenant onboarding entity (SOC-10), Outbox table & background poller (SOC-20, SOC-21, SOC-22), Notifications (SOC-30, SOC-31), Audit log (SOC-40), Gate visitor backend (SOC-122 backend half), Privacy auto-delete & consent (SOC-141, SOC-142), pgvector & AI copilot (SOC-180, SOC-181, SOC-182, SOC-183), and MyGate import (SOC-201). | Edge sync & front-end architecture |
+| **Ayush** (`ayushrai007`, Dev C, Repo Owner) | Tenant onboarding entity (SOC-10), Outbox table & background poller (SOC-20, SOC-21, SOC-22), Notifications (SOC-30, SOC-31), Audit log (SOC-40), Gate visitor backend (SOC-122 backend half), Privacy auto-delete & consent (SOC-141, SOC-142), and MyGate import (SOC-201). | Edge sync & front-end architecture |
 
 ### Starting assignments
 - **Shree:** SOC-2 (Scaffold backend — counted as Done), SOC-6 (Walking skeleton end-to-end check).
@@ -59,8 +59,8 @@ To absorb these risks without breaking the delivery commitment, we carry **expli
 - **SOC-103:** +5 days carried buffer for Shree and +2 days for Aditya, who spends 3 buffer days on
   SOC-100 part 2A (accounting periods), which SOC-103's ledger posting needs
 - **SOC-162:** +5 days carried buffer (Aditya)
-- **SOC-181:** +3 days carried buffer (Ayush)
-- **SOC-182:** +2 days carried buffer (Ayush)
+- **SOC-181:** +3 days carried buffer (Aditya)
+- **SOC-182:** +2 days carried buffer (Aditya)
 - **SOC-121:** +5 days carried buffer allocated in the post-1-Jan mobile track.
 - **Week 8 (Final week):** Contains only Low-priority tasks (SOC-183, SOC-164, SOC-203), leaving
   **3–4 free buffer days** per engineer before 1 Jan 2027.
