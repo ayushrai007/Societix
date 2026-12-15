@@ -138,6 +138,60 @@ test('interrupted directory refresh keeps the previous offline snapshot', async 
   }
 });
 
+test('upgrading the previous flat store preserves waiting and rejected check-ins', async () => {
+  const db = open(':memory:');
+  const deviceId = randomUUID();
+  const unitId = randomUUID();
+  const guardId = randomUUID();
+  const waitingId = deviceId + ':000000000001';
+  const rejectedId = deviceId + ':000000000002';
+  const waitingVisit = randomUUID();
+  const rejectedVisit = randomUUID();
+  const routingVersion = 'a'.repeat(64);
+  await db.execAsync(`
+    CREATE TABLE sync_state (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      device_id TEXT NOT NULL, counter INTEGER NOT NULL, cursor TEXT NOT NULL, hlc TEXT
+    );
+    CREATE TABLE gate_operation (
+      operation_id TEXT PRIMARY KEY, visit_id TEXT NOT NULL, unit_id TEXT NOT NULL, routing_version TEXT,
+      kind TEXT NOT NULL, visitor_name TEXT, hlc TEXT, captured_by TEXT,
+      sync_status TEXT NOT NULL CHECK (sync_status IN ('WAITING', 'SYNCED', 'REJECTED'))
+    );
+  `);
+  await db.runAsync('INSERT INTO sync_state VALUES (1, ?, 2, ?, ?)',
+    deviceId, '42', '1770000000000:000000000002');
+  await db.runAsync(`
+    INSERT INTO gate_operation VALUES
+      (?, ?, ?, ?, 'CHECK_IN', 'Waiting visitor', '1770000000000:000000000001', ?, 'WAITING'),
+      (?, ?, ?, ?, 'CHECK_IN', 'Rejected visitor', '1770000000000:000000000002', ?, 'REJECTED')
+  `, waitingId, waitingVisit, unitId, routingVersion, guardId,
+    rejectedId, rejectedVisit, unitId, routingVersion, guardId);
+
+  const store = await initializeGateStore(db, randomUUID);
+  try {
+    assert.equal(await store.deviceId(), deviceId);
+    assert.equal(await store.cursor(), '42');
+    assert.deepEqual((await store.pending()).map(row => [row.operationId, row.visitId, row.retryOf]),
+      [[waitingId, waitingVisit, null]]);
+    assert.deepEqual((await store.visits()).map(row => [row.operationId, row.visitorName, row.rejected]),
+      [[rejectedId, 'Rejected visitor', 1], [waitingId, 'Waiting visitor', 0]]);
+
+    const refreshedVersion = 'b'.repeat(64);
+    await store.replaceUnits([{ unitId, label: '301', wing: null, floor: null, routingVersion: refreshedVersion }]);
+    await store.retryCheckIn(rejectedId, refreshedVersion);
+    const [waiting, retry] = await store.pending();
+    assert.equal(waiting.operationId, waitingId);
+    assert.equal(retry.operationId, deviceId + ':000000000003');
+    assert.equal(retry.retryOf, rejectedId);
+    assert.equal(retry.visitId, rejectedVisit);
+    assert.equal(retry.capturedBy, guardId);
+    assert.equal(retry.visitorName, 'Rejected visitor');
+  } finally {
+    await store.close();
+  }
+});
+
 test('a rejected check-in retries with the confirmed directory and keeps the saved visit', async () => {
   const db = open(':memory:');
   const store = await initializeGateStore(db, randomUUID);

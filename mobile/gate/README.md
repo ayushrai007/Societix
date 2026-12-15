@@ -17,14 +17,19 @@ on-device SQLite, and the backend gate sync and decision APIs.
 
 ## Device acceptance checklist
 
-- Select a cached flat and save a check-in in airplane mode. Measure from tapping **Save check-in**
-  to the saved confirmation on the target tablet. The target is under 1.5 seconds.
+- Record the tablet model, Android version, and app build. Select a cached flat and save a check-in
+  in airplane mode. Time several check-ins from tapping **Save check-in** to the saved confirmation.
+  Record the number of attempts and the median and slowest times against the 1.5-second target.
 - Force-stop and relaunch offline. Confirm the same flat can still be found and the check-in is
   still listed. Reconnect and verify both approved occupants can see the request.
 - Approve or deny as one occupant. Confirm the guard receives the decision and the request is
   removed for the other occupant. On the next visit, confirm the opposite decision also works.
 - Simulate an interrupted upload and a guard shift after reconnection. Verify the next guard can
   upload pending records and an exact replay creates no second notification.
+- For a separate offline check-in, change the flat's active occupants on the server before reconnecting.
+  Confirm the stale attempt sends no notification. Use **Review and retry** to confirm the refreshed
+  flat, then verify the saved visit syncs without re-entry and each current occupant is notified once.
+- Record the device results in the SOC-120, SOC-121, and SOC-122 task records.
 
 Run `npm run check` and `npm test` here. From `backend`, run
 `./mvnw -Dtest=ModularityTest -Dit.test=GateOperationsIT verify` with Java 25 and Docker.
