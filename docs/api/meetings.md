@@ -171,8 +171,8 @@ SOC-31 ladder from `firstChannel` onward), not from the attempts alone:
 `summary` counts outcomes over all recipients. `recipients` is paged by `page` (from 0) and `size`
 (1 to 200, default 50), ordered by resident ID. A request reads only that page's recipients and
 their attempts. The database counts the totals, and the same rules decide the totals and each row.
-The totals and the rows are separate reads, so a delivery that finishes between them can briefly show
-in one and not the other. The report reads SOC-31's
+The totals and rows come from one database snapshot, so concurrent delivery updates cannot make a
+page disagree with its summary. The report reads SOC-31's
 `notification_delivery_attempt` log for each recipient's event. There is no second log. Each
 recipient row has a foreign key to its outbox event, so the event cannot be deleted while the notice
 exists. A failed delivery stays in the report as evidence. Mapping residents to flats comes with

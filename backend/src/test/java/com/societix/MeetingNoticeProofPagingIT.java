@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -25,6 +27,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -165,6 +168,62 @@ class MeetingNoticeProofPagingIT {
                 .toList());
     }
 
+    /** Concurrent delivery changes cannot make a report's rows disagree with its totals. */
+    @Test
+    void totalsAndRowsUseOneDatabaseSnapshot() {
+        Seeded notice = seed(1);
+        UUID resident = notice.byResident().entrySet().stream()
+                .filter(entry -> entry.getValue().name().equals("provider call in progress"))
+                .map(Map.Entry::getKey)
+                .findFirst()
+                .orElseThrow();
+        UUID event = notice.eventByResident().get(resident);
+
+        doAnswer(invocation -> {
+                    CompletableFuture.runAsync(() -> inTenant(notice.society(), () -> {
+                                jdbcTemplate.update(
+                                        """
+                                        update notification_delivery_attempt
+                                        set status = 'DELIVERED', delivered_at = now()
+                                        where tenant_id = ? and event_id = ? and channel_key = 'whatsapp'
+                                            and attempt_number = 1
+                                        """,
+                                        notice.society(), event);
+                                return null;
+                            }))
+                            .join();
+                    return invocation.callRealMethod();
+                })
+                .when(deliveryLog)
+                .dispatches(any(), any());
+
+        NoticeProof duringUpdate;
+        try {
+            duringUpdate = meetingNotices.proof(notice.society(), notice.meeting(), 0, 200);
+        } finally {
+            reset(deliveryLog);
+        }
+
+        assertThat(tally(duringUpdate.recipients())).isEqualTo(duringUpdate.summary());
+        assertThat(duringUpdate.recipients().stream()
+                        .filter(row -> row.recipient().residentId().equals(resident))
+                        .findFirst()
+                        .orElseThrow()
+                        .proof()
+                        .outcome())
+                .isEqualTo(DeliveryOutcome.PENDING);
+
+        NoticeProof afterUpdate = meetingNotices.proof(notice.society(), notice.meeting(), 0, 200);
+        assertThat(tally(afterUpdate.recipients())).isEqualTo(afterUpdate.summary());
+        assertThat(afterUpdate.recipients().stream()
+                        .filter(row -> row.recipient().residentId().equals(resident))
+                        .findFirst()
+                        .orElseThrow()
+                        .proof()
+                        .outcome())
+                .isEqualTo(DeliveryOutcome.DELIVERED);
+    }
+
     /** The meeting view and a repeated issue need only totals, so they load no recipient's attempts. */
     @Test
     void meetingViewAndReissueReportTotalsWithoutLoadingAttempts() {
@@ -204,6 +263,15 @@ class MeetingNoticeProofPagingIT {
     private static Scenario scenario(
             String name, String firstChannel, String outboxState, DeliveryOutcome expected, Attempt... attempts) {
         return new Scenario(name, firstChannel, outboxState, expected, List.of(attempts));
+    }
+
+    private static Map<DeliveryOutcome, Integer> tally(List<RecipientProof> recipients) {
+        Map<DeliveryOutcome, Integer> totals = new EnumMap<>(DeliveryOutcome.class);
+        for (DeliveryOutcome outcome : DeliveryOutcome.values()) {
+            totals.put(outcome, 0);
+        }
+        recipients.forEach(row -> totals.merge(row.proof().outcome(), 1, Integer::sum));
+        return totals;
     }
 
     /** Stores an issued notice with {@code copies} recipients for each scenario. */

@@ -36,6 +36,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -266,7 +267,8 @@ public class MeetingNoticeService {
      *
      * @throws MeetingNotFoundException if the meeting is absent or its notice has not been issued
      */
-    @Transactional
+    // Keep whole-notice totals and paged recipient proofs on one database snapshot.
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
     public NoticeProof proof(UUID tenantId, UUID meetingId, int page, int size) {
         if (page < 0 || size < 1) {
             throw new GovernanceRequestException("page must be 0 or more and size must be 1 or more");
