@@ -10,9 +10,13 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.societix.platform.notification.NotificationDeliveryException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpMethod;
@@ -56,13 +60,28 @@ class TwilioMessagingGatewayTest {
         expected.add("From", "whatsapp:+14155238886");
         expected.add("To", "whatsapp:+919876543210");
         expected.add("ContentSid", CONTENT_SID);
-        expected.add("StatusCallback", gateway.callbackUrl("whatsapp", society, event));
+        expected.add("StatusCallback", gateway.callbackUrl("whatsapp", society, event) + "#rp=ct,5xx&rc=2");
         server.expect(requestTo(MESSAGES)).andExpect(request -> {
             String payload = ((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString();
-            assertThat(payload).contains("ContentVariables=").doesNotContain("Body=");
+            assertThat(URLDecoder.decode(payload, StandardCharsets.UTF_8))
+                    .contains("ContentVariables=", "\"1\":\"Multi line title\"", "\"2\":\"With long spaces\"")
+                    .doesNotContain("Body=");
         }).andExpect(content().formDataContains(expected.toSingleValueMap()))
                 .andRespond(withSuccess("{\"sid\":\"SM" + "1".repeat(32) + "\"}", MediaType.APPLICATION_JSON));
-        send(gateway, "whatsapp");
+        gateway.send("whatsapp", society, UUID.randomUUID(), "Multi\nline\ttitle",
+                "With      long spaces", event);
+        server.verify();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"429, true", "400, false"})
+    void classifiesDefinitiveProviderRejections(int statusCode, boolean retryable) {
+        server.expect(requestTo(MESSAGES)).andRespond(withStatus(HttpStatus.valueOf(statusCode)));
+
+        var failure = catchThrowableOfType(NotificationDeliveryException.class, () -> send(gateway(false), "sms"));
+
+        assertThat(failure.outcomeUnknown()).isFalse();
+        assertThat(failure.retryable()).isEqualTo(retryable);
         server.verify();
     }
 
@@ -87,7 +106,7 @@ class TwilioMessagingGatewayTest {
         expected.add("From", "whatsapp:+14155238886");
         expected.add("To", "whatsapp:" + PHONE);
         expected.add("Body", "Notice\nHello");
-        expected.add("StatusCallback", gateway.callbackUrl("whatsapp", society, event));
+        expected.add("StatusCallback", gateway.callbackUrl("whatsapp", society, event) + "#rp=ct,5xx&rc=2");
         server.expect(requestTo(MESSAGES)).andExpect(content().formData(expected))
                 .andRespond(withSuccess("{\"sid\":\"SM" + "1".repeat(32) + "\"}", MediaType.APPLICATION_JSON));
 

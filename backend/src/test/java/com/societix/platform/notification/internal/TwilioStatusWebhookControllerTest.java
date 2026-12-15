@@ -28,18 +28,16 @@ class TwilioStatusWebhookControllerTest {
     private final String url = "https://example.com/webhooks/twilio/whatsapp/" + tenant + "/" + event;
     private final TwilioMessagingGateway gateway = mock(TwilioMessagingGateway.class);
     private final NotificationDeliveryAttemptStore attempts = mock(NotificationDeliveryAttemptStore.class);
-    private final NotificationFallbackDispatcher fallback = mock(NotificationFallbackDispatcher.class);
-    private final TwilioStatusWebhookController controller = new TwilioStatusWebhookController(gateway, attempts, fallback);
+    private final TwilioStatusWebhookController controller = new TwilioStatusWebhookController(gateway, attempts);
 
     @Test
-    void signedUndeliveredCallbackResumesAtSms() throws Exception {
+    void signedUndeliveredCallbackRecordsFailure() throws Exception {
         configureGateway();
-        when(attempts.recordTwilioStatus(tenant, event, "whatsapp", "FAILED")).thenReturn(true);
 
         assertThat(controller.receive("whatsapp", tenant, event,
                         signature(accountSid, "undelivered"), form(accountSid, "undelivered")).getStatusCode())
                 .isEqualTo(HttpStatus.OK);
-        verify(fallback).fallbackAfterWhatsAppFailure(tenant, event);
+        verify(attempts).recordTwilioStatus(tenant, event, "whatsapp", "FAILED");
     }
 
     @Test
@@ -86,7 +84,6 @@ class TwilioStatusWebhookControllerTest {
                         signature(accountSid, providerStatus), form(accountSid, providerStatus)).getStatusCode())
                 .isEqualTo(HttpStatus.OK);
         verify(attempts).recordTwilioStatus(tenant, event, "whatsapp", status);
-        verifyNoInteractions(fallback);
     }
 
     @ParameterizedTest
@@ -97,13 +94,13 @@ class TwilioStatusWebhookControllerTest {
         assertThat(controller.receive("whatsapp", tenant, event,
                         signature(accountSid, providerStatus), form(accountSid, providerStatus)).getStatusCode())
                 .isEqualTo(HttpStatus.OK);
-        verifyNoInteractions(attempts, fallback);
+        verifyNoInteractions(attempts);
     }
 
     private void assertRejected(String channel, String signature, LinkedMultiValueMap<String, String> form) {
         assertThat(controller.receive(channel, tenant, event, signature, form).getStatusCode())
                 .isEqualTo(HttpStatus.FORBIDDEN);
-        verifyNoInteractions(attempts, fallback);
+        verifyNoInteractions(attempts);
     }
 
     private void configureGateway() {

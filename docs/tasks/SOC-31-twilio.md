@@ -46,20 +46,22 @@ reachable HTTPS origin without a trailing slash. The proxy must preserve the cal
   `1` and `2`. Confirm the sender and any Messaging Service requirements on the Twilio account
   before rollout.
 
-Disable Meta WhatsApp for the Twilio WhatsApp trial. When Twilio is disabled, the existing Meta
-configuration and SMS stub apply. India domestic SMS needs DLT registration and matching content,
+For an SMS-only trial, leave `SOCIETIX_TWILIO_WHATSAPP_FROM` blank to keep the existing Meta
+WhatsApp configuration. If a Twilio WhatsApp sender is set, disable Meta WhatsApp before starting
+the backend. When Twilio is disabled, SMS uses the existing stub. India domestic SMS needs DLT registration and matching content,
 which is tracked under [SOC-31](../jira/backlog.md#soc-31--channel-fallback-and-delivery-logging).
 
 Compare the outbox event ID with `notification_delivery_attempt` under the resident's tenant.
 `SENT` means provider acceptance. A signed delivery callback records `DELIVERED`. A `read`
 callback also records `DELIVERED` until GOV-02 tracks it separately. A confirmed WhatsApp failure
-can create an SMS attempt for the same event.
+queues an outbox event to send SMS using the original event ID. A retryable SMS rejection
+backs off through the normal outbox schedule, with at most three SMS attempts.
 
 ## Acceptance criteria and tests
 
 | SOC-31 criterion | Twilio coverage |
 |---|---|
-| A failed channel escalates | `TwilioStatusWebhookControllerTest.signedUndeliveredCallbackResumesAtSms` and `WhatsAppCloudApiDeliveryIT.twilioFailureFallsBackOnceAndCallbacksCannotUpdateAnotherTenant` |
-| Delivery attempts are logged | `WhatsAppCloudApiDeliveryIT.twilioFailureFallsBackOnceAndCallbacksCannotUpdateAnotherTenant` and `twilioPendingResidentFailsAndOutboxTransactionCommits` |
-| Repeated events do not send duplicates | The same fallback integration test replays the failed callback and sends one SMS, then checks late callbacks preserve both terminal states |
+| A failed channel escalates | `TwilioStatusWebhookControllerTest.signedUndeliveredCallbackRecordsFailure` and `WhatsAppCloudApiDeliveryIT.twilioFailureRetriesRateLimitedSmsAndIgnoresDuplicateAndForeignCallbacks` |
+| Delivery attempts are logged | `WhatsAppCloudApiDeliveryIT.twilioFailureRetriesRateLimitedSmsAndIgnoresDuplicateAndForeignCallbacks` and `twilioPendingResidentFailsAndOutboxTransactionCommits` |
+| Repeated events do not send duplicates | The same fallback integration test replays the callback, retries one rate-limited SMS, confirms exactly one accepted SMS, and checks that late callbacks preserve both terminal states |
 | Callback authentication and privacy | `TwilioStatusWebhookControllerTest` covers signatures and status mappings, `TwilioStatusWebhookIT` exercises a signed form through Spring Security, and `TwilioMessagingGatewayTest.ambiguousProviderFailureDoesNotExposePrivateData` checks sanitized errors and logs |

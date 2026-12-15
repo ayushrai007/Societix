@@ -105,12 +105,14 @@ class TwilioMessagingGateway {
         form.add("To", prefix + recipient);
         if (whatsapp && !whatsappSandbox) {
             form.add("ContentSid", contentSid);
-            form.add("ContentVariables", mapper.writeValueAsString(Map.of("1", title, "2", body)));
+            form.add("ContentVariables", mapper.writeValueAsString(Map.of(
+                    "1", templateValue(title), "2", templateValue(body))));
         } else {
             form.add("Body", title + "\n" + body);
         }
         if (!testCredentials) {
-            form.add("StatusCallback", callbackUrl(channel, societyId, eventId));
+            // Twilio consumes the retry override before posting to the signed callback URL.
+            form.add("StatusCallback", callbackUrl(channel, societyId, eventId) + "#rp=ct,5xx&rc=2");
         }
 
         try {
@@ -155,6 +157,10 @@ class TwilioMessagingGateway {
 
     static boolean isMessageSid(String sid) {
         return sid != null && sid.matches("(SM|MM)[0-9a-fA-F]{32}");
+    }
+
+    private static String templateValue(String value) {
+        return value.replaceAll("(?U)\\s+", " ").strip();
     }
 
     private static boolean isPhone(String number) {

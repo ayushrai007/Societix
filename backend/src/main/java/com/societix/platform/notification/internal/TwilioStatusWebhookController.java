@@ -27,13 +27,10 @@ class TwilioStatusWebhookController {
 
     private final TwilioMessagingGateway gateway;
     private final NotificationDeliveryAttemptStore attempts;
-    private final NotificationFallbackDispatcher fallback;
 
-    TwilioStatusWebhookController(TwilioMessagingGateway gateway, NotificationDeliveryAttemptStore attempts,
-            NotificationFallbackDispatcher fallback) {
+    TwilioStatusWebhookController(TwilioMessagingGateway gateway, NotificationDeliveryAttemptStore attempts) {
         this.gateway = gateway;
         this.attempts = attempts;
-        this.fallback = fallback;
     }
 
     @PostMapping(path = TwilioMessagingGateway.CALLBACK_PATH + "/{channel}/{societyId}/{eventId}",
@@ -59,9 +56,8 @@ class TwilioStatusWebhookController {
             case "failed", "undelivered", "canceled" -> "FAILED";
             default -> null;
         };
-        if (status != null && attempts.recordTwilioStatus(societyId, eventId, channel, status)
-                && WHATSAPP.equals(channel)) {
-            fallback.fallbackAfterWhatsAppFailure(societyId, eventId);
+        if (status != null) {
+            attempts.recordTwilioStatus(societyId, eventId, channel, status);
         }
         return ResponseEntity.ok().build();
     }

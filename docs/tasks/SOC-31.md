@@ -5,7 +5,7 @@
 Notification requests now treat `channelKey` as the preferred rung and attempt the remaining
 channels in the documented order: in-app → WhatsApp → SMS. A definite send failure advances to the
 next rung; an ambiguous external result is retained as `UNKNOWN` and suppresses retries that could
-duplicate a message. A signed WhatsApp `failed` status resumes the ladder at SMS.
+duplicate a message. A signed WhatsApp failure queues a durable request to resume the ladder at SMS.
 
 V14 adds `notification_delivery_attempt`, keyed by tenant, outbox event, and channel. It records an
 attempt timestamp and status without storing message content or resident contact details. In-app
@@ -18,8 +18,8 @@ in the [backlog](../jira/backlog.md#soc-31--channel-fallback-and-delivery-loggin
 
 ## Acceptance criteria and tests
 
-1. **A failed channel escalates to the next:** `NotificationRequestedHandlerTest.failedChannelEscalatesToNextAndStopsAfterSuccess`, `failedWhatsAppEscalatesToSms`, and `WhatsAppStatusWebhookControllerTest.failedSignedStatusCallbackResumesAtSms`.
-2. **Delivery attempts are logged:** `NotificationServiceIT.deliveryAttemptIsLoggedWithTimestampAndIsolatedByTenant`, `smsFallbackAttemptIsLoggedAfterWhatsAppFailure`, and `FlywayMigrationTest.notificationDeliveryAttemptMigrationCreatesForcedRlsAndUniqueEventChannelKey`.
+1. **A failed channel escalates to the next:** `NotificationRequestedHandlerTest.failedChannelEscalatesToNextAndStopsAfterSuccess`, `failedWhatsAppEscalatesToSms`, and `WhatsAppCloudApiDeliveryIT.metaFailureAlsoQueuesOneFallbackForAnSmsProvider`.
+2. **Delivery attempts are logged:** `NotificationServiceIT.deliveryAttemptIsLoggedWithTimestampAndIsolatedByTenant`, `WhatsAppCloudApiDeliveryIT.twilioFailureRetriesRateLimitedSmsAndIgnoresDuplicateAndForeignCallbacks`, and `FlywayMigrationTest.notificationDeliveryAttemptMigrationCreatesForcedRlsAndUniqueEventChannelKey`.
 3. **A repeated event does not send duplicate messages:** `NotificationRequestedHandlerTest.duplicateEventSkipsPreviouslyAttemptedChannels` and `ambiguousExternalOutcomeStopsFallbackAndSuppressesDuplicateSends`.
 
 ## Verification

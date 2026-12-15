@@ -55,10 +55,13 @@ outcome. A definite provider 4xx can be retried. Meta retains the provider statu
 ### Twilio SMS and WhatsApp
 
 When enabled, Twilio sends SMS and can send WhatsApp through an approved Content template.
-Only an explicitly configured WhatsApp Sandbox can submit free-form WhatsApp messages.
+Twilio flattens whitespace in approved template variables. Only an explicitly configured
+WhatsApp Sandbox can submit free-form WhatsApp messages. Twilio SMS can run alongside Meta
+WhatsApp when no Twilio WhatsApp sender is configured.
 Twilio correlates delivery through POST `/webhooks/twilio/{channel}/{societyId}/{eventId}`.
 The webhook validates `X-Twilio-Signature` against the configured HTTPS callback URL and form
-fields and checks the Twilio account SID before touching any delivery attempt.
+fields and checks the Twilio account SID before touching any delivery attempt. Twilio's callback
+URL requests up to two retries for connection failures or HTTP 5xx responses.
 
 | Twilio callback status | Societix attempt |
 |---|---|
@@ -68,8 +71,7 @@ fields and checks the Twilio account SID before touching any delivery attempt.
 | `queued`, `sending`, other statuses | No change |
 
 `DELIVERED` and `FAILED` are terminal. Late callbacks preserve the first terminal status and
-the first delivery timestamp. A confirmed WhatsApp failure resumes at SMS with duplicate
-attempts suppressed. Mapping `read` to `DELIVERED` is interim pending GOV-02.
+the first delivery timestamp. Mapping `read` to `DELIVERED` is interim pending GOV-02.
 
 An accepted submission is `SENT`. A definite client rejection becomes `FAILED` and can trigger
 fallback. A 429 is retryable under the existing attempt limit. A 5xx, transport failure, or
@@ -77,6 +79,15 @@ unusable success response leaves the outcome `UNKNOWN` and suppresses resubmissi
 The event ID is for correlation and local deduplication. Twilio Message creation has no
 provider idempotency key. Test-credential submissions omit callbacks. See the
 [Twilio trial guide](../tasks/SOC-31-twilio.md) for setup and India SMS limitations.
+
+### `notification.sms-fallback.requested`
+
+A confirmed Meta or Twilio WhatsApp failure records `FAILED` and queues this event in the
+same transaction. Repeated callbacks leave the terminal attempt alone and do not queue another
+event. The payload contains only `notificationEventId`, the UUID of the original
+`notification.requested` event. The handler loads that request under the same society and starts
+at SMS using the original event ID for attempts and callbacks. The outbox applies its normal
+backoff after a retryable failure. SMS sends remain capped at three attempts.
 
 ## `treasury.payout.*`
 

@@ -2,6 +2,7 @@ package com.societix.platform.notification.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
@@ -15,6 +16,7 @@ import com.societix.platform.notification.NotificationService;
 import com.societix.platform.outbox.OutboxEvent;
 import com.societix.platform.outbox.OutboxWriter;
 import com.societix.platform.outbox.internal.OutboxEventProcessor;
+import com.societix.platform.outbox.internal.OutboxFailureRecorder;
 import com.societix.platform.notification.ResidentContactResolver;
 import com.societix.platform.society.api.CreateSocietyRequest;
 import com.societix.platform.society.domain.Society;
@@ -22,8 +24,10 @@ import com.societix.platform.society.internal.SocietyOnboardingService;
 import java.net.SocketTimeoutException;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +41,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -57,6 +62,7 @@ class WhatsAppCloudApiDeliveryIT {
     @Autowired private SmsNotificationChannel sms;
     @Autowired private NotificationDeliveryAttemptStore attempts;
     @Autowired private OutboxWriter outbox;
+    @Autowired private OutboxFailureRecorder failureRecorder;
     @Autowired private ResidentContactResolver contacts;
     @Autowired private PhoneNumberProtector phoneNumberProtector;
 
@@ -207,7 +213,7 @@ class WhatsAppCloudApiDeliveryIT {
     }
 
     @Test
-    void twilioFailureFallsBackOnceAndCallbacksCannotUpdateAnotherTenant() {
+    void twilioFailureRetriesRateLimitedSmsAndIgnoresDuplicateAndForeignCallbacks() throws Exception {
         UUID tenant = testTenant("Twilio callback tenant");
         UUID other = testTenant("Unrelated callback tenant");
         UUID event = enqueue(tenant, "whatsapp", "Notice");
@@ -217,34 +223,113 @@ class WhatsAppCloudApiDeliveryIT {
         String endpoint = "https://api.twilio.com/2010-04-01/Accounts/" + account + "/Messages.json";
         provider.expect(requestTo(endpoint))
                 .andRespond(withSuccess("{\"sid\":\"SM" + "1".repeat(32) + "\"}", MediaType.APPLICATION_JSON));
-        provider.expect(requestTo(endpoint))
+        String smsCallback = "https://example.com/webhooks/twilio/sms/" + tenant + "/" + event
+                + "#rp=ct,5xx&rc=2";
+        provider.expect(requestTo(endpoint)).andExpect(content().formDataContains(
+                        Map.of("StatusCallback", smsCallback)))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
+        provider.expect(requestTo(endpoint)).andExpect(content().formDataContains(
+                        Map.of("StatusCallback", smsCallback)))
                 .andRespond(withSuccess("{\"sid\":\"SM" + "2".repeat(32) + "\"}", MediaType.APPLICATION_JSON));
         var gateway = new TwilioMessagingGateway((society, resident) -> "+919876543210", jsonMapper,
                 builder.build(), account, "test-token", "+15005550006", "+14155238886", "HX" + "0".repeat(32),
                 false, "https://example.com", false);
         var config = new TwilioMessagingConfiguration();
         var handler = new NotificationRequestedHandler(List.of(inApp,
-                new WhatsAppNotificationChannel(config.twilioWhatsAppGateway(gateway)),
+                new WhatsAppNotificationChannel(config.twilioWhatsAppGateway(gateway, false)),
                 new SmsNotificationChannel(config.twilioSmsGateway(gateway))), attempts);
-        var processor = new OutboxEventProcessor(jdbcTemplate, jsonMapper, List.of(handler));
         var dispatcher = new NotificationFallbackDispatcher(jdbcTemplate, jsonMapper, handler);
+        var processor = new OutboxEventProcessor(jdbcTemplate, jsonMapper, List.of(handler, dispatcher));
+        var webhook = new TwilioStatusWebhookController(gateway, attempts);
 
         assertThat(process(tenant, event, processor)).isTrue();
-        assertThat(attempts.recordTwilioStatus(other, event, "whatsapp", "FAILED")).isFalse();
+        sendTwilioFailure(webhook, gateway, account, other, event);
+        assertThat(fallbackIds(other)).isEmpty();
         assertThat(states(tenant, event)).containsExactly("whatsapp:SENT");
-        for (int callback = 0; callback < 2; callback++) {
-            assertThat(attempts.recordTwilioStatus(tenant, event, "whatsapp", "FAILED")).isTrue();
-            transactions.executeWithoutResult(status -> dispatcher.fallbackAfterWhatsAppFailure(tenant, event));
-        }
+
+        transactions.executeWithoutResult(status -> {
+            attempts.recordTwilioStatus(tenant, event, "whatsapp", "FAILED");
+            status.setRollbackOnly();
+        });
+        assertThat(states(tenant, event)).containsExactly("whatsapp:SENT");
+        assertThat(fallbackIds(tenant)).isEmpty();
+
+        sendTwilioFailure(webhook, gateway, account, tenant, event);
+        sendTwilioFailure(webhook, gateway, account, tenant, event);
+        assertThat(fallbackIds(tenant)).hasSize(1);
+        assertThat(states(tenant, event)).containsExactly("whatsapp:FAILED");
+        UUID fallback = fallbackIds(tenant).getFirst();
+        assertThatThrownBy(() -> process(tenant, fallback, processor))
+                .isInstanceOf(NotificationDeliveryException.class);
+        failureRecorder.recordFailure(tenant, fallback);
+        assertThat(states(tenant, event)).containsExactly("sms:RETRYABLE", "whatsapp:FAILED");
+        assertThat(inTenant(tenant, () -> jdbcTemplate.queryForObject(
+                "SELECT attempts = 1 AND next_attempt_at > created_at FROM outbox WHERE id = ?",
+                Boolean.class, fallback))).isTrue();
+
+        inTenant(tenant, () -> jdbcTemplate.update("UPDATE outbox SET next_attempt_at = now() WHERE id = ?", fallback));
+        assertThat(process(tenant, fallback, processor)).isTrue();
+        sendTwilioFailure(webhook, gateway, account, tenant, event);
+        assertThat(fallbackIds(tenant)).containsExactly(fallback);
+        assertThat(process(tenant, fallback, processor)).isFalse();
+        assertThat(states(tenant, event)).containsExactly("sms:RETRYABLE", "sms:SENT", "whatsapp:FAILED");
         attempts.recordTwilioStatus(tenant, event, "sms", "DELIVERED");
         OffsetDateTime delivered = deliveredAt(tenant, event);
         attempts.recordTwilioStatus(tenant, event, "sms", "DELIVERED");
         attempts.recordTwilioStatus(tenant, event, "sms", "SENT");
-        assertThat(attempts.recordTwilioStatus(tenant, event, "sms", "FAILED")).isFalse();
+        attempts.recordTwilioStatus(tenant, event, "sms", "FAILED");
         attempts.recordTwilioStatus(tenant, event, "whatsapp", "DELIVERED");
         assertThat(delivered).isNotNull().isEqualTo(deliveredAt(tenant, event));
-        assertThat(states(tenant, event)).containsExactly("sms:DELIVERED", "whatsapp:FAILED");
+        assertThat(states(tenant, event)).containsExactly("sms:RETRYABLE", "sms:DELIVERED", "whatsapp:FAILED");
         provider.verify();
+    }
+
+    @Test
+    void metaFailureAlsoQueuesOneFallbackForAnSmsProvider() {
+        UUID tenant = testTenant("Meta callback tenant");
+        UUID event = enqueue(tenant, "whatsapp", "Notice");
+        assertThat(attempts.begin(tenant, event, "whatsapp"))
+                .isEqualTo(NotificationDeliveryAttemptStore.Decision.START);
+        attempts.markSent(tenant, event, "whatsapp");
+        assertThat(stateStore.beginSubmission(tenant, event))
+                .isEqualTo(WhatsAppDeliveryStateStore.SubmissionDecision.SEND);
+        stateStore.markAccepted(tenant, event, "wamid.accepted");
+        stateStore.recordProviderStatus(tenant, event, "wamid.accepted", "failed");
+        stateStore.recordProviderStatus(tenant, event, "wamid.accepted", "failed");
+
+        var handler = new NotificationRequestedHandler(List.of(sms), attempts);
+        var dispatcher = new NotificationFallbackDispatcher(jdbcTemplate, jsonMapper, handler);
+        var processor = new OutboxEventProcessor(jdbcTemplate, jsonMapper, List.of(dispatcher));
+        assertThat(fallbackIds(tenant)).hasSize(1);
+        assertThatThrownBy(() -> process(tenant, fallbackIds(tenant).getFirst(), processor))
+                .isInstanceOf(NotificationDeliveryException.class);
+        assertThat(states(tenant, event)).containsExactly("sms:FAILED", "whatsapp:FAILED");
+    }
+
+    private void sendTwilioFailure(TwilioStatusWebhookController webhook, TwilioMessagingGateway gateway,
+            String account, UUID tenant, UUID event) throws Exception {
+        String messageSid = "SM" + "1".repeat(32);
+        var form = new LinkedMultiValueMap<String, String>();
+        form.add("AccountSid", account);
+        form.add("MessageSid", messageSid);
+        form.add("MessageStatus", "failed");
+        String signature = TwilioStatusWebhookControllerTest.sign("test-token",
+                gateway.callbackUrl("whatsapp", tenant, event)
+                        + "AccountSid" + account + "MessageSid" + messageSid + "MessageStatusfailed");
+        assertThat(webhook.receive("whatsapp", tenant, event, signature, form).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+    }
+
+    private List<UUID> fallbackIds(UUID tenant) {
+        return inTenant(tenant, () -> jdbcTemplate.queryForList(
+                "SELECT id FROM outbox WHERE event_type = ?", UUID.class, NotificationFallbackDispatcher.EVENT_TYPE));
+    }
+
+    private <T> T inTenant(UUID tenant, Supplier<T> work) {
+        return transactions.execute(status -> {
+            bindTenant(tenant);
+            return work.get();
+        });
     }
 
     @Test
@@ -268,7 +353,7 @@ class WhatsAppCloudApiDeliveryIT {
                 "AC" + "0".repeat(32), "test-token", "", "+14155238886", "HX" + "0".repeat(32),
                 false, "https://example.com", false);
         var twilioWhatsApp = new WhatsAppNotificationChannel(
-                new TwilioMessagingConfiguration().twilioWhatsAppGateway(gateway));
+                new TwilioMessagingConfiguration().twilioWhatsAppGateway(gateway, false));
         var acceptingSms = new SmsNotificationChannel(org.mockito.Mockito.mock(SmsGateway.class));
         var handler = new NotificationRequestedHandler(List.of(twilioWhatsApp, acceptingSms), attempts);
         var processor = new OutboxEventProcessor(jdbcTemplate, jsonMapper, List.of(handler));
