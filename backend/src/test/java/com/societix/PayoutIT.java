@@ -265,7 +265,12 @@ class PayoutIT {
         Fixture closedPeriodFixture = fixture();
         UUID closedPeriodPayout = submitted(closedPeriodFixture, "closed-after-submit");
         ownerUpdate(
-                "update accounting_period set status = 'CLOSED' where tenant_id = ?",
+                "update accounting_period set status = 'CLOSING', closing_started_by = gen_random_uuid(), "
+                        + "closing_started_at = now() where tenant_id = ?",
+                closedPeriodFixture.tenant());
+        ownerUpdate(
+                "update accounting_period set status = 'CLOSED', closed_by = gen_random_uuid(), closed_at = now() "
+                        + "where tenant_id = ?",
                 closedPeriodFixture.tenant());
 
         assertThatThrownBy(() -> payouts.confirmProviderExecution(
@@ -433,7 +438,7 @@ class PayoutIT {
 
     private Fixture fixture() {
         Society society = onboarding.onboard(new CreateSocietyRequest(
-                "Payout Test Society " + UUID.randomUUID(), "1 Test Road, Pune", "MH"));
+                "Payout Test Society " + UUID.randomUUID(), "1 Test Road, Pune", "MH", "MANUAL"));
         inTenant(society.getId(), () -> jdbcTemplate.update(
                 "insert into accounting_period(tenant_id, starts_on, ends_on) values (?, '2026-04-01', '2027-03-31')",
                 society.getId()));

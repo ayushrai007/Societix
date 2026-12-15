@@ -100,7 +100,9 @@ class OutboxWriterIT {
                 .isInstanceOf(org.springframework.dao.DataAccessException.class)
                 .rootCause()
                 .hasMessageContaining("row-level security policy");
-        assertThat(countAsTenant(societyB.getId(), "select count(*) from outbox")).isZero();
+        assertThat(countAsTenant(
+                        societyB.getId(), "select count(*) from outbox where event_type = 'payment.settled'"))
+                .isZero();
     }
 
     @Test
