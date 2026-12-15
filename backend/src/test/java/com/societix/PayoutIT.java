@@ -241,23 +241,26 @@ class PayoutIT {
     }
 
     @Test
-    void executeRefusesToSubmitPayoutThatCannotBeBooked() throws Exception {
-        Fixture fixture = fixture();
-        UUID payoutId = uuid(request(fixture.tenant(), fixture.maker(), "no-open-period", "2030-01-15")
-                .get("id"));
-        approve(fixture, payoutId, "approve-no-open-period");
+    void executeRefusesPayoutsInClosingClosedAndUncoveredPeriods() throws Exception {
+        Fixture closing = fixture();
+        ownerUpdate(
+                "update accounting_period set status = 'CLOSING', closing_started_by = gen_random_uuid(), "
+                        + "closing_started_at = now() where tenant_id = ?",
+                closing.tenant());
+        assertSubmissionPeriodConflict(closing, "closing-period", LocalDate.now().toString());
 
-        mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutId)
-                        .with(actor(fixture.tenant(), fixture.maker(), "TREASURER"))
-                        .header("Idempotency-Key", "execute-no-open-period"))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail").value("No open accounting period contains the payout date"));
+        Fixture closed = fixture();
+        ownerUpdate(
+                "update accounting_period set status = 'CLOSING', closing_started_by = gen_random_uuid(), "
+                        + "closing_started_at = now() where tenant_id = ?",
+                closed.tenant());
+        ownerUpdate(
+                "update accounting_period set status = 'CLOSED', closed_by = gen_random_uuid(), closed_at = now() "
+                        + "where tenant_id = ?",
+                closed.tenant());
+        assertSubmissionPeriodConflict(closed, "closed-period", LocalDate.now().toString());
 
-        assertThat(count(fixture.tenant(), "vendor_payout", "id = '" + payoutId + "' and status = 'APPROVED'"))
-                .isEqualTo(1);
-        assertThat(count(fixture.tenant(), "outbox", "payload ->> 'payoutId' = '" + payoutId + "' "
-                        + "and event_type = 'treasury.payout.submitted'"))
-                .isZero();
+        assertSubmissionPeriodConflict(fixture(), "uncovered-period", "2030-01-15");
     }
 
     @Test
@@ -543,6 +546,24 @@ class PayoutIT {
                 .isZero();
         assertThat(count(tenantId, "outbox", "payload ->> 'payoutId' = '" + payoutId + "' "
                         + "and event_type = 'treasury.payout.executed'"))
+                .isZero();
+    }
+
+    private void assertSubmissionPeriodConflict(Fixture fixture, String key, String payoutDate) throws Exception {
+        UUID payoutId = uuid(request(fixture.tenant(), fixture.maker(), key, payoutDate).get("id"));
+        approve(fixture, payoutId, "approve-" + key);
+
+        mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutId)
+                        .with(actor(fixture.tenant(), fixture.maker(), "TREASURER"))
+                        .header("Idempotency-Key", "execute-" + key))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-PAYOUT"))
+                .andExpect(jsonPath("$.detail").value("No open accounting period contains the payout date"));
+
+        assertThat(count(fixture.tenant(), "vendor_payout", "id = '" + payoutId + "' and status = 'APPROVED'"))
+                .isEqualTo(1);
+        assertThat(count(fixture.tenant(), "outbox", "payload ->> 'payoutId' = '" + payoutId + "' "
+                        + "and event_type = 'treasury.payout.submitted'"))
                 .isZero();
     }
 
