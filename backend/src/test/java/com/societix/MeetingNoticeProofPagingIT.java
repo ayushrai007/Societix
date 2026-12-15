@@ -15,7 +15,6 @@ import com.societix.governance.domain.MeetingNotFoundException;
 import com.societix.governance.internal.MeetingNoticeService;
 import com.societix.governance.internal.MeetingNoticeService.NoticeProof;
 import com.societix.governance.internal.MeetingNoticeService.RecipientProof;
-import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.notification.NotificationDeliveryLog;
 import com.societix.platform.society.api.CreateSocietyRequest;
 import com.societix.platform.society.internal.SocietyOnboardingService;
@@ -36,6 +35,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -96,8 +96,6 @@ class MeetingNoticeProofPagingIT {
     private final MeetingNoticeService meetingNotices;
     private final JdbcTemplate jdbcTemplate;
     private final TransactionTemplate transactions;
-    private final NotificationDeliveryLog realDeliveryLog;
-
     @MockitoSpyBean
     private NotificationDeliveryLog deliveryLog;
 
@@ -106,13 +104,11 @@ class MeetingNoticeProofPagingIT {
             SocietyOnboardingService onboarding,
             MeetingNoticeService meetingNotices,
             JdbcTemplate jdbcTemplate,
-            TenantSql tenantSql,
             PlatformTransactionManager transactionManager) {
         this.onboarding = onboarding;
         this.meetingNotices = meetingNotices;
         this.jdbcTemplate = jdbcTemplate;
         this.transactions = new TransactionTemplate(transactionManager);
-        this.realDeliveryLog = new NotificationDeliveryLog(jdbcTemplate, tenantSql);
     }
 
     /** Pages cover every recipient once in a stable order, and each page's totals match all the rows. */
@@ -182,6 +178,7 @@ class MeetingNoticeProofPagingIT {
                 .orElseThrow();
         UUID event = notice.eventByResident().get(resident);
 
+        NotificationDeliveryLog deliveryLogTarget = AopTestUtils.getUltimateTargetObject(deliveryLog);
         doAnswer(invocation -> {
                     CompletableFuture.runAsync(() -> inTenant(notice.society(), () -> {
                                 jdbcTemplate.update(
@@ -195,9 +192,9 @@ class MeetingNoticeProofPagingIT {
                                 return null;
                             }))
                             .join();
-                    return realDeliveryLog.dispatches(invocation.getArgument(0), invocation.getArgument(1));
+                    return invocation.callRealMethod();
                 })
-                .when(deliveryLog)
+                .when(deliveryLogTarget)
                 .dispatches(any(), any());
 
         NoticeProof duringUpdate = meetingNotices.proof(notice.society(), notice.meeting(), 0, 200);
