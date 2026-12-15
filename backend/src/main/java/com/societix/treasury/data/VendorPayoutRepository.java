@@ -111,6 +111,13 @@ public class VendorPayoutRepository {
                 timestamp(actedAt));
     }
 
+    /** Payouts requested, approved or submitted but not yet executed, oldest first. */
+    public List<VendorPayout> notExecuted() {
+        return jdbcTemplate.query(
+                "SELECT " + SELECT_COLUMNS + " FROM vendor_payout WHERE status <> 'EXECUTED' ORDER BY requested_at, id",
+                rowMapper);
+    }
+
     private Optional<VendorPayout> one(String sql, Object argument) {
         List<VendorPayout> payouts = jdbcTemplate.query(sql, rowMapper, argument);
         return payouts.stream().findFirst();
