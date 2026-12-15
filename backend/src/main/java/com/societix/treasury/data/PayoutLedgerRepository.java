@@ -1,10 +1,13 @@
 package com.societix.treasury.data;
 
 import com.societix.treasury.domain.PayoutConflictException;
+import com.societix.treasury.domain.PostingPeriod;
 import com.societix.treasury.domain.VendorPayout;
+import java.sql.SQLException;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -23,33 +26,38 @@ public class PayoutLedgerRepository {
      * Fails before money moves if the payout journal could not be booked later.
      *
      * <p>Called on submission, so a payout is never handed to the payment aggregator when the
-     * accounting period is closed or a payout account is missing.
+     * a payout account is missing.
      */
-    public void requirePostable(VendorPayout payout) {
-        openPeriod(payout);
+    public void requireAccountsAvailable() {
         accounts();
     }
 
-    public UUID post(VendorPayout payout, String postedBy) {
-        long periodId = openPeriod(payout);
+    public UUID post(VendorPayout payout, PostingPeriod period, String postedBy) {
         Map<String, Long> accounts = accounts();
 
         UUID transactionId = UUID.randomUUID();
-        jdbcTemplate.update(
-                """
-                INSERT INTO ledger_transaction(
-                    id, tenant_id, txn_date, description, source_type, source_ref,
-                    idempotency_key, period_id, posted_by)
-                VALUES (?, ?, ?, ?, 'VENDOR_PAYOUT', ?, ?, ?, ?)
-                """,
-                transactionId,
-                payout.tenantId(),
-                payout.payoutDate(),
-                "Vendor payout " + payout.id(),
-                payout.id().toString(),
-                "vendor-payout:" + payout.id(),
-                periodId,
-                postedBy);
+        try {
+            jdbcTemplate.update(
+                    """
+                    INSERT INTO ledger_transaction(
+                        id, tenant_id, txn_date, description, source_type, source_ref,
+                        idempotency_key, period_id, posted_by)
+                    VALUES (?, ?, ?, ?, 'VENDOR_PAYOUT', ?, ?, ?, ?)
+                    """,
+                    transactionId,
+                    payout.tenantId(),
+                    period.postingDate(),
+                    "Vendor payout " + payout.id(),
+                    payout.id().toString(),
+                    "vendor-payout:" + payout.id(),
+                    period.periodId(),
+                    postedBy);
+        } catch (DataAccessException exception) {
+            if (isPostingPeriodRejection(exception)) {
+                throw new PayoutConflictException("No open accounting period contains the payout date");
+            }
+            throw exception;
+        }
         debit(transactionId, payout.tenantId(), accounts.get("5000"), payout.baseAmountMinor());
         if (payout.gstInputTaxMinor() > 0) {
             debit(transactionId, payout.tenantId(), accounts.get("1300"), payout.gstInputTaxMinor());
@@ -61,19 +69,23 @@ public class PayoutLedgerRepository {
         return transactionId;
     }
 
-    private long openPeriod(VendorPayout payout) {
-        return jdbcTemplate.query(
-                        """
-                        SELECT id FROM accounting_period
-                        WHERE ? BETWEEN starts_on AND ends_on AND status = 'OPEN'
-                        ORDER BY starts_on DESC LIMIT 1
-                        """,
-                        (result, rowNumber) -> result.getLong(1),
-                        payout.payoutDate())
-                .stream()
-                .findFirst()
-                .orElseThrow(() -> new PayoutConflictException(
-                        "No open accounting period contains the payout date"));
+    private boolean isPostingPeriodRejection(DataAccessException exception) {
+        Throwable cause = exception;
+        while (cause != null) {
+            if (cause instanceof SQLException sqlException) {
+                String message = sqlException.getMessage();
+                if (("23503".equals(sqlException.getSQLState())
+                                && message.contains("the accounting period does not exist"))
+                        || ("23514".equals(sqlException.getSQLState())
+                                && (message.contains("the accounting period does not contain the posting date")
+                                        || (message.contains("the accounting period is ")
+                                                && message.contains("and does not accept this posting"))))) {
+                    return true;
+                }
+            }
+            cause = cause.getCause();
+        }
+        return false;
     }
 
     private Map<String, Long> accounts() {
