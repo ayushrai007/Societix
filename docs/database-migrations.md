@@ -23,7 +23,8 @@ backend/src/main/resources/db/migration/
 ├── V12__create_vendor_payouts.sql      # SOC-106 maker-checker vendor payouts and payout accounts
 ├── V14__create_notification_delivery_attempts.sql # SOC-31 channel attempts and delivery timestamps
 ├── V15__create_audit_log.sql           # SOC-40 tenant audit chains and triggers
-└── V16__create_units_and_occupancy.sql # SOC-14 tenant-scoped unit and occupancy records
+├── V16__create_units_and_occupancy.sql # SOC-14 tenant-scoped unit and occupancy records
+└── V19__create_meeting_notices_and_channel_preferences.sql # SOC-160 meeting notices, recipients, notice policy, resident channel preference
 ```
 
 V13 is intentionally unused because V14 and V15 are already in the migration history. Flyway
@@ -40,6 +41,8 @@ reservation lapses):
 | V16 | SOC-14 | `V16__create_units_and_occupancy.sql`: tenant-scoped unit applications, unit master, and occupancy history |
 | V17 | SOC-100 part 2 | `V17__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle and posting trigger ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
 | V18 | SOC-120/121/122 | Planned gate operations; finalize migration contents in the relevant implementation PR |
+| V19 | SOC-160 ([#38](https://github.com/ayushrai007/Societix/pull/38)) | `V19__create_meeting_notices_and_channel_preferences.sql`: meeting notices with proof of delivery, confirmed notice policy, and resident channel preferences |
+| V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39)) | Committee handover packs |
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were

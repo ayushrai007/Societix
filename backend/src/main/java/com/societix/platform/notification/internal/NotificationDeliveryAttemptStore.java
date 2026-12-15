@@ -1,5 +1,6 @@
 package com.societix.platform.notification.internal;
 
+import com.societix.platform.notification.NotificationDeliveryAttempt;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,8 +18,6 @@ class NotificationDeliveryAttemptStore {
         COMPLETE,
         OUTCOME_UNKNOWN
     }
-
-    private static final int MAX_ATTEMPTS = 3;
 
     private record Attempt(int number, String status) {}
 
@@ -44,7 +43,7 @@ class NotificationDeliveryAttemptStore {
         }
 
         Attempt latest = latestAttempt(societyId, eventId, channelKey).orElse(new Attempt(0, "RETRYABLE"));
-        if ("RETRYABLE".equals(latest.status()) && latest.number() < MAX_ATTEMPTS) {
+        if ("RETRYABLE".equals(latest.status()) && latest.number() < NotificationDeliveryAttempt.MAX_ATTEMPTS_PER_CHANNEL) {
             int inserted = jdbcTemplate.update("""
                     INSERT INTO notification_delivery_attempt
                         (tenant_id, event_id, channel_key, attempt_number, status)

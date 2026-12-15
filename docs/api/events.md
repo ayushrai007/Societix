@@ -6,7 +6,9 @@ idempotent. This catalogue records the payload shape and handler contract shared
 
 ## `notification.requested`
 
-**Producer:** `platform.notification.NotificationService.notifyResident`
+**Producer:** `platform.notification.NotificationService.notifyResident` (SOC-160 meeting notices
+enqueue one event per approved resident with that resident's preferred channel as `channelKey`; see
+[meeting notices](meetings.md))
 
 **Handler key:** `platform-notification-requested-v1`
 
@@ -20,9 +22,17 @@ Payload:
   "residentId": "SOC-11 identity ID / userId claim UUID",
   "channelKey": "in-app | whatsapp | sms",
   "title": "string",
-  "body": "string"
+  "body": "string",
+  "summary": "string (optional)"
 }
 ```
+
+`summary` is optional. It is a short, single-line version of `body` that the producer supplies for
+channels that cannot carry the full text. When it is present, in-app gets `body` and WhatsApp and
+SMS get `summary`; otherwise every channel gets `body`. SOC-160 meeting notices send one. The
+WhatsApp adapter also makes title and body template parameters single-line and length-capped
+(`WhatsAppTemplateText`: title 120 and body 400 characters, within Meta's 1024-character template
+body limit), whatever the producer sends.
 
 The outbox row supplies the `societyId` and stable event ID. `channelKey` is the preferred rung;
 the handler attempts channels in `in-app → whatsapp → sms` order starting from that rung, and stops
