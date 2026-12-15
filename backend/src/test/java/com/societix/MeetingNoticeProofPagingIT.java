@@ -7,7 +7,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -16,6 +15,7 @@ import com.societix.governance.domain.MeetingNotFoundException;
 import com.societix.governance.internal.MeetingNoticeService;
 import com.societix.governance.internal.MeetingNoticeService.NoticeProof;
 import com.societix.governance.internal.MeetingNoticeService.RecipientProof;
+import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.notification.NotificationDeliveryLog;
 import com.societix.platform.society.api.CreateSocietyRequest;
 import com.societix.platform.society.internal.SocietyOnboardingService;
@@ -96,6 +96,7 @@ class MeetingNoticeProofPagingIT {
     private final MeetingNoticeService meetingNotices;
     private final JdbcTemplate jdbcTemplate;
     private final TransactionTemplate transactions;
+    private final NotificationDeliveryLog realDeliveryLog;
 
     @MockitoSpyBean
     private NotificationDeliveryLog deliveryLog;
@@ -105,11 +106,13 @@ class MeetingNoticeProofPagingIT {
             SocietyOnboardingService onboarding,
             MeetingNoticeService meetingNotices,
             JdbcTemplate jdbcTemplate,
+            TenantSql tenantSql,
             PlatformTransactionManager transactionManager) {
         this.onboarding = onboarding;
         this.meetingNotices = meetingNotices;
         this.jdbcTemplate = jdbcTemplate;
         this.transactions = new TransactionTemplate(transactionManager);
+        this.realDeliveryLog = new NotificationDeliveryLog(jdbcTemplate, tenantSql);
     }
 
     /** Pages cover every recipient once in a stable order, and each page's totals match all the rows. */
@@ -192,17 +195,12 @@ class MeetingNoticeProofPagingIT {
                                 return null;
                             }))
                             .join();
-                    return invocation.callRealMethod();
+                    return realDeliveryLog.dispatches(invocation.getArgument(0), invocation.getArgument(1));
                 })
                 .when(deliveryLog)
                 .dispatches(any(), any());
 
-        NoticeProof duringUpdate;
-        try {
-            duringUpdate = meetingNotices.proof(notice.society(), notice.meeting(), 0, 200);
-        } finally {
-            reset(deliveryLog);
-        }
+        NoticeProof duringUpdate = meetingNotices.proof(notice.society(), notice.meeting(), 0, 200);
 
         assertThat(tally(duringUpdate.recipients())).isEqualTo(duringUpdate.summary());
         assertThat(duringUpdate.recipients().stream()
