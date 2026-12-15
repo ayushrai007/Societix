@@ -130,16 +130,16 @@ Story,,M2 Governance & e-AGM,[SOC-164] Committee handover pack,"When a committee
 - access transfers to the incoming committee",2,Low,"phase-2,m2,governance",Governance,W8,Aditya,To Do
 Story,,M3 AI Copilot,[SOC-180] Set up pgvector and the knowledge index,"Enable the pgvector extension and build the index of searchable society knowledge (bylaws, state-law rules, ledger summaries) as embeddings. This is what the AI searches. See docs/04-the-6-modules.md#m3 and glossary (RAG/embedding).","- pgvector is enabled via migration 
 - society documents can be embedded and stored 
-- search returns the most relevant chunks for a query, tenant-scoped",3,Medium,"phase-2,m3,copilot,ai",Copilot,W5,Ayush,To Do
+- search returns the most relevant chunks for a query, tenant-scoped",3,Medium,"phase-2,m3,copilot,ai",Copilot,W5,Aditya,To Do
 Story,,M3 AI Copilot,[SOC-181] Natural-language financial Q&A (RAG),"Let a committee member ask plain-English questions and get grounded answers with citations, built on retrieval (find relevant data) + generation (AI writes the answer). Must stay within the user's society and answer in under 2.5s (cache repeats). See the archived RAG deep-dive.","- a NL question returns an answer grounded in the society's own data with citations 
 - it never surfaces another society's data 
-- a repeated query returns within 2.5s",5,Medium,"phase-2,m3,copilot,ai",Copilot,W5,Ayush,To Do
+- a repeated query returns within 2.5s",5,Medium,"phase-2,m3,copilot,ai",Copilot,W5,Aditya,To Do
 Story,,M3 AI Copilot,[SOC-182] Safe natural-language to data queries,"Make the NL->data path safe: never run raw AI-generated SQL on production. Use an allow-listed, parameterised, tenant-scoped query layer. Build as a pair with SOC-181. Why: an AI writing arbitrary SQL is a security hole.","- AI cannot execute arbitrary SQL 
 - all generated queries are validated + parameterised + tenant-scoped 
-- an injection attempt is blocked and logged",3,Medium,"phase-2,m3,copilot,ai",Copilot,W6,Ayush,To Do
+- an injection attempt is blocked and logged",3,Medium,"phase-2,m3,copilot,ai",Copilot,W6,Aditya,To Do
 Story,,M3 AI Copilot,[SOC-183] Auto-draft meeting minutes + tender comparison,"Two smaller copilot features: turn meeting notes into a formatted draft of minutes, and turn a set of vendor quotes into a comparison table. Where to start: a summarise prompt + a structured-extraction prompt.","- notes produce a readable draft of minutes 
 - multiple vendor quotes produce a comparison table 
-- outputs are editable by the user before saving",3,Low,"phase-2,m3,copilot,ai",Copilot,W8,Ayush,To Do
+- outputs are editable by the user before saving",3,Low,"phase-2,m3,copilot,ai",Copilot,W8,Aditya,To Do
 Story,,M6 Smart-Switch Migration,[SOC-200] Import engine for Tally / Excel exports,Build the importer that reads a society's old accounting data (Tally XML / Excel) and loads it into our ledger and member records. Produce a mapping report. See docs/04-the-6-modules.md#m6.,"- a Tally/Excel export is parsed and loaded 
 - records map to our ledger and member master 
 - a mapping/summary report is produced",3,Medium,"phase-2,m6,migration",Migration,W5,Aditya,To Do
