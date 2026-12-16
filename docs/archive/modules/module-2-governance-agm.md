@@ -38,17 +38,20 @@ two inboxes.
 
 ### GOV-02 · "Read" is its own delivery state
 
-Ticket: SOC-160 (PR #38) and SOC-33. PRs #38 and #41 (SOC-31) currently store a WhatsApp or SMS
-"read" callback as `DELIVERED`. Once merged, that evidence cannot be split again.
-- Add `READ` as a distinct state. When callbacks arrive late or out of order, the higher state wins:
-  `READ > DELIVERED > SENT > ACCEPTED > OUTCOME_UNKNOWN > FAILED`.
+Ticket: SOC-160 (PR #38) and SOC-33. Planned, not built. `master` stores a WhatsApp
+"read" callback as `DELIVERED` in `notification_delivery_attempt`, which PR #38 reads. PR #41 (SOC-31)
+does the same for Twilio. Evidence stored that way cannot be split again.
+- Add `READ` as a distinct state. State precedence is
+  `READ > DELIVERED > FAILED > SENT > ACCEPTED > UNKNOWN`. A `failed` callback after `SENT` or
+  `ACCEPTED` is applied and still starts the channel fallback. It never replaces `DELIVERED` or `READ`.
 - Add `read_at` to notice recipients and to `resident_notification`. V10 is merged, so the
   `resident_notification` column needs a new migration (V23 or later).
 - The proof endpoint reports, per recipient, `delivered_at`, `read_at` and the channel.
 - Legal proof is delivery to the member's registered channel, not reading it (inferred; confirm with
   counsel). `read_at` is supporting evidence only.
 
-The archive `DeliveryReceipt.status` already had `READ`; the PRs dropped it.
+The archive `DeliveryReceipt.status` already had `READ`; `notification_delivery_attempt` (V14)
+does not have it.
 
 ### GOV-03 · Committee posts, delegation and a public roster
 

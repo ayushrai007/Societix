@@ -82,7 +82,8 @@ or non-resident memberships fail closed and remain retryable.
 ## Message classes and quiet hours (planned, SOC-33)
 
 **Planned (SOC-33), not built.** Today every `notification.requested` event is sent as soon as it is
-processed, and a WhatsApp `read` status is stored without a separate state (PLT-15, GOV-02).
+processed, and a WhatsApp `read` status is only partly kept: `whatsapp_delivery_attempt` keeps `READ`, but
+`notification_delivery_attempt` records it as `DELIVERED` (PLT-15, GOV-02).
 
 - `notification.requested` gains a `messageClass`:
   - `EMERGENCY`: safety alerts. Always sent at once.
@@ -95,7 +96,9 @@ processed, and a WhatsApp `read` status is stored without a separate state (PLT-
 - **Community digest.** `COMMUNITY` messages are batched into one daily digest, unless the member
   chooses instant delivery.
 - **Delivery states.** `READ` becomes its own state, separate from `DELIVERED` (GOV-02). A late
-  provider callback never moves a message back to an earlier state.
+  provider callback never moves a message back to an earlier state. `FAILED` after `SENT` still
+  applies and starts the channel fallback. State precedence is
+  `READ > DELIVERED > FAILED > SENT > ACCEPTED > UNKNOWN`.
 
 ## `platform.membership.claims.sync`
 

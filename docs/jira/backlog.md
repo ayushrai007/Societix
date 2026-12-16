@@ -361,8 +361,10 @@ _Sending in-app / WhatsApp / SMS messages, with fallback._
 **Acceptance criteria:**
 - notification.requested carries message_class EMERGENCY, ACTION_REQUIRED, TRANSACTIONAL or COMMUNITY
 - non-urgent sends wait for the end of society quiet hours (default 22:00-07:00); EMERGENCY is never delayed
-- a READ callback is stored as READ with read_at; state precedence is READ > DELIVERED > SENT > ACCEPTED > OUTCOME_UNKNOWN > FAILED and a late lower-precedence callback never overwrites a higher state
+- a READ callback is stored as READ with read_at; state precedence is READ > DELIVERED > FAILED > SENT > ACCEPTED > UNKNOWN and a late lower-precedence callback never overwrites a higher state
 - docs/api/events.md documents the class x channel matrix
+- a failed callback after SENT is stored as FAILED and starts the fallback; after ACCEPTED it does the same, and it never replaces DELIVERED or READ
+- the V14 status check on notification_delivery_attempt, which does not allow READ, is extended in a new migration
 
 ## Epic: Foundations: Audit & Monitoring
 

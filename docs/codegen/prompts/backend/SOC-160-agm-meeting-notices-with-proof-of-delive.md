@@ -17,7 +17,7 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Review deltas (NoBrokerHood comparison, 2026-12)
 These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: GOV-02, GOV-01.
 
-- GOV-02: PR #38 currently stores a WhatsApp read callback as DELIVERED; PR #41 does the same for Twilio. Precedence: READ > DELIVERED > SENT > ACCEPTED > OUTCOME_UNKNOWN > FAILED. What counts as legal proof (delivery to the registered channel, not reading) is inferred; confirm with counsel.
+- GOV-02: `master` stores a WhatsApp read callback as `DELIVERED` in `notification_delivery_attempt`, which PR #38 reads; PR #41 does the same for Twilio. Planned in SOC-33: state precedence is `READ > DELIVERED > FAILED > SENT > ACCEPTED > UNKNOWN`. A `failed` callback after `SENT` or `ACCEPTED` is applied and still starts the channel fallback. It never replaces `DELIVERED` or `READ`. What counts as legal proof (delivery to the registered channel, not reading) is inferred; confirm with counsel.
 - GOV-01: keep SOC-160's append-only and proof guarantees so the notice can later become the MEETING_NOTICE kind of SOC-166.
 
 ### Do-not-copy rules

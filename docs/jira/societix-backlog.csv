@@ -110,8 +110,10 @@ Story,,Foundations: Notifications,[SOC-32] Resident notification inbox with read
 - the runtime role may update only read_at; a resident cannot read or mark another resident's notification",2,Medium,"phase-1,notify,nbh-review",Platform,Backlog,Ayush,To Do
 Story,,Foundations: Notifications,"[SOC-33] Message classes, quiet hours, digest and a READ delivery state","Notifications have no message class or quiet hours, and a WhatsApp or SMS read callback is stored as DELIVERED (master behaviour carried by PR #38 and PR #41). Add message_class to notification.requested, defer non-urgent sends in society quiet hours, batch COMMUNITY messages into a daily digest unless the member opts in, and record READ as its own state with explicit precedence for late callbacks. Follow-up of SOC-31.","- notification.requested carries message_class EMERGENCY, ACTION_REQUIRED, TRANSACTIONAL or COMMUNITY
 - non-urgent sends wait for the end of society quiet hours (default 22:00-07:00); EMERGENCY is never delayed
-- a READ callback is stored as READ with read_at; state precedence is READ > DELIVERED > SENT > ACCEPTED > OUTCOME_UNKNOWN > FAILED and a late lower-precedence callback never overwrites a higher state
-- docs/api/events.md documents the class x channel matrix",3,Medium,"phase-1,notify,nbh-review",Platform,Backlog,Ayush,To Do
+- a READ callback is stored as READ with read_at; state precedence is READ > DELIVERED > FAILED > SENT > ACCEPTED > UNKNOWN and a late lower-precedence callback never overwrites a higher state
+- docs/api/events.md documents the class x channel matrix
+- a failed callback after SENT is stored as FAILED and starts the fallback; after ACCEPTED it does the same, and it never replaces DELIVERED or READ
+- the V14 status check on notification_delivery_attempt, which does not allow READ, is extended in a new migration",3,Medium,"phase-1,notify,nbh-review",Platform,Backlog,Ayush,To Do
 Story,,Foundations: Audit & Monitoring,"[SOC-40] Append-only, tamper-evident audit log","A write-once audit table recording sensitive actions (money moves, votes, data deletions). Rows can't be edited or deleted; each links to the previous via a hash so tampering is detectable. Auditors read it. Why: trust + legal. See glossary (audit / hash-chain).","- sensitive actions write an audit row 
 - UPDATE/DELETE on the table is rejected 
 - the hash chain can be verified end-to-end",3,High,"phase-0,audit,privacy",Platform,W3,Ayush,Done

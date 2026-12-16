@@ -40,7 +40,7 @@ were re-read:
 | What changed since the review | Effect on items |
 |---|---|
 | PR [#32](https://github.com/ayushrai007/Societix/pull/32) was rebased onto `master`, renamed its migration to `V18__create_gate_operations.sql`, and now addresses each visit to a `society_unit` with a routing version, fans the approval out to the unit's current occupants (`gate_visit_recipient`) and lets the first decision win. | **GATE-01 adjusted:** the unit addressing, fan-out and first-decision rule are done; states, exit, expiry, entry point, category and the committee list remain. **PLT-22 adjusted:** the V16 clash is gone; only the #38/#39 order remains. |
-| PR [#41](https://github.com/ayushrai007/Societix/pull/41) (SOC-31 Twilio delivery, opened after the review) maps a "read" status callback to `DELIVERED`. | **GOV-02 widened** to PR #41 (inferred from its code, not from the review). |
+| PR [#41](https://github.com/ayushrai007/Societix/pull/41) (SOC-31 Twilio delivery, opened after the review) maps a Twilio "read" status callback to `DELIVERED`, as `master` already does for WhatsApp. | **GOV-02 widened** to PR #41 (inferred from its code, not from the review). |
 | PR [#40](https://github.com/ayushrai007/Societix/pull/40) merged on 2026-12-15 | SOC-180..183 belong to Aditya. This PR keeps that and now also lists SOC-10 under Aditya in `docs/05-building-it.md`. |
 | PRs [#43](https://github.com/ayushrai007/Societix/pull/43) and [#44](https://github.com/ayushrai007/Societix/pull/44) (SOC-100 part 2A and 2B, opened after the review) | They use V17 and V22. The full order is in [`docs/database-migrations.md`](../database-migrations.md#order-of-the-reserved-versions). |
 | PRs [#38](https://github.com/ayushrai007/Societix/pull/38), [#39](https://github.com/ayushrai007/Societix/pull/39) | Unchanged since the review (#38 and #39 still fork from `15504bc`). |
@@ -88,7 +88,7 @@ Rules for this PR: DNC-06, DNC-08, DNC-12. Migration: all of the above stays in 
 
 | Item | Priority | What to change in the PR | Why | Ticket |
 |---|---|---|---|---|
-| GOV-02 | must | Record `READ` as its own delivery state with `read_at`; precedence `READ > DELIVERED > SENT > ACCEPTED > OUTCOME_UNKNOWN > FAILED`; the proof endpoint reports `delivered_at`, `read_at` and channel per recipient. State in `docs/api/meetings.md` that legal proof is delivery to the registered channel, not reading (inferred; confirm with counsel). | Once read is folded into delivered the evidence can never be split again. | SOC-160 (platform part: SOC-33) |
+| GOV-02 | must | Record `READ` as its own delivery state with `read_at`; state precedence is `READ > DELIVERED > FAILED > SENT > ACCEPTED > UNKNOWN`. A `failed` callback after `SENT` or `ACCEPTED` is applied and still starts the channel fallback. It never replaces `DELIVERED` or `READ`. The proof endpoint reports `delivered_at`, `read_at` and channel per recipient. State in `docs/api/meetings.md` that legal proof is delivery to the registered channel, not reading (inferred; confirm with counsel). | `NotificationDeliveryAttemptStore` on `master` (V14, PR #29) stores a read callback as `DELIVERED`, and this PR reads that log. Once read is folded into delivered the evidence can never be split again. | SOC-160 (platform part: SOC-33) |
 | GOV-01 | should | Keep the append-only and proof guarantees so `governance_meeting_notice` can later become the `MEETING_NOTICE` kind of a general notice. No change needed now beyond not hard-coding "one notice type". | Two notice models would mean two inboxes. | SOC-166 (new) |
 | GOV-09 | should | Move the governance diagrams into `docs/api/meetings.md`, named after the shipped tables. Updated drafts are in `docs/archive/modules/module-2-governance-agm.md`. | Diagrams that disagree with tables mislead new teammates. | SOC-160; SOC-8 |
 | PLT-22 | must | Merge #38 before #39, then rebase #39 onto it with one unified `GovernanceExceptionHandler`. #38 is 9 commits behind `master`; rebase it first. | Both PRs add the same handler class with different content, and both edit the migration table. | — |
@@ -113,7 +113,7 @@ Rules for this PR: DNC-06, DNC-08, DNC-12. Migration: all of the above stays in 
 
 | Item | Priority | What to change in the PR | Why | Ticket |
 |---|---|---|---|---|
-| GOV-02 | must | Map a `read` status callback to a distinct `READ` state (with `read_at`) instead of `DELIVERED`, with the precedence above, or leave a clear TODO pointing to SOC-33. | Same evidence-loss problem as PR #38, now in the platform gateway every module uses. | SOC-33 (new) |
+| GOV-02 | must | Map a `read` status callback to a distinct `READ` state (with `read_at`) instead of `DELIVERED`, with the precedence above, or leave a clear TODO pointing to SOC-33. | `NotificationDeliveryAttemptStore` on `master` already does this for WhatsApp; this PR adds the same mapping for Twilio. | SOC-33 (new) |
 | PLT-15 | should | No change needed now; SOC-33 adds message classes and quiet hours on top. | — | SOC-33 (new) |
 
 ### Merged PRs
