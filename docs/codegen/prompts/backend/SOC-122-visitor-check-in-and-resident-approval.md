@@ -30,7 +30,7 @@ These change or add to the design for this task. Reason and priority for each it
 
 ### Do-not-copy rules
 - **DNC-08:** No biometric attendance. Attendance comes from gate entries and exits; store an ID-verification outcome (who verified, when, document type, last four digits) rather than document images unless a police-verification process requires a copy.
-- **DNC-12:** Gate personal data is kept at most 30 days after the visit ends. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly.
+- **DNC-12:** Gate personal data is kept at most 30 days after the visit ends or, when no end is recorded, after arrival. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly.
 - **DNC-06:** The tenant comes from the verified membership and token. A selected society is a server-validated session choice, never a trusted request parameter.
 
 ## Deliverables

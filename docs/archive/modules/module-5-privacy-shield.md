@@ -17,7 +17,7 @@ Where this section and the text below disagree, this section wins. Nothing here 
 
 | Archive text | Status | Replaced by |
 |---|---|---|
-| §3 `PurgeSchedule.dataClass` (`PHOTO\|PHONE`) and `purgeAfter = created_at + 30d` | Superseded | GATE-10: more fields, and the clock starts at visit end |
+| §3 `PurgeSchedule.dataClass` (`PHOTO\|PHONE`) and `purgeAfter = created_at + 30d` | Superseded | GATE-10: more fields, and the clock starts at visit end, or at arrival when no end is recorded |
 | §4.1 note that de-identified visit metadata is kept "per the society's policy" | Superseded | GATE-10 keep-list below |
 | §5 `POST /api/v1/privacy/dsr` | Superseded | PLT-13 rights requests below |
 | §7 "DPDP DSR" acceptance | Extended | PLT-13 |
@@ -29,7 +29,7 @@ Planned (SOC-141). Full rules are in [M4 review deltas](module-4-gate-infra.md#r
 
 | Data | Rule |
 |---|---|
-| Visitor name, phone, photo, vehicle number, free-text notes | Deleted at visit end + 30 days |
+| Visitor name, phone, photo, vehicle number, free-text notes | Deleted at visit end + 30 days, or arrival + 30 days when no end is recorded within 24 hours (proposed default) |
 | Unit, category, entry point, times, decision actor, device event IDs | Kept as non-personal history |
 
 A society may choose a shorter window only. Each purge run is recorded in the SOC-40 audit chain. A
@@ -81,8 +81,9 @@ one unpaged list. The change:
   Reports are links to role-checked downloads.
 - **DNC-08:** no biometric attendance and no blanket ID-document images. Store a verification
   outcome, not the document, unless police verification needs a copy.
-- **DNC-12:** gate personal data is kept at most 30 days after the visit ends. A society may shorten
-  this, never lengthen it, except under a recorded legal hold for an incident.
+- **DNC-12:** gate personal data is kept at most 30 days after the visit ends or, when no end is
+  recorded, after arrival. A society may shorten this, never lengthen it, except under a recorded legal
+  hold for an incident.
 
 ## 1. Purpose & scope
 

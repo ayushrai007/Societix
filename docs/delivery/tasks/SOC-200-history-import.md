@@ -131,7 +131,7 @@ The data may contain residents' names, phone numbers and dues, so:
 
 **Yes, with the limits above.** Unmapped resident, unit and vehicle data is retained under the same
 tables and rules. Visitor history is the exception. A visitor's personal data is never kept beyond 30
-days after the visit ended (DNC-12), so older visits lose those fields on import and recent ones are
+days after the visit ended or, when no end is recorded, after arrival (DNC-12), so older visits lose those fields on import and recent ones are
 purged on time. The original MyGate file is kept only as a copy with that data removed.
 
 ## Open questions

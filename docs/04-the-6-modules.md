@@ -159,7 +159,8 @@ GDPR-equivalent data-protection law) makes that legally dangerous, and residents
 - **Guarantees no ads and no third-party trackers** — and we check this automatically so one can
   never sneak in.
 - **Auto-deletes visitor data** (names, photos, phone numbers, vehicle numbers) 30 days after the
-  visit ends, so nothing is hoarded. A society may choose a shorter window, never a longer one.
+  visit ends, or after arrival if nobody recorded the end, so nothing is hoarded. A society may choose
+  a shorter window, never a longer one.
 - Gives members their **data rights** (access, correction, erasure, grievance) and logs every
   reveal of a phone number and every export *(Planned, SOC-143/144)*.
 - Lets residents **control who sees their details** (e.g. hide their phone number in the directory)

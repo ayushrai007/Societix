@@ -12,17 +12,18 @@ Visitor photos and phone numbers must be hard-deleted 30 days after the visit. D
 
 ## Preconditions (must already exist)
 SOC-22, SOC-40, SOC-122.
-Also required after the 2026-12 review: SOC-122 visits must record an end time (exit or expiry) for the 30-day clock.
+Also required after the 2026-12 review: SOC-122 visits must record an arrival time and an end time (exit, denial, expiry or revocation) for the 30-day clock.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
 ## Review deltas (NoBrokerHood comparison, 2026-12)
 These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: GATE-10, PLT-13.
 
 - GATE-10: the purge also reaches PR #32's gate_operation.visitor_name.
+- GATE-10: a guard can forget to record an exit, so the clock must not depend on one. If no end is recorded within 24 hours of arrival (**Proposed** default; the team can change it), the daily job closes the visit and the clock starts from the arrival time.
 - PLT-13: the full data-principal rights service is SOC-143.
 
 ### Do-not-copy rules
-- **DNC-12:** Gate personal data is kept at most 30 days after the visit ends. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly.
+- **DNC-12:** Gate personal data is kept at most 30 days after the visit ends or, when no end is recorded, after arrival. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly.
 - **DNC-02:** Collect no health, quarantine or similar household data; pets, vehicles and emergency contacts only with a stated purpose and revocation.
 
 ## Deliverables
@@ -31,12 +32,13 @@ Produce the code **and tests** for this task, following the per-task loop in the
 every acceptance criterion below. Keep strictly to this task's scope.
 
 ## Acceptance criteria (all must be demonstrably met)
-- visitor personal data (name, phone, photo, vehicle number, notes) is deleted 30 days after the visit ends, or sooner if the society chose a shorter window
+- visitor personal data (name, phone, photo, vehicle number, notes) is deleted 30 days after the visit ends (or after arrival, when no end is recorded), or sooner if the society chose a shorter window
 - deletion covers primary data (and is documented for backups)
 - each deletion writes an audit entry
 - the retention table (deleted vs kept fields) is in the task doc and docs/api/gate.md
 - a society setting can shorten but never lengthen the window; an incident hold is recorded explicitly
 - a restore re-applies purge records before the system goes live
+- a visit with no recorded end is closed by the daily job 24 hours after arrival (proposed default; the team can change it), and its personal data is deleted no later than 30 days after arrival
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

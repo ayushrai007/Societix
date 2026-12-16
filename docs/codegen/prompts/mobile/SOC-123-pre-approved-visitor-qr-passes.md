@@ -21,7 +21,7 @@ These change or add to the design for this task. Reason and priority for each it
 - GATE-11: a delivery pass can be marked leave-at-gate.
 
 ### Do-not-copy rules
-- **DNC-12:** Gate personal data is kept at most 30 days after the visit ends. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly.
+- **DNC-12:** Gate personal data is kept at most 30 days after the visit ends or, when no end is recorded, after arrival. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook

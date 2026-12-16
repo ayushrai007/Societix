@@ -23,7 +23,7 @@ If a precondition is missing, **stop and tell me** instead of building around it
 
 ## Do-not-copy rules
 - **DNC-09:** Opinionated defaults with a small, versioned settings registry: at most three escalation levels, about ten amenity policy fields, fixed roles plus the two named personas; no free-form ACL editor.
-- **DNC-12:** Gate personal data is kept at most 30 days after the visit ends. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly.
+- **DNC-12:** Gate personal data is kept at most 30 days after the visit ends or, when no end is recorded, after arrival. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook

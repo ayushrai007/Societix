@@ -23,7 +23,7 @@ These change or add to the design for this task. Reason and priority for each it
 
 ### Do-not-copy rules
 - **DNC-02:** Collect no health, quarantine or similar household data; pets, vehicles and emergency contacts only with a stated purpose and revocation. Drop such fields instead of retaining them.
-- **DNC-12:** Gate personal data is kept at most 30 days after the visit ends. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly.
+- **DNC-12:** Gate personal data is kept at most 30 days after the visit ends or, when no end is recorded, after arrival. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
@@ -35,7 +35,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - duplicates are detected, not doubled
 - unmapped resident, unit and vehicle fields are reported and retained under SOC-200's source-data rules, not silently dropped
 - vehicles import into the vehicle register with masked display and the uniqueness rule
-- visitor personal data is never kept beyond 30 days after the visit ended, in imported records, retained records or the stored file; the report counts what was dropped
+- visitor personal data is never kept beyond 30 days after the visit ended (or after arrival, when no end is recorded), in imported records, retained records or the stored file; the report counts what was dropped
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

@@ -23,7 +23,7 @@ Where this section and the text below disagree, this section wins.
 | §4.2 decision state diagram | Replaced | §4.2 visit lifecycle (GATE-14) |
 | §5 "check-in decisions are local" and `GET /api/v1/gate/sync/since/{clock}` | Superseded | GATE-03; PR #32 uses `GET /api/v1/gate/sync?after={cursor}` |
 | §7 "Hot path" acceptance | Superseded | GATE-12 |
-| §7 "PII TTL" (30 days from capture) | Superseded | GATE-10: 30 days from visit end |
+| §7 "PII TTL" (30 days from capture) | Superseded | GATE-10: 30 days from visit end, or from arrival when no end is recorded |
 | §10 open question on delivery-partner identity | Answered in part | GATE-11 |
 
 ### GATE-01 · A visit belongs to a unit (partly done in PR #32)
@@ -96,11 +96,14 @@ incoming guard to re-authenticate. Named entrances are needed to reproduce the t
 
 ### GATE-10 · What the 30-day deletion keeps
 
-Planned (SOC-141). The clock starts when the visit ends (exit, denial, expiry or revocation).
+Planned (SOC-141). The clock starts when the visit ends (exit, denial, expiry or revocation). If no
+end is recorded within 24 hours of arrival, the daily job closes the visit and the clock starts from the
+arrival time. So personal data is deleted at most 30 days after arrival when no end is recorded. The 24
+hours is **Proposed**: a default the team can change.
 
 | Data | Rule |
 |---|---|
-| Visitor name (incl. PR #32 `gate_operation.visitor_name`), phone, photo, vehicle number, free-text notes | Deleted at visit end + 30 days |
+| Visitor name (incl. PR #32 `gate_operation.visitor_name`), phone, photo, vehicle number, free-text notes | Deleted at visit end + 30 days, or arrival + 30 days when no end is recorded |
 | `unit_id`, category, entry point, times, decision actor, device event IDs | Kept as non-personal operational history |
 
 - A society may choose a shorter window, never a longer one (DNC-12).
@@ -154,8 +157,9 @@ conflict. These should move to `docs/api/gate.md` so they ship with the code.
 - **DNC-08:** no biometric attendance and no blanket ID-document images. Attendance comes from gate
   entries and exits; store a verification outcome, not the document, unless police verification
   needs a copy.
-- **DNC-12:** gate personal data is kept at most 30 days after the visit ends. A society may shorten
-  this, never lengthen it, except under a recorded legal hold for an incident.
+- **DNC-12:** gate personal data is kept at most 30 days after the visit ends or, when no end is
+  recorded, after arrival. A society may shorten this, never lengthen it, except under a recorded legal
+  hold for an incident.
 
 ## 1. Purpose & scope
 
@@ -275,7 +279,10 @@ stateDiagram-v2
     AWAITING_HOST --> TIMED_OUT: approval timeout passes
     TIMED_OUT --> ADMITTED: fallback actor admits
     TIMED_OUT --> DENIED: on_timeout DENY or fallback actor denies
-    ADMITTED --> EXITED: exit recorded
+    ADMITTED --> EXITED: exit recorded, or closed by the daily job
+    ARRIVED --> EXPIRED: closed by the daily job
+    AWAITING_HOST --> EXPIRED: closed by the daily job
+    TIMED_OUT --> EXPIRED: closed by the daily job
     DENIED --> [*]
     EXPIRED --> [*]
     REVOKED --> [*]
@@ -287,8 +294,10 @@ stateDiagram-v2
     end note
 ```
 
-`ADMITTED`, `DENIED`, `EXPIRED`, `REVOKED` and `EXITED` start the 30-day clock for personal fields
-(GATE-10). Each entry made with a pass is its own visit and counts against the pass's `max_entries`.
+`DENIED`, `EXPIRED`, `REVOKED` and `EXITED` start the 30-day clock for personal fields (GATE-10). The
+daily job closes a visit that has no recorded end 24 hours after arrival (proposed default); its clock
+then starts from the arrival time. Each entry made with a pass is its own visit and counts against the
+pass's `max_entries`.
 
 **Historical** (archive decision states, kept for reference only; superseded by the diagram above):
 

@@ -22,7 +22,7 @@ These change or add to the design for this task. Reason and priority for each it
 - GATE-14: the archive state diagram assumed local-only decisions; resident approval needs the network. Updated diagrams are in docs/archive/modules/module-4-gate-infra.md until docs/api/gate.md ships with PR #32.
 
 ### Do-not-copy rules
-- **DNC-12:** Gate personal data is kept at most 30 days after the visit ends. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly.
+- **DNC-12:** Gate personal data is kept at most 30 days after the visit ends or, when no end is recorded, after arrival. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook

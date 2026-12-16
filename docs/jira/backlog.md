@@ -881,15 +881,16 @@ _No ads, 30-day auto-delete of visitor data, resident consent._
 
 - **Points:** 3  |  **Priority:** High  |  **Sprint:** W4  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy`
 
-**Description:** Visitor photos and phone numbers must be hard-deleted 30 days after the visit. Driven by the scheduled jobs. The deletion itself is audited (so we can prove it happened). See glossary (DPDP). Review deltas: define what the deletion keeps. At visit end + 30 days delete name, phone, photo, vehicle number and free-text notes; keep unit, category, entry point, times, decision actor and device event ids as non-personal history. A society may choose a shorter window, never longer. Each purge run is recorded in the audit chain, and a restore replays purge records before going live.
+**Description:** Visitor photos and phone numbers must be hard-deleted 30 days after the visit. Driven by the scheduled jobs. The deletion itself is audited (so we can prove it happened). See glossary (DPDP). Review deltas: define what the deletion keeps. At visit end + 30 days delete name, phone, photo, vehicle number and free-text notes; if no end is recorded within 24 hours of arrival (proposed default), the daily job closes the visit and the 30 days count from arrival; keep unit, category, entry point, times, decision actor and device event ids as non-personal history. A society may choose a shorter window, never longer. Each purge run is recorded in the audit chain, and a restore replays purge records before going live.
 
 **Acceptance criteria:**
-- visitor personal data (name, phone, photo, vehicle number, notes) is deleted 30 days after the visit ends, or sooner if the society chose a shorter window
+- visitor personal data (name, phone, photo, vehicle number, notes) is deleted 30 days after the visit ends (or after arrival, when no end is recorded), or sooner if the society chose a shorter window
 - deletion covers primary data (and is documented for backups)
 - each deletion writes an audit entry
 - the retention table (deleted vs kept fields) is in the task doc and docs/api/gate.md
 - a society setting can shorten but never lengthen the window; an incident hold is recorded explicitly
 - a restore re-applies purge records before the system goes live
+- a visit with no recorded end is closed by the daily job 24 hours after arrival (proposed default; the team can change it), and its personal data is deleted no later than 30 days after arrival
 
 ### SOC-142 — Resident consent and directory masking
 
@@ -1154,7 +1155,7 @@ _Import old data (Tally/Excel/MyGate), verify, parallel run._
 - duplicates are detected, not doubled
 - unmapped resident, unit and vehicle fields are reported and retained under SOC-200's source-data rules, not silently dropped
 - vehicles import into the vehicle register with masked display and the uniqueness rule
-- visitor personal data is never kept beyond 30 days after the visit ended, in imported records, retained records or the stored file; the report counts what was dropped
+- visitor personal data is never kept beyond 30 days after the visit ended (or after arrival, when no end is recorded), in imported records, retained records or the stored file; the report counts what was dropped
 
 ### SOC-202 — Balance verification after import
 
