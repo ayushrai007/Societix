@@ -83,8 +83,9 @@ Foundations first, then the valuable core (Treasury + Gate + Privacy), then the 
 | 16 | Assets & Maintenance *(review follow-ups)* | 3 |
 
 Some review follow-ups are preconditions of scheduled tasks and should be planned before them:
-SOC-17 (ownership) and SOC-23 (business date) before SOC-101; SOC-24 (event registry) before PR #39
-merges; SOC-126 (vehicles) before SOC-124 and SOC-201; SOC-165 (documents) before SOC-180 indexes
+SOC-17 (ownership), SOC-18 (unit attributes), SOC-19 (unit-scoped access), SOC-23 (business date) and
+SOC-52 (private files) before SOC-101; SOC-107 (general receipts) before SOC-103; SOC-24 (event
+registry) before PR #39 merges; SOC-126 (vehicles) before SOC-124 and SOC-201; SOC-165 (documents) before SOC-180 indexes
 bylaws; SOC-17 before SOC-161/162.
 SOC-200 needs SOC-100 part 2, SOC-52 (private files) and SOC-144 (access log) first.
 

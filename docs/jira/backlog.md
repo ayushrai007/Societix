@@ -409,11 +409,11 @@ _Tamper-proof audit log + basic health/metrics._
 
 - **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,observability,nbh-review`
 
-**Description:** /health and /actuator/health report liveness only, and the metrics access rule shares the society-creation switch. Add a readiness group (migrations applied, Redis, Firebase Admin, notification providers with a visible UNAVAILABLE state, outbox lag), separate the metrics flag, and document every flag in docs/standards/configuration.md. Follow-up of SOC-41. (Review items: PLT-17.)
+**Description:** /health and /actuator/health report overall health only. There is no readiness group, and Firebase, notification providers and outbox lag are not covered. The metrics access rule shares the society-creation switch. Add a readiness group (migrations applied, Redis, Firebase Admin, notification providers with a visible UNAVAILABLE state, outbox lag), separate the metrics flag, and document every flag in docs/standards/configuration.md. Follow-up of SOC-41. (Review items: PLT-17.)
 
 **Acceptance criteria:**
 - /actuator/health/readiness reports DOWN when migrations, Redis or Firebase Admin are not ready and reports provider UNAVAILABLE states
-- metrics access has its own flag, independent of societies.creation.enabled
+- metrics access has its own flag, independent of societix.security.society-creation-enabled (SOCIETIX_SOCIETY_CREATION_ENABLED)
 - docs/standards/configuration.md lists every configuration flag with default and effect
 
 ### SOC-44 — Tenant-qualified foreign-key check

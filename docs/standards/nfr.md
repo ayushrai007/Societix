@@ -30,7 +30,7 @@ Each flow must work with:
 - **Touch targets.** Guard-app buttons are large enough for quick use with gloves or in a hurry
   (inferred need; at least 44 by 44 CSS pixels).
 
-How checked: an automated accessibility check in CI for the web app (SOC-6), plus a manual
+How checked: an automated accessibility check in CI for the web app (no ticket yet), plus a manual
 keyboard and screen-reader pass on each resident and guard journey before the pilot.
 
 ## 2. Localisation
@@ -65,17 +65,17 @@ reference device.
 
 | Target | Value | Owner | How measured | Status |
 |---|---|---|---|---|
-| Availability | 99.5% per calendar month, pilot | SOC-41 (observability) | External uptime probe on `/health` every minute; monthly report. Planned maintenance counts as downtime. | HYPOTHESIS |
-| Region | Single Indian cloud region for the pilot | SOC-1 (platform) | Deployment record | HYPOTHESIS |
-| Recovery point objective (RPO) | 15 minutes of data at most | SOC-1 (platform) | Managed PostgreSQL point-in-time recovery; checked by the restore drill | HYPOTHESIS |
-| Recovery time objective (RTO) | 4 hours to restore service | SOC-1 (platform) | Restore drill: restore into a fresh environment and time it end to end | HYPOTHESIS |
-| Restore drill | Run once before the pilot, then each quarter | SOC-1 (platform) | Drill record with date, RPO and RTO achieved, and any deletion records re-applied (PLT-13) | HYPOTHESIS |
+| Availability | 99.5% per calendar month, pilot | no owner yet | External uptime probe on `/health` every minute; monthly report. Planned maintenance counts as downtime. | HYPOTHESIS |
+| Region | Single Indian cloud region for the pilot | no owner yet | Deployment record | HYPOTHESIS |
+| Recovery point objective (RPO) | 15 minutes of data at most | no owner yet | Managed PostgreSQL point-in-time recovery; checked by the restore drill | HYPOTHESIS |
+| Recovery time objective (RTO) | 4 hours to restore service | no owner yet | Restore drill: restore into a fresh environment and time it end to end | HYPOTHESIS |
+| Restore drill | Run once before the pilot, then each quarter | no owner yet | Drill record with date, RPO and RTO achieved, and any deletion records re-applied (PLT-13) | HYPOTHESIS |
 | Gate local decision | p95 1.5 s or less | SOC-122 (gate) | Defined as in GATE-12: p95 from scan to on-screen decision, on the local path, on the named reference device, with N passes cached. SOC-122 names the device and N. | HYPOTHESIS |
-| API read, indexed list or single record | p95 500 ms or less at the server | SOC-41 (observability) | Server request-duration metrics, pilot traffic | HYPOTHESIS |
-| API state change | p95 1 s or less at the server | SOC-41 (observability) | Server request-duration metrics, pilot traffic | HYPOTHESIS |
-| Financial statement, short range | p95 2 s or less | SOC-105 (treasury) | Load test with one year of ledger lines; longer ranges move to report runs (SOC-25) | HYPOTHESIS |
+| API read, indexed list or single record | p95 500 ms or less at the server | no owner yet | Server request-duration metrics, pilot traffic | HYPOTHESIS |
+| API state change | p95 1 s or less at the server | no owner yet | Server request-duration metrics, pilot traffic | HYPOTHESIS |
+| Financial statement, short range | p95 2 s or less | no owner yet | Load test with one year of ledger lines; longer ranges move to report runs (SOC-25) | HYPOTHESIS |
 | Assistant answer | p95 2.5 s or less end to end | SOC-181 (copilot) | Timed test set of committee questions | HYPOTHESIS |
-| Outbox lag | Oldest pending event 30 s or less | SOC-41 (observability) | Metric on the oldest unprocessed outbox row | HYPOTHESIS |
+| Outbox lag | Oldest pending event 30 s or less | SOC-43 (readiness probe, which covers outbox lag) | Metric on the oldest unprocessed outbox row | HYPOTHESIS |
 
 The pilot does not promise multi-region failover. A second region is a later scale step and needs
 its own measured targets.

@@ -19,7 +19,7 @@ each engineer owns an explicit primary area for delivery and review depth.
 |---|---|---|
 | **Aditya** (`Adityarajkishan`, Dev A) | Project setup, Flyway migrations, Docker Compose dev environment, CI pipeline, Tenant onboarding entity (SOC-10), Tenancy RLS (SOC-13), Chart of accounts & Ledger (SOC-100), Accounting periods & period close (SOC-100 part 2), Financial Statements (SOC-105), Maker-Checker payouts (SOC-106), AGM notices & Quorum engine (SOC-160, SOC-161), Secret verifiable e-voting (SOC-162), Capex voting (SOC-163), Handover pack (SOC-164), pgvector & AI copilot (SOC-180, SOC-181, SOC-182, SOC-183), Smart-Switch Migration (SOC-200, SOC-202, SOC-203), and Pair tasks. | Security, database migrations & privacy checks |
 | **Shree** (`ssharan100`, Dev B) | Modular monolith backend scaffold (SOC-2), Walking skeleton (SOC-6), Auth & Login (SOC-11, SOC-12), Flat & Member master records (SOC-14), Health/metrics (SOC-41), Tracker CI gate (SOC-140), Billing engine & VANs (SOC-101, SOC-102), Defaulter cadence (SOC-104), and Pair tasks. | API consistency & financial logic |
-| **Ayush** (`ayushrai007`, Dev C, Repo Owner) | Outbox table & background poller (SOC-20, SOC-21, SOC-22), Notifications (SOC-30, SOC-31), Audit log (SOC-40), Gate visitor backend (SOC-122 backend half), Privacy auto-delete & consent (SOC-141, SOC-142), and MyGate import (SOC-201). | Edge sync & front-end architecture |
+| **Ayush** (`ayushrai007`, Dev C, Repo Owner) | Outbox table & background poller (SOC-20, SOC-21, SOC-22), Notifications (SOC-30, SOC-31), Audit log (SOC-40), Gate app (SOC-120, SOC-121, SOC-123, SOC-124), Gate visitor backend (SOC-122 backend half), Privacy auto-delete & consent (SOC-141, SOC-142), and MyGate import (SOC-201). | Edge sync & front-end architecture |
 
 ### Starting assignments
 - **Shree:** SOC-2 (Scaffold backend — counted as Done), SOC-6 (Walking skeleton end-to-end check).
@@ -268,9 +268,10 @@ The NoBrokerHood comparison review (December 2026) added **52 follow-up tasks (1
 backlog with Sprint `Backlog`; the reasons are in
 [`reviews/nobrokerhood-comparison-changes.md`](reviews/nobrokerhood-comparison-changes.md). They do
 not change the W1–W8 schedule above, and scheduling them is a team decision. Several are
-preconditions of scheduled tasks: SOC-17 (ownership) and SOC-23 (business date) come before SOC-101
-billing, SOC-24 (event registry) before PR #39 merges, SOC-126 (vehicle register) before SOC-124 and
-SOC-201, SOC-165 (document repository) before SOC-180 indexes bylaws, and SOC-17 before SOC-161/162.
+preconditions of scheduled tasks: SOC-17 (ownership), SOC-18 (unit attributes), SOC-19 (unit-scoped
+access), SOC-23 (business date) and SOC-52 (private files) come before SOC-101 billing, SOC-107 (general
+receipts) before SOC-103, SOC-24 (event registry) before PR #39 merges, SOC-126 (vehicle register) before
+SOC-124 and SOC-201, SOC-165 (document repository) before SOC-180 indexes bylaws, and SOC-17 before SOC-161/162.
 SOC-101 also needs re-estimating before it starts: the review sizes its scope well above 3 points.
 So does SOC-200. On 2026-12-15 it was decided to import the full transaction history and keep unused
 source data ([plan](delivery/tasks/SOC-200-history-import.md)), and its 3 points predate that. SOC-200

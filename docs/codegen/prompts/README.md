@@ -80,8 +80,9 @@ merge before the next one. **Do them in order — later tasks assume earlier one
 Added by the NoBrokerHood comparison review; reasons are in
 [`../../reviews/nobrokerhood-comparison-changes.md`](../../reviews/nobrokerhood-comparison-changes.md).
 They carry Sprint `Backlog`. The order below follows their dependencies. Some are preconditions of
-Phase 1 and 2 tasks: build SOC-17 and SOC-23 before SOC-101, SOC-24 before PR #39 merges, SOC-126
-before SOC-124 and SOC-201, SOC-165 before SOC-180 indexes bylaws, and SOC-17 before SOC-161/162.
+Phase 1 and 2 tasks: build SOC-17, SOC-18, SOC-19, SOC-23 and SOC-52 before SOC-101, SOC-107 before
+SOC-103, SOC-24 before PR #39 merges, SOC-126 before SOC-124 and SOC-201, SOC-165 before SOC-180
+indexes bylaws, and SOC-17 before SOC-161/162.
 SOC-200 needs SOC-100 part 2, SOC-52 (private files) and SOC-144 (access log) first.
 The Phase 1 and 2 prompts that changed carry a "Review deltas" section.
 
@@ -112,11 +113,11 @@ The Phase 1 and 2 prompts that changed carry a "Review deltas" section.
 | 68 | SOC-107 General receipts: manual entry, claims, allocation, advances, bounces | [backend/SOC-107](backend/SOC-107-general-receipts-manual-entry-claims-all.md) |
 | 69 | SOC-108 Bank-statement reconciliation and suspense account | [backend/SOC-108](backend/SOC-108-bank-statement-reconciliation-and-suspen.md) |
 | 70 | SOC-109 Manual vouchers with types, series and maker-checker | [backend/SOC-109](backend/SOC-109-manual-vouchers-with-types-series-and-ma.md) |
-| 71 | SOC-110 Statutory report pack and fiscal-year statements | [backend/SOC-110](backend/SOC-110-statutory-report-pack-and-fiscal-year-st.md) |
-| 72 | SOC-60 Move-in and move-out requests with document checklists | [backend/SOC-60](backend/SOC-60-move-in-and-move-out-requests-with-docum.md) |
-| 73 | SOC-61 Ownership transfer as a dated event | [backend/SOC-61](backend/SOC-61-ownership-transfer-as-a-dated-event.md) |
-| 74 | SOC-144 Access log for reveals, exports and downloads | [backend/SOC-144](backend/SOC-144-access-log-for-reveals-exports-and-downl.md) |
-| 75 | SOC-25 Asynchronous report runs with expiring downloads | [backend/SOC-25](backend/SOC-25-asynchronous-report-runs-with-expiring-d.md) |
+| 71 | SOC-144 Access log for reveals, exports and downloads | [backend/SOC-144](backend/SOC-144-access-log-for-reveals-exports-and-downl.md) |
+| 72 | SOC-25 Asynchronous report runs with expiring downloads | [backend/SOC-25](backend/SOC-25-asynchronous-report-runs-with-expiring-d.md) |
+| 73 | SOC-110 Statutory report pack and fiscal-year statements | [backend/SOC-110](backend/SOC-110-statutory-report-pack-and-fiscal-year-st.md) |
+| 74 | SOC-60 Move-in and move-out requests with document checklists | [backend/SOC-60](backend/SOC-60-move-in-and-move-out-requests-with-docum.md) |
+| 75 | SOC-61 Ownership transfer as a dated event | [backend/SOC-61](backend/SOC-61-ownership-transfer-as-a-dated-event.md) |
 | 76 | SOC-143 DPDP data-principal rights service and data map | [backend/SOC-143](backend/SOC-143-dpdp-data-principal-rights-service-and-d.md) |
 | 77 | SOC-126 Vehicle register | [backend/SOC-126](backend/SOC-126-vehicle-register.md) |
 | 78 | SOC-125 Workers: society staff and household help | [backend/SOC-125](backend/SOC-125-workers-society-staff-and-household-help.md) |

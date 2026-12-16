@@ -36,6 +36,9 @@ Item ids such as PLT-01 point to the NoBrokerHood comparison register,
   `/api/v1`. The other rules on this page (paging, errors, versions) do not apply to these paths.
 - **Current.** Within `v1`, changes are additive: new endpoints and new optional fields. A breaking
   change needs `/api/v2`.
+- **Proposed (reviewers to confirm).** Exception: until the first pilot society or external client uses
+  the API, SOC-50 may make the breaking changes listed on this page within `v1`. After that this rule
+  applies without exception.
 - **Target (SOC-50).** List endpoints take domain filters (`status`, `unitId`, `from`, `to`) plus a
   cursor. They never take UI-table parameters such as column indexes, grid sort models or free-form
   query strings (DNC-04).
@@ -61,6 +64,7 @@ Item ids such as PLT-01 point to the NoBrokerHood comparison register,
 ## 3. Resource paths and verbs
 
 - **Current.** Resources are plural nouns in `kebab-case`. Identifiers in paths are opaque UUIDs.
+  Exception: PR #43 (open) uses numeric period IDs, `/api/v1/accounting-periods/{periodId}`.
 - **Current.** Command sub-resources are an accepted style for state changes, for example
   `POST /api/v1/payouts/{id}/approve` and `POST /api/v1/payouts/{id}/execute`. The archived "no
   verbs in paths" rule is dropped.
@@ -112,20 +116,21 @@ shapes above before it merges.
 Codes have the form `SOC-<status>-<SLUG>`. A module may add a suffix after a shared slug to give
 detail, for example `SOC-404-NOT-FOUND-PAYOUT`. Clients match on the shared slug.
 
-| Shared code | Status | Meaning |
-|---|---|---|
-| `SOC-400-VALIDATION` | 400 | A field or parameter is invalid. `errors[]` lists the fields. |
-| `SOC-401-UNAUTHENTICATED` | 401 | Missing, invalid or expired token. |
-| `SOC-403-FORBIDDEN` | 403 | The caller's role may not perform this action, or the token is stale. |
-| `SOC-404-NOT-FOUND` | 404 | The record does not exist or is outside the caller's scope. |
-| `SOC-409-STALE-VERSION` | 409 | `expectedVersion` (or `If-Match`) does not match the current version. |
-| `SOC-409-INVALID-TRANSITION` | 409 | The record's state does not allow this command. |
-| `SOC-409-IDEMPOTENCY-CONFLICT` | 409 | The `Idempotency-Key` was already used with a different request. |
-| `SOC-409-MAKER-CHECKER` | 409 | The checker is the same person as the maker. |
-| `SOC-409-CONFLICT` | 409 | Another conflict, such as a duplicate unit label. |
-| `SOC-429-RATE-LIMITED` | 429 | Too many requests. A `Retry-After` header gives the wait in seconds. |
-| `SOC-500-INTERNAL` | 500 | Unexpected fault. |
-| `SOC-503-SERVICE-UNAVAILABLE` | 503 | A required dependency is down and the request fails closed. |
+| Shared code | Status | Current or target | Meaning |
+|---|---|---|---|
+| `SOC-400-VALIDATION` | 400 | Current | A field or parameter is invalid. `errors[]` lists the fields. |
+| `SOC-401-UNAUTHENTICATED` | 401 | Current | Missing, invalid or expired token. |
+| `SOC-403-FORBIDDEN` | 403 | Current | The caller's role may not perform this action, or the token is stale. |
+| `SOC-404-NOT-FOUND` | 404 | Current | The record does not exist or is outside the caller's scope. |
+| `SOC-409-STALE-VERSION` | 409 | Target (SOC-50) | `expectedVersion` (or `If-Match`) does not match the current version. |
+| `SOC-409-INVALID-TRANSITION` | 409 | Target (SOC-50) | The record's state does not allow this command. |
+| `SOC-409-IDEMPOTENCY-CONFLICT` | 409 | Target (SOC-50) | The `Idempotency-Key` was already used with a different request. |
+| `SOC-409-MAKER-CHECKER` | 409 | Target (SOC-50) | The checker is the same person as the maker. |
+| `SOC-409-CONFLICT` | 409 | Current | Another conflict, such as a duplicate unit label. |
+| `SOC-429-RATE-LIMITED` | 429 | Current | Too many requests. A `Retry-After` header gives the wait in seconds. |
+| `SOC-500-INTERNAL` | 500 | Target (SOC-50) | Unexpected fault. |
+| `SOC-503-SERVICE-UNAVAILABLE` | 503 | Current | A required dependency is down and the request fails closed. |
+| `SOC-503-REQUEST` | 503 | Current | Any other `503` raised as a `ResponseStatusException`. `GlobalExceptionHandler` builds `SOC-<status>-REQUEST` for statuses it has no code for. |
 
 Status choices: field validation is `400`, not `422`. Maker equals checker is `409`, not `422`.
 These match the shipped code. The archived guide said otherwise.

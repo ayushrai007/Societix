@@ -53,6 +53,7 @@ ticket that decides it. Do not build from the archive text in those rows.
 | API conventions | `standards/api-guidelines.md`, `04-api-specification.md` §1 | Shipped code differs | See the active conventions page | [`../api/conventions.md`](../api/conventions.md) |
 
 **Diagrams.** Every diagram in this archive is historical, unless an active document links to it as
-current. Several show tables, services or flows that do not exist. Current diagrams are planned in
+current. The exception is the "Review deltas" sections of `modules/` 2 to 5, which hold the active design
+for their tickets. Several show tables, services or flows that do not exist. Current diagrams are planned in
 SOC-8.
 

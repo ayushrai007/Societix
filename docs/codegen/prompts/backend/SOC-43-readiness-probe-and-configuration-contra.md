@@ -11,7 +11,7 @@ review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../rev
 API shapes follow [`docs/api/conventions.md`](../../../api/conventions.md).
 
 ## Goal
-/health and /actuator/health report liveness only, and the metrics access rule shares the society-creation switch. Add a readiness group (migrations applied, Redis, Firebase Admin, notification providers with a visible UNAVAILABLE state, outbox lag), separate the metrics flag, and document every flag in docs/standards/configuration.md. Follow-up of SOC-41.
+/health and /actuator/health report overall health only. There is no readiness group, and Firebase, notification providers and outbox lag are not covered. The metrics access rule shares the society-creation switch. Add a readiness group (migrations applied, Redis, Firebase Admin, notification providers with a visible UNAVAILABLE state, outbox lag), separate the metrics flag, and document every flag in docs/standards/configuration.md. Follow-up of SOC-41.
 
 ## Preconditions (must already exist)
 SOC-41.
@@ -26,7 +26,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 
 ## Acceptance criteria (all must be demonstrably met)
 - /actuator/health/readiness reports DOWN when migrations, Redis or Firebase Admin are not ready and reports provider UNAVAILABLE states
-- metrics access has its own flag, independent of societies.creation.enabled
+- metrics access has its own flag, independent of societix.security.society-creation-enabled (SOCIETIX_SOCIETY_CREATION_ENABLED)
 - docs/standards/configuration.md lists every configuration flag with default and effect
 
 ## Tests to write
