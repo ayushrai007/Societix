@@ -42,8 +42,8 @@ matching money to flats in a spreadsheet.
   *(Built, SOC-100 part 1)*. It produces the trial balance, P&L (to be shown as income & expenditure) and balance sheet
   *(Built, SOC-105)*; the fuller statutory pack follows *(Planned, SOC-110)*.
 - **Organises the books into accounting periods** (monthly by default, or one per April–March
-  financial year, or custom ranges) *(Planned, SOC-100 part 2)*. Periods will be created
-  automatically. The Treasurer closes each one and a second person confirms, so finished months
+  financial year, or custom ranges) *(In PR #43 and #44, SOC-100 part 2)*. Periods will be
+  created automatically. The Treasurer closes each one and a second person confirms, so finished months
   can't be quietly changed.
 - **Pays vendors safely** with **maker-checker** approval (one person requests, another approves) and
   tracks the relevant taxes (TDS/GST) *(Built, SOC-106; execution needs SOC-100 part 2; the full

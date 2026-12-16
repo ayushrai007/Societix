@@ -19,8 +19,8 @@ lines and the balance.
   module-1 §4.1 posts a payment as "Cr Maintenance Income" and dd-01 §3.2 posts it as "Cr Accounts
   Receivable" (PLT-24). The receivable is correct, and these rules supersede both archive examples.
 - **Nothing is edited or deleted.** A correction is a new journal. A reversal mirrors the original
-  line for line and links to it through `reverses_txn` (DNC-03). Journals are sealed once committed
-  (FIN-01, SOC-100 part 2).
+  line for line and links to it through `reverses_txn` (DNC-03). Journals will be sealed once
+  committed (FIN-01; SOC-100 part 2, PR #43).
 - **Every journal posts into an `OPEN` accounting period** (SOC-100 part 2). Dates are society-local
   business dates (SOC-23).
 - **Member receivable lines carry the unit.** Lines on `1200` belong to a member sub-ledger per unit

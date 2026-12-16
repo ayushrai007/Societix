@@ -34,7 +34,7 @@ If a precondition is missing, **stop and tell me** instead of building around it
 These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: FIN-01.
 
 - Delta 1, sealing (FIN-01): add a BEFORE INSERT rule on ledger_entry that rejects a line for a transaction committed in an earlier database transaction. V11's triggers block UPDATE and DELETE only, so two balanced lines could otherwise be appended to an old journal.
-- Delta 2, read API (FIN-01): GET /api/v1/ledger/periods and /{id} for the treasurer UI and SOC-202 import verification.
+- Delta 2, read API (FIN-01): GET /api/v1/accounting-periods and /{id} for the treasurer UI and SOC-202 import verification.
 - Delta 3, society history (FIN-01): decided 2026-12-15. SOC-200 imports the full transaction history. Part 2 builds no separate endpoint for loading balances; it only keeps the schema open for SOC-200 to add earlier financial years' periods before the first existing one. See [the import plan](../../../delivery/tasks/SOC-200-history-import.md).
 - Manual vouchers with types and series are SOC-109 (FIN-08), not part 2.
 
@@ -67,7 +67,7 @@ AC-1 to AC-14 in the spec. In short:
 - every transition is audited and emits an outbox event in the same transaction
 - an approved SOC-106 payout executes once onboarding periods exist
 - (part 2) a ledger line cannot be appended to a transaction committed earlier (journal sealing)
-- (part 2) GET /api/v1/ledger/periods?status&from&to and GET /api/v1/ledger/periods/{id} work for treasurer, secretary and auditor
+- (part 2) GET /api/v1/accounting-periods?status&from&to and GET /api/v1/accounting-periods/{id} work for treasurer, secretary and auditor
 - (part 2) the schema lets SOC-200's import path add earlier financial years' periods before a society's first period, without gaps or overlaps; part 2 builds no separate endpoint for loading balances
 
 ## Tests to write

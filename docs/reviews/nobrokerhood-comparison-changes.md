@@ -34,8 +34,8 @@ our own words; nothing from its UI text, routes, assets or branding is reproduce
 
 ## Re-check against the current code (2026-12-14)
 
-The review was written against `master` at `7928b59`. `master` has not moved since then. Open PRs
-were re-read:
+The review was written against `master` at `7928b59`. Since then only PR #40 (assignees) has merged. Open
+PRs were re-read, most recently on 2026-12-16:
 
 | What changed since the review | Effect on items |
 |---|---|
@@ -43,7 +43,7 @@ were re-read:
 | PR [#41](https://github.com/ayushrai007/Societix/pull/41) (SOC-31 Twilio delivery, opened after the review) maps a Twilio "read" status callback to `DELIVERED`, as `master` already does for WhatsApp. | **GOV-02 widened** to PR #41 (inferred from its code, not from the review). |
 | PR [#40](https://github.com/ayushrai007/Societix/pull/40) merged on 2026-12-15 | SOC-180..183 belong to Aditya. This PR keeps that and now also lists SOC-10 under Aditya in `docs/05-building-it.md`. |
 | PRs [#43](https://github.com/ayushrai007/Societix/pull/43) and [#44](https://github.com/ayushrai007/Societix/pull/44) (SOC-100 part 2A and 2B, opened after the review) | They use V17 and V22. The full order is in [`docs/database-migrations.md`](../database-migrations.md#order-of-the-reserved-versions). |
-| PRs [#38](https://github.com/ayushrai007/Societix/pull/38), [#39](https://github.com/ayushrai007/Societix/pull/39) | Unchanged since the review (#38 and #39 still fork from `15504bc`). |
+| PRs [#38](https://github.com/ayushrai007/Societix/pull/38), [#39](https://github.com/ayushrai007/Societix/pull/39) | #38 was updated on 2026-12-16 (head `0b6ab94`): it is now up to date with `master`, and its proof report is read from one database snapshot. It still reads the delivery log, so GOV-02 is unchanged. #39 is unchanged and still forks from `15504bc`. |
 
 **No item was dropped as already done.** Two were adjusted (GATE-01, PLT-22) and one was widened
 (GOV-02), as above. Every master-side claim the review makes about missing endpoints, columns and
@@ -68,7 +68,7 @@ is in [`docs/delivery/tasks/SOC-200-history-import.md`](../delivery/tasks/SOC-20
 
 ### Open PRs
 
-#### PR [#32](https://github.com/ayushrai007/Societix/pull/32) — gate offline check-in, sync and approval (SOC-120, SOC-121, SOC-122; draft)
+#### PR [#32](https://github.com/ayushrai007/Societix/pull/32) — gate offline check-in, sync and approval (SOC-120, SOC-121, SOC-122)
 
 | Item | Priority | What to change in the PR | Why | Ticket |
 |---|---|---|---|---|
@@ -91,7 +91,7 @@ Rules for this PR: DNC-06, DNC-08, DNC-12. Migration: all of the above stays in 
 | GOV-02 | must | Record `READ` as its own delivery state with `read_at`; state precedence is `READ > DELIVERED > FAILED > SENT > ACCEPTED > UNKNOWN`. A `failed` callback after `SENT` or `ACCEPTED` is applied and still starts the channel fallback. It never replaces `DELIVERED` or `READ`. The proof endpoint reports `delivered_at`, `read_at` and channel per recipient. State in `docs/api/meetings.md` that legal proof is delivery to the registered channel, not reading (inferred; confirm with counsel). | `NotificationDeliveryAttemptStore` on `master` (V14, PR #29) stores a read callback as `DELIVERED`, and this PR reads that log. Once read is folded into delivered the evidence can never be split again. | SOC-160 (platform part: SOC-33) |
 | GOV-01 | should | Keep the append-only and proof guarantees so `governance_meeting_notice` can later become the `MEETING_NOTICE` kind of a general notice. No change needed now beyond not hard-coding "one notice type". | Two notice models would mean two inboxes. | SOC-166 (new) |
 | GOV-09 | should | Move the governance diagrams into `docs/api/meetings.md`, named after the shipped tables. Updated drafts are in `docs/archive/modules/module-2-governance-agm.md`. | Diagrams that disagree with tables mislead new teammates. | SOC-160; SOC-8 |
-| PLT-22 | must | Merge #38 before #39, then rebase #39 onto it with one unified `GovernanceExceptionHandler`. #38 is 9 commits behind `master`; rebase it first. | Both PRs add the same handler class with different content, and both edit the migration table. | — |
+| PLT-22 | must | Merge #38 before #39, then rebase #39 onto it with one unified `GovernanceExceptionHandler`. #38 is up to date with `master` (2026-12-16). | Both PRs add the same handler class with different content, and both edit the migration table. | — |
 
 #### PR [#39](https://github.com/ayushrai007/Societix/pull/39) — committee handover packs (SOC-164, V20; draft)
 
@@ -115,6 +115,13 @@ Rules for this PR: DNC-06, DNC-08, DNC-12. Migration: all of the above stays in 
 |---|---|---|---|---|
 | GOV-02 | must | Map a `read` status callback to a distinct `READ` state (with `read_at`) instead of `DELIVERED`, with the precedence above, or leave a clear TODO pointing to SOC-33. | `NotificationDeliveryAttemptStore` on `master` already does this for WhatsApp; this PR adds the same mapping for Twilio. | SOC-33 (new) |
 | PLT-15 | should | No change needed now; SOC-33 adds message classes and quiet hours on top. | — | SOC-33 (new) |
+
+#### PRs [#43](https://github.com/ayushrai007/Societix/pull/43) and [#44](https://github.com/ayushrai007/Societix/pull/44) — accounting periods (SOC-100 part 2A, V17, and part 2B, V22; not in the review)
+
+| Item | Priority | What to change in the PR | Why | Ticket |
+|---|---|---|---|---|
+| FIN-01 | must | No change needed: #43 seals committed journals (`created_in_xact`) and adds the read API at `/api/v1/accounting-periods`. | The two gaps the review found in the plan. | SOC-100 part 2 |
+| — | must | Decided 2026-12-16: a society's first manual period starts on 1 April of its financial year, and a year closes only with continuous cover from 1 April to 31 March. #43 does not check the start date yet, and #44 checks only that the periods reach 31 March. | A closed year accepts no new period, so an uncovered start could never be fixed. | SOC-100 part 2 |
 
 ### Merged PRs
 
@@ -149,7 +156,7 @@ migration where schema changes).
 | [#25](https://github.com/ayushrai007/Societix/pull/25) | SOC-106 | PLT-09 | should | `Location: /payouts/{id}` has no GET. | Contract correctness. | SOC-111 (new) |
 | [#25](https://github.com/ayushrai007/Societix/pull/25) | SOC-106 | VEN-03 | should | Move payout approval onto a reusable approval-chain engine with thresholds. | One approvals inbox; societies delegate by amount (inferred). | SOC-114 (new) |
 | [#25](https://github.com/ayushrai007/Societix/pull/25) | SOC-106 | PLT-01 | must | A replayed create returns 201 again; conventions require the original status. | One idempotency behaviour for all money commands. | SOC-50 (new) |
-| [#26](https://github.com/ayushrai007/Societix/pull/26) | SOC-100 part 2 plan | FIN-01 | must | Add the three deltas (sealing, period read API, full-history import decided 2026-12-15) to the plan. Note: the plan's `GET /accounting-periods` and the delta's `/api/v1/ledger/periods` must collapse to one path in the V17 PR. | Payouts cannot run and no bill can post until periods exist. | This PR (plan); SOC-100 part 2 |
+| [#26](https://github.com/ayushrai007/Societix/pull/26) | SOC-100 part 2 plan | FIN-01 | must | Add the three deltas (sealing, period read API, full-history import decided 2026-12-15) to the plan. PR #43 uses `/api/v1/accounting-periods`. | Payouts cannot run and no bill can post until periods exist. | This PR (plan); SOC-100 part 2 |
 | [#27](https://github.com/ayushrai007/Societix/pull/27) | SOC-13 | RES-01, DNC-06 | must | The request-scoped tenant binding must take a server-validated selected society when multi-society arrives, never a client parameter. | Fail-closed tenancy. | SOC-15 (new) |
 | [#28](https://github.com/ayushrai007/Societix/pull/28) | M2 assignment | PLT-11 | must | `docs/jira/README.md` still listed SOC-160/161/164 under Shree and SOC-163 under Ayush. | Owner lists disagreed. | This PR |
 | [#29](https://github.com/ayushrai007/Societix/pull/29) | SOC-31 | PLT-15, GOV-02 | should / must | Add message classes, quiet hours, a community digest and a distinct `READ` state. | Resident attention; statutory evidence. | SOC-33 (new) |

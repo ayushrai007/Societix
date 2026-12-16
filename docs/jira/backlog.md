@@ -551,7 +551,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 - (part 2) postings need an OPEN period (CLOSING accepts adjustments only) or fail with 409
 - (part 2) close, reopen, financial-year close and manual periods are maker-checker, audited, and tenant-isolated
 - (part 2) a ledger line cannot be appended to a transaction committed earlier (journal sealing)
-- (part 2) GET /api/v1/ledger/periods?status&from&to and GET /api/v1/ledger/periods/{id} work for treasurer, secretary and auditor
+- (part 2) GET /api/v1/accounting-periods?status&from&to and GET /api/v1/accounting-periods/{id} work for treasurer, secretary and auditor
 - (part 2) the schema lets SOC-200's import path add earlier financial years' periods before a society's first period, without gaps or overlaps; part 2 builds no separate endpoint for loading balances
 
 ### SOC-101 — Multi-formula billing engine

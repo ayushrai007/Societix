@@ -10,7 +10,7 @@
 
 The NoBrokerHood comparison (December 2026) changed this design. Item ids such as GATE-03 point to
 the register in [`../../reviews/nobrokerhood-comparison-changes.md`](../../reviews/nobrokerhood-comparison-changes.md).
-The current gate code is draft PR #32 (`V18__create_gate_operations.sql`, `docs/api/gate.md`).
+The current gate code is PR #32 (`V18__create_gate_operations.sql`, `docs/api/gate.md`).
 Where this section and the text below disagree, this section wins.
 
 **Superseded below:**
@@ -309,7 +309,7 @@ ManualReview -> Admitted (guard override, logged) | Denied
 
 ### 4.3 PR #32 sync protocol (GATE-14)
 
-This is what draft PR #32 builds (`POST/GET /api/v1/gate/sync`). Routes and rules come from its
+This is what PR #32 builds (`POST/GET /api/v1/gate/sync`). Routes and rules come from its
 `docs/api/gate.md`.
 
 ```mermaid

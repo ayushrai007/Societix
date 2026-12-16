@@ -4,7 +4,7 @@
 
 > **Review delta (NoBrokerHood comparison, 2026-12).** Parts of this design are superseded. Resident
 > approval needs the network; the tablet decides locally only for pre-approved passes and staff
-> passcodes, and "no response" never becomes permission (GATE-03). Draft PR #32 syncs an append-only
+> passcodes, and "no response" never becomes permission (GATE-03). PR #32 syncs an append-only
 > operation log (operation IDs, HLC, cursor paging), not CRDT SyncOps; its protocol and a two-gate
 > conflict are drawn in GATE-14. Entry points and guard shifts are in GATE-07. See the
 > [M4 review deltas](../modules/module-4-gate-infra.md#review-deltas-nobrokerhood-comparison-2026-12)

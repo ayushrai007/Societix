@@ -1,6 +1,6 @@
-# SOC-100 part 2 — Accounting periods (plan, not built)
+# SOC-100 part 2 — Accounting periods (plan, in review)
 
-**Status:** planning only, awaiting review. No product code or migration exists for this yet.
+**Status:** In review: part 2A in PR #43 (V17), part 2B in PR #44 (V22). Not merged.
 **Owner:** Aditya (`Adityarajkishan`). **Reviewer for this plan:** Aditya (`Adityarajkishan`).
 **Codegen prompt:** [`SOC-100-part-2-accounting-periods.md`](../../codegen/prompts/backend/SOC-100-part-2-accounting-periods.md).
 **Part 1 record:** [`SOC-100.md`](SOC-100.md) (ledger tables, merged in PR #17).
@@ -335,9 +335,9 @@ code.
 
 The NoBrokerHood comparison (item **FIN-01**) keeps this plan as written and adds three deltas. The
 reasons are in the change register, `docs/reviews/nobrokerhood-comparison-changes.md`. The sections
-above are unchanged, except the SOC-200 and SOC-202/203 rows of the impact table. Everything here is
-**Planned**. Deltas 1 and 2 belong to SOC-100 part 2 and V17, which is not merged, so its contents may
-still change in review. Delta 3 is built by SOC-200.
+above are unchanged, except the status line and the SOC-200 and SOC-202/203 rows of the impact table.
+Deltas 1 and 2 are in PR #43 (V17), which is not merged, so they may still change in review. Delta 3 is
+**Planned** and built by SOC-200.
 
 ### Delta 1. Seal journals once committed
 
@@ -349,13 +349,9 @@ old journal balanced, so the deferred check passes. The R7 posting rule fires on
 journal, even one in a `CLOSED` period, could then change silently.
 
 **Change.** Add a `BEFORE INSERT ON ledger_entry` trigger. It rejects a line whose `txn_id` belongs to
-a `ledger_transaction` committed in an earlier database transaction. Two ways to detect that are on
-the table; choose one in the V17 PR:
-
-| Option | How | Watch out for |
-|---|---|---|
-| A. Compare `xmin` | The header row's `xmin` must be the current transaction's id. | A header inserted inside a savepoint gets a sub-transaction id, so the check could wrongly reject it (inferred). Test that case. |
-| B. `sealed_at` on the header | The deferred balance trigger sets `ledger_transaction.sealed_at` at commit. The new trigger rejects lines for a sealed header. | The V11 update-blocking trigger must allow exactly this one column change, once, from the deferred trigger only. |
+a `ledger_transaction` committed in an earlier database transaction. PR #43 does this: V17 adds
+`ledger_transaction.created_in_xact XID8`, filled from `pg_current_xact_id()`, and the trigger compares it
+with the current transaction. Journals older than V17 have no value there and count as committed.
 
 **Tests to add to `AccountingPeriodIT`:** appending a balanced pair of lines to a committed journal
 fails, through direct SQL and under the runtime role; adding lines to a journal inside the same
@@ -363,14 +359,13 @@ database transaction that created it still works.
 
 ### Delta 2. Read API for periods
 
-- `GET /api/v1/ledger/periods?status&from&to`: a keyset-paged list. Roles: `TREASURER`, `SECRETARY`,
+- `GET /api/v1/accounting-periods?status&from&to`: a keyset-paged list. Roles: `TREASURER`, `SECRETARY`,
   `AUDITOR`.
-- `GET /api/v1/ledger/periods/{id}`: one period with its status, dates, financial year and close
+- `GET /api/v1/accounting-periods/{id}`: one period with its status, dates, financial year and close
   actors. Another society's id returns `404`.
 
-The treasurer screens need these, and so does SOC-202 import verification. The plan above already
-lists `GET /accounting-periods?financialYear=2026`. The V17 PR should settle on one path prefix, not
-ship both.
+The treasurer screens need these, and so does SOC-202 import verification. The path is
+`/api/v1/accounting-periods` (PR #43).
 
 ### Delta 3. Society history: decided 2026-12-15
 
@@ -393,6 +388,15 @@ The full design, the rules for retained source data and the open questions are i
 **What part 2 must do:** allow periods earlier than a society's first one. R8.2 (a new period follows
 the latest) applies to the manual-period request, not to the import path. SOC-200 builds everything
 else, and still waits for part 2.
+
+### First manual period and financial-year close: decided 2026-12-16
+
+- A society's first manual period must start on 1 April of its financial year.
+- A financial year closes only when its periods cover it without a break from 1 April to 31 March.
+
+This applies to PRs #43 and #44. At the heads checked on 2026-12-16 (`8f87670`, `1302de4`) the first
+manual period can still start on any date, and the year close checks only that the periods reach
+31 March. V17 already refuses gaps between neighbouring periods, so the missing part is the 1 April start.
 
 ### Related, but not part 2
 

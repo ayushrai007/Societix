@@ -11,7 +11,7 @@
 > [billing API (planned)](../../api/billing.md), [billing journals](../../api/billing-journals.md)
 > and the change register `docs/reviews/nobrokerhood-comparison-changes.md`.
 >
-> - FIN-01: journals are sealed once committed; period read API (SOC-100 part 2); full-history import (SOC-200).
+> - FIN-01: journals will be sealed once committed; period read API (both SOC-100 part 2, PR #43); full-history import (SOC-200).
 > - FIN-02: bill heads, charge rules, series and previewed bill runs (SOC-101).
 > - FIN-03: general receipts, allocation, advances, claims and bounces, not only VAN (SOC-107).
 > - FIN-04: bank-statement reconciliation and a suspense account (SOC-108).

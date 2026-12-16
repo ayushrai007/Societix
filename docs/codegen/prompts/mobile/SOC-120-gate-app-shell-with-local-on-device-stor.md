@@ -17,7 +17,7 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Review deltas (NoBrokerHood comparison, 2026-12)
 These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: GATE-07.
 
-- GATE-07: entry_point(name, kind PEDESTRIAN/VEHICLE/SERVICE); gate_device.entry_point_id and gate_visit.entry_point_id; guard_shift. PR #32 (draft) builds this task; record the gap there rather than on its branch.
+- GATE-07: entry_point(name, kind PEDESTRIAN/VEHICLE/SERVICE); gate_device.entry_point_id and gate_visit.entry_point_id; guard_shift. PR #32 builds this task; record the gap there rather than on its branch.
 
 ### Do-not-copy rules
 - **DNC-08:** No biometric attendance. Attendance comes from gate entries and exits; store an ID-verification outcome (who verified, when, document type, last four digits) rather than document images unless a police-verification process requires a copy.
