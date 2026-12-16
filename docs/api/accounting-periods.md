@@ -106,7 +106,8 @@ returns `201` with a `PENDING` request, and nothing changes until a different us
 {"kind": "MANUAL_EDIT", "periodId": 12, "endsOn": "2026-07-31"}
 ```
 
-`reason` is optional, up to 500 characters. A field that does not belong to the `kind` returns `400`.
+`reason` is optional, up to 500 characters. A field that does not belong to the `kind` returns `400`, and
+so does a `periodId` that is not a whole number.
 
 | Kind | Rules (otherwise `409`) |
 |---|---|
@@ -144,7 +145,8 @@ Both return the request:
 ```
 
 After `MANUAL_CREATE` is approved, `periodId` is the new period. Repeating a call with the same key,
-user and body returns the same result; reusing a key for something else returns `409`.
+user and body returns the same result; reusing a key for something else returns `409`. Space around a
+`reason` is ignored, but a different reason is a different body.
 
 There is no endpoint to list requests yet, so the checker needs the request ID from the maker.
 

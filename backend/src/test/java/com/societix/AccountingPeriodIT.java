@@ -192,6 +192,17 @@ class AccountingPeriodIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("REJECTED"))
                 .andExpect(jsonPath("$.decisionReason").value("Use whole quarters"));
+        // A retry with the same reason, whatever the space around it, returns the first result.
+        for (String same : List.of("Use whole quarters", "  Use whole quarters\\n")) {
+            send(reject, f, f.secretary(), "SECRETARY", "reject", "{\"reason\":\"" + same + "\"}")
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.decisionReason").value("Use whole quarters"));
+        }
+        send(reject, f, f.secretary(), "SECRETARY", "reject", "{\"reason\":\"Another reason\"}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-ACCOUNTING-PERIOD"));
+        assertThat(text(f.society(), "select decision_reason from accounting_period_request"))
+                .isEqualTo("Use whole quarters");
         send(REQUESTS + "/" + request.get("id").asText() + "/approve", f, f.secretary(), "SECRETARY", "late", null)
                 .andExpect(status().isConflict());
         assertThat(periods(f.society())).isEmpty();
@@ -652,6 +663,31 @@ class AccountingPeriodIT {
         assertThat(count(f.society(), "outbox", "event_type = 'treasury.period.request-raised'")).isEqualTo(1);
         send(REQUESTS, f, f.treasurer(), "TREASURER", "same-key", modeChange("MANUAL"))
                 .andExpect(status().isConflict());
+        // Every other field of a raised request counts as well, including its optional reason.
+        Fixture manual = fixture("MANUAL");
+        LocalDate end = YEAR.plusDays(29);
+        String create = manualCreate(YEAR, end);
+        JsonNode first = raise(manual, create, "create");
+        String withReason = create.replace("}", ",\"reason\":\" Quarter \"}");
+        for (String changed : List.of(manualCreate(YEAR.plusDays(1), end), manualCreate(YEAR, end.plusDays(1)), withReason)) {
+            send(REQUESTS, manual, manual.treasurer(), "TREASURER", "create", changed).andExpect(status().isConflict());
+        }
+        JsonNode reasoned = raise(manual, withReason, "create-with-reason");
+        assertThat(raise(manual, create.replace("}", ",\"reason\":\"Quarter\"}"), "create-with-reason"))
+                .isEqualTo(reasoned);
+        send(REQUESTS, manual, member(manual.society()), "TREASURER", "create", create).andExpect(status().isConflict());
+        long period = approve(manual, first, "approve").get("periodId").asLong();
+        raise(manual, manualEdit(period, end.plusDays(1)), "edit");
+        for (String changed : List.of(manualEdit(period, end.plusDays(2)), manualEdit(period + 1, end.plusDays(1)))) {
+            send(REQUESTS, manual, manual.treasurer(), "TREASURER", "edit", changed).andExpect(status().isConflict());
+        }
+        // A decision key belongs to one decision: not to the opposite one, and not to another request.
+        send(REQUESTS + "/" + first.get("id").asText() + "/reject", manual, manual.secretary(), "SECRETARY", "approve",
+                        "{\"reason\":\"Changed my mind\"}")
+                .andExpect(status().isConflict());
+        send(REQUESTS + "/" + reasoned.get("id").asText() + "/approve", manual, manual.secretary(), "SECRETARY",
+                        "approve", null)
+                .andExpect(status().isConflict());
         send(REQUESTS, f, f.secretary(), "SECRETARY", "wrong-role", modeChange("ANNUAL"))
                 .andExpect(status().isForbidden());
 
@@ -660,6 +696,9 @@ class AccountingPeriodIT {
             raiseRejected(f, "{\"kind\":\"" + kind + "\"}", 400, "unsupported value");
         }
         raiseRejected(f, "{\"kind\":\"MODE_CHANGE\"}", 400, "needs mode");
+        // A fraction must not be cut down to the ID of a real period.
+        raiseRejected(f, manualEdit(firstPeriod(f.society()), YEAR.plusDays(5)).replace(",\"endsOn", ".9,\"endsOn"),
+                400, "periodId");
         send(REQUESTS, f, f.treasurer(), "TREASURER", " ", modeChange("ANNUAL")).andExpect(status().isBadRequest());
         mvc.perform(MockPost.to(REQUESTS)
                         .with(actor(f.society(), f.treasurer(), "TREASURER"))

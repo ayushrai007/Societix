@@ -74,6 +74,11 @@ or non-resident memberships fail closed and remain retryable.
 | `treasury.payout.submitted` | A treasurer submits the approved payout for PA execution. No money has moved yet. |
 | `treasury.payout.executed` | The PA confirmed the transfer and the ledger journal was posted. |
 
+Until a handler exists, the outbox retries each of these events ten times and then parks it
+(`failed_at` is set). Parked events are not delivered when a handler is added, and there is no replay
+yet. The PA adapter task must add one for `treasury.payout.submitted`, or start from payouts in status
+`SUBMITTED`.
+
 Payload:
 
 ```json
@@ -105,7 +110,7 @@ reconciliation.
 **Producers:** `treasury.internal.AccountingPeriodRequestService`, `AccountingPeriodJob`, and the
 database function `ensure_accounting_periods` (onboarding, the daily job and the V17 backfill)
 
-**Handler key:** none registered yet
+**Handler key:** `treasury-period-history-v1`, which acknowledges each event and does nothing else
 
 **Purpose:** record each SOC-100 accounting-period change. See
 [`accounting-periods.md`](accounting-periods.md). Each event is written in the same transaction as the
@@ -121,8 +126,27 @@ change and its append-only `accounting_period_event` row.
 
 Dates are `YYYY-MM-DD`. Payloads hold IDs and dates only; free-text reasons stay in the database.
 
-Like `treasury.payout.*`, these events have no consumer yet, so the outbox processor retries and then
-parks them. Every onboarding now writes one `treasury.period.created`, and V17 writes one per
-backfilled society, so expect parked rows until a consumer exists. SOC-30 is the planned consumer for
-`coverage-low`, and SOC-40's audit chain may consume the rest. The close, reopen and financial-year
-events belong to SOC-100 part 2B.
+No feature acts on these events yet. `AccountingPeriodEventHandlers` registers one acknowledging
+handler for each type above, so the outbox marks the event processed on its first delivery instead of
+retrying and parking it. This covers the events of onboarding and of the V17 backfill too.
+
+**Where the history lives.** `accounting_period_event` is the lasting record. Its row is written in the
+same transaction as the event and is append-only. The processed outbox row also stays, because nothing
+deletes outbox rows today, but do not rely on that.
+
+**Adding a consumer later** (SOC-30 for `coverage-low`, SOC-40 for its audit chain):
+
+1. Add an `OutboxEventHandler` for the type with its own handler key. It runs beside the acknowledging
+   one, which can stay.
+2. It receives only events that are dispatched after it is deployed. The outbox does not deliver
+   processed events again. Read earlier changes from `accounting_period_event`. For example, a low-coverage
+   warning is written once for each end date, so SOC-30 must also look for existing `COVERAGE_LOW` rows
+   whose `covered_until` is not past.
+
+**Adding an event type** (part 2B's close, reopen and financial-year events): add a bean to
+`AccountingPeriodEventHandlers`, or a real handler, in the same change. Without one the event is parked.
+`AccountingPeriodOutboxIT.everyPeriodEventTypeIsProcessedAndNotParked` is the place to prove it.
+
+`treasury.payout.*` events are not covered and still park after ten attempts. They must not be
+acknowledged this way: `treasury.payout.submitted` is the hand-off to the payment aggregator, and
+acknowledging it would lose the payout.

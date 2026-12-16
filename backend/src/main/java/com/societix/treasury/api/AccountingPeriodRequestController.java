@@ -1,7 +1,6 @@
 package com.societix.treasury.api;
 
 import com.societix.platform.tenancy.RequestTenantContext;
-import com.societix.treasury.domain.PeriodChange;
 import com.societix.treasury.internal.AccountingPeriodRequestService;
 import jakarta.validation.Valid;
 import java.util.UUID;
@@ -39,10 +38,8 @@ public class AccountingPeriodRequestController {
             @AuthenticationPrincipal Jwt jwt,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody RaiseAccountingPeriodRequest body) {
-        PeriodChange change = new PeriodChange(
-                body.kind(), body.mode(), body.periodId(), body.startsOn(), body.endsOn());
         return AccountingPeriodRequestResponse.from(requests.raise(
-                RequestTenantContext.require(), userId(jwt), change, body.reason(), idempotencyKey));
+                RequestTenantContext.require(), userId(jwt), body.toChange(), body.reason(), idempotencyKey));
     }
 
     @PostMapping("/{requestId}/approve")

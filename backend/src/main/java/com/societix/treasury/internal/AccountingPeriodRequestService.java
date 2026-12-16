@@ -117,10 +117,12 @@ public class AccountingPeriodRequestService {
             throw new AccountingPeriodConflictException("The maker cannot decide their own request");
         }
         if (current.status() != PeriodRequestStatus.PENDING) {
-            if (current.status() == decision
-                    && checkerId.equals(current.checkerId())
-                    && key.equals(current.decisionIdempotencyKey())) {
-                return current;
+            if (checkerId.equals(current.checkerId()) && key.equals(current.decisionIdempotencyKey())) {
+                if (current.status() == decision && Objects.equals(decisionReason, current.decisionReason())) {
+                    return current;
+                }
+                throw new AccountingPeriodConflictException(
+                        "The idempotency key is already used for another decision");
             }
             throw new AccountingPeriodConflictException("The request was already decided");
         }
