@@ -7,7 +7,7 @@
 > passcodes, and "no response" never becomes permission (GATE-03). PR #32 syncs an append-only
 > operation log (operation IDs, HLC, cursor paging), not CRDT SyncOps; its protocol and a two-gate
 > conflict are drawn in GATE-14. Entry points and guard shifts are in GATE-07. See the
-> [M4 review deltas](../modules/module-4-gate-infra.md#review-deltas-nobrokerhood-comparison-2026-12)
+> [active M4 design](../../delivery/tasks/M4-gate-design.md#review-deltas-nobrokerhood-comparison-2026-12)
 > and the register in [`../../reviews/nobrokerhood-comparison-changes.md`](../../reviews/nobrokerhood-comparison-changes.md).
 
 > Prerequisite reading: [Architecture anchor](../01-architecture.md) (NFR mapping, `gate.visit.logged`

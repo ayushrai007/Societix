@@ -80,7 +80,7 @@ is in [`docs/delivery/tasks/SOC-200-history-import.md`](../delivery/tasks/SOC-20
 | GATE-10 | must | Add the retention table to `docs/api/gate.md`: delete name, phone, photo, vehicle number and notes (including `gate_operation.visitor_name`) at visit end + 30 days. If no end is recorded within 24 hours of arrival (proposed default), the daily job closes the visit and the clock starts from the arrival time; keep unit, category, entry point, times, decision actor and device event ids. | The privacy promise must say exactly what survives. | SOC-141 |
 | GATE-11 | should | Optional in this PR: a unit delivery preference and a parcel handover log. | Parcels are the main reason residents are interrupted (inferred). | SOC-122 / SOC-123 |
 | GATE-12 | should | Define the 1.5 s target as p95 scan-to-decision on the local path on a named reference device with N passes cached, and test the five adverse cases (interrupted sync, duplicated device event, shift change, clock skew, host do-not-disturb). | An unmeasurable target cannot pass or fail a pilot. | SOC-122 |
-| GATE-14 | must | Put the visit lifecycle diagram, the sync sequence (key binding, cursor paging, accepted/rejected arrays, stale routing version) and a two-gate conflict sequence in `docs/api/gate.md`. Drafts are now in `docs/archive/modules/module-4-gate-infra.md` on `master`. | The old diagrams describe local-only decisions that the backlog no longer follows. | SOC-121 / SOC-122 |
+| GATE-14 | must | Put the visit lifecycle diagram, the sync sequence (key binding, cursor paging, accepted/rejected arrays, stale routing version) and a two-gate conflict sequence in `docs/api/gate.md`. Drafts are now in `docs/delivery/tasks/M4-gate-design.md`. | The old diagrams describe local-only decisions that the backlog no longer follows. | SOC-121 / SOC-122 |
 
 Rules for this PR: DNC-06, DNC-08, DNC-12. Migration: all of the above stays in the unmerged V18.
 
@@ -90,7 +90,7 @@ Rules for this PR: DNC-06, DNC-08, DNC-12. Migration: all of the above stays in 
 |---|---|---|---|---|
 | GOV-02 | must | Record `READ` as its own delivery state with `read_at`; state precedence is `READ > DELIVERED > FAILED > SENT > ACCEPTED > UNKNOWN`. A `failed` callback after `SENT` or `ACCEPTED` is applied and still starts the channel fallback. It never replaces `DELIVERED` or `READ`. The proof endpoint reports `delivered_at`, `read_at` and channel per recipient. State in `docs/api/meetings.md` that legal proof is delivery to the registered channel, not reading (inferred; confirm with counsel). | `NotificationDeliveryAttemptStore` on `master` (V14, PR #29) stores a read callback as `DELIVERED`, and this PR reads that log. Once read is folded into delivered the evidence can never be split again. | SOC-160 (platform part: SOC-33) |
 | GOV-01 | should | Keep the append-only and proof guarantees so `governance_meeting_notice` can later become the `MEETING_NOTICE` kind of a general notice. No change needed now beyond not hard-coding "one notice type". | Two notice models would mean two inboxes. | SOC-166 (new) |
-| GOV-09 | should | Move the governance diagrams into `docs/api/meetings.md`, named after the shipped tables. Updated drafts are in `docs/archive/modules/module-2-governance-agm.md`. | Diagrams that disagree with tables mislead new teammates. | SOC-160; SOC-8 |
+| GOV-09 | should | Move the governance diagrams into `docs/api/meetings.md`, named after the shipped tables. Updated drafts are in `docs/delivery/tasks/M2-governance-design.md`. | Diagrams that disagree with tables mislead new teammates. | SOC-160; SOC-8 |
 | PLT-22 | must | Merge #38 before #39, then rebase #39 onto it with one unified `GovernanceExceptionHandler`. #38 is up to date with `master` (2026-12-16). | Both PRs add the same handler class with different content, and both edit the migration table. | — |
 
 #### PR [#39](https://github.com/ayushrai007/Societix/pull/39) — committee handover packs (SOC-164, V20; draft)
@@ -106,7 +106,7 @@ Rules for this PR: DNC-06, DNC-08, DNC-12. Migration: all of the above stays in 
 | PLT-23 | should | Make every foreign key to `society_membership` tenant-qualified (`(tenant_id, membership_id)`), as V16 does. | RLS stops reads, not a cross-tenant link. | SOC-44 (new) |
 | FIN-12 | should | Give `bank_account` a `ledger_account_id`, a purpose (OPERATING, SINKING_FUND, REPAIR_FUND, FD, SETTLEMENT) and a status; keep last four digits plus an encrypted full number. | One bank account fact in one place for signatories, the bank book and settlement. | SOC-102 |
 | GOV-03 | should | Add `committee_term_seat.post_title` separate from the access role; optionally a delegation table and `GET /api/v1/committee`. | Members need to know the office bearers; access must not depend on titles. | SOC-169 (new) if not done in the PR |
-| GOV-09 | should | Add the handover (`DRAFT → TRANSFERRED → ACKNOWLEDGED / CANCELLED`) and committee-term (`PROPOSED → ACTIVE → ENDED / WITHDRAWN`) state diagrams to `docs/api/committee-handover.md`. Drafts are in the archive module-2 doc on `master`. | The archive diagrams show none of this. | SOC-164 |
+| GOV-09 | should | Add the handover (`DRAFT → TRANSFERRED → ACKNOWLEDGED / CANCELLED`) and committee-term (`PROPOSED → ACTIVE → ENDED / WITHDRAWN`) state diagrams to `docs/api/committee-handover.md`. Drafts are in `docs/delivery/tasks/M2-governance-design.md`. | The archive diagrams show none of this. | SOC-164 |
 | PLT-22 | must | Rebase onto #38 after it merges (see above). | Duplicate handler, migration table conflict. | — |
 
 #### PR [#41](https://github.com/ayushrai007/Societix/pull/41) — Twilio SMS and WhatsApp delivery (SOC-31; not in the review, inferred)
@@ -269,52 +269,53 @@ prompts and design docs it constrains.
 
 | Rule | Societix does | Recorded in |
 |---|---|---|
-| DNC-01 | No advertising, tracking or cross-selling in transactional or governance flows; Societix earns by subscription. | prompts SOC-9, SOC-140; `archive/modules/module-5-privacy-shield.md` |
-| DNC-02 | Collect no health, quarantine or similar household data; pets, vehicles and emergency contacts only with a stated purpose and revocation. | prompts SOC-60, SOC-141, SOC-142, SOC-143, SOC-200, SOC-201; `delivery/tasks/SOC-200-history-import.md`, `archive/modules/module-5-privacy-shield.md` |
+| DNC-01 | No advertising, tracking or cross-selling in transactional or governance flows; Societix earns by subscription. | prompts SOC-9, SOC-140; `delivery/tasks/M5-privacy-design.md` |
+| DNC-02 | Collect no health, quarantine or similar household data; pets, vehicles and emergency contacts only with a stated purpose and revocation. | prompts SOC-60, SOC-141, SOC-142, SOC-143, SOC-200, SOC-201; `delivery/tasks/SOC-200-history-import.md`, `delivery/tasks/M5-privacy-design.md` |
 | DNC-03 | Never delete a posted ledger entry or voucher. Corrections are reversals or adjustments in an open period; closed periods are sealed. | prompts SOC-100, SOC-101, SOC-103, SOC-107, SOC-108, SOC-109, SOC-111, SOC-113, SOC-200, SOC-242; `api/billing-journals.md`, `api/billing.md`, `archive/modules/module-1-treasury-erp.md`, `delivery/tasks/SOC-100-accounting-periods.md`, `delivery/tasks/SOC-200-history-import.md` |
 | DNC-04 | One versioned API whose list parameters are domain filters plus a cursor; no second legacy surface and no UI-grid query parameters. | prompts SOC-7, SOC-50; `api/conventions.md` |
 | DNC-05 | Errors are problem+json with the real HTTP status; never a 200 response that hides a failure in the body. | prompts SOC-50, SOC-127; `api/conventions.md` |
-| DNC-06 | The tenant comes from the verified membership and token. A selected society is a server-validated session choice, never a trusted request parameter. | prompts SOC-15, SOC-19, SOC-54, SOC-122; `api/conventions.md`, `api/request-tenancy.md`, `archive/modules/module-4-gate-infra.md` |
-| DNC-07 | No tenant data on third-party surfaces: dashboards come from Societix's own API, and reports are delivered only as links to role-checked downloads, never as attachments to arbitrary addresses. | prompts SOC-25, SOC-52, SOC-55, SOC-110, SOC-140, SOC-142, SOC-144, SOC-165, SOC-181, SOC-204; `api/reports.md`, `archive/modules/module-3-ai-copilot.md`, `archive/modules/module-5-privacy-shield.md` |
-| DNC-08 | No biometric attendance. Attendance comes from gate entries and exits; store an ID-verification outcome (who verified, when, document type, last four digits) rather than document images unless a police-verification process requires a copy. | prompts SOC-120, SOC-122, SOC-125; `archive/modules/module-4-gate-infra.md`, `archive/modules/module-5-privacy-shield.md` |
+| DNC-06 | The tenant comes from the verified membership and token. A selected society is a server-validated session choice, never a trusted request parameter. | prompts SOC-15, SOC-19, SOC-54, SOC-122; `api/conventions.md`, `api/request-tenancy.md`, `delivery/tasks/M4-gate-design.md` |
+| DNC-07 | No tenant data on third-party surfaces: dashboards come from Societix's own API, and reports are delivered only as links to role-checked downloads, never as attachments to arbitrary addresses. | prompts SOC-25, SOC-52, SOC-55, SOC-110, SOC-140, SOC-142, SOC-144, SOC-165, SOC-181, SOC-204; `api/reports.md`, `delivery/tasks/M3-ai-copilot-design.md`, `delivery/tasks/M5-privacy-design.md` |
+| DNC-08 | No biometric attendance. Attendance comes from gate entries and exits; store an ID-verification outcome (who verified, when, document type, last four digits) rather than document images unless a police-verification process requires a copy. | prompts SOC-120, SOC-122, SOC-125; `delivery/tasks/M4-gate-design.md`, `delivery/tasks/M5-privacy-design.md` |
 | DNC-09 | Opinionated defaults with a small, versioned settings registry: at most three escalation levels, about ten amenity policy fields, fixed roles plus the two named personas; no free-form ACL editor. | prompts SOC-51, SOC-53, SOC-114, SOC-169, SOC-222, SOC-240 |
-| DNC-10 | Only the committee sends notices. Vendors never message residents through Societix. | prompts SOC-33, SOC-112, SOC-160, SOC-166; `archive/modules/module-2-governance-agm.md` |
+| DNC-10 | Only the committee sends notices. Vendors never message residents through Societix. | prompts SOC-33, SOC-112, SOC-160, SOC-166; `delivery/tasks/M2-governance-design.md` |
 | DNC-11 | Never restrict essential services for defaulters (gate entry, visitor approval for the household, emergency features, notices, the member's own statements and dispute tools). Only discretionary amenities may be restricted, and only where a bylaw says so, with the bylaw reference recorded. | prompts SOC-60, SOC-101, SOC-104, SOC-107, SOC-240, SOC-241; `api/billing.md`, `archive/modules/module-1-treasury-erp.md` |
-| DNC-12 | Gate personal data is kept at most 30 days after the visit ends or, when no end is recorded, after arrival. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly. | prompts SOC-53, SOC-121, SOC-122, SOC-123, SOC-124, SOC-125, SOC-126, SOC-141, SOC-143, SOC-201; `archive/modules/module-4-gate-infra.md`, `archive/modules/module-5-privacy-shield.md`, `delivery/tasks/SOC-200-history-import.md` |
-| DNC-13 | The assistant never raises a ticket on its own. It proposes a draft that the user confirms, and the conversation stays in its own access-controlled store. | prompts SOC-168, SOC-180, SOC-181, SOC-182, SOC-183, SOC-221; `archive/modules/module-3-ai-copilot.md` |
+| DNC-12 | Gate personal data is kept at most 30 days after the visit ends or, when no end is recorded, after arrival. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly. | prompts SOC-53, SOC-121, SOC-122, SOC-123, SOC-124, SOC-125, SOC-126, SOC-141, SOC-143, SOC-201; `delivery/tasks/M4-gate-design.md`, `delivery/tasks/M5-privacy-design.md`, `delivery/tasks/SOC-200-history-import.md` |
+| DNC-13 | The assistant never raises a ticket on its own. It proposes a draft that the user confirms, and the conversation stays in its own access-controlled store. | prompts SOC-168, SOC-180, SOC-181, SOC-182, SOC-183, SOC-221; `delivery/tasks/M3-ai-copilot-design.md` |
 | DNC-14 | One vendor master with roles; never a second, unrelated vendor list. | prompts SOC-112, SOC-115, SOC-164 |
 | DNC-15 | Build from Societix's own information architecture. Never copy the comparator's route names, screen names, UI text, layout, assets or branding. | prompts SOC-127 |
-| DNC-16 | Breadth follows the shared records: household and units, then periods and books, then billing and receipts, then gate on units, then notices. Voting and AI follow once the electorate and invoices exist. | prompts SOC-17, SOC-161, SOC-162, SOC-180, SOC-220; `archive/modules/module-2-governance-agm.md`, `archive/modules/module-3-ai-copilot.md` |
+| DNC-16 | Breadth follows the shared records: household and units, then periods and books, then billing and receipts, then gate on units, then notices. Voting and AI follow once the electorate and invoices exist. | prompts SOC-17, SOC-161, SOC-162, SOC-180, SOC-220; `delivery/tasks/M2-governance-design.md`, `delivery/tasks/M3-ai-copilot-design.md` |
 
 ## Item index
 
-All 120 review items. "Docs changed here" names what this PR edited; "Re-check" is the status
+All 120 review items. "Docs changed here" names what this PR edited ("M4 design" means
+`docs/delivery/tasks/M4-gate-design.md`, and so on for M2, M3 and M5); "Re-check" is the status
 against the current code and PRs.
 
 | Item | Title | Priority | Ticket | Docs changed here | Re-check |
 |---|---|---|---|---|---|
-| GATE-01 | Replace "operations addressed to a resident" with a visit addressed to a unit | must | SOC-122 (PR #32) | SOC-122 backlog/prompt, module-4 design | Adjusted: partly done in PR #32 (unit addressing, occupant fan-out, first decision wins, V18). Remaining: states, exit, expiry, entry point, committee list |
-| GATE-02 | Add visitor categories and entry modes to the contract | must | SOC-122 (PR #32) | SOC-122 backlog/prompt, module-4 | Applies |
-| GATE-03 | Define what happens when the resident does not answer | must | SOC-122 (PR #32) | SOC-122 backlog/prompt, module-4 | Applies |
-| GATE-04 | Specify pre-approved passes as a resource | should | SOC-123 | SOC-123 backlog/prompt, module-4 | Applies |
+| GATE-01 | Replace "operations addressed to a resident" with a visit addressed to a unit | must | SOC-122 (PR #32) | SOC-122 backlog/prompt, M4 design | Adjusted: partly done in PR #32 (unit addressing, occupant fan-out, first decision wins, V18). Remaining: states, exit, expiry, entry point, committee list |
+| GATE-02 | Add visitor categories and entry modes to the contract | must | SOC-122 (PR #32) | SOC-122 backlog/prompt, M4 design | Applies |
+| GATE-03 | Define what happens when the resident does not answer | must | SOC-122 (PR #32) | SOC-122 backlog/prompt, M4 design | Applies |
+| GATE-04 | Specify pre-approved passes as a resource | should | SOC-123 | SOC-123 backlog/prompt, M4 design | Applies |
 | GATE-05 | Model staff and household help as workers with assignments | should | SOC-125 (new) | new ticket and prompt | Applies |
-| GATE-06 | Derive attendance from gate events | could | parked (could; builds on SOC-125) | noted in module-4 | Applies |
-| GATE-07 | Model entrances (entry points) and guard shifts | should | SOC-120 (PR #32) | SOC-120 backlog/prompt, module-4 | Applies |
-| GATE-08 | Personal and material gate passes (items leaving the society) | could | parked (could) | noted in module-4 | Applies |
-| GATE-09 | Patrolling checkpoints and incident log | could | parked (could) | noted in module-4 | Applies |
-| GATE-10 | Write down what the 30-day deletion keeps, and whether a society may shorten it | must | SOC-141; gate.md in PR #32 | SOC-141 backlog/prompt, module-4, module-5 | Applies |
-| GATE-11 | Delivery handling without an approval prompt | should | SOC-122, SOC-123 | SOC-122/123 backlog/prompts, module-4 | Applies |
+| GATE-06 | Derive attendance from gate events | could | parked (could; builds on SOC-125) | noted in M4 design | Applies |
+| GATE-07 | Model entrances (entry points) and guard shifts | should | SOC-120 (PR #32) | SOC-120 backlog/prompt, M4 design | Applies |
+| GATE-08 | Personal and material gate passes (items leaving the society) | could | parked (could) | noted in M4 design | Applies |
+| GATE-09 | Patrolling checkpoints and incident log | could | parked (could) | noted in M4 design | Applies |
+| GATE-10 | Write down what the 30-day deletion keeps, and whether a society may shorten it | must | SOC-141; gate.md in PR #32 | SOC-141 backlog/prompt, M4 design, M5 design | Applies |
+| GATE-11 | Delivery handling without an approval prompt | should | SOC-122, SOC-123 | SOC-122/123 backlog/prompts, M4 design | Applies |
 | GATE-12 | State the gate latency target precisely | should | SOC-122 | SOC-122 AC, docs/standards/nfr.md, 04-the-6-modules | Applies |
-| GATE-13 | Vehicle tags, ANPR and boom barriers: adapter first, hardware later | could | SOC-124 | SOC-124 backlog/prompt, module-4 | Applies |
-| GATE-14 | Draw the gate diagrams the team will actually build | must | SOC-121/122 (PR #32); SOC-8 | new lifecycle, sync and two-gate diagrams in module-4 | Applies |
-| GATE-15 | Society emergency contacts and SOS | could | parked (could) | noted in module-4 | Applies |
+| GATE-13 | Vehicle tags, ANPR and boom barriers: adapter first, hardware later | could | SOC-124 | SOC-124 backlog/prompt, M4 design | Applies |
+| GATE-14 | Draw the gate diagrams the team will actually build | must | SOC-121/122 (PR #32); SOC-8 | new lifecycle, sync and two-gate diagrams in M4 design | Applies |
+| GATE-15 | Society emergency contacts and SOS | could | parked (could) | noted in M4 design | Applies |
 | RES-01 | Allow one person to belong to more than one society | must | SOC-15 (new) | new ticket; membership-onboarding and request-tenancy known limits | Applies |
 | RES-02 | Store a display name (and optional email) for every member | must | SOC-16 (new) | new ticket; membership-onboarding known limits | Applies |
 | RES-03 | Separate ownership, residence and society membership | must | SOC-17 (new) | new ticket; units.md and SOC-14 task doc known limits | Applies |
 | RES-04 | Record who pays for each unit, and freeze it on the invoice | must | SOC-101 | SOC-101 backlog/prompt, docs/api/billing.md | Applies |
 | RES-05 | A move-in / move-out workflow with configurable document checklists | should | SOC-60 (new) | new ticket and prompt | Applies |
 | RES-06 | Ownership transfer as a dated event | should | SOC-61 (new) | new ticket and prompt | Applies |
-| RES-07 | A masked resident directory and a paginated admin member list | should | SOC-142 | SOC-142 backlog/prompt, module-5 | Applies |
+| RES-07 | A masked resident directory and a paginated admin member list | should | SOC-142 | SOC-142 backlog/prompt, M5 design | Applies |
 | RES-08 | Unit identity: block/wing must be part of uniqueness | must | SOC-18 (new) | new ticket; units.md known limits | Applies |
 | RES-09 | Unit attributes needed for billing and operations | should | SOC-18 (new) | new ticket | Applies |
 | RES-10 | Bulk unit and member import with a preview | should | SOC-200, SOC-201 | SOC-200/201 backlog/prompts, module-6 | Applies |
@@ -356,7 +357,7 @@ against the current code and PRs.
 | PRK-01 | Add a vehicle register, because two tickets already depend on it | must | SOC-126 (new) | new ticket; SOC-124/201 depend on it | Applies |
 | PRK-02 | Parking areas, slots and dated allotments with an exclusion constraint | should | SOC-127 (new) | new ticket | Applies |
 | PRK-03 | Parking charges from allotments | should | SOC-101 | SOC-101 backlog/prompt, billing.md | Applies |
-| PRK-04 | Visitor parking sessions | could | parked (could) | noted in module-4 | Applies |
+| PRK-04 | Visitor parking sessions | could | parked (could) | noted in M4 design | Applies |
 | PRK-05 | Parking diagram and API page | should | SOC-127 (new) | new ticket | Applies |
 | VEN-01 | A vendor master that payouts, contracts and TDS can reference | must | SOC-112 (new) | new ticket; payouts.md known gaps | Applies |
 | VEN-02 | Vendor bills (payables) and payment against bills | should | SOC-113 (new) | new ticket | Applies |
@@ -369,25 +370,25 @@ against the current code and PRs.
 | INV-03 | PPM schedules that generate one task per occurrence | should | SOC-261 (new) | new ticket | Applies |
 | INV-04 | Store inventory with signed stock movements | could | parked (could) | - | Applies |
 | INV-05 | Asset gate pass | could | parked (could) | - | Applies |
-| GOV-01 | Generalise the notice model beyond AGM notices | should | SOC-166 (new) | new ticket; module-2 | Applies |
-| GOV-02 | Record "read" separately from "delivered" for statutory proof | must | SOC-160 (PR #38), SOC-33 (new); PR #41 | SOC-160 backlog/prompt, module-2, events.md | Applies, and also to PR #41 (new since the report) |
-| GOV-03 | Committee roster with posts and terms, and time-bounded offices | should | PR #39, else SOC-169 (new) | new ticket; module-2 | Applies |
-| GOV-04 | A society document repository (bylaws, registration, audit reports, minutes) | must | SOC-165 (new) | new ticket; module-2, module-3 | Applies |
-| GOV-05 | Polls that are clearly not elections | should | SOC-167 (new) | new ticket; module-2 | Applies |
-| GOV-06 | E-voting eligibility must come from ownership, not roles | must | SOC-161, SOC-162 | SOC-161/162 backlog/prompts, module-2, dd-03 | Applies |
+| GOV-01 | Generalise the notice model beyond AGM notices | should | SOC-166 (new) | new ticket; M2 design | Applies |
+| GOV-02 | Record "read" separately from "delivered" for statutory proof | must | SOC-160 (PR #38), SOC-33 (new); PR #41 | SOC-160 backlog/prompt, M2 design, events.md | Applies, and also to PR #41 (new since the report) |
+| GOV-03 | Committee roster with posts and terms, and time-bounded offices | should | PR #39, else SOC-169 (new) | new ticket; M2 design | Applies |
+| GOV-04 | A society document repository (bylaws, registration, audit reports, minutes) | must | SOC-165 (new) | new ticket; M2 design, M3 design | Applies |
+| GOV-05 | Polls that are clearly not elections | should | SOC-167 (new) | new ticket; M2 design | Applies |
+| GOV-06 | E-voting eligibility must come from ownership, not roles | must | SOC-161, SOC-162 | SOC-161/162 backlog/prompts, M2 design, dd-03 | Applies |
 | GOV-07 | Minutes as a versioned record, not only an AI draft | should | SOC-168 (new), SOC-183 | new ticket; SOC-183 backlog/prompt | Applies |
 | GOV-08 | Community events with RSVP | could | parked (could) | - | Applies |
-| GOV-09 | Governance diagrams: update for PR #38/#39 reality | should | PR #38, PR #39; SOC-8 | module-2 diagrams renamed to shipped tables | Applies |
+| GOV-09 | Governance diagrams: update for PR #38/#39 reality | should | PR #38, PR #39; SOC-8 | M2 design diagrams renamed to shipped tables | Applies |
 | RPT-01 | Asynchronous report runs with immutable parameters and expiring downloads | should | SOC-25 (new) | new ticket; docs/api/reports.md | Applies |
 | RPT-02 | Report catalogue document | should | done in this PR | new docs/api/reports.md | Applies |
 | RPT-03 | A dashboard summary endpoint with an "as of" time | should | SOC-55 (new) | new ticket | Applies |
 | RPT-04 | Scheduled report delivery | could | parked (could) | noted in reports.md | Applies |
 | RPT-05 | Financial statement endpoints: fiscal-year awareness and opening/closing proof | should | SOC-110 (new) | new ticket; financial-statements.md | Applies |
-| AI-01 | Start with a product-help assistant grounded in Societix's own help docs | should | SOC-180, SOC-181 | backlog/prompts, M3 in 04-the-6-modules, module-3 | Applies |
-| AI-02 | A conversation API with citations, abstention and deduplicated turns | should | SOC-181 | SOC-181 backlog/prompt, module-3 | Applies |
-| AI-03 | Human handoff by reviewed ticket draft, and separate support from complaints | should | SOC-181; SOC-221 | SOC-181 backlog/prompt, module-3 | Applies |
-| AI-04 | Write down the read-only, role-scoped guarantees | must | SOC-181, SOC-182 | backlog/prompts, module-3, dd-04 | Applies |
-| AI-05 | Corpus sources must exist, be versioned and honour deletion | must | SOC-180 | SOC-180 backlog/prompt, module-3, dd-04 | Applies |
+| AI-01 | Start with a product-help assistant grounded in Societix's own help docs | should | SOC-180, SOC-181 | backlog/prompts, M3 in 04-the-6-modules, M3 design | Applies |
+| AI-02 | A conversation API with citations, abstention and deduplicated turns | should | SOC-181 | SOC-181 backlog/prompt, M3 design | Applies |
+| AI-03 | Human handoff by reviewed ticket draft, and separate support from complaints | should | SOC-181; SOC-221 | SOC-181 backlog/prompt, M3 design | Applies |
+| AI-04 | Write down the read-only, role-scoped guarantees | must | SOC-181, SOC-182 | backlog/prompts, M3 design, dd-04 | Applies |
+| AI-05 | Corpus sources must exist, be versioned and honour deletion | must | SOC-180 | SOC-180 backlog/prompt, M3 design, dd-04 | Applies |
 | AI-06 | Tutorials and in-app help content | could | parked (could) | - | Applies |
 | PLT-01 | One active API conventions document that matches the code | must | done in this PR (doc); SOC-50 (new) for code | new docs/api/conventions.md; archive guide marked superseded | Applies |
 | PLT-02 | Object-level authorization inside a society | must | SOC-19 (new) | new ticket | Applies |
@@ -401,8 +402,8 @@ against the current code and PRs.
 | PLT-10 | Publish a machine-readable API contract and test against it | should | SOC-7 (new) | new ticket | Applies |
 | PLT-11 | Fix stale active docs found in this review | must | done in this PR | the stale docs listed in the item are corrected | Applies |
 | PLT-12 | Current diagrams: architecture, ERD for V1–V20 and per-module flows | must | SOC-8 (new) | new ticket; archive ERD marked historical | Applies |
-| PLT-13 | DPDP data-principal rights as a working service | must | SOC-143 (new), SOC-141 | new ticket; module-5 | Applies |
-| PLT-14 | Access audit for reveals, exports and downloads | should | SOC-144 (new) | new ticket; module-5 | Applies |
+| PLT-13 | DPDP data-principal rights as a working service | must | SOC-143 (new), SOC-141 | new ticket; M5 design | Applies |
+| PLT-14 | Access audit for reveals, exports and downloads | should | SOC-144 (new) | new ticket; M5 design | Applies |
 | PLT-15 | Channel delivery states, quiet hours and digest | should | SOC-33 (new) | new ticket; events.md | Applies |
 | PLT-16 | Quick-create shortcuts and a global search | could | parked (could) | - | Applies |
 | PLT-17 | Readiness probe and configuration contract | should | SOC-43 (new) | new ticket | Applies |

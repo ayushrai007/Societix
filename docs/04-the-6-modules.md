@@ -85,7 +85,7 @@ counting by show-of-hands is disputable.
 **Why it matters:** removes the biggest source of society disputes (meetings and votes). Built in
 phase 2, after Treasury.
 
-➡️ Deep detail: [`archive/modules/module-2-governance-agm.md`](archive/modules/module-2-governance-agm.md)
+➡️ Active design: [`delivery/tasks/M2-governance-design.md`](delivery/tasks/M2-governance-design.md). Original reference: [`archive/modules/module-2-governance-agm.md`](archive/modules/module-2-governance-agm.md)
 and the voting cryptography in [`archive/deep-dives/dd-03-crypto-evoting.md`](archive/deep-dives/dd-03-crypto-evoting.md).
 
 ---
@@ -115,7 +115,7 @@ so it doesn't make things up. The searchable data lives right inside our Postgre
 **Why it matters:** a "wow" feature and a real time-saver — but not essential for day one, so it's a
 phase-2 build.
 
-➡️ Deep detail: [`archive/modules/module-3-ai-copilot.md`](archive/modules/module-3-ai-copilot.md)
+➡️ Active design: [`delivery/tasks/M3-ai-copilot-design.md`](delivery/tasks/M3-ai-copilot-design.md). Original reference: [`archive/modules/module-3-ai-copilot.md`](archive/modules/module-3-ai-copilot.md)
 and [`archive/deep-dives/dd-04-ai-copilot-rag.md`](archive/deep-dives/dd-04-ai-copilot-rag.md).
 
 ---
@@ -145,7 +145,7 @@ build most of the gate app; just know the sync layer handles merging for us.
 **Why it matters:** it's the feature residents interact with daily, and "works offline" is a genuine
 differentiator. Built in phase 1 alongside Treasury.
 
-➡️ Deep detail: [`archive/modules/module-4-gate-infra.md`](archive/modules/module-4-gate-infra.md)
+➡️ Active design: [`delivery/tasks/M4-gate-design.md`](delivery/tasks/M4-gate-design.md). Original reference: [`archive/modules/module-4-gate-infra.md`](archive/modules/module-4-gate-infra.md)
 and the offline sync in [`archive/deep-dives/dd-02-offline-gate-crdt.md`](archive/deep-dives/dd-02-offline-gate-crdt.md).
 
 ---
@@ -169,7 +169,7 @@ GDPR-equivalent data-protection law) makes that legally dangerous, and residents
 **Why it matters:** it's our brand promise *and* our legal shield. It's **not** a "phase" — it's
 built in from day one and checked in every piece of work we ship.
 
-➡️ Deep detail: [`archive/modules/module-5-privacy-shield.md`](archive/modules/module-5-privacy-shield.md)
+➡️ Active design: [`delivery/tasks/M5-privacy-design.md`](delivery/tasks/M5-privacy-design.md). Original reference: [`archive/modules/module-5-privacy-shield.md`](archive/modules/module-5-privacy-shield.md)
 and [`archive/05-security-compliance.md`](archive/05-security-compliance.md).
 
 ---

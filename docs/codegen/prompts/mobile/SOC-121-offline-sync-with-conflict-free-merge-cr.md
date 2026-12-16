@@ -19,7 +19,7 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Review deltas (NoBrokerHood comparison, 2026-12)
 These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: GATE-14.
 
-- GATE-14: the archive state diagram assumed local-only decisions; resident approval needs the network. Updated diagrams are in docs/archive/modules/module-4-gate-infra.md until docs/api/gate.md ships with PR #32.
+- GATE-14: the archive state diagram assumed local-only decisions; resident approval needs the network. Updated diagrams are in docs/delivery/tasks/M4-gate-design.md until docs/api/gate.md ships with PR #32.
 
 ### Do-not-copy rules
 - **DNC-12:** Gate personal data is kept at most 30 days after the visit ends or, when no end is recorded, after arrival. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly.

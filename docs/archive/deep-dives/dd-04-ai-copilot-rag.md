@@ -8,7 +8,7 @@
 > re-index trigger; deleted or superseded sources leave the index within 24 hours, and DPDP erasure
 > reaches embeddings (AI-05). The embedding size (1024 here, 1536
 > elsewhere) is open and is decided in SOC-180; see the [archive README](../README.md). See the
-> [M3 review deltas](../modules/module-3-ai-copilot.md#review-deltas-nobrokerhood-comparison-2026-12)
+> [active M3 design](../../delivery/tasks/M3-ai-copilot-design.md#review-deltas-nobrokerhood-comparison-2026-12)
 > and the register in [`../../reviews/nobrokerhood-comparison-changes.md`](../../reviews/nobrokerhood-comparison-changes.md).
 
 > Prerequisite reading: [Architecture anchor](../01-architecture.md) (pgvector, AI query NFR, RLS),

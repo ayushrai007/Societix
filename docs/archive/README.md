@@ -40,7 +40,7 @@ ticket that decides it. Do not build from the archive text in those rows.
 | Society in the request | `tenant_id` claim plus a gateway `X-Tenant-Id` header (`02-system-design.md`, `04-api-specification.md`) | `tenantId` claim, no header | The `tenantId` claim, checked against the current approved membership. No tenant header is read. | `MembershipAuthorizationFilter.java`; [`../api/request-tenancy.md`](../api/request-tenancy.md) |
 | Missing tenant setting | `current_setting` throws (`adr/0002-postgres-rls-multitenancy.md`) | Zero rows (backlog SOC-13) | Zero rows. Policies use `current_setting('app.tenant_id', true)` and match nothing when it is missing or invalid. | RLS policies in `backend/src/main/resources/db/migration/`; [`../tasks/SOC-13.md`](../tasks/SOC-13.md) |
 | Gate system of record | The device's operation log is the source of truth (`deep-dives/dd-02-offline-gate-crdt.md`) | The backend is the central system of record | The backend PostgreSQL database. The gate device queues and syncs. | [`../jira/design/backend-architecture-and-deployment.md`](../jira/design/backend-architecture-and-deployment.md) §1 |
-| Gate clocks | Lamport clock (`modules/module-4-gate-infra.md` §4.1) | Hybrid logical clock (`deep-dives/dd-02-offline-gate-crdt.md`) | Operation IDs plus a hybrid logical clock, as in PR #32. Open until PR #32 merges — confirm in SOC-121. | PR #32; `modules/module-4-gate-infra.md` (superseded-sections table) |
+| Gate clocks | Lamport clock (`modules/module-4-gate-infra.md` §4.1) | Hybrid logical clock (`deep-dives/dd-02-offline-gate-crdt.md`) | Operation IDs plus a hybrid logical clock, as in PR #32. Open until PR #32 merges — confirm in SOC-121. | PR #32; [`../delivery/tasks/M4-gate-design.md`](../delivery/tasks/M4-gate-design.md) |
 | Posting a resident payment | Dr Bank / Cr Maintenance Income (`modules/module-1-treasury-erp.md` §4) | Dr Bank / Cr Accounts Receivable (`deep-dives/dd-01-double-entry-ledger.md` §3.2) | Cr Accounts Receivable. Income is recognised when the bill is raised; the payment clears the member receivable. This is the planned posting rule (SOC-101, SOC-103); an ADR should record it. | [`../api/billing-journals.md`](../api/billing-journals.md) |
 | Day 15 of an unpaid bill | Compounding interest at the state cap (`modules/module-1-treasury-erp.md`) | A late fee (backlog SOC-104, `../04-the-6-modules.md`) | Open — decide in SOC-104 (FIN-05), and record it as an ADR. | — |
 | Zero-touch payment matching | 99.8% (`modules/module-1-treasury-erp.md`) | 95% or more auto-allocated (`../delivery/development-plan.md`) | 95% or more is the pilot exit target, as a hypothesis to measure in SOC-103. | [`../delivery/development-plan.md`](../delivery/development-plan.md) |
@@ -53,7 +53,6 @@ ticket that decides it. Do not build from the archive text in those rows.
 | API conventions | `standards/api-guidelines.md`, `04-api-specification.md` §1 | Shipped code differs | See the active conventions page | [`../api/conventions.md`](../api/conventions.md) |
 
 **Diagrams.** Every diagram in this archive is historical, unless an active document links to it as
-current. The exception is the "Review deltas" sections of `modules/` 2 to 5, which hold the active design
-for their tickets. Several show tables, services or flows that do not exist. Current diagrams are planned in
+current. Several show tables, services or flows that do not exist. Current diagrams are planned in
 SOC-8.
 
