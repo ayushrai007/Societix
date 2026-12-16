@@ -23,11 +23,15 @@ backend/src/main/resources/db/migration/
 ├── V12__create_vendor_payouts.sql      # SOC-106 maker-checker vendor payouts and payout accounts
 ├── V14__create_notification_delivery_attempts.sql # SOC-31 channel attempts and delivery timestamps
 ├── V15__create_audit_log.sql           # SOC-40 tenant audit chains and triggers
-└── V16__create_units_and_occupancy.sql # SOC-14 tenant-scoped unit and occupancy records
+├── V16__create_units_and_occupancy.sql # SOC-14 tenant-scoped unit and occupancy records
+└── V17__create_accounting_period_lifecycle.sql # SOC-100 part 2 period modes, generation, posting rule, journal sealing
 ```
 
 V13 is intentionally unused because V14 and V15 are already in the migration history. Flyway
-rejects applying an older migration after a higher version has been applied.
+rejects applying an older migration after a higher version has been applied: the default validation
+stops startup with `Detected resolved migration not applied to database`. Do not enable
+[`outOfOrder`](https://documentation.red-gate.com/fd/flyway-out-of-order-setting-277579015.html) to get
+around it. If a higher version merges first, renumber the unmerged migration to the next free version.
 
 Recent and reserved versions (keep migrations in this order; take the next free number if a
 reservation lapses):
@@ -38,7 +42,7 @@ reservation lapses):
 | V14 | SOC-31 ([#29](https://github.com/ayushrai007/Societix/pull/29)) | `V14__create_notification_delivery_attempts.sql`: tenant-scoped delivery attempt status and timestamps |
 | V15 | SOC-40 ([#30](https://github.com/ayushrai007/Societix/pull/30)) | Audit log and chain |
 | V16 | SOC-14 | `V16__create_units_and_occupancy.sql`: tenant-scoped unit applications, unit master, and occupancy history |
-| V17 | SOC-100 part 2 | `V17__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle and posting trigger ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
+| V17 | SOC-100 part 2 | `V17__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle, posting trigger and journal sealing ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
 | V18 | SOC-120/121/122 | Planned gate operations; finalize migration contents in the relevant implementation PR |
 
 When the backend starts, Flyway compares the files in that folder with the
@@ -92,7 +96,7 @@ The backend uses three database roles on `jdbc:postgresql://localhost:5432/socie
 |---|---|---|
 | `societix` (owner) | Flyway, to run migrations; owns the schema and tables | `SPRING_FLYWAY_USER`, `SPRING_FLYWAY_PASSWORD` |
 | `societix_app` (runtime) | The application's own queries | `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` |
-| `societix_outbox_queue_reader` | Owns narrowly scoped `SECURITY DEFINER` functions for RLS-bypassing maintenance | Provisioned by Flyway's `beforeMigrate.sql` callback; `NOLOGIN`, `NOSUPERUSER`, `BYPASSRLS`, normally `SELECT` on `outbox` only |
+| `societix_outbox_queue_reader` | Owns narrowly scoped `SECURITY DEFINER` functions for RLS-bypassing maintenance | Provisioned by Flyway's `beforeMigrate.sql` callback; `NOLOGIN`, `NOSUPERUSER`, `BYPASSRLS`; permanently `SELECT` on `outbox` and on `society(id)` only |
 
 The runtime role is not a superuser, cannot bypass row-level security and owns no tables, so the
 tenant RLS policies apply to every query the application makes; a query without a valid
@@ -112,6 +116,26 @@ SOC-100 temporarily grants the queue reader only the society and ledger privileg
 security-definer fund backfill (including `CREATE` on schema `public`, so the migration role must own
 the schema or database), then drops the helper and revokes those grants. It does not make the
 application runtime or Flyway migration role a `BYPASSRLS` role.
+
+V17 (SOC-100 part 2) uses the queue reader in two ways:
+
+- **Permanent: `SELECT (id)` on `society`.** The daily accounting-period job must know which societies
+  exist. `accounting_period_tenants(after, limit)` returns society IDs only, and only the runtime role
+  may call it. The job then handles each society in its own transaction under that `app.tenant_id`. Do
+  not `REVOKE SELECT ON society` from the queue reader in a later migration, as V11 does after its
+  backfill: a table-level revoke also removes this column grant, and the job would fail. If a
+  migration needs a wider temporary grant, grant the column again afterwards.
+- **Temporary: the backfill.** `SELECT` and `INSERT` on the period tables, `UPDATE` on
+  `accounting_financial_year`, `INSERT` on `outbox` and `CREATE` on schema `public` are revoked in the
+  same migration, and the helper is dropped. The migration role must own the schema or database.
+
+V17 creates the `btree_gist` extension, which the no-overlap constraint needs. PostgreSQL marks it
+[trusted](https://www.postgresql.org/docs/18/btree-gist.html), so a database owner without superuser
+can install it.
+
+V17 gives every society without periods the `MONTHLY` mode and the current financial year. A society
+that already has periods becomes `MANUAL` and keeps its rows. If existing periods overlap or cross
+31 March, V17 stops with a message and changes nothing; correct those rows, then start again.
 
 Creating a `BYPASSRLS` role requires a PostgreSQL superuser; `CREATEROLE` alone is not enough.
 The local Compose owner is the PostgreSQL bootstrap superuser. Production must run this callback

@@ -329,7 +329,7 @@ class FinancialStatementIT {
         String response = mockMvc.perform(post("/api/v1/societies")
                         .with(platformAdminToken())
                         .contentType("application/json")
-                        .content("{\"name\":\"" + name + "\",\"address\":\"1 Test Road\",\"state\":\"MH\"}"))
+                        .content("{\"name\":\"" + name + "\",\"address\":\"1 Test Road\",\"state\":\"MH\",\"accountingPeriodMode\":\"MANUAL\"}"))
                 .andExpect(status().isCreated())
                 .andReturn()
                 .getResponse()
@@ -341,7 +341,7 @@ class FinancialStatementIT {
         try (PreparedStatement statement = connection.prepareStatement(
                 """
                 INSERT INTO accounting_period (tenant_id, starts_on, ends_on)
-                VALUES (?, DATE '2026-01-01', DATE '2026-12-31')
+                VALUES (?, DATE '2025-04-01', DATE '2026-03-31')
                 RETURNING id
                 """)) {
             statement.setObject(1, tenant);
