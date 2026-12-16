@@ -189,17 +189,24 @@ public class AccountingPeriodRequestService {
             throw new AccountingPeriodConflictException(
                     "The society does not use MANUAL periods in the financial year from " + yearStart);
         }
-        periods.findLatest().ifPresent(latest -> {
-            LocalDate expected = latest.endsOn().plusDays(1);
-            if (change.startsOn().isBefore(expected)) {
+        Optional<AccountingPeriod> latest = periods.findLatest();
+        if (latest.isEmpty()) {
+            // Requests only append, so earlier dates of the year could never get a period later.
+            if (!change.startsOn().equals(yearStart)) {
                 throw new AccountingPeriodConflictException(
-                        "The period overlaps an existing one; it must start on " + expected);
+                        "A society's first manual period must start on " + yearStart);
             }
-            if (change.startsOn().isAfter(expected)) {
-                throw new AccountingPeriodConflictException(
-                        "The period would leave a gap; it must start on " + expected);
-            }
-        });
+            return;
+        }
+        LocalDate expected = latest.get().endsOn().plusDays(1);
+        if (change.startsOn().isBefore(expected)) {
+            throw new AccountingPeriodConflictException(
+                    "The period overlaps an existing one; it must start on " + expected);
+        }
+        if (change.startsOn().isAfter(expected)) {
+            throw new AccountingPeriodConflictException(
+                    "The period would leave a gap; it must start on " + expected);
+        }
     }
 
     private long createManualPeriod(UUID tenantId, UUID checkerId, AccountingPeriodRequest request) {

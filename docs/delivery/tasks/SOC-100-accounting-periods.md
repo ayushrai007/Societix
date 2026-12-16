@@ -159,7 +159,9 @@ across two tickets.
 1. **[Rec]** A `TREASURER` creates or edits manual periods, and a `SECRETARY` approves before the
    change applies. The approver must be a different user.
 2. **[Rec]** A new manual period starts the day after the latest period ends. An overlap or a gap is
-   rejected with `409`.
+   rejected with `409`. **Decided during review of part 2A:** a society's first manual period starts on
+   1 April of its financial year, or the request returns `409`. The API only appends, so the earlier
+   dates of that year could otherwise never be covered.
 3. **[Rec]** Only `OPEN` manual periods can be edited. An edit may move the end of the latest period,
    or the boundary between two adjacent `OPEN` manual periods. An edit is rejected if it would leave an
    existing posting outside its period.

@@ -233,6 +233,35 @@ class AccountingPeriodIT {
     }
 
     @Test
+    void firstManualPeriodStartsOnFirstAprilAndEarlierYearsStayPossible() throws Exception {
+        Fixture f = fixture("MANUAL");
+        LocalDate july = YEAR.plusMonths(3);
+        LocalDate lastYear = YEAR.minusYears(1);
+
+        // Starting later would leave dates that the API could never cover.
+        raiseRejected(f, manualCreate(july, july.plusMonths(3).minusDays(1)), 409, "must start on " + YEAR);
+        raiseRejected(f, manualCreate(YEAR.plusDays(1), july), 409, "must start on " + YEAR);
+        raiseRejected(f, manualCreate(lastYear.plusMonths(3), YEAR.minusDays(1)), 409, "must start on " + lastYear);
+        assertThat(count(f.society(), "accounting_period_request", "true")).isZero();
+        createManual(f, YEAR, july.minusDays(1), "first");
+
+        // Later periods follow the latest one, on any date.
+        createManual(f, july, july.plusDays(9), "second");
+        raiseRejected(f, manualCreate(lastYear, YEAR.minusDays(1)), 409, "overlaps");
+
+        // SOC-200 imports earlier years directly, and may split them on any date too.
+        inSociety(f.society(), () -> {
+            jdbc.update(insertPeriod(f.society(), lastYear.plusMonths(3), YEAR.minusDays(1)));
+            return jdbc.update(insertPeriod(f.society(), lastYear, lastYear.plusMonths(3).minusDays(1)));
+        });
+        assertThat(periods(f.society())).containsExactly(
+                range(lastYear, lastYear.plusMonths(3).minusDays(1)),
+                range(lastYear.plusMonths(3), YEAR.minusDays(1)),
+                range(YEAR, july.minusDays(1)),
+                range(july, july.plusDays(9)));
+    }
+
+    @Test
     void manualPeriodsNeedManualModeForTheirFinancialYear() throws Exception {
         Fixture f = fixture("ANNUAL");
         LocalDate nextYear = YEAR.plusYears(1);
