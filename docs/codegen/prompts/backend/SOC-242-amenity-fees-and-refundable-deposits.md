@@ -11,7 +11,7 @@ review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../rev
 API shapes follow [`docs/api/conventions.md`](../../../api/conventions.md).
 
 ## Goal
-Keep amenity money inside the same auditable books. Confirmation raises an ad-hoc invoice with a fee line (income) and a deposit line (AMENITY_DEPOSITS liability); completion releases the deposit through a refund or a credit to the member's advance; cancellation follows the policy's refund schedule.
+Keep amenity money inside the same auditable books. Confirmation raises an ad-hoc invoice with a fee line (income) and a deposit line (account 2400 Refundable deposits from members); completion releases the deposit through a refund or a credit to the member's advance; cancellation follows the policy's refund schedule.
 
 ## Preconditions (must already exist)
 SOC-241, SOC-101, SOC-107.

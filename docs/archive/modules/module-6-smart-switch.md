@@ -99,7 +99,7 @@ sequenceDiagram
         end
         SEC->>M6: approve CUTOVER (drift ≈ 0 sustained)
     else MISMATCH
-        M6->>SEC: flag discrepancies; adjust mappings; re-verify
+        M6->>SEC: flag discrepancies, adjust mappings, re-verify
     end
 ```
 

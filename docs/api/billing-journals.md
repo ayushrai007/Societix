@@ -42,6 +42,7 @@ may change the code, but not the posting shape.
 | `2220` | SGST output payable | LIABILITY | Proposed (SOC-101, FIN-17) |
 | `2230` | IGST output payable | LIABILITY | Proposed (SOC-101, FIN-17) |
 | `2300` | Advances from members | LIABILITY | Proposed (SOC-107) |
+| `2350` | Unmatched receipts (`UNMATCHED_RECEIPTS` suspense) | LIABILITY | Proposed (SOC-108) |
 | `2400` | Refundable deposits from members | LIABILITY | Proposed (SOC-107; amenity deposits SOC-242) |
 | `4000` | Maintenance income | INCOME | Proposed (SOC-101) |
 | `4200` | Interest on arrears | INCOME | Proposed (SOC-104) |
@@ -197,7 +198,8 @@ A debit note is the same shape as an invoice (example 1 or 2).
 
 The committee waives the Rs 15 interest from example 3, with a maker and a different approver
 (SOC-104, FIN-05). The waiver goes to its own expense account, so the reports show interest charged
-and interest waived separately.
+and interest waived separately. **Inferred:** posting a waiver to its own expense account must be
+confirmed by a chartered accountant.
 
 | Account | Debit | Credit |
 |---|---:|---:|
@@ -267,6 +269,31 @@ and a reversal mirrors journal 14 (`reverses_txn` = the payout's journal).
 This assumes the TDS has not yet been deposited with the government. If it has, the `2100` line
 needs a different treatment, which a chartered accountant must confirm in SOC-111 (inferred).
 
+## 16. Unidentified money received (planned, SOC-108)
+
+Rs 1,000 reaches the society's bank account and nobody can tell which unit it is from. It sits in the
+suspense liability until it is identified, and it is not income.
+
+| Account | Debit | Credit |
+|---|---:|---:|
+| `1000` Bank - Operating | 100000 | |
+| `2350` Unmatched receipts (suspense) | | 100000 |
+| **Total** | **100000** | **100000** |
+
+## 17. Unidentified money allocated to a unit (planned, SOC-108)
+
+The treasurer finds that the money in example 16 is A-101's payment for INV-1. No bank line is posted,
+because the money arrived in example 16.
+
+| Account | Debit | Credit |
+|---|---:|---:|
+| `2350` Unmatched receipts (suspense) | 100000 | |
+| `1200` Member receivable (A-101) | | 100000 |
+| **Total** | **100000** | **100000** |
+
+**Inferred:** the suspense account and both entries (16 and 17) must be confirmed by a chartered
+accountant before SOC-108 or SOC-103 uses them.
+
 ## Arithmetic check
 
 Each table above was checked: the debit column total equals the credit column total.
@@ -287,3 +314,4 @@ Each table above was checked: the debit column total equals the credit column to
 | 12 / 13 | 500000 / 500000 | 500000 / 500000 |
 | 14 | 100000 + 18000 = 118000 | 10000 + 108000 = 118000 |
 | 15 | 108000 + 10000 = 118000 | 100000 + 18000 = 118000 |
+| 16 / 17 | 100000 / 100000 | 100000 / 100000 |

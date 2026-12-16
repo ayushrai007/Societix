@@ -61,8 +61,9 @@ named. The reasons are in `docs/reviews/nobrokerhood-comparison-changes.md`.
   7. GST output and input summary;
   8. day book.
 - **Fiscal-year statements (RPT-05).** `GET /api/v1/ledger/trial-balance?financialYear=2026-27`
-  resolves the year from the accounting periods (SOC-100 part 2). It adds `openingMinor` and
-  `closingMinor` per account and an envelope with `isBalanced` and `asOf`. The balance sheet and
-  Income & Expenditure gain comparative columns for the previous financial year.
+  resolves the year from the accounting periods (SOC-100 part 2). It adds
+  `openingBalanceMinor` and `closingBalanceMinor` per account and an envelope with `balanced` and
+  `asOf`. The balance sheet and Income & Expenditure gain comparative columns for the previous
+  financial year.
 - **Large ranges (RPT-01).** Long date ranges and exports move to asynchronous report runs with
   expiring downloads (Planned, SOC-25). The synchronous endpoints stay for short ranges.

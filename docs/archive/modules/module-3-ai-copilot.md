@@ -22,7 +22,7 @@ Where this section and the text below disagree, this section wins. Nothing here 
 | §3 `CopilotQuery` / `GroundedAnswer` with chunk-id citations | Superseded | AI-02 conversation and message model |
 | §5 `POST /api/v1/copilot/query` and `GET /api/v1/copilot/queries/{id}` | Superseded | AI-02 routes |
 | §5 roles (Committee, Treasurer only) | Superseded | AI-04 role and unit scope |
-| Embedding size (1536 here and in the data model, 1024 in dd-04) | Resolved elsewhere | The contradictions table in [archive README](../README.md) |
+| Embedding size (1536 here and in the data model, 1024 in dd-04) | Open | It is decided in SOC-180; see the [archive README](../README.md) |
 
 ### AI-01 · Start with product help
 

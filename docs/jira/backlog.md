@@ -476,7 +476,7 @@ _Shared API conventions, object authorization helpers, files, settings and dashb
 
 **Acceptance criteria:**
 - GET /api/v1/society/settings and PUT /api/v1/society/settings/{key} {value, expectedVersion} work and are tenant-isolated
-- a value outside the registry's schema or range is rejected with 422
+- a value outside the registry's schema or range is rejected with 400 SOC-400-VALIDATION
 - every change writes an audit entry and increments the version
 
 ### SOC-54 — Every Location header resolves
@@ -571,7 +571,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 - invoice lines carry CGST/SGST/IGST components and a dated tax_rule; GSTIN and threshold policy are society settings
 - an invoice with nothing allocated can be cancelled by a full reversal; credit and debit notes post linked balanced journals and need a second approver above a society threshold
 - the bill PDF is rendered at posting, stored immutably with its SHA-256 and served as a short-lived grant
-- a resident sees their unit's dues and invoices with the basis of each line (GET /api/v1/me/units/{unitId}/dues, GET /api/v1/me/invoices/{id})
+- a resident sees their unit's dues and invoices with the basis of each line (GET /api/v1/me/units/{unitId}/dues, GET /api/v1/me/units/{unitId}/invoices/{invoiceId})
 
 ### SOC-102 — Give each flat a payment number (VAN / UPI VPA)
 
@@ -646,7 +646,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 - POST /api/v1/billing/receipts (Idempotency-Key) records a receipt; without explicit allocations it pays the oldest dues first per society policy and puts any remainder in the unit's advance
 - a Rs 1,200 receipt against Rs 1,000 dues posts Dr bank 1,200 / Cr receivable 1,000 / Cr advances 200 (docs/api/billing-journals.md)
 - POST /api/v1/billing/receipts/{id}/bounce writes a reversal journal, re-opens the invoices and can raise a bounce-charge invoice
-- POST /api/v1/me/payment-claims and POST /api/v1/billing/payment-claims/{id}/decision work; an accepted claim creates exactly one receipt
+- POST /api/v1/me/units/{unitId}/payment-claims and POST /api/v1/billing/payment-claims/{id}/decision work; an accepted claim creates exactly one receipt
 - allocation locks receipt and invoices in a stable order; concurrent allocation never over-allocates
 
 ### SOC-108 — Bank-statement reconciliation and suspense account
@@ -681,7 +681,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 **Acceptance criteria:**
 - each listed report is available, read-only and tenant-scoped, with roles recorded in docs/api/reports.md
-- GET /api/v1/ledger/trial-balance?financialYear=2026-27 returns openingMinor and closingMinor per account with isBalanced and asOf
+- GET /api/v1/ledger/trial-balance?financialYear=2026-27 returns openingBalanceMinor and closingBalanceMinor per account with balanced and asOf
 - balance sheet and income & expenditure show previous-year comparatives
 - large ranges run as asynchronous report runs (SOC-25)
 
@@ -1138,7 +1138,6 @@ _Import old data (Tally/Excel/MyGate), verify, parallel run._
 - commit is refused while any source ledger that has a non-zero balance, or is used by a voucher being posted, is unmapped (external_account_map, PUT /api/v1/imports/mappings/{system}); retaining the ledger as source data does not satisfy this
 - the full transaction history is posted on its original dates, into earlier financial years' periods created through the import path in the society's mode, without gaps or overlaps
 - the export's starting balances are posted as one balanced journal on its first date; if they do not balance, commit is refused
-- the imported earlier periods are closed with maker-checker after SOC-202 marks the import verified
 - the import sends no resident messages and creates no bills, reminders, late fees or payouts
 - the original export file is kept in private storage (SOC-52) with its checksum, and every unmapped record or field is kept per society, keyed by source key, queryable and re-processable by a later importer version
 - retained source data never appears in ledgers, statements, reports, search or copilot answers
@@ -1168,7 +1167,7 @@ _Import old data (Tally/Excel/MyGate), verify, parallel run._
 - any variance is flagged line-by-line
 - a zero-variance import is marked verified
 - totals are compared per mapped account (external_account_map) at the export's starting date, at every period end the source can report, and at the last imported date
-- the imported earlier periods cannot be closed until the import is marked verified
+- the imported earlier periods cannot be closed until the import is marked verified, and are then closed with maker-checker
 
 ### SOC-203 — Parallel-run comparison for safe cut-over
 
@@ -1260,7 +1259,7 @@ _Bookable shared facilities with versioned policies, conflict-safe bookings, fee
 **Description:** Double-booking the party hall on a festival weekend is a visible failure that only a database constraint prevents. Add amenity_booking with an exclusion constraint on active slots, holds that expire on server time, separate booking and payment status, committee decisions and cancellation. Publish docs/api/amenities.md with the state diagram and a two-client race sequence. (Review items: AMN-03, AMN-06.)
 
 **Acceptance criteria:**
-- two parallel requests for the last slot produce at most one winner; the loser gets 409 SLOT_UNAVAILABLE
+- two parallel requests for the last slot produce at most one winner; the loser gets 409 SOC-409-CONFLICT-SLOT-UNAVAILABLE
 - POST /api/v1/amenity-bookings creates a HELD booking with a 10-minute expiry (Idempotency-Key) and a job expires holds
 - confirm, decision and cancel endpoints work; booking status and payment status are separate
 - docs/api/amenities.md shows HELD -> PENDING_APPROVAL/PENDING_PAYMENT -> CONFIRMED -> COMPLETED / CANCELLED / EXPIRED / NO_SHOW
@@ -1269,7 +1268,7 @@ _Bookable shared facilities with versioned policies, conflict-safe bookings, fee
 
 - **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Amenities  |  **Labels:** `phase-3,amenities,treasury,nbh-review`
 
-**Description:** Keep amenity money inside the same auditable books. Confirmation raises an ad-hoc invoice with a fee line (income) and a deposit line (AMENITY_DEPOSITS liability); completion releases the deposit through a refund or a credit to the member's advance; cancellation follows the policy's refund schedule. (Review items: AMN-04.)
+**Description:** Keep amenity money inside the same auditable books. Confirmation raises an ad-hoc invoice with a fee line (income) and a deposit line (account 2400 Refundable deposits from members); completion releases the deposit through a refund or a credit to the member's advance; cancellation follows the policy's refund schedule. (Review items: AMN-04.)
 
 **Acceptance criteria:**
 - a paid booking raises one ad-hoc invoice with fee and deposit lines

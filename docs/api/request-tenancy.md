@@ -68,7 +68,7 @@ Background work (scheduled jobs and outbox handlers) never runs inside a request
 
 ## Choosing a society (planned, SOC-15)
 
-Today a person can hold only one pending or approved membership, so the token names exactly one
+Today a person can hold only one pending, approved or suspended membership, so the token names exactly one
 society. SOC-15 (RES-01) will let one person belong to more than one society. When it does, the
 selected society is a choice the server validates for the session: the server checks it against
 the caller's current approved membership every time. It is never a trusted request parameter, and

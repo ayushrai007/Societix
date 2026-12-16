@@ -97,7 +97,7 @@ are in `docs/reviews/nobrokerhood-comparison-changes.md`.
 - **Offset paging.** Lists use `page`/`size` with a cap of 100. This is allowed for capped admin
   lists, but larger or append-only lists move to cursor paging (see
   [API conventions](../api/conventions.md), SOC-50).
-- **One society per person.** An identity can hold only one pending or approved membership, so a
+- **One society per person.** An identity can hold only one pending, approved or suspended membership, so a
   person with flats in two societies cannot join both. Planned (SOC-15, RES-01).
 
 ## Note on the NoBrokerHood comparison baseline

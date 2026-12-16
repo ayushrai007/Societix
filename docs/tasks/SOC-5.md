@@ -49,7 +49,7 @@ The application uses standard Spring names: `SPRING_DATASOURCE_URL` and `SPRING_
 
 ## Known limits and follow-ups
 
-The baseline contains no domain tables. `FlywayMigrationTest` currently expects exactly one applied migration and must be relaxed when V2 lands. Because datasource startup now requires PostgreSQL and a password, the SOC-3 local stack (or another PostgreSQL) is needed for a fresh developer run.
+The V1 baseline contains no domain tables. Later migrations, up to V16, have landed since. `FlywayMigrationTest` no longer expects a single migration: it checks that none is pending and checks several of them by name. Because datasource startup now requires PostgreSQL and a password, the SOC-3 local stack (or another PostgreSQL) is needed for a fresh developer run.
 
 ## Evidence
 

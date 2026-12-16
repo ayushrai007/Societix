@@ -30,7 +30,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - any variance is flagged line-by-line
 - a zero-variance import is marked verified
 - totals are compared per mapped account (external_account_map) at the export's starting date, at every period end the source can report, and at the last imported date
-- the imported earlier periods cannot be closed until the import is marked verified
+- the imported earlier periods cannot be closed until the import is marked verified, and are then closed with maker-checker
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

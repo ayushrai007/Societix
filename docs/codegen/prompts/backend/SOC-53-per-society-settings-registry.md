@@ -32,7 +32,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 
 ## Acceptance criteria (all must be demonstrably met)
 - GET /api/v1/society/settings and PUT /api/v1/society/settings/{key} {value, expectedVersion} work and are tenant-isolated
-- a value outside the registry's schema or range is rejected with 422
+- a value outside the registry's schema or range is rejected with 400 SOC-400-VALIDATION
 - every change writes an audit entry and increments the version
 
 ## Tests to write

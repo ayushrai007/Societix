@@ -30,7 +30,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 
 ## Acceptance criteria (all must be demonstrably met)
 - each listed report is available, read-only and tenant-scoped, with roles recorded in docs/api/reports.md
-- GET /api/v1/ledger/trial-balance?financialYear=2026-27 returns openingMinor and closingMinor per account with isBalanced and asOf
+- GET /api/v1/ledger/trial-balance?financialYear=2026-27 returns openingBalanceMinor and closingBalanceMinor per account with balanced and asOf
 - balance sheet and income & expenditure show previous-year comparatives
 - large ranges run as asynchronous report runs (SOC-25)
 

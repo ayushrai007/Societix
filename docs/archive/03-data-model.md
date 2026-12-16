@@ -8,7 +8,7 @@
 > `society_membership`, `identity_account`, `outbox`, `audit_log`, `vendor_payout` and the ledger
 > tables. The current schema is the Flyway migrations in `backend/src/main/resources/db/migration/`
 > (see [`../database-migrations.md`](../database-migrations.md)). A generated ERD is Planned (SOC-8).
-> The pgvector dimension in §6 is settled in the [archive README](README.md). Register:
+> The pgvector dimension in §6 is open and is decided in SOC-180; see the [archive README](README.md). Register:
 > [`../reviews/nobrokerhood-comparison-changes.md`](../reviews/nobrokerhood-comparison-changes.md).
 
 The persistence model: the core entity-relationship diagram, the double-entry ledger schema,

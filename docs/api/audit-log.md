@@ -89,7 +89,7 @@ checkpoint position matches the saved hash. `firstInvalidPosition` is the first 
 - **List shape.** The entry list is a bare array with an `after` position. Planned (SOC-50): the
   `{items, nextCursor}` shape from [API conventions](conventions.md).
 - **Filters by business record.** An auditor cannot yet ask for "every entry for this payout" or
-  filter by action or date. Planned (SOC-42, FIN-20): queries by business record, action and date
+  filter by person or date. Planned (SOC-42, FIN-20): queries by business record, actor and date
   range.
 - **Reads are not logged.** The chain records changes only. Reveals, exports and downloads are
   planned in a separate access log (SOC-144, PLT-14).

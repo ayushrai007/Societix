@@ -28,7 +28,7 @@ exactly one of `unitId` (an existing unit) or `proposedUnit` (new unit details),
 of `OWNER` or `TENANT`. A `SECURITY_GUARD` request must omit `unitApplication`. The Firebase token
 must contain the verified `phone_number` claim, which is encrypted before being stored as Societix
 contact data. A successful request returns `202 Accepted` and a `PENDING` membership. Only one
-pending or approved society membership may exist for a Firebase identity. Rejected applications
+pending, approved or suspended society membership may exist for a Firebase identity. Rejected applications
 remain as history and may reapply to another society.
 
 An unknown society or unit returns `404`; an inactive unit, duplicate active membership, or other
@@ -92,7 +92,7 @@ with unit details, or otherwise resolve them before enabling resident approvals.
 
 The behaviour above is what is built. These limits are known and planned to change:
 
-- **One society per person.** Only one pending or approved membership may exist for a Firebase
+- **One society per person.** Only one pending, approved or suspended membership may exist for a Firebase
   identity, so a person who owns flats in two societies cannot join the second one (it returns
   `409`). Planned (SOC-15, RES-01): membership in more than one society, with the selected society
   validated by the server.

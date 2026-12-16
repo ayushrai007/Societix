@@ -63,6 +63,7 @@ Rules marked **[Decided]** follow directly from that decision or its instruction
 - **[Decided]** Each source voucher becomes an `ORDINARY` ledger transaction on its original date,
   tagged with the import source. V11 already has the columns: `source_type` names the system (for
   example `IMPORT_TALLY`), `source_ref` holds the source key, and `idempotency_key` is built from both.
+  The `ORDINARY` type comes from V17 (PR #43).
 - **[Decided]** Source keys are stable, so running the same file again posts nothing twice.
 - **[Proposed]** Use the source's own voucher identifier where there is one. Where there is none (most
   Excel files), derive the key from fields that do not change between exports, and document how.
@@ -105,7 +106,8 @@ Rules marked **[Decided]** follow directly from that decision or its instruction
 **What it is for.** Adding a feature later, answering a support question, or checking what an import
 did. A later importer version can query it and process it again. That run is a new job with its own
 preview and approval, and the source keys stop duplicates. A new financial effect on a closed period
-is posted as an adjustment in the current open period.
+is posted as an adjustment in the current open period. This is a separate adjustment job, not a history
+import, so the `409` rule and the original-date rule above do not apply to it.
 
 **It is never part of the books.** Retained data does not appear in ledgers, statements, reports,
 dashboards, search or copilot answers. The import report lists it as "kept, not used".

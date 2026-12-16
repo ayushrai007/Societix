@@ -30,7 +30,7 @@ Produce the code **and tests** for this task, following the per-task loop in the
 every acceptance criterion below. Keep strictly to this task's scope.
 
 ## Acceptance criteria (all must be demonstrably met)
-- two parallel requests for the last slot produce at most one winner; the loser gets 409 SLOT_UNAVAILABLE
+- two parallel requests for the last slot produce at most one winner; the loser gets 409 SOC-409-CONFLICT-SLOT-UNAVAILABLE
 - POST /api/v1/amenity-bookings creates a HELD booking with a 10-minute expiry (Idempotency-Key) and a job expires holds
 - confirm, decision and cancel endpoints work; booking status and payment status are separate
 - docs/api/amenities.md shows HELD -> PENDING_APPROVAL/PENDING_PAYMENT -> CONFIRMED -> COMPLETED / CANCELLED / EXPIRED / NO_SHOW

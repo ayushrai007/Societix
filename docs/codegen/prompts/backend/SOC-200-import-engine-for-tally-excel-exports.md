@@ -47,7 +47,6 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - commit is refused while any source ledger that has a non-zero balance, or is used by a voucher being posted, is unmapped (external_account_map, PUT /api/v1/imports/mappings/{system}); retaining the ledger as source data does not satisfy this
 - the full transaction history is posted on its original dates, into earlier financial years' periods created through the import path in the society's mode, without gaps or overlaps
 - the export's starting balances are posted as one balanced journal on its first date; if they do not balance, commit is refused
-- the imported earlier periods are closed with maker-checker after SOC-202 marks the import verified
 - the import sends no resident messages and creates no bills, reminders, late fees or payouts
 - the original export file is kept in private storage (SOC-52) with its checksum, and every unmapped record or field is kept per society, keyed by source key, queryable and re-processable by a later importer version
 - retained source data never appears in ledgers, statements, reports, search or copilot answers

@@ -34,7 +34,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - POST /api/v1/billing/receipts (Idempotency-Key) records a receipt; without explicit allocations it pays the oldest dues first per society policy and puts any remainder in the unit's advance
 - a Rs 1,200 receipt against Rs 1,000 dues posts Dr bank 1,200 / Cr receivable 1,000 / Cr advances 200 (docs/api/billing-journals.md)
 - POST /api/v1/billing/receipts/{id}/bounce writes a reversal journal, re-opens the invoices and can raise a bounce-charge invoice
-- POST /api/v1/me/payment-claims and POST /api/v1/billing/payment-claims/{id}/decision work; an accepted claim creates exactly one receipt
+- POST /api/v1/me/units/{unitId}/payment-claims and POST /api/v1/billing/payment-claims/{id}/decision work; an accepted claim creates exactly one receipt
 - allocation locks receipt and invoices in a stable order; concurrent allocation never over-allocates
 
 ## Tests to write
