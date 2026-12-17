@@ -26,6 +26,12 @@ If a precondition is missing, **stop and tell me** instead of building around it
 - **DNC-02:** Collect no health, quarantine or similar household data; pets, vehicles and emergency contacts only with a stated purpose and revocation.
 - **DNC-11:** Never restrict essential services for defaulters (gate entry, visitor approval for the household, emergency features, notices, the member's own statements and dispute tools). Only discretionary amenities may be restricted, and only where a bylaw says so, with the bylaw reference recorded.
 
+## Data model and contract (from the comparison review)
+Restored from review item RES-05. Field and state names are the starting design; a change needs a reason in the review register.
+- `move_requirement(tenant_id, id, version, movement ∈ {MOVE_IN, MOVE_OUT}, applies_to ∈ {OWNER, TENANT}, title, accepted_media_types, mandatory)`.
+- `move_request(tenant_id, id, unit_id, membership_id, movement, effective_on, requirement_version, status ∈ {SUBMITTED, DOCS_VERIFIED, DUES_CLEARED, SCHEDULED, COMPLETED, CANCELLED, REJECTED}, version)`.
+- Completion starts or ends `unit_occupancy` atomically (SOC-17).
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

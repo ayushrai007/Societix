@@ -223,6 +223,7 @@ _Login, roles, and keeping each society's data private (RLS)._
 - GET/POST /api/v1/blocks and GET /api/v1/blocks/{id}/units work and are tenant-isolated
 - a renamed unit keeps its earlier label in unit_label_history so issued bills keep the printed label
 - unit_type, super_builtup_area_sqft, bedrooms, intercom_extension, billing_address and unit_meter are stored, and docs name which SOC-101 formula reads each
+- a block has a kind (TOWER, WING, BLOCK, PHASE) and a sort_order used in lists
 
 ### SOC-19 — Unit-scoped object authorization
 
@@ -444,6 +445,7 @@ _Shared API conventions, object authorization helpers, files, settings and dashb
 - problem responses carry SOC-<status>-<SLUG> codes from one catalogue and a traceId
 - a replayed create with the same Idempotency-Key returns the original status and body (the payout replay no longer returns 201 twice with different meaning)
 - unknown JSON fields are rejected (or the decision to ignore them is recorded in conventions.md) and covered by a contract test
+- every state-changing command takes expectedVersion and returns 409 on a stale version
 
 ### SOC-51 — Capability matrix, facility-manager and accountant roles
 
@@ -467,6 +469,7 @@ _Shared API conventions, object authorization helpers, files, settings and dashb
 - files are downloadable only through their owning resource after an authorization check, as a grant that expires in 5 minutes
 - object keys are opaque ids, never file names; content types are allow-listed
 - a retention job deletes expired files and writes an audit entry; cross-tenant access is denied in an integration test
+- each file has a purpose (TICKET_PHOTO, DOCUMENT, CONTRACT, BILL_PDF, RECEIPT_PROOF, REPORT_EXPORT, MOVE_DOCUMENT), starts PENDING_UPLOAD, carries a retention class and delete_after, and an upload over the purpose's size limit is refused
 
 ### SOC-53 — Per-society settings registry
 
@@ -553,6 +556,8 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 - (part 2) a ledger line cannot be appended to a transaction committed earlier (journal sealing)
 - (part 2) GET /api/v1/accounting-periods?status&from&to and GET /api/v1/accounting-periods/{id} work for treasurer, secretary and auditor
 - (part 2) the schema lets SOC-200's import path add earlier financial years' periods before a society's first period, without gaps or overlaps; part 2 builds no separate endpoint for loading balances
+- (part 2) a society's first manual period must start on 1 April of its financial year, or it is refused with 409 (decided 2026-12-16; PR #43)
+- (part 2) a financial year closes only when its periods cover it without a break from 1 April to 31 March (decided 2026-12-16; PR #44)
 
 ### SOC-101 — Multi-formula billing engine
 
@@ -574,6 +579,9 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 - a resident sees their unit's dues and invoices with the basis of each line (GET /api/v1/me/units/{unitId}/dues, GET /api/v1/me/units/{unitId}/invoices/{invoiceId})
 - the receivable-posting rule (an invoice debits the unit's receivable and a receipt credits it) is recorded as an ADR (PLT-24)
 - a run whose invoice cannot post becomes PARTIALLY_POSTED with each failed unit and reason listed, and can be retried or have its unposted rest cancelled
+- GET and PUT /api/v1/units/{unitId}/payer set a dated payer (an owner of the unit or the secretary; an owner may delegate to a current tenant) and are audited; with no payer set, the first-named owner on the SOC-17 ownership record is liable
+- every receivable (1200) line carries its unit_id, added in a new migration (V23 or later), so a unit's statement is built from the ledger
+- GET /api/v1/billing/invoices/{id}/history (committee roles, auditor) returns the invoice's audit-chain entries joined with its ledger reversals and notes (FIN-20)
 
 ### SOC-102 — Give each flat a payment number (VAN / UPI VPA)
 
@@ -644,7 +652,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 - **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,payments,nbh-review`
 
-**Description:** Collection is designed only for virtual accounts. Many members will still pay by cheque, cash or bank transfer to the society account (inferred). Add one money-in model: receipt, receipt_allocation and a per-unit advance, a resident payment claim the treasurer accepts or rejects, and a bounce that reverses with a linked journal. SOC-103's webhook posts through the same path. PAIR TASK. (Review items: FIN-03.)
+**Description:** Collection is designed only for virtual accounts. Many members will still pay by cheque, cash or bank transfer to the society account (inferred). Add one money-in model: receipt, receipt_allocation and a per-unit advance, a resident payment claim the treasurer accepts or rejects, and a bounce that reverses with a linked journal. SOC-103's webhook posts through the same path. (Review items: FIN-03.)
 
 **Acceptance criteria:**
 - POST /api/v1/billing/receipts (Idempotency-Key) records a receipt; without explicit allocations it pays the oldest dues first per society policy and puts any remainder in the unit's advance
@@ -677,6 +685,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 - voucher numbers are unique per (tenant, type, financial year)
 - a voucher can never be deleted; it is corrected by a reversing voucher
 - posting follows the SOC-100 part 2 period rules
+- a voucher can carry attachmentIds from the private file service (SOC-52), checked to belong to the same society
 
 ### SOC-110 — Statutory report pack and fiscal-year statements
 
@@ -714,6 +723,8 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 - a bank revision needs approval by a different user; a payout approved before a bank change must be re-approved
 - vendor_payout (and vendor_contract) carry vendor_id and vendor_bank_revision_id; legacy vendor_reference is kept as a display column and backfilled
 - contracts link to payouts by vendor_id and date range, not by string equality
+- POST /api/v1/vendors/{id}/bank-revisions proposes a bank account and POST /api/v1/vendors/{id}/bank-revisions/{rid}/approve approves it (a different user); vendors store msme_udyam, GSTIN and an encrypted PAN
+- vendor_contract gains renewal_reminder_on, and a job claims one renewal reminder per contract and date in job_run (VEN-05)
 
 ### SOC-113 — Vendor bills and payment against bills
 
@@ -799,6 +810,7 @@ _Offline visitor logging, QR passes, number-plate reading._
 - committee can list visits by unit, state and date (GET /api/v1/gate/visits?unitId&state&from&to&cursor)
 - tests cover an interrupted sync, a duplicated device event, a shift change, clock skew and host do-not-disturb
 - a unit's delivery preference (ASK, LEAVE_AT_GATE, ALLOW_TO_DOOR) skips the prompt, and parcels left at the gate have a handover log
+- a resident lists their unit's visits at GET /api/v1/me/visits?cursor ({items, nextCursor}); GET /api/v1/gate/visits is the committee list and never the resident one; each visit records its inviter and, when made from a pass, the pass
 
 ### SOC-123 — Pre-approved visitor QR passes
 
@@ -851,6 +863,7 @@ _Offline visitor logging, QR passes, number-plate reading._
 - an active registration number is unique per society after normalisation
 - guard and visitor lists show masked registration numbers
 - SOC-124 and SOC-201 can match and import against this table
+- a vehicle has a kind (TWO_WHEELER, FOUR_WHEELER, EV_FOUR_WHEELER, OTHER), the same values SOC-101's PER_ALLOTTED_SLOT basis and SOC-127 slots use, and tags (RFID, FASTAG, STICKER) are stored as hashes with issue and return dates
 
 ### SOC-127 — Parking areas, slots and dated allotments
 
@@ -913,6 +926,7 @@ _No ads, 30-day auto-delete of visitor data, resident consent._
 - GET /api/v1/memberships returns phoneMasked by default, pages with limit and cursor, and filters by status, role, unit and text
 - POST /api/v1/memberships/{id}/phone-reveal {purpose} returns the full number and writes an access-log row
 - GET /api/v1/directory for residents applies each member's consent choices
+- an export of member data needs a separate export permission and carries a watermark naming the requester and the time (RES-07)
 
 ### SOC-143 — DPDP data-principal rights service and data map
 
@@ -1041,6 +1055,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 - POST /api/v1/polls, POST /api/v1/polls/{id}/responses and GET /api/v1/polls/{id}/results work
 - a second response by the same respondent key is rejected
 - every poll is labelled non-binding and can never be used as a resolution
+- results_visibility is LIVE, AFTER_CLOSE or COMMITTEE_ONLY, and one_response_per is MEMBER or UNIT
 
 ### SOC-168 — Minutes as versioned records
 
@@ -1082,6 +1097,7 @@ _Plain-English Q&A, auto minutes, bylaw & tender help._
 - search returns the most relevant chunks for a query, tenant-scoped
 - each corpus kind (HELP, LEDGER, BYLAW, NOTICE, MOM, QUOTE) names its owning table, version or effective date and re-index trigger; kinds without a store are not indexed
 - a deleted source, or one covered by an erasure, is removed with its embeddings within 24 hours; a superseded source is removed or flagged as superseded within 24 hours
+- HELP articles are platform rows with tenant_id NULL, readable by every society and written only by a platform migration; the RLS policy allows tenant_id IS NULL OR tenant_id = app.tenant_id for reads only
 
 ### SOC-181 — Natural-language financial Q&A (RAG)
 
@@ -1098,6 +1114,7 @@ _Plain-English Q&A, auto minutes, bylaw & tender help._
 - a retried turn with the same clientMessageId creates no second message
 - a ticket is created only by confirming a draft; every turn writes an access-log row (SOC-144)
 - a role downgrade mid-conversation narrows the next answer
+- the first slice answers how-to questions from the HELP corpus, with links to screens, before any ledger retrieval; financial Q&A follows once billing data exists (AI-01)
 
 ### SOC-182 — Safe natural-language to data queries
 
@@ -1271,6 +1288,7 @@ _Bookable shared facilities with versioned policies, conflict-safe bookings, fee
 - POST /api/v1/amenity-bookings creates a HELD booking with a 10-minute expiry (Idempotency-Key) and a job expires holds
 - confirm, decision and cancel endpoints work; booking status and payment status are separate
 - docs/api/amenities.md shows HELD -> PENDING_APPROVAL/PENDING_PAYMENT -> CONFIRMED -> COMPLETED / CANCELLED / EXPIRED / NO_SHOW
+- GET /api/v1/amenities/{id}/availability?date lists free slots; only HELD, PENDING_APPROVAL, PENDING_PAYMENT and CONFIRMED bookings block a slot
 
 ### SOC-242 — Amenity fees and refundable deposits
 
@@ -1310,3 +1328,4 @@ _Asset register and planned preventive maintenance with one task per occurrence.
 - re-running the scheduler creates no second task for the same (schedule, due date)
 - each task freezes its assignee and schedule version
 - POST /api/v1/maintenance-tasks/{id}/complete records checklist results and the actor; a failed item can raise a helpdesk ticket
+- POST /api/v1/maintenance-schedules creates a schedule and GET /api/v1/maintenance-tasks?status&from&to lists tasks (SCHEDULED, DUE, OVERDUE, DONE, CANCELLED, SKIPPED)

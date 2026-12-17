@@ -7,6 +7,9 @@
 Backlog item **SOC-123** · component **Gate** · suggested sprint **S5** ·
 size **2 point(s)** · priority **Medium**.
 
+**Design:** read [M4 gate design](../../../delivery/tasks/M4-gate-design.md) (Review deltas) first. Where it differs from
+the archive, the design page wins.
+
 ## Goal
 Residents pre-approve a guest in their app and get a QR code; the guard scans it for instant entry. Where to start: QR generation in the resident app + scan+validate in the gate app.
 
@@ -22,6 +25,10 @@ These change or add to the design for this task. Reason and priority for each it
 
 ### Do-not-copy rules
 - **DNC-12:** Gate personal data is kept at most 30 days after the visit ends or, when no end is recorded, after arrival. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly.
+
+## Open questions (decide before building; do not guess)
+- Pass signing algorithm, key distribution to tablets, and how a pass is revoked while the tablet is offline.
+- How an INVITED visit relates to a pass with max_entries greater than 1.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook

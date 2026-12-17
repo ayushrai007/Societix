@@ -7,6 +7,9 @@
 Backlog item **SOC-160** · component **Governance** · suggested sprint **S8** ·
 size **2 point(s)** · priority **High**.
 
+**Design:** read [M2 governance design](../../../delivery/tasks/M2-governance-design.md) (Review deltas) first. Where it differs from
+the archive, the design page wins.
+
 ## Goal
 Create and send the legally-required meeting notices the right number of days in advance, and record proof they were delivered (via the notification service). See docs/04-the-6-modules.md#m2.
 

@@ -33,6 +33,9 @@ These change or add to the design for this task. Reason and priority for each it
 - **DNC-03:** Never delete a posted ledger entry or voucher. Corrections are reversals or adjustments in an open period; closed periods are sealed.
 - **DNC-02:** Collect no health, quarantine or similar household data; pets, vehicles and emergency contacts only with a stated purpose and revocation. Drop such fields instead of retaining them.
 
+## Open questions (decide before building; do not guess)
+- Who creates the ledger accounts that a Tally mapping needs when the society's chart has none yet.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

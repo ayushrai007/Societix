@@ -21,6 +21,9 @@ If a precondition is missing, **stop and tell me** instead of building around it
 - The name belongs to the membership in a society, not to the global identity.
 - Schema changes go in a new migration with the next free version from docs/database-migrations.md (V23 or later); never edit a merged migration.
 
+## Open questions (decide before building; do not guess)
+- The backfill value for members whose name was never collected (for example a placeholder shown until they set one).
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

@@ -7,7 +7,11 @@
 Backlog item **SOC-181** · component **Copilot** · suggested sprint **W5** ·
 size **5 point(s)** · priority **Medium**.
 
-> **Hard internals:** for the algorithm/design, read [`this deep-dive`](../../../archive/deep-dives/dd-04-ai-copilot-rag.md) — follow it rather than improvising.
+> **Hard internals:** the [M3 AI copilot design](../../../delivery/tasks/M3-ai-copilot-design.md) comes first. The archived
+> [deep-dive](../../../archive/deep-dives/dd-04-ai-copilot-rag.md) gives algorithm background only; where they differ, the design page wins.
+
+**Design:** read [M3 AI copilot design](../../../delivery/tasks/M3-ai-copilot-design.md) (Review deltas) first. Where it differs from
+the archive, the design page wins.
 
 ## Goal
 Let a committee member ask plain-English questions and get grounded answers with citations, built on retrieval (find relevant data) + generation (AI writes the answer). Must stay within the user's society and answer in under 2.5s (cache repeats). See the archived RAG deep-dive.
@@ -42,6 +46,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - a retried turn with the same clientMessageId creates no second message
 - a ticket is created only by confirming a draft; every turn writes an access-log row (SOC-144)
 - a role downgrade mid-conversation narrows the next answer
+- the first slice answers how-to questions from the HELP corpus, with links to screens, before any ledger retrieval; financial Q&A follows once billing data exists (AI-01)
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

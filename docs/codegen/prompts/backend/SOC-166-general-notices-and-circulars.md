@@ -10,6 +10,9 @@ Added by the NoBrokerHood comparison review (items GOV-01). The reason for each 
 review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md).
 API shapes follow [`docs/api/conventions.md`](../../../api/conventions.md).
 
+**Design:** read [M2 governance design](../../../delivery/tasks/M2-governance-design.md) (Review deltas) first. Where it differs from
+the archive, the design page wins.
+
 ## Goal
 A notice exists only as an AGM meeting notice, one per meeting. Circulars are the most frequent committee task (inferred). Introduce one notice model (CIRCULAR, MEETING_NOTICE, MINUTES, EMERGENCY) with drafts, audience frozen at publication, expiry, corrections, attachments and per-recipient read state; SOC-160's meeting notice becomes the MEETING_NOTICE kind with its append-only and proof guarantees kept. Follow-up of SOC-160.
 

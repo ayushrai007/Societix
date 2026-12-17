@@ -24,6 +24,15 @@ If a precondition is missing, **stop and tell me** instead of building around it
 - **DNC-09:** Opinionated defaults with a small, versioned settings registry: at most three escalation levels, about ten amenity policy fields, fixed roles plus the two named personas; no free-form ACL editor.
 - **DNC-11:** Never restrict essential services for defaulters (gate entry, visitor approval for the household, emergency features, notices, the member's own statements and dispute tools). Only discretionary amenities may be restricted, and only where a bylaw says so, with the bylaw reference recorded.
 
+## Data model and contract (from the comparison review)
+Restored from review item AMN-02. Field and state names are the starting design; a change needs a reason in the review register.
+- `amenity(tenant_id, id, name, location, kind ∈ {EXCLUSIVE, SHARED_CAPACITY}, active)`.
+- `amenity_unit(tenant_id, amenity_id, id, label)` (for example court 1 and court 2).
+- `amenity_slot_template(tenant_id, amenity_id, weekday, local_start, duration_minutes, capacity)`; times are local time plus the society's zone (SOC-23).
+- `amenity_policy(tenant_id, amenity_id, version, advance_days, max_per_unit_per_period, approval_required, fee_minor, deposit_minor, guest_allowed, guest_fee_minor, cooldown_minutes, rules_text, restriction_bylaw_reference NULL, valid_during)`; `restriction_bylaw_reference` names the bylaw behind any restriction (DNC-11).
+- `amenity_closure(tenant_id, amenity_id, from, to, reason)`.
+- API: `GET/POST /api/v1/amenities`, `POST /api/v1/amenities/{id}/units`, `/slot-templates`, `/policies` and `/closures` (committee).
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

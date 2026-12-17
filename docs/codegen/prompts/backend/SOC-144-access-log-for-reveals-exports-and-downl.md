@@ -10,6 +10,9 @@ Added by the NoBrokerHood comparison review (items PLT-14). The reason for each 
 review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md).
 API shapes follow [`docs/api/conventions.md`](../../../api/conventions.md).
 
+**Design:** read [M5 privacy design](../../../delivery/tasks/M5-privacy-design.md) (Review deltas) first. Where it differs from
+the archive, the design page wins.
+
 ## Goal
 The audit log records mutations only, yet GET /api/v1/memberships returns every verified phone in clear. Add an append-only access_log (phone reveal, export, download, copilot query, directory search, read of retained import data) separate from the mutation chain, optionally checkpointed daily into audit_log, and an auditor read endpoint.
 

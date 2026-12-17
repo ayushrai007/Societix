@@ -24,6 +24,15 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Do-not-copy rules
 - **DNC-13:** The assistant never raises a ticket on its own. It proposes a draft that the user confirms, and the conversation stays in its own access-controlled store.
 
+## Data model and contract (from the comparison review)
+Restored from review item HD-02. Field and state names are the starting design; a change needs a reason in the review register.
+- `ticket_category(tenant_id, id, parent_id NULL, name, active)` replaces the CHECK enum.
+- `ticket` adds `reference` (society sequence such as `T-2026-000123`, `UNIQUE (tenant_id, reference)`), `unit_id NULL`, `location_label NULL`, `priority ∈ {LOW, MEDIUM, HIGH, URGENT}`, `category_id`, `subcategory_id`, `first_response_due_at`, `resolution_due_at`, `first_responded_at`, `sla_rule_version`, `visibility ∈ {PRIVATE, COMMUNITY}` and `version`.
+- The reporter may reopen a `CLOSED` ticket within N days (a society setting, SOC-53); reopening is a new event and keeps the history.
+
+## Open questions (decide before building; do not guess)
+- The due time comes from SOC-222's SLA policy, which comes later. Until SOC-222 ships, a ticket shows no due time.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

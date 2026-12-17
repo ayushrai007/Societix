@@ -21,6 +21,11 @@ If a precondition is missing, **stop and tell me** instead of building around it
 - INV-04 store inventory and INV-05 asset gate pass are parked 'could' items.
 - Schema changes go in a new migration with the next free version from docs/database-migrations.md (V23 or later); never edit a merged migration.
 
+## Data model and contract (from the comparison review)
+Restored from review item INV-02. Field and state names are the starting design; a change needs a reason in the review register.
+- `asset_category(tenant_id, id, parent_id, name, active)`.
+- `asset(tenant_id, id, parent_asset_id NULL, category_id, name, make, model, serial_no, location_label, vendor_id NULL, amc_contract_id NULL, purchased_on, purchase_cost_minor, warranty_until, depreciation_rate_bps NULL, fixed_asset_account_id NULL, status ∈ {IN_SERVICE, UNDER_REPAIR, RETIRED}, retired_on)`.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

@@ -52,6 +52,9 @@ water, parking and so on.
 | `bill_series` | `prefix`, `next_number`, `financial_year` |
 | `tax_rule` | `category`, `rate_bps`, `valid_during`, `authority_ref` |
 
+Tax rules are listed and added at `GET, POST /api/v1/billing/tax-rules` (`TREASURER`). A new rate is a
+new dated row, never an edit.
+
 `charge_rule.basis` is one of:
 
 | Basis | Meaning |
@@ -272,7 +275,10 @@ The reminder cadence is a rule table, not fixed days.
 |---|---|
 | `reminder_rule` | `step`, `days_after_due`, `channel_set`, `template_key`, `min_outstanding_minor`, `applies_to_bill_heads`, `active` |
 
-- The M1 cadence (+1, +10, +15, +30 days) is seeded as the default rules. A society can change them.
+- The M1 cadence (+1, +10, +15, +30 days) is seeded as the default rules. A society can change them
+  through `GET /api/v1/billing/reminder-rules` and
+  `PUT /api/v1/billing/reminder-rules/{step} {daysAfterDue, channelSet, templateKey, minOutstandingMinor, active, expectedVersion}`
+  (`TREASURER`).
 - Each step for an invoice is claimed in the tenant `job_run` ledger with the key
   `(invoice_id, step)` (SOC-23), so a retried job never sends twice.
 - A step is skipped once the invoice is paid (or below `min_outstanding_minor`), while a dispute is

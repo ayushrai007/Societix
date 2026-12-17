@@ -7,6 +7,9 @@
 Backlog item **SOC-161** · component **Governance** · suggested sprint **S8** ·
 size **3 point(s)** · priority **High**.
 
+**Design:** read [M2 governance design](../../../delivery/tasks/M2-governance-design.md) (Review deltas) first. Where it differs from
+the archive, the design page wins.
+
 ## Goal
 During a meeting, track attendance and voting weight live (owners vs validated proxies) against the legal threshold, so the committee knows when voting can start. State laws set the weights. See glossary (quorum/proxy).
 
@@ -22,6 +25,9 @@ These change or add to the design for this task. Reason and priority for each it
 
 ### Do-not-copy rules
 - **DNC-16:** Breadth follows the shared records: household and units, then periods and books, then billing and receipts, then gate on units, then notices. Voting and AI follow once the electorate and invoices exist.
+
+## Open questions (decide before building; do not guess)
+- The bylaw setting for co-owner voting (one vote per unit, and who casts it), and where the record date for the roll comes from.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook

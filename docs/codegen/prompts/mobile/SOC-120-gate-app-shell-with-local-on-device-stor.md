@@ -7,6 +7,9 @@
 Backlog item **SOC-120** · component **Gate** · suggested sprint **Post-1-Jan** ·
 size **3 point(s)** · priority **Highest**.
 
+**Design:** read [M4 gate design](../../../delivery/tasks/M4-gate-design.md) (Review deltas) first. Where it differs from
+the archive, the design page wins.
+
 ## Goal
 Create the React Native gate tablet app that stores visitor records in a small on-device database first (works with no internet). See docs/04-the-6-modules.md#m4. Pairs with SOC-121 for sync.
 

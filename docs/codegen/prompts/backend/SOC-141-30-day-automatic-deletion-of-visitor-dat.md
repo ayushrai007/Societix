@@ -7,6 +7,9 @@
 Backlog item **SOC-141** · component **Privacy** · suggested sprint **W4** ·
 size **3 point(s)** · priority **High**.
 
+**Design:** read [M5 privacy design](../../../delivery/tasks/M5-privacy-design.md) (Review deltas) first. Where it differs from
+the archive, the design page wins.
+
 ## Goal
 Visitor photos and phone numbers must be hard-deleted 30 days after the visit. Driven by the scheduled jobs. The deletion itself is audited (so we can prove it happened). See glossary (DPDP).
 

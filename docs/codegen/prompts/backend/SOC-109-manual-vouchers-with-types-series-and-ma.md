@@ -14,7 +14,7 @@ API shapes follow [`docs/api/conventions.md`](../../../api/conventions.md).
 Ledger postings come only from code paths. Bank charges, interest received, petty cash and year-end entries need a manual path, and auditors expect voucher numbers (inferred). Add voucher_type and voucher_number to ledger transactions and a draft-then-approve voucher flow under the period rules. Follow-up of SOC-100.
 
 ## Preconditions (must already exist)
-SOC-100 part 2.
+SOC-100 part 2, SOC-52 (attachments).
 If a precondition is missing, **stop and tell me** instead of building around it.
 
 ## Design notes
@@ -22,6 +22,11 @@ If a precondition is missing, **stop and tell me** instead of building around it
 
 ## Do-not-copy rules
 - **DNC-03:** Never delete a posted ledger entry or voucher. Corrections are reversals or adjustments in an open period; closed periods are sealed.
+
+## Data model and contract (from the comparison review)
+Restored from review item FIN-08. Field and state names are the starting design; a change needs a reason in the review register.
+- `ledger_transaction` gains `voucher_type` and `voucher_number`, with `UNIQUE (tenant_id, voucher_type, financial_year, voucher_number)`.
+- `POST /api/v1/ledger/vouchers {type, date, lines[], narration, attachmentIds}` creates a `DRAFT`; `attachmentIds` are SOC-52 file ids.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
@@ -33,6 +38,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - voucher numbers are unique per (tenant, type, financial year)
 - a voucher can never be deleted; it is corrected by a reversing voucher
 - posting follows the SOC-100 part 2 period rules
+- a voucher can carry attachmentIds from the private file service (SOC-52), checked to belong to the same society
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

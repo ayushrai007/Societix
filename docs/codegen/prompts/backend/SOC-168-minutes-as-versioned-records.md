@@ -10,6 +10,9 @@ Added by the NoBrokerHood comparison review (items GOV-07). The reason for each 
 review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md).
 API shapes follow [`docs/api/conventions.md`](../../../api/conventions.md).
 
+**Design:** read [M2 governance design](../../../delivery/tasks/M2-governance-design.md) (Review deltas) first. Where it differs from
+the archive, the design page wins.
+
 ## Goal
 SOC-183 drafts minutes 'editable before saving', but there is nowhere to save them. Add minutes per meeting with revisions and DRAFT, CIRCULATED and CONFIRMED states; circulate through the notice model and freeze a PDF in the document repository on confirmation.
 

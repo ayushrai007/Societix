@@ -10,6 +10,9 @@ Added by the NoBrokerHood comparison review (items GOV-03). The reason for each 
 review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md).
 API shapes follow [`docs/api/conventions.md`](../../../api/conventions.md).
 
+**Design:** read [M2 governance design](../../../delivery/tasks/M2-governance-design.md) (Review deltas) first. Where it differs from
+the archive, the design page wins.
+
 ## Goal
 PR #39 adds committee terms and seats with SECRETARY, TREASURER and COMMITTEE_MEMBER roles, but no post titles such as Chairman or Joint Secretary and no leave cover. Add post_title separate from the access role, a dated delegation for leave cover, and a member-readable roster. Do it in PR #39 if possible; otherwise this ticket carries it. Follow-up of SOC-164.
 

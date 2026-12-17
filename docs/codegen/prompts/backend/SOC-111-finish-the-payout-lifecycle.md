@@ -23,6 +23,10 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Do-not-copy rules
 - **DNC-03:** Never delete a posted ledger entry or voucher. Corrections are reversals or adjustments in an open period; closed periods are sealed.
 
+## Open questions (decide before building; do not guess)
+- The provider callback path and how its signature is verified.
+- The exact reject and cancel endpoints and roles.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

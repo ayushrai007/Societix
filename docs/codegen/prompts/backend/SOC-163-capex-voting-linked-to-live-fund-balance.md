@@ -7,6 +7,9 @@
 Backlog item **SOC-163** · component **Governance** · suggested sprint **S10** ·
 size **2 point(s)** · priority **Medium**.
 
+**Design:** read [M2 governance design](../../../delivery/tasks/M2-governance-design.md) (Review deltas) first. Where it differs from
+the archive, the design page wins.
+
 ## Goal
 When voting on spending from a fund, show the live balance from the Treasury ledger (not a stale copy) so owners vote with real numbers. Depends on M1 ledger (SOC-100).
 

@@ -10,6 +10,9 @@ Added by the NoBrokerHood comparison review (items PLT-13). The reason for each 
 review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md).
 API shapes follow [`docs/api/conventions.md`](../../../api/conventions.md).
 
+**Design:** read [M5 privacy design](../../../delivery/tasks/M5-privacy-design.md) (Review deltas) first. Where it differs from
+the archive, the design page wins.
+
 ## Goal
 M5 promises consent, purge and masking, but no access, correction, erasure, grievance or nomination workflow exists. Write docs/privacy/data-map.md (every table and column with personal-data class, purpose, lawful basis, retention class, erasable or retained), add data_rights_request with due dates, run erasure as a job that tombstones personal fields and cascades to files and embeddings, and record deletion records that a restore must re-apply. Access and erasure also cover retained import data (SOC-200, SOC-201): the original export files and the unmapped records. The DPDP Rules were notified in November 2025 with phased commencement (inferred); counsel must confirm dates and duties.
 
@@ -23,6 +26,10 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Do-not-copy rules
 - **DNC-02:** Collect no health, quarantine or similar household data; pets, vehicles and emergency contacts only with a stated purpose and revocation.
 - **DNC-12:** Gate personal data is kept at most 30 days after the visit ends or, when no end is recorded, after arrival. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly.
+
+## Open questions (decide before building; do not guess)
+- "Grievance officer" is not a role in Role.java: either add it (SOC-51) or name an existing role.
+- The number of days each rights request must be answered in.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook

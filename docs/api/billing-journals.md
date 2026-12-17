@@ -24,7 +24,8 @@ lines and the balance.
 - **Every journal posts into an `OPEN` accounting period** (SOC-100 part 2). Dates are society-local
   business dates (SOC-23).
 - **Member receivable lines carry the unit.** Lines on `1200` belong to a member sub-ledger per unit
-  (RES-04), so a unit's statement of account can be built from them.
+  (RES-04), so a unit's statement of account can be built from them. V11 `ledger_entry` has no unit
+  column yet; SOC-101 adds one in a new migration (V23 or later).
 
 ## Accounts used
 

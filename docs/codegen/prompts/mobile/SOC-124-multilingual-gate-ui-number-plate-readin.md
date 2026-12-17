@@ -7,6 +7,9 @@
 Backlog item **SOC-124** · component **Gate** · suggested sprint **S6** ·
 size **3 point(s)** · priority **Low**.
 
+**Design:** read [M4 gate design](../../../delivery/tasks/M4-gate-design.md) (Review deltas) first. Where it differs from
+the archive, the design page wins.
+
 ## Goal
 Localise the guard UI into the major Indian languages and add automatic vehicle number-plate reading for known vehicles. ANPR can use a third-party library/service. Where to start: i18n framework + an ANPR adapter interface.
 

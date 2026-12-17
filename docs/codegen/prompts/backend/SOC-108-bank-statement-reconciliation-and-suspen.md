@@ -10,6 +10,9 @@ Added by the NoBrokerHood comparison review (items FIN-04). The reason for each 
 review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md).
 API shapes follow [`docs/api/conventions.md`](../../../api/conventions.md).
 
+**Contract:** [`docs/api/billing.md`](../../../api/billing.md) (bank statements and suspense) and
+[`billing-journals.md`](../../../api/billing-journals.md) (journals 16 and 17).
+
 ## Goal
 SOC-103 promises an unmatched queue without a contract, and there is no bank-statement import. Auditors ask for a bank reconciliation statement (inferred). Add statement imports and lines, reconciliation matches and an UNMATCHED_RECEIPTS suspense liability, with an allocation path from suspense to a unit.
 
@@ -22,6 +25,9 @@ If a precondition is missing, **stop and tell me** instead of building around it
 
 ## Do-not-copy rules
 - **DNC-03:** Never delete a posted ledger entry or voucher. Corrections are reversals or adjustments in an open period; closed periods are sealed.
+
+## Open questions (decide before building; do not guess)
+- The bank statement file format (CSV columns, or a bank-specific format) for the first bank.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook

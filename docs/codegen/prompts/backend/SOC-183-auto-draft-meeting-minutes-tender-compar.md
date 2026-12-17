@@ -7,6 +7,9 @@
 Backlog item **SOC-183** · component **Copilot** · suggested sprint **W8** ·
 size **3 point(s)** · priority **Low**.
 
+**Design:** read [M3 AI copilot design](../../../delivery/tasks/M3-ai-copilot-design.md) (Review deltas) first. Where it differs from
+the archive, the design page wins.
+
 ## Goal
 Two smaller copilot features: turn meeting notes into a formatted draft of minutes, and turn a set of vendor quotes into a comparison table. Where to start: a summarise prompt + a structured-extraction prompt.
 

@@ -10,6 +10,9 @@ Added by the NoBrokerHood comparison review (items GOV-05). The reason for each 
 review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md).
 API shapes follow [`docs/api/conventions.md`](../../../api/conventions.md).
 
+**Design:** read [M2 governance design](../../../delivery/tasks/M2-governance-design.md) (Review deltas) first. Where it differs from
+the archive, the design page wins.
+
 ## Goal
 Committees run many small opinion checks, and the SOC-162 machinery is wrong for them. Add polls with options, audience, one response per member or unit, open and close times and result visibility, each labelled non-binding in the API and UI.
 
@@ -29,6 +32,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - POST /api/v1/polls, POST /api/v1/polls/{id}/responses and GET /api/v1/polls/{id}/results work
 - a second response by the same respondent key is rejected
 - every poll is labelled non-binding and can never be used as a resolution
+- results_visibility is LIVE, AFTER_CLOSE or COMMITTEE_ONLY, and one_response_per is MEMBER or UNIT
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

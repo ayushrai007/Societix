@@ -22,6 +22,9 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Do-not-copy rules
 - **DNC-06:** The tenant comes from the verified membership and token. A selected society is a server-validated session choice, never a trusted request parameter.
 
+## Open questions (decide before building; do not guess)
+- The generic Location test must exclude POST /api/v1/payouts until SOC-111 adds GET /api/v1/payouts/{id}, or SOC-111 must come first.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

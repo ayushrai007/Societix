@@ -23,6 +23,12 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Do-not-copy rules
 - **DNC-03:** Never delete a posted ledger entry or voucher. Corrections are reversals or adjustments in an open period; closed periods are sealed.
 
+## Data model and contract (from the comparison review)
+Restored from review item VEN-02. Field and state names are the starting design; a change needs a reason in the review register.
+- `vendor_bill(tenant_id, id, vendor_id, vendor_invoice_no, bill_date, due_on, po_id NULL, gross_minor, gst_input_minor, tds_section, tds_minor, status ∈ {DRAFT, APPROVED, PART_PAID, PAID, CANCELLED}, txn_id)` with `UNIQUE (tenant_id, vendor_id, vendor_invoice_no)`.
+- `po_id` links a bill to a SOC-115 purchase order when one exists.
+- Ageing: `GET /api/v1/ledger/reports/vendor-ageing` (listed in docs/api/reports.md).
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

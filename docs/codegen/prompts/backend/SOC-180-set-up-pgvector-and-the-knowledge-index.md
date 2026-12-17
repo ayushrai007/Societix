@@ -7,7 +7,11 @@
 Backlog item **SOC-180** · component **Copilot** · suggested sprint **W5** ·
 size **3 point(s)** · priority **Medium**.
 
-> **Hard internals:** for the algorithm/design, read [`this deep-dive`](../../../archive/deep-dives/dd-04-ai-copilot-rag.md) — follow it rather than improvising.
+> **Hard internals:** the [M3 AI copilot design](../../../delivery/tasks/M3-ai-copilot-design.md) comes first. The archived
+> [deep-dive](../../../archive/deep-dives/dd-04-ai-copilot-rag.md) gives algorithm background only; where they differ, the design page wins.
+
+**Design:** read [M3 AI copilot design](../../../delivery/tasks/M3-ai-copilot-design.md) (Review deltas) first. Where it differs from
+the archive, the design page wins.
 
 ## Goal
 Enable the pgvector extension and build the index of searchable society knowledge (bylaws, state-law rules, ledger summaries) as embeddings. This is what the AI searches. See docs/04-the-6-modules.md#m3 and glossary (RAG/embedding).
@@ -39,6 +43,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - search returns the most relevant chunks for a query, tenant-scoped
 - each corpus kind (HELP, LEDGER, BYLAW, NOTICE, MOM, QUOTE) names its owning table, version or effective date and re-index trigger; kinds without a store are not indexed
 - a deleted source, or one covered by an erasure, is removed with its embeddings within 24 hours; a superseded source is removed or flagged as superseded within 24 hours
+- HELP articles are platform rows with tenant_id NULL, readable by every society and written only by a platform migration; the RLS policy allows tenant_id IS NULL OR tenant_id = app.tenant_id for reads only
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

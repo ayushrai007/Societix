@@ -11,7 +11,7 @@ review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../rev
 API shapes follow [`docs/api/conventions.md`](../../../api/conventions.md).
 
 ## Goal
-Collection is designed only for virtual accounts. Many members will still pay by cheque, cash or bank transfer to the society account (inferred). Add one money-in model: receipt, receipt_allocation and a per-unit advance, a resident payment claim the treasurer accepts or rejects, and a bounce that reverses with a linked journal. SOC-103's webhook posts through the same path. PAIR TASK.
+Collection is designed only for virtual accounts. Many members will still pay by cheque, cash or bank transfer to the society account (inferred). Add one money-in model: receipt, receipt_allocation and a per-unit advance, a resident payment claim the treasurer accepts or rejects, and a bounce that reverses with a linked journal. SOC-103's webhook posts through the same path.
 
 ## Preconditions (must already exist)
 SOC-100 part 2, SOC-101, SOC-19 (unit check on resident claims), SOC-52 (proof files).

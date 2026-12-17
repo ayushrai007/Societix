@@ -10,6 +10,9 @@ Added by the NoBrokerHood comparison review (items PRK-02, PRK-05). The reason f
 review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md).
 API shapes follow [`docs/api/conventions.md`](../../../api/conventions.md).
 
+**Design:** read [M4 gate design](../../../delivery/tasks/M4-gate-design.md) (Review deltas) first. Where it differs from
+the archive, the design page wins.
+
 ## Goal
 Parking disputes are common and history matters. Add parking areas (resident or visitor), slots unique per area label, and dated allotments to units with an exclusion constraint against overlap; retire rather than delete. Publish docs/api/parking.md with the allotment state diagram and an ER fragment.
 
@@ -24,6 +27,16 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Do-not-copy rules
 - **DNC-05:** Errors are problem+json with the real HTTP status; never a 200 response that hides a failure in the body.
 - **DNC-15:** Build from Societix's own information architecture. Never copy the comparator's route names, screen names, UI text, layout, assets or branding.
+
+## Data model and contract (from the comparison review)
+Restored from review item PRK-02. Field and state names are the starting design; a change needs a reason in the review register.
+- `parking_area(tenant_id, id, name, kind ∈ {RESIDENT, VISITOR}, covered, active)`.
+- `parking_slot(tenant_id, id, area_id, label, vehicle_kind, capacity DEFAULT 1, status ∈ {ACTIVE, RETIRED})` with `UNIQUE (tenant_id, area_id, label)`.
+- `parking_allotment(tenant_id, id, slot_id, unit_id, vehicle_id NULL, valid_during daterange)` with `EXCLUDE USING gist (tenant_id WITH =, slot_id WITH =, valid_during WITH &&)`.
+- API: `GET/POST /api/v1/parking-areas`, `POST /api/v1/parking-areas/{id}/slots:bulk {prefix, from, to, vehicleKind}`, `GET/POST /api/v1/parking-allotments` and `POST /api/v1/parking-allotments/{id}/release` (committee).
+
+## Open questions (decide before building; do not guess)
+- Who may create areas and allotments (committee roles), as listed in the data model above.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook

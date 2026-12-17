@@ -18,12 +18,16 @@ SOC-14.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
 ## Design notes
-- Exclusion constraint or deferred trigger enforces the share sum; the service also checks it.
+- A deferred constraint trigger enforces the share sum (an exclusion constraint cannot sum values); the service also checks it.
 - A canceled move leaves access unchanged; a completed move revokes only the relationships that expire.
 - Schema changes go in a new migration with the next free version from docs/database-migrations.md (V23 or later); never edit a merged migration.
 
 ## Do-not-copy rules
 - **DNC-16:** Breadth follows the shared records: household and units, then periods and books, then billing and receipts, then gate on units, then notices. Voting and AI follow once the electorate and invoices exist.
+
+## Open questions (decide before building; do not guess)
+- How existing OWNER occupancy rows become unit_ownership rows, and what share each gets when a unit has several owners.
+- Correction: an exclusion constraint cannot enforce a sum of shares in PostgreSQL. Use a deferred constraint trigger plus the service check.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook

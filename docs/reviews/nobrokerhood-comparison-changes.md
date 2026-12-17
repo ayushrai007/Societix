@@ -114,7 +114,7 @@ Rules for this PR: DNC-06, DNC-08, DNC-12. Migration: all of the above stays in 
 | Item | Priority | What to change in the PR | Why | Ticket |
 |---|---|---|---|---|
 | GOV-02 | must | Proposed (GOV-02, not decided yet): map a `read` status callback to a distinct `READ` state (with `read_at`) instead of `DELIVERED`, with the precedence above, or leave a clear TODO pointing to SOC-33. | `NotificationDeliveryAttemptStore` on `master` already does this for WhatsApp; this PR adds the same mapping for Twilio. | SOC-33 (new) |
-| PLT-15 | should | No change needed now; SOC-33 adds message classes and quiet hours on top. | — | SOC-33 (new) |
+| PLT-15 | should | No change needed now; SOC-33 adds message classes and quiet hours on top. The review's separate `channel_event` table is deliberately dropped: V14 `notification_delivery_attempt` already keeps one row per channel attempt, and SOC-33 extends it. | One delivery log, not two. | SOC-33 (new) |
 
 #### PRs [#43](https://github.com/ayushrai007/Societix/pull/43) and [#44](https://github.com/ayushrai007/Societix/pull/44) — accounting periods (SOC-100 part 2A, V17, and part 2B, V22; not in the review)
 
@@ -389,7 +389,7 @@ against the current code and PRs.
 | AI-02 | A conversation API with citations, abstention and deduplicated turns | should | SOC-181 | SOC-181 backlog/prompt, M3 design | Applies |
 | AI-03 | Human handoff by reviewed ticket draft, and separate support from complaints | should | SOC-181; SOC-221 | SOC-181 backlog/prompt, M3 design | Applies |
 | AI-04 | Write down the read-only, role-scoped guarantees | must | SOC-181, SOC-182 | backlog/prompts, M3 design, dd-04 | Applies |
-| AI-05 | Corpus sources must exist, be versioned and honour deletion | must | SOC-180 | SOC-180 backlog/prompt, M3 design, dd-04 | Applies |
+| AI-05 | Corpus sources must exist, be versioned and honour deletion | must | SOC-180 | SOC-180 backlog/prompt, M3 design, dd-04 | Applies, stricter on deletion: a deleted or erased source is removed (never only flagged) within 24 hours; only a superseded source may be flagged. Changed after the second review of this PR, so deleted text cannot stay searchable. |
 | AI-06 | Tutorials and in-app help content | could | parked (could) | - | Applies |
 | PLT-01 | One active API conventions document that matches the code | must | done in this PR (doc); SOC-50 (new) for code | new docs/api/conventions.md; archive guide marked superseded | Applies |
 | PLT-02 | Object-level authorization inside a society | must | SOC-19 (new) | new ticket | Applies |

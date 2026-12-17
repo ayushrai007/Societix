@@ -43,6 +43,9 @@ the same PR.
 | Receipt register and bill register | treasury | Planned (SOC-110) | `TREASURER`, `SECRETARY`, `AUDITOR` | `from`, `to`, `cursor` | financial | No |
 | TDS payable by section and PAN | treasury | Planned (SOC-110; needs SOC-112) | `TREASURER`, `AUDITOR` | `from`, `to` | financial | No |
 | GST output and input summary | treasury | Planned (SOC-110) | `TREASURER`, `AUDITOR` | `from`, `to` | none | No |
+| Vendor ageing | treasury | `GET /api/v1/ledger/reports/vendor-ageing` (Planned, SOC-113) | `TREASURER`, `SECRETARY`, `AUDITOR` | `asOf` | financial | No |
+| Bank reconciliation (matched, unmatched and suspense) | treasury | Planned (SOC-108), from `/api/v1/bank-statements` | `TREASURER`, `AUDITOR` | `bankAccountId`, `asOf` | financial | No |
+| Arrears and interest per unit | treasury | `GET /api/v1/billing/arrears?asOf&minAmountMinor&cursor` (Planned, SOC-104) | `TREASURER`, `SECRETARY`, `AUDITOR` | `asOf`, `minAmountMinor`, `cursor` | financial | No (residents see their own dues, SOC-101) |
 | Day book | treasury | Planned (SOC-110) | `TREASURER`, `SECRETARY`, `AUDITOR` | `date` | financial | No |
 | Fiscal-year trial balance with opening and closing | treasury | `GET /api/v1/ledger/trial-balance?financialYear=2026-27` (Planned, SOC-110) | `TREASURER`, `SECRETARY`, `AUDITOR` | `financialYear` | none | No |
 | Asynchronous report runs (any report above, large ranges, exports) | platform | `POST /api/v1/report-runs` (`202`), `GET /api/v1/report-runs/{id}`, `GET /api/v1/report-runs/{id}/download` (Planned, SOC-25, RPT-01) | The roles of the report being run, checked again at download | Report type and its parameters, fixed when the run is created | As the report | As the report |

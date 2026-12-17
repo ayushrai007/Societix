@@ -7,6 +7,9 @@
 Backlog item **SOC-182** · component **Copilot** · suggested sprint **S12** ·
 size **3 point(s)** · priority **Medium**.
 
+**Design:** read [M3 AI copilot design](../../../delivery/tasks/M3-ai-copilot-design.md) (Review deltas) first. Where it differs from
+the archive, the design page wins.
+
 ## Goal
 Make the NL->data path safe: never run raw AI-generated SQL on production. Use an allow-listed, parameterised, tenant-scoped query layer. Build as a pair with SOC-181. Why: an AI writing arbitrary SQL is a security hole.
 

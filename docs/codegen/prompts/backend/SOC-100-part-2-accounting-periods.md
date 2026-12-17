@@ -69,6 +69,8 @@ AC-1 to AC-14 in the spec. In short:
 - (part 2) a ledger line cannot be appended to a transaction committed earlier (journal sealing)
 - (part 2) GET /api/v1/accounting-periods?status&from&to and GET /api/v1/accounting-periods/{id} work for treasurer, secretary and auditor
 - (part 2) the schema lets SOC-200's import path add earlier financial years' periods before a society's first period, without gaps or overlaps; part 2 builds no separate endpoint for loading balances
+- (part 2) a society's first manual period must start on 1 April of its financial year, or it is refused with 409 (decided 2026-12-16; PR #43)
+- (part 2) a financial year closes only when its periods cover it without a break from 1 April to 31 March (decided 2026-12-16; PR #44)
 
 ## Tests to write
 - The 19 tests in the spec's acceptance-test plan, each named against its AC.

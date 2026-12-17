@@ -20,6 +20,9 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Design notes
 - Schema changes go in a new migration with the next free version from docs/database-migrations.md (V23 or later); never edit a merged migration.
 
+## Open questions (decide before building; do not guess)
+- What happens to the existing free-text wing values: mapped to blocks by the migration, or kept as a label until a secretary maps them.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy
@@ -30,6 +33,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - GET/POST /api/v1/blocks and GET /api/v1/blocks/{id}/units work and are tenant-isolated
 - a renamed unit keeps its earlier label in unit_label_history so issued bills keep the printed label
 - unit_type, super_builtup_area_sqft, bedrooms, intercom_extension, billing_address and unit_meter are stored, and docs name which SOC-101 formula reads each
+- a block has a kind (TOWER, WING, BLOCK, PHASE) and a sort_order used in lists
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

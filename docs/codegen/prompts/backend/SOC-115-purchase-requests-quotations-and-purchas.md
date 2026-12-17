@@ -23,6 +23,16 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Do-not-copy rules
 - **DNC-14:** One vendor master with roles; never a second, unrelated vendor list.
 
+## Data model and contract (from the comparison review)
+Restored from review item VEN-04. Field and state names are the starting design; a change needs a reason in the review register.
+- `purchase_request(tenant_id, id, number, title, kind ∈ {SERVICE, GOODS, ASSET}, priority, needed_by, estimated_minor, status, revision, version)` and `purchase_request_line(description, qty NUMERIC(12,3), uom, est_rate_minor)`.
+- `quotation(tenant_id, id, request_id, vendor_id, amount_minor, gst_minor, valid_until, payment_terms, document_id, status ∈ {RECEIVED, SHORTLISTED, SELECTED, REJECTED})`.
+- `purchase_order(tenant_id, id, number, vendor_id, request_id NULL, quotation_id NULL, order_date, status, revision)` and `purchase_order_line(hsn_sac, qty, rate_minor, discount_minor, cgst_minor, sgst_minor, igst_minor)`.
+- Approvals go through SOC-114.
+
+## Open questions (decide before building; do not guess)
+- "A receipt cannot exceed the remaining ordered quantity" needs a goods receipt record, which is not designed yet (for example goods_receipt and goods_receipt_line against purchase-order lines).
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

@@ -29,7 +29,7 @@ each engineer owns an explicit primary area for delivery and review depth.
 ### Two Pair Tasks
 Two tasks are designated as **PAIR TASKS** because they carry the highest algorithmic and financial risk:
 1. **SOC-103 Zero-touch payment matching:** Aditya + Shree.
-2. **SOC-162 Secret verifiable e-voting:** Aditya.
+2. **SOC-162 Secret verifiable e-voting:** Aditya + Shree (Aditya owns the ticket).
 
 Both pair tasks carry an explicit **5-day dedicated buffer** immediately following implementation.
 

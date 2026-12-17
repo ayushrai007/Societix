@@ -32,6 +32,9 @@ These change or add to the design for this task. Reason and priority for each it
 ### Do-not-copy rules
 - **DNC-03:** Never delete a posted ledger entry or voucher. Corrections are reversals or adjustments in an open period; closed periods are sealed.
 
+## Open questions (decide before building; do not guess)
+- Webhook money that matches no unit has no list endpoint, and POST /api/v1/billing/suspense/{lineId}/allocate fits only bank-statement lines.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

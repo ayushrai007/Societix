@@ -7,7 +7,11 @@
 Backlog item **SOC-162** · component **Governance** · suggested sprint **S9** ·
 size **5 point(s)** · priority **High**.
 
-> **Hard internals:** for the algorithm/design, read [`this deep-dive`](../../../archive/deep-dives/dd-03-crypto-evoting.md) — follow it rather than improvising.
+> **Hard internals:** the [M2 governance design](../../../delivery/tasks/M2-governance-design.md) comes first. The archived
+> [deep-dive](../../../archive/deep-dives/dd-03-crypto-evoting.md) gives algorithm background only; where they differ, the design page wins.
+
+**Design:** read [M2 governance design](../../../delivery/tasks/M2-governance-design.md) (Review deltas) first. Where it differs from
+the archive, the design page wins.
 
 ## Goal
 The hardest governance piece: online ballots that are secret (no one sees how you voted) yet verifiable (the count can be proven correct and not tampered with). Build as a PAIR. Uses a commit-reveal scheme + the hash-chained audit log - see the archived e-voting deep-dive. Don't start this in a phase's last sprint.
@@ -24,6 +28,9 @@ These change or add to the design for this task. Reason and priority for each it
 
 ### Do-not-copy rules
 - **DNC-16:** Breadth follows the shared records: household and units, then periods and books, then billing and receipts, then gate on units, then notices. Voting and AI follow once the electorate and invoices exist.
+
+## Open questions (decide before building; do not guess)
+- The co-owner bylaw setting and record date, as in SOC-161.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook

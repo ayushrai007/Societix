@@ -23,6 +23,14 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Do-not-copy rules
 - **DNC-07:** No tenant data on third-party surfaces: dashboards come from Societix's own API, and reports are delivered only as links to role-checked downloads, never as attachments to arbitrary addresses.
 
+## Data model and contract (from the comparison review)
+Restored from review item PLT-04. Field and state names are the starting design; a change needs a reason in the review register.
+- `stored_file(tenant_id, id, purpose ∈ {TICKET_PHOTO, DOCUMENT, CONTRACT, BILL_PDF, RECEIPT_PROOF, REPORT_EXPORT, MOVE_DOCUMENT}, owner_record_type, owner_record_id, declared_type, sniffed_type, size_bytes, sha256, status ∈ {PENDING_UPLOAD, SCANNING, AVAILABLE, REJECTED, DELETED}, retention_class, delete_after, created_by)`.
+- `POST /api/v1/uploads {purpose, contentType, size}` refuses a size over the per-purpose limit before issuing the upload URL.
+
+## Open questions (decide before building; do not guess)
+- Storage provider, malware scanner, and the retention period of each retention class.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy
@@ -33,6 +41,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - files are downloadable only through their owning resource after an authorization check, as a grant that expires in 5 minutes
 - object keys are opaque ids, never file names; content types are allow-listed
 - a retention job deletes expired files and writes an audit entry; cross-tenant access is denied in an integration test
+- each file has a purpose (TICKET_PHOTO, DOCUMENT, CONTRACT, BILL_PDF, RECEIPT_PROOF, REPORT_EXPORT, MOVE_DOCUMENT), starts PENDING_UPLOAD, carries a retention class and delete_after, and an upload over the purpose's size limit is refused
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

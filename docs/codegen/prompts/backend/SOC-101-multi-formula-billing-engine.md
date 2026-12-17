@@ -36,6 +36,17 @@ These change or add to the design for this task. Reason and priority for each it
 - **DNC-03:** Never delete a posted ledger entry or voucher. Corrections are reversals or adjustments in an open period; closed periods are sealed.
 - **DNC-11:** Never restrict essential services for defaulters (gate entry, visitor approval for the household, emergency features, notices, the member's own statements and dispute tools). Only discretionary amenities may be restricted, and only where a bylaw says so, with the bylaw reference recorded.
 
+## Data model and contract (from the comparison review)
+Restored from review item RES-04. Field and state names are the starting design; a change needs a reason in the review register.
+- `unit_payer(tenant_id, unit_id, membership_id, valid_during daterange, set_by)` with an exclusion constraint: one payer per unit at a time.
+- Default payer: the first-named owner on the unit's ownership record (SOC-17), the same rule M2 uses for voting. An owner may delegate to a current tenant of that unit.
+- API: `GET /api/v1/units/{unitId}/payer` and `PUT /api/v1/units/{unitId}/payer {membershipId, validFrom}` (an owner of the unit or the secretary); audited.
+- Each `invoice` stores `liable_membership_id` and a `unit_snapshot` at issue.
+- Receivable lines are keyed by unit: V11 `ledger_entry` has no unit column, so a new migration (V23 or later) adds `unit_id` to receivable (`1200`) lines, and a unit's statement of account is built from them.
+
+## Open questions (decide before building; do not guess)
+- What a credit note on a fully paid invoice does with the credited amount (for example, moves it to the unit's advance).
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy
@@ -55,6 +66,9 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - a resident sees their unit's dues and invoices with the basis of each line (GET /api/v1/me/units/{unitId}/dues, GET /api/v1/me/units/{unitId}/invoices/{invoiceId})
 - the receivable-posting rule (an invoice debits the unit's receivable and a receipt credits it) is recorded as an ADR (PLT-24)
 - a run whose invoice cannot post becomes PARTIALLY_POSTED with each failed unit and reason listed, and can be retried or have its unposted rest cancelled
+- GET and PUT /api/v1/units/{unitId}/payer set a dated payer (an owner of the unit or the secretary; an owner may delegate to a current tenant) and are audited; with no payer set, the first-named owner on the SOC-17 ownership record is liable
+- every receivable (1200) line carries its unit_id, added in a new migration (V23 or later), so a unit's statement is built from the ledger
+- GET /api/v1/billing/invoices/{id}/history (committee roles, auditor) returns the invoice's audit-chain entries joined with its ledger reversals and notes (FIN-20)
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

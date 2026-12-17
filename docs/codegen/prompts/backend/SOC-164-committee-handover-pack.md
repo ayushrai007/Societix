@@ -7,6 +7,9 @@
 Backlog item **SOC-164** · component **Governance** · suggested sprint **S10** ·
 size **2 point(s)** · priority **Low**.
 
+**Design:** read [M2 governance design](../../../delivery/tasks/M2-governance-design.md) (Review deltas) first. Where it differs from
+the archive, the design page wins.
+
 ## Goal
 When a committee changes, produce a pack transferring records, vendor contracts, bank signatory info, and open items to the incoming committee. Where to start: a report that bundles the relevant records.
 

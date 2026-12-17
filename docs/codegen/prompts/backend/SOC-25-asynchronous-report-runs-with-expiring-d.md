@@ -23,6 +23,11 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Do-not-copy rules
 - **DNC-07:** No tenant data on third-party surfaces: dashboards come from Societix's own API, and reports are delivered only as links to role-checked downloads, never as attachments to arbitrary addresses.
 
+## Data model and contract (from the comparison review)
+Restored from review item RPT-01. Field and state names are the starting design; a change needs a reason in the review register.
+- `report_run(tenant_id, id, report_type, parameters jsonb, as_of, requested_by, status ∈ {QUEUED, RUNNING, READY, FAILED, EXPIRED}, attempt, file_id NULL, file_sha256, expires_at, error_code)`.
+- The download grant is 5 minutes (SOC-52); a `READY` run becomes `EXPIRED` when its file is purged.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

@@ -34,6 +34,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - problem responses carry SOC-<status>-<SLUG> codes from one catalogue and a traceId
 - a replayed create with the same Idempotency-Key returns the original status and body (the payout replay no longer returns 201 twice with different meaning)
 - unknown JSON fields are rejected (or the decision to ignore them is recorded in conventions.md) and covered by a contract test
+- every state-changing command takes expectedVersion and returns 409 on a stale version
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

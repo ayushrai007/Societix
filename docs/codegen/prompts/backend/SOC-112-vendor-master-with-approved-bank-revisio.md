@@ -24,6 +24,13 @@ If a precondition is missing, **stop and tell me** instead of building around it
 - **DNC-14:** One vendor master with roles; never a second, unrelated vendor list.
 - **DNC-10:** Only the committee sends notices. Vendors never message residents through Societix.
 
+## Data model and contract (from the comparison review)
+Restored from review item VEN-01, VEN-05. Field and state names are the starting design; a change needs a reason in the review register.
+- `vendor(tenant_id, id, legal_name, display_name, gstin NULL, pan_enc NULL, tds_section_default NULL, msme_udyam NULL, category, status ∈ {ACTIVE, INACTIVE}, payable_account_id)`.
+- `vendor_bank_revision(tenant_id, id, vendor_id, account_last4, account_enc, ifsc, beneficiary_name, proposed_by, approved_by CHECK (approved_by <> proposed_by), valid_during)`.
+- API: `POST /api/v1/vendors/{id}/bank-revisions` and `POST /api/v1/vendors/{id}/bank-revisions/{rid}/approve`.
+- `vendor_contract` (PR #39) gains `vendor_id`, `document_file_id` (SOC-52) in place of `document_reference`, and `renewal_reminder_on`, driven by the job framework (SOC-23).
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy
@@ -34,6 +41,8 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - a bank revision needs approval by a different user; a payout approved before a bank change must be re-approved
 - vendor_payout (and vendor_contract) carry vendor_id and vendor_bank_revision_id; legacy vendor_reference is kept as a display column and backfilled
 - contracts link to payouts by vendor_id and date range, not by string equality
+- POST /api/v1/vendors/{id}/bank-revisions proposes a bank account and POST /api/v1/vendors/{id}/bank-revisions/{rid}/approve approves it (a different user); vendors store msme_udyam, GSTIN and an encrypted PAN
+- vendor_contract gains renewal_reminder_on, and a job claims one renewal reminder per contract and date in job_run (VEN-05)
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

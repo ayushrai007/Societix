@@ -14,7 +14,8 @@ API shapes follow [`docs/api/conventions.md`](../../../api/conventions.md).
 An SLA without a timer is a label. Add assignment rules by category (assignee may be a member, worker or vendor), SLA policies by priority with a business calendar, up to three escalation steps, explicit pauses and a visible unassigned queue. A job emits each (ticket, level) escalation once through job_run; the rule version is pinned on the ticket.
 
 ## Preconditions (must already exist)
-SOC-221, SOC-23, SOC-51.
+SOC-221, SOC-23 (business calendar), SOC-51.
+For WORKER and VENDOR assignees: SOC-125 and SOC-112; until they exist, only MEMBERSHIP assignees are allowed.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
 ## Design notes
@@ -22,6 +23,14 @@ If a precondition is missing, **stop and tell me** instead of building around it
 
 ## Do-not-copy rules
 - **DNC-09:** Opinionated defaults with a small, versioned settings registry: at most three escalation levels, about ten amenity policy fields, fixed roles plus the two named personas; no free-form ACL editor.
+
+## Data model and contract (from the comparison review)
+Restored from review item HD-03. Field and state names are the starting design; a change needs a reason in the review register.
+- `assignment_rule(tenant_id, id, category_id, subcategory_id NULL, assignee_kind ∈ {MEMBERSHIP, WORKER, VENDOR}, assignee_id, version, active)`.
+- `sla_policy(tenant_id, id, category_id NULL, priority, first_response_minutes, resolution_minutes, business_calendar_id, version)`.
+- `escalation_step(tenant_id, policy_id, level, after_minutes, notify_membership_ids)`, at most three levels.
+- `ticket_pause(tenant_id, ticket_id, reason ∈ {AWAITING_RESIDENT, AWAITING_PARTS, AWAITING_VENDOR}, from, to)`.
+- Each `(ticket_id, level)` escalation is claimed once in `job_run` (SOC-23). The rule version is pinned on the ticket at creation.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
