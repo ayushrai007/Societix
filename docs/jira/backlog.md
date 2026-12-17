@@ -135,8 +135,8 @@ _Login, roles, and keeping each society's data private (RLS)._
 **Description:** Let a user sign in with Firebase Phone Authentication. Societix accepts the Firebase ID token directly, verifies it, maps Firebase UID to a Societix user, and adds Societix-managed `userId`, `tenantId`, `roles`, and `authorizationVersion` custom claims after society approval.
 
 **Acceptance criteria:**
-- a user can log in and receive a JWT
-- the JWT contains society id + roles
+- a user can log in and receive a Firebase ID token
+- approved user's ID token contains Societix tenantId + roles claims
 - expired/invalid tokens are rejected
 
 ### SOC-12 — Roles and permissions (RBAC)
@@ -561,7 +561,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 **Description:** Depends on SOC-14 approved unit and occupancy records. Configure a society's base maintenance plan and rates for flat-rate or carpet-area billing. Metered water is a later add-on. The society billing policy determines whether vacant units are charged. Review deltas: model bill heads, versioned charge rules, bill series and bill runs that are previewed before posting; freeze the liable payer and a unit snapshot on each invoice (dated unit_payer, default the primary owner); carry GST fields from day one; ship cancellation and credit/debit notes as reversals with the first bill; render the bill document at posting; expose resident dues and invoices. Contract: docs/api/billing.md. Re-estimate before starting: the review sizes this scope XL and suggests splitting heads/rules, runs/posting and the invoice document.
 
 **Acceptance criteria:**
-- can generate invoices for all flats in a society
+- can generate invoices for eligible approved units in a society according to its vacant-unit billing policy
 - supports flat-rate and per-sq-ft at minimum
 - billing type, rate, and vacant-unit eligibility are configurable per society
 - raising an invoice writes a billing.invoice.raised event
@@ -573,6 +573,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 - the bill PDF is rendered at posting, stored immutably with its SHA-256 and served as a short-lived grant
 - a resident sees their unit's dues and invoices with the basis of each line (GET /api/v1/me/units/{unitId}/dues, GET /api/v1/me/units/{unitId}/invoices/{invoiceId})
 - the receivable-posting rule (an invoice debits the unit's receivable and a receipt credits it) is recorded as an ADR (PLT-24)
+- a run whose invoice cannot post becomes PARTIALLY_POSTED with each failed unit and reason listed, and can be retried or have its unposted rest cancelled
 
 ### SOC-102 — Give each flat a payment number (VAN / UPI VPA)
 
@@ -615,6 +616,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 - a waiver needs an approver different from the requester; an open dispute or deferment stops reminders for that invoice
 - non-urgent reminders respect society quiet hours
 - the late-fee and interest rule (a dated bylaw rule, no assumed statutory cap) is recorded as an ADR (PLT-24)
+- a dispute ends by POST /api/v1/billing/disputes/{id}/resolve (UPHELD or REJECTED) or the resident's withdraw, and reminders then resume; a waiver can be rejected by the checker or withdrawn by the requester
 
 ### SOC-105 — Financial statements (trial balance, P&L, balance sheet)
 
@@ -650,6 +652,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 - POST /api/v1/billing/receipts/{id}/bounce writes a reversal journal, re-opens the invoices and can raise a bounce-charge invoice
 - POST /api/v1/me/units/{unitId}/payment-claims and POST /api/v1/billing/payment-claims/{id}/decision work; an accepted claim creates exactly one receipt
 - allocation locks receipt and invoices in a stable order; concurrent allocation never over-allocates
+- a CASH receipt debits 1100 Cash in hand; an unused advance is refunded by POST /api/v1/billing/units/{unitId}/advance-refunds after a different checker approves (Dr advances / Cr bank)
 
 ### SOC-108 — Bank-statement reconciliation and suspense account
 
@@ -1071,14 +1074,14 @@ _Plain-English Q&A, auto minutes, bylaw & tender help._
 
 - **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W5  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
 
-**Description:** Enable the pgvector extension and build the index of searchable society knowledge (bylaws, state-law rules, ledger summaries) as embeddings. This is what the AI searches. See docs/04-the-6-modules.md#m3 and glossary (RAG/embedding). Review deltas: index a HELP corpus of Societix-authored how-to articles first; list each corpus kind with its owning table, version or effective date and re-index trigger; remove or flag superseded or deleted sources within 24 hours, and cascade DPDP erasure to embeddings. BYLAW needs the document repository (SOC-165).
+**Description:** Enable the pgvector extension and build the index of searchable society knowledge (bylaws, state-law rules, ledger summaries) as embeddings. This is what the AI searches. See docs/04-the-6-modules.md#m3 and glossary (RAG/embedding). Review deltas: index a HELP corpus of Societix-authored how-to articles first; list each corpus kind with its owning table, version or effective date and re-index trigger; remove deleted sources (and those under an erasure) within 24 hours and remove or flag superseded ones, and cascade DPDP erasure to embeddings. BYLAW needs the document repository (SOC-165).
 
 **Acceptance criteria:**
 - pgvector is enabled via migration
 - society documents can be embedded and stored
 - search returns the most relevant chunks for a query, tenant-scoped
 - each corpus kind (HELP, LEDGER, BYLAW, NOTICE, MOM, QUOTE) names its owning table, version or effective date and re-index trigger; kinds without a store are not indexed
-- a superseded or deleted source is removed or flagged within 24 hours, and an erasure removes its embeddings
+- a deleted source, or one covered by an erasure, is removed with its embeddings within 24 hours; a superseded source is removed or flagged as superseded within 24 hours
 
 ### SOC-181 — Natural-language financial Q&A (RAG)
 
@@ -1191,13 +1194,13 @@ _Import old data (Tally/Excel/MyGate), verify, parallel run._
 
 - **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Migration  |  **Labels:** `phase-2,m6,migration,privacy,nbh-review`
 
-**Description:** M6 covers import only. Offer an exit path: POST /api/v1/exports/society runs a report job producing a ZIP with a manifest, versioned CSVs per entity with stable ids, a Tally-importable ledger, files with SHA-256 and a reconciliation summary. It needs Secretary and Treasurer approval and has a 24-hour download grant. A trust signal for switching committees and fits DPDP data portability (inferred). (Review items: PLT-18.)
+**Description:** M6 covers import only. Offer an exit path: POST /api/v1/exports/society runs a report job producing a ZIP with a manifest, versioned CSVs per entity with stable ids, a Tally-importable ledger, files with SHA-256 and a reconciliation summary. It needs Secretary and Treasurer approval and the package stays available for 24 hours; each download is a 5-minute grant. A trust signal for committees that switch provider. The DPDP Act 2023 has no data-portability right, so this is a product choice (confirm with counsel). (Review items: PLT-18.)
 
 **Acceptance criteria:**
 - the export needs Secretary and Treasurer approval before it runs
 - the package contains a manifest, versioned CSV headers, stable ids, file checksums and a reconciliation summary
 - restoring the package into a new tenant reproduces the balances
-- the download grant expires after 24 hours and every download is logged
+- the package expires after 24 hours, each download is a 5-minute grant, and every download is logged
 
 ## Epic: Helpdesk
 

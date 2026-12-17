@@ -45,6 +45,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - a waiver needs an approver different from the requester; an open dispute or deferment stops reminders for that invoice
 - non-urgent reminders respect society quiet hours
 - the late-fee and interest rule (a dated bylaw rule, no assumed statutory cap) is recorded as an ADR (PLT-24)
+- a dispute ends by POST /api/v1/billing/disputes/{id}/resolve (UPHELD or REJECTED) or the resident's withdraw, and reminders then resume; a waiver can be rejected by the checker or withdrawn by the requester
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

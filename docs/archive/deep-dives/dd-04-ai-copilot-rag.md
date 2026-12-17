@@ -5,7 +5,7 @@
 > **Review delta (NoBrokerHood comparison, 2026-12).** Retrieval is scoped by role and unit, no
 > tool can write, other members are redacted unless the caller is on the committee, and every turn
 > writes an access-log row (AI-04). Each corpus kind needs an existing, versioned source table and a
-> re-index trigger; deleted or superseded sources leave the index within 24 hours, and DPDP erasure
+> re-index trigger; deleted sources leave the index within 24 hours (superseded ones leave it or are flagged), and DPDP erasure
 > reaches embeddings (AI-05). The embedding size (1024 here, 1536
 > elsewhere) is open and is decided in SOC-180; see the [archive README](../README.md). See the
 > [active M3 design](../../delivery/tasks/M3-ai-copilot-design.md#review-deltas-nobrokerhood-comparison-2026-12)

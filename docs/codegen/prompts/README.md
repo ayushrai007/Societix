@@ -84,6 +84,9 @@ Phase 1 and 2 tasks: build SOC-17, SOC-18, SOC-19, SOC-23 and SOC-52 before SOC-
 SOC-103, SOC-24 before PR #39 merges, SOC-126 before SOC-124 and SOC-201, SOC-165 before SOC-180
 indexes bylaws, and SOC-17 before SOC-161/162.
 SOC-200 needs SOC-100 part 2, SOC-52 (private files) and SOC-144 (access log) first.
+Other preconditions the prompts name: SOC-23 and SOC-53 before SOC-104; SOC-16 and SOC-144 before
+SOC-142; SOC-19 and SOC-144 before SOC-181; SOC-168 and SOC-115 before SOC-180 (MOM and QUOTE kinds)
+and SOC-183; SOC-18 before SOC-200 and SOC-166.
 The Phase 1 and 2 prompts that changed carry a "Review deltas" section.
 
 | Order | Task | Prompt |

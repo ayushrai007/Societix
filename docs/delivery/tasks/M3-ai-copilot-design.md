@@ -79,7 +79,8 @@ trigger. The trigger is an outbox event on publish or supersede, registered in S
 | `MOM` | `minutes` (SOC-168) | `revision`, confirmed at | Planned (SOC-168) |
 | `QUOTE` | Quotations (SOC-115) | Quotation revision | Planned (SOC-115) |
 
-- A superseded or deleted source removes or flags its chunks within 24 hours.
+- A deleted source, or one covered by a DPDP erasure, removes its chunks within 24 hours. A
+  superseded source removes them or flags them as superseded within 24 hours.
 - A DPDP erasure (SOC-143) cascades to embeddings.
 - SOC-180 is blocked on SOC-165 for `BYLAW`.
 

@@ -89,6 +89,9 @@ stateDiagram-v2
     PREVIEWED --> DRAFT: inputs changed (re-preview needed)
     PREVIEWED --> POSTING: POST /post (expectedVersion)
     POSTING --> POSTED: every invoice posted
+    POSTING --> PARTIALLY_POSTED: an invoice could not post
+    PARTIALLY_POSTED --> POSTING: POST /retry
+    PARTIALLY_POSTED --> POSTED: POST /cancel-unposted
     DRAFT --> CANCELLED: POST /cancel
     PREVIEWED --> CANCELLED: POST /cancel
     POSTED --> [*]
@@ -101,6 +104,8 @@ stateDiagram-v2
 | `POST` | `/api/v1/billing/runs/{id}/preview` | `200`, `PREVIEWED`, with rows, totals and warnings |
 | `POST` | `/api/v1/billing/runs/{id}/post {expectedVersion}` | `202`, `POSTING`, with a job id |
 | `POST` | `/api/v1/billing/runs/{id}/cancel {reason, expectedVersion}` | `200`, `CANCELLED` (only before posting) |
+| `POST` | `/api/v1/billing/runs/{id}/retry {expectedVersion}` | `202`, `POSTING` again, for the units that did not post |
+| `POST` | `/api/v1/billing/runs/{id}/cancel-unposted {reason, expectedVersion}` | `200`, `POSTED`; the units that did not post are listed on the run and get no invoice |
 | `GET` | `/api/v1/billing/runs?status&cursor` and `/api/v1/billing/runs/{id}` | The run and its state |
 
 **Preview warnings** include:
@@ -115,7 +120,10 @@ stateDiagram-v2
 **Posting** writes one balanced journal per invoice (Dr member receivable, Cr income per head, Cr
 output tax) in an `OPEN` period, with the invoice and a `billing.invoice.raised` outbox event in the
 same transaction. `UNIQUE (tenant_id, run_id, unit_id)` makes a resumed job safe: a unit already
-invoiced is skipped. `POSTING` cannot be cancelled. A wrong posted run is corrected by cancelling or
+invoiced is skipped. `POSTING` cannot be cancelled. If an invoice cannot post (for example, its period
+closed during the run), the job posts the rest and the run becomes `PARTIALLY_POSTED`, listing each
+failed unit and its reason. The treasurer retries those units once the cause is fixed, or cancels
+the unposted rest. A wrong posted run is corrected by cancelling or
 crediting its invoices.
 
 ## Invoices (FIN-02, RES-04, FIN-17)
@@ -184,7 +192,7 @@ path, so "zero-touch" is the happy path of the general model, not a separate one
 
 | Table | Key fields |
 |---|---|
-| `receipt` | `number`, `unit_id`, `payer_membership_id`, `method` (`VAN_UPI`, `BANK_TRANSFER`, `CHEQUE`, `CASH`, `ADJUSTMENT`), `instrument_ref`, `instrument_date`, `bank_account_id`, `amount_minor`, `received_on`, `status` (`RECORDED`, `CLEARED`, `BOUNCED`, `REVERSED`), `txn_id`, `source_event_id` (unique) |
+| `receipt` | `number`, `unit_id`, `payer_membership_id`, `method` (`VAN_UPI`, `BANK_TRANSFER`, `CHEQUE`, `CASH`, `ADJUSTMENT`; a `CASH` receipt debits `1100` Cash in hand instead of the bank), `instrument_ref`, `instrument_date`, `bank_account_id`, `amount_minor`, `received_on`, `status` (`RECORDED`, `CLEARED`, `BOUNCED`, `REVERSED`), `txn_id`, `source_event_id` (unique) |
 | `receipt_allocation` | `receipt_id`, `invoice_id`, `amount_minor` (> 0), `reversed_by` |
 | `unit_advance` | The unit's unapplied balance (a liability) |
 | `payment_claim` | `unit_id`, `claimed_by`, `amount_minor`, `method`, `reference`, `paid_on`, `proof_file_id`, `status` (`PENDING`, `ACCEPTED`, `REJECTED`), `receipt_id` |
@@ -195,12 +203,15 @@ path, so "zero-touch" is the happy path of the general model, not a separate one
 | `GET` | `/api/v1/billing/receipts?unitId&status&cursor` and `/api/v1/billing/receipts/{id}` | `TREASURER`, `SECRETARY`, `AUDITOR` |
 | `POST` | `/api/v1/billing/receipts/{id}/bounce {reason, bankChargesMinor, expectedVersion}` | `TREASURER` |
 | `POST` | `/api/v1/billing/payment-claims/{id}/decision {decision, reason, expectedVersion}` | `TREASURER` |
+| `POST` | `/api/v1/billing/units/{unitId}/advance-refunds {amountMinor, bankAccountId, reason}` | `TREASURER` (maker); posts journal 11 in [billing-journals.md](billing-journals.md) |
+| `POST` | `/api/v1/billing/advance-refunds/{id}/approve {expectedVersion}` | A different committee member (checker) |
 
 - **Allocation.** When `allocations` is omitted, the oldest dues are paid first. Interest-first or
   principal-first is a society policy (SOC-53). Allocation locks the receipt and the invoices in a
   stable order.
 - **Advances.** Any remainder goes to the unit's advance. It is applied to a later invoice by an
-  allocation, and it can be refunded.
+  allocation, and it can be refunded through an advance refund (maker and a different checker), which
+  posts Dr advances / Cr bank.
 - **Claims.** A resident reports a payment made outside Societix, with proof. Accepting the claim
   creates a receipt. Rejecting it needs a reason.
 - **Bounce.** Posts a reversal of the receipt journal, reverses its allocations (the invoices
@@ -226,8 +237,8 @@ liability until it is allocated. It is never guessed onto a unit, and never lost
 |---|---|
 | `interest_rule` | `bill_head_id`, `method` (`SIMPLE_PA`, `COMPOUND_MONTHLY`, `FLAT_LATE_FEE`), `rate_bps`, `grace_days`, `min_charge_minor`, `cap_rule`, `rounding` (`PAISE`, `RUPEE`), `bylaw_reference`, `valid_during` |
 | `interest_assessment` | `invoice_id`, `as_of`, `basis_minor`, `rule_id`, `amount_minor`, `txn_id` |
-| `dues_waiver` | `invoice_id`, `component` (`INTEREST`, `LATE_FEE`, `PRINCIPAL`), `amount_minor`, `reason`, `requested_by`, `approved_by`, with `approved_by <> requested_by` |
-| `dues_dispute` | `invoice_id`, `raised_by`, `reason`, `status` |
+| `dues_waiver` | `invoice_id`, `component` (`INTEREST`, `LATE_FEE`, `PRINCIPAL`), `amount_minor`, `reason`, `requested_by`, `approved_by`, with `approved_by <> requested_by`, `status` (`REQUESTED`, `APPROVED`, `REJECTED`, `WITHDRAWN`) |
+| `dues_dispute` | `invoice_id`, `raised_by`, `reason`, `status` (`OPEN`, `UPHELD`, `REJECTED`, `WITHDRAWN`), `resolution_reason` |
 | `billing_deferment` | `unit_id`, `bill_head_id`, `pause_from`, `resume_on`, `reason` |
 
 **Interest caps are society configuration, taken from the society's registered bylaws.** Societix
@@ -243,7 +254,10 @@ SOC-104 picks one. Each `(invoice, as_of)` is assessed once.
 | `GET`, `POST` | `/api/v1/billing/interest-rules` | `TREASURER` |
 | `POST` | `/api/v1/billing/waivers {invoiceId, component, amountMinor, reason}` | `TREASURER` (maker) |
 | `POST` | `/api/v1/billing/waivers/{id}/approve {expectedVersion}` | A different user (checker) |
+| `POST` | `/api/v1/billing/waivers/{id}/reject {reason, expectedVersion}` | A different user (checker) |
+| `POST` | `/api/v1/billing/waivers/{id}/withdraw {expectedVersion}` | The requester, before a decision |
 | `POST` | `/api/v1/billing/disputes {invoiceId, reason}` | `TREASURER` (residents use the resident endpoint) |
+| `POST` | `/api/v1/billing/disputes/{id}/resolve {outcome, reason, expectedVersion}` | `TREASURER`; `outcome` is `UPHELD` (corrected by a credit note) or `REJECTED`. Reminders resume |
 | `POST` | `/api/v1/billing/deferments {unitId, billHeadId, pauseFrom, resumeOn, reason}` | `TREASURER` |
 
 The arrears response gives, per unit: `principalMinor`, `interestMinor`, `lateFeeMinor`,
@@ -279,6 +293,7 @@ owner; who else may see a unit's dues is settled in SOC-19.
 | `GET` | `/api/v1/me/units/{unitId}/invoices?cursor` and `/invoices/{invoiceId}` | Invoices with their lines and `basis_snapshot` |
 | `GET` | `/api/v1/me/units/{unitId}/invoices/{invoiceId}/document` | A short-lived download grant (SOC-52) |
 | `POST` | `/api/v1/me/units/{unitId}/invoices/{invoiceId}/dispute {reason}` | Opens a dispute; pauses reminders for that invoice |
+| `POST` | `/api/v1/me/units/{unitId}/invoices/{invoiceId}/dispute/withdraw` | Withdraws the caller's open dispute; reminders resume |
 | `POST` | `/api/v1/me/units/{unitId}/payment-claims {amountMinor, method, reference, paidOn, proofFileId}` | Reports a payment made outside Societix |
 
 ## Events

@@ -276,6 +276,9 @@ SOC-101 also needs re-estimating before it starts: the review sizes its scope we
 So does SOC-200. On 2026-12-15 it was decided to import the full transaction history and keep unused
 source data ([plan](delivery/tasks/SOC-200-history-import.md)), and its 3 points predate that. SOC-200
 waits for SOC-100 part 2, and now also needs SOC-52 (private files) and SOC-144 (access log).
+Other preconditions the prompts name: SOC-23 and SOC-53 before SOC-104; SOC-16 and SOC-144 before
+SOC-142; SOC-19 and SOC-144 before SOC-181; SOC-168 and SOC-115 before SOC-180 (MOM and QUOTE kinds)
+and SOC-183; SOC-18 before SOC-200 and SOC-166.
 
 Owner note: the team table above and the backlog agree. The day-by-day grid is older: it still shows
 SOC-10 and SOC-180..183 in Ayush's column, SOC-160/161/164 in Shree's and SOC-163 in Ayush's. All of

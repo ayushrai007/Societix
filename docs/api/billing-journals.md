@@ -35,6 +35,7 @@ may change the code, but not the posting shape.
 | Code | Account | Type | Seeded today? |
 |---|---|---|---|
 | `1000` | Bank - Operating | ASSET | Yes (V12) |
+| `1100` | Cash in hand (`CASH` receipts) | ASSET | Proposed (SOC-107) |
 | `1200` | Member receivable (per-unit sub-ledger) | ASSET | Proposed (SOC-101) |
 | `1300` | GST Input Tax Credit | ASSET | Yes (V12) |
 | `2100` | TDS Payable | LIABILITY | Yes (V12) |

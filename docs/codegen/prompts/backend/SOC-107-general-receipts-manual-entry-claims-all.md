@@ -36,6 +36,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - POST /api/v1/billing/receipts/{id}/bounce writes a reversal journal, re-opens the invoices and can raise a bounce-charge invoice
 - POST /api/v1/me/units/{unitId}/payment-claims and POST /api/v1/billing/payment-claims/{id}/decision work; an accepted claim creates exactly one receipt
 - allocation locks receipt and invoices in a stable order; concurrent allocation never over-allocates
+- a CASH receipt debits 1100 Cash in hand; an unused advance is refunded by POST /api/v1/billing/units/{unitId}/advance-refunds after a different checker approves (Dr advances / Cr bank)
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

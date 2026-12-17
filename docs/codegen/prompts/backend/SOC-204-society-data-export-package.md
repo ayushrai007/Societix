@@ -11,7 +11,7 @@ review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../rev
 API shapes follow [`docs/api/conventions.md`](../../../api/conventions.md).
 
 ## Goal
-M6 covers import only. Offer an exit path: POST /api/v1/exports/society runs a report job producing a ZIP with a manifest, versioned CSVs per entity with stable ids, a Tally-importable ledger, files with SHA-256 and a reconciliation summary. It needs Secretary and Treasurer approval and has a 24-hour download grant. A trust signal for switching committees and fits DPDP data portability (inferred).
+M6 covers import only. Offer an exit path: POST /api/v1/exports/society runs a report job producing a ZIP with a manifest, versioned CSVs per entity with stable ids, a Tally-importable ledger, files with SHA-256 and a reconciliation summary. It needs Secretary and Treasurer approval and the package stays available for 24 hours; each download is a 5-minute grant. A trust signal for committees that switch provider. The DPDP Act 2023 has no data-portability right, so this is a product choice (confirm with counsel).
 
 ## Preconditions (must already exist)
 SOC-25, SOC-114.
@@ -31,7 +31,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - the export needs Secretary and Treasurer approval before it runs
 - the package contains a manifest, versioned CSV headers, stable ids, file checksums and a reconciliation summary
 - restoring the package into a new tenant reproduces the balances
-- the download grant expires after 24 hours and every download is logged
+- the package expires after 24 hours, each download is a 5-minute grant, and every download is logged
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

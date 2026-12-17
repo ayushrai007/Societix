@@ -55,7 +55,9 @@ Item ids such as PLT-01 point to the NoBrokerHood comparison register,
 - **Planned (SOC-15).** When one person can belong to more than one society, the selected society
   becomes a server-validated session choice. It is never a trusted request parameter (RES-01,
   DNC-06).
-- **Current.** A record from another society returns `404`, as if it did not exist.
+- **Current.** A record from another society usually returns `404`, as if it did not exist. Membership
+  reject and suspension return `409` instead (see [request-tenancy.md](request-tenancy.md)).
+  **Target (SOC-50):** always `404`.
 - **Target (SOC-19).** The same rule applies inside a society. A unit-scoped object that the caller
   cannot see (for example another flat's dues) returns `404`, not `403`, so the API cannot be used
   to find out which records exist (PLT-02). `403` stays for "your role may not do this action at

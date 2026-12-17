@@ -38,7 +38,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - society documents can be embedded and stored
 - search returns the most relevant chunks for a query, tenant-scoped
 - each corpus kind (HELP, LEDGER, BYLAW, NOTICE, MOM, QUOTE) names its owning table, version or effective date and re-index trigger; kinds without a store are not indexed
-- a superseded or deleted source is removed or flagged within 24 hours, and an erasure removes its embeddings
+- a deleted source, or one covered by an erasure, is removed with its embeddings within 24 hours; a superseded source is removed or flagged as superseded within 24 hours
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

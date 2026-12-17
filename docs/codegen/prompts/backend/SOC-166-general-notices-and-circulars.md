@@ -15,6 +15,7 @@ A notice exists only as an AGM meeting notice, one per meeting. Circulars are th
 
 ## Preconditions (must already exist)
 SOC-160, SOC-33, SOC-52.
+Also required after the 2026-12 review: SOC-18 (blocks, for block audiences).
 If a precondition is missing, **stop and tell me** instead of building around it.
 
 ## Design notes
