@@ -394,9 +394,11 @@ else, and still waits for part 2.
 - A society's first manual period must start on 1 April of its financial year.
 - A financial year closes only when its periods cover it without a break from 1 April to 31 March.
 
-This applies to PRs #43 and #44. At the heads checked on 2026-12-16 (`8f87670`, `1302de4`) the first
-manual period can still start on any date, and the year close checks only that the periods reach
-31 March. V17 already refuses gaps between neighbouring periods, so the missing part is the 1 April start.
+This applies to PRs #43 and #44. #43 enforces the 1 April start from head `672ed94` (checked
+2026-12-17): a first manual period that starts on any other date is refused with `409`, and V17
+already refuses gaps between neighbouring periods. #44 (head `1302de4`) is stacked on an older #43
+head and still needs to rebase onto it. Its year-close check only requires the periods to reach
+31 March, so it must still check continuous cover from 1 April.
 
 ### Related, but not part 2
 

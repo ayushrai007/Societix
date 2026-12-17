@@ -77,7 +77,7 @@ is in [`docs/delivery/tasks/SOC-200-history-import.md`](../delivery/tasks/SOC-20
 | GATE-02 | must | Add `category` (GUEST, DELIVERY, CAB, SERVICE_PROVIDER, DAILY_HELP, STAFF, CONTRACTOR, OTHER) and `entry_mode` (PRE_APPROVED_PASS, HOST_APPROVED, STAFF_PASSCODE, GUARD_OVERRIDE, VEHICLE_TAG); `GUARD_OVERRIDE` needs a reason code. Document both in `docs/api/gate.md`. | Residents want deliveries left at the gate and their cook always let in, not a yes/no prompt; reports and retention differ by category. | SOC-122 |
 | GATE-03 | must | Add a society `gate_policy` (approval timeout, on-timeout action DENY / ESCALATE_TO_COMMITTEE_ON_DUTY / GUARD_DECIDES_WITH_REASON, delivery default, quiet hours) and a `TIMED_OUT` state; record the final actor. Add a "Gate decisions" section to `docs/api/gate.md`. | An unanswered call is the most common gate case; silence must never become permission, and an auditor must be able to check the rule. | SOC-122 |
 | GATE-07 | should | Add `entry_point` and `gate_device.entry_point_id`, plus `guard_shift` with re-authentication at handover. | Two gates deciding offline on one pass is the conflict case the design must reproduce and test. | SOC-120 |
-| GATE-10 | must | Add the retention table to `docs/api/gate.md`: delete name, phone, photo, vehicle number and notes (including `gate_operation.visitor_name`) at visit end + 30 days. If no end is recorded within 24 hours of arrival (proposed default), the daily job closes the visit and the clock starts from the arrival time; keep unit, category, entry point, times, decision actor and device event ids. | The privacy promise must say exactly what survives. | SOC-141 |
+| GATE-10 | must | Add the retention table to `docs/api/gate.md`: delete name, phone, photo, vehicle number and notes (including `gate_operation.visitor_name`) at visit end + 30 days. If no end is recorded within 24 hours of arrival (proposed default), the daily job closes the visit and the clock starts from the arrival time; keep unit, category, entry point, times, decision actor and device event ids. The tablet's SQLite operation log (`gateStore.ts`, which also stores check-ins pulled from other devices) follows the same window even while offline, and a pull never restores a purged name (added 2026-12-17 at the owner's request). | The privacy promise must say exactly what survives, on the server and on the tablet. | SOC-141, SOC-121 |
 | GATE-11 | should | Optional in this PR: a unit delivery preference and a parcel handover log. | Parcels are the main reason residents are interrupted (inferred). | SOC-122 / SOC-123 |
 | GATE-12 | should | Define the 1.5 s target as p95 scan-to-decision on the local path on a named reference device with N passes cached, and test the five adverse cases (interrupted sync, duplicated device event, shift change, clock skew, host do-not-disturb). | An unmeasurable target cannot pass or fail a pilot. | SOC-122 |
 | GATE-14 | must | Put the visit lifecycle diagram, the sync sequence (key binding, cursor paging, accepted/rejected arrays, stale routing version) and a two-gate conflict sequence in `docs/api/gate.md`. Drafts are now in `docs/delivery/tasks/M4-gate-design.md`. | The old diagrams describe local-only decisions that the backlog no longer follows. | SOC-121 / SOC-122 |
@@ -88,7 +88,7 @@ Rules for this PR: DNC-06, DNC-08, DNC-12. Migration: all of the above stays in 
 
 | Item | Priority | What to change in the PR | Why | Ticket |
 |---|---|---|---|---|
-| GOV-02 | must | Record `READ` as its own delivery state with `read_at`; state precedence is `READ > DELIVERED > FAILED > SENT > ACCEPTED > UNKNOWN`. A `failed` callback after `SENT` or `ACCEPTED` is applied and still starts the channel fallback. It never replaces `DELIVERED` or `READ`. The proof endpoint reports `delivered_at`, `read_at` and channel per recipient. State in `docs/api/meetings.md` that legal proof is delivery to the registered channel, not reading (inferred; confirm with counsel). | `NotificationDeliveryAttemptStore` on `master` (V14, PR #29) stores a read callback as `DELIVERED`, and this PR reads that log. Once read is folded into delivered the evidence can never be split again. | SOC-160 (platform part: SOC-33) |
+| GOV-02 | must | Proposed (GOV-02, not decided yet): record `READ` as its own delivery state with `read_at`; state precedence is `READ > DELIVERED > FAILED > SENT > ACCEPTED > UNKNOWN`. A `failed` callback after `SENT` or `ACCEPTED` is applied and still starts the channel fallback. It never replaces `DELIVERED` or `READ`. The proof endpoint reports `delivered_at`, `read_at` and channel per recipient. State in `docs/api/meetings.md` that legal proof is delivery to the registered channel, not reading (inferred; confirm with counsel). | `NotificationDeliveryAttemptStore` on `master` (V14, PR #29) stores a read callback as `DELIVERED`, and this PR reads that log. Once read is folded into delivered the evidence can never be split again. | SOC-160 (platform part: SOC-33) |
 | GOV-01 | should | Keep the append-only and proof guarantees so `governance_meeting_notice` can later become the `MEETING_NOTICE` kind of a general notice. No change needed now beyond not hard-coding "one notice type". | Two notice models would mean two inboxes. | SOC-166 (new) |
 | GOV-09 | should | Move the governance diagrams into `docs/api/meetings.md`, named after the shipped tables. Updated drafts are in `docs/delivery/tasks/M2-governance-design.md`. | Diagrams that disagree with tables mislead new teammates. | SOC-160; SOC-8 |
 | PLT-22 | must | Merge #38 before #39, then rebase #39 onto it with one unified `GovernanceExceptionHandler`. #38 is up to date with `master` (2026-12-16). | Both PRs add the same handler class with different content, and both edit the migration table. | — |
@@ -113,7 +113,7 @@ Rules for this PR: DNC-06, DNC-08, DNC-12. Migration: all of the above stays in 
 
 | Item | Priority | What to change in the PR | Why | Ticket |
 |---|---|---|---|---|
-| GOV-02 | must | Map a `read` status callback to a distinct `READ` state (with `read_at`) instead of `DELIVERED`, with the precedence above, or leave a clear TODO pointing to SOC-33. | `NotificationDeliveryAttemptStore` on `master` already does this for WhatsApp; this PR adds the same mapping for Twilio. | SOC-33 (new) |
+| GOV-02 | must | Proposed (GOV-02, not decided yet): map a `read` status callback to a distinct `READ` state (with `read_at`) instead of `DELIVERED`, with the precedence above, or leave a clear TODO pointing to SOC-33. | `NotificationDeliveryAttemptStore` on `master` already does this for WhatsApp; this PR adds the same mapping for Twilio. | SOC-33 (new) |
 | PLT-15 | should | No change needed now; SOC-33 adds message classes and quiet hours on top. | — | SOC-33 (new) |
 
 #### PRs [#43](https://github.com/ayushrai007/Societix/pull/43) and [#44](https://github.com/ayushrai007/Societix/pull/44) — accounting periods (SOC-100 part 2A, V17, and part 2B, V22; not in the review)
@@ -121,7 +121,8 @@ Rules for this PR: DNC-06, DNC-08, DNC-12. Migration: all of the above stays in 
 | Item | Priority | What to change in the PR | Why | Ticket |
 |---|---|---|---|---|
 | FIN-01 | must | No change needed: #43 seals committed journals (`created_in_xact`) and adds the read API at `/api/v1/accounting-periods`. | The two gaps the review found in the plan. | SOC-100 part 2 |
-| — | must | Decided 2026-12-16: a society's first manual period starts on 1 April of its financial year, and a year closes only with continuous cover from 1 April to 31 March. #43 does not check the start date yet, and #44 checks only that the periods reach 31 March. | A closed year accepts no new period, so an uncovered start could never be fixed. | SOC-100 part 2 |
+| — | must | Decided 2026-12-16: a society's first manual period starts on 1 April of its financial year, and a year closes only with continuous cover from 1 April to 31 March. #43 enforces the 1 April start from head `672ed94`. #44 (`1302de4`) still needs to rebase onto it, and its year-close check only requires the periods to reach 31 March. | A closed year accepts no new period, so an uncovered start could never be fixed. | SOC-100 part 2 |
+| PLT-08 | must | #44 registers an acknowledging (or real) handler for its five event types (`treasury.period.closing-started`, `.closed`, `.close-rejected`, `.reopened` and `treasury.financial-year.closed`), next to #43's `AccountingPeriodEventHandlers`, and its outbox test proves none of them is parked. | #44's `docs/api/events.md` says no handler is registered, so these events retry and are then parked, and later consumers never see them. Found by the second review of this PR. | SOC-100 part 2 |
 
 ### Merged PRs
 
@@ -159,7 +160,7 @@ migration where schema changes).
 | [#26](https://github.com/ayushrai007/Societix/pull/26) | SOC-100 part 2 plan | FIN-01 | must | Add the three deltas (sealing, period read API, full-history import decided 2026-12-15) to the plan. PR #43 uses `/api/v1/accounting-periods`. | Payouts cannot run and no bill can post until periods exist. | This PR (plan); SOC-100 part 2 |
 | [#27](https://github.com/ayushrai007/Societix/pull/27) | SOC-13 | RES-01, DNC-06 | must | The request-scoped tenant binding must take a server-validated selected society when multi-society arrives, never a client parameter. | Fail-closed tenancy. | SOC-15 (new) |
 | [#28](https://github.com/ayushrai007/Societix/pull/28) | M2 assignment | PLT-11 | must | `docs/jira/README.md` still listed SOC-160/161/164 under Shree and SOC-163 under Ayush. | Owner lists disagreed. | This PR |
-| [#29](https://github.com/ayushrai007/Societix/pull/29) | SOC-31 | PLT-15, GOV-02 | should / must | Add message classes, quiet hours, a community digest and a distinct `READ` state. | Resident attention; statutory evidence. | SOC-33 (new) |
+| [#29](https://github.com/ayushrai007/Societix/pull/29) | SOC-31 | PLT-15, GOV-02 | should / must | Add message classes, quiet hours, a community digest and (proposed, GOV-02 not decided) a distinct `READ` state. | Resident attention; statutory evidence. | SOC-33 (new) |
 | [#30](https://github.com/ayushrai007/Societix/pull/30) | SOC-40 | FIN-20 | should | Filter the audit log by resource, actor and date. | "Who changed this bill" is the first auditor question. | SOC-42 (new) |
 | [#30](https://github.com/ayushrai007/Societix/pull/30) | SOC-40 | PLT-14 | should | Add an append-only access log for reveals, exports and downloads. | The privacy promise needs evidence of who looked at what. | SOC-144 (new) |
 | [#30](https://github.com/ayushrai007/Societix/pull/30) | SOC-40 | PLT-11 | must | No `docs/api` page for the three audit-log endpoints. | Undocumented API. | This PR |
@@ -303,7 +304,7 @@ against the current code and PRs.
 | GATE-07 | Model entrances (entry points) and guard shifts | should | SOC-120 (PR #32) | SOC-120 backlog/prompt, M4 design | Applies |
 | GATE-08 | Personal and material gate passes (items leaving the society) | could | parked (could) | noted in M4 design | Applies |
 | GATE-09 | Patrolling checkpoints and incident log | could | parked (could) | noted in M4 design | Applies |
-| GATE-10 | Write down what the 30-day deletion keeps, and whether a society may shorten it | must | SOC-141; gate.md in PR #32 | SOC-141 backlog/prompt, M4 design, M5 design | Applies |
+| GATE-10 | Write down what the 30-day deletion keeps, and whether a society may shorten it | must | SOC-141; gate.md in PR #32; SOC-121 (tablet store) | SOC-141 backlog/prompt (server and tablet copies), SOC-121 prompt, M4 design, M5 design | Applies |
 | GATE-11 | Delivery handling without an approval prompt | should | SOC-122, SOC-123 | SOC-122/123 backlog/prompts, M4 design | Applies |
 | GATE-12 | State the gate latency target precisely | should | SOC-122 | SOC-122 AC, docs/standards/nfr.md, 04-the-6-modules | Applies |
 | GATE-13 | Vehicle tags, ANPR and boom barriers: adapter first, hardware later | could | SOC-124 | SOC-124 backlog/prompt, M4 design | Applies |
@@ -371,7 +372,7 @@ against the current code and PRs.
 | INV-04 | Store inventory with signed stock movements | could | parked (could) | - | Applies |
 | INV-05 | Asset gate pass | could | parked (could) | - | Applies |
 | GOV-01 | Generalise the notice model beyond AGM notices | should | SOC-166 (new) | new ticket; M2 design | Applies |
-| GOV-02 | Record "read" separately from "delivered" for statutory proof | must | SOC-160 (PR #38), SOC-33 (new); PR #41 | SOC-160 backlog/prompt, M2 design, events.md | Applies, and also to PR #41 (new since the report) |
+| GOV-02 | Record "read" separately from "delivered" for statutory proof | must | SOC-160 (PR #38), SOC-33 (new); PR #41 | SOC-160 backlog/prompt, M2 design, events.md | Applies, and also to PR #41 (new since the report). Proposed: awaits a team decision |
 | GOV-03 | Committee roster with posts and terms, and time-bounded offices | should | PR #39, else SOC-169 (new) | new ticket; M2 design | Applies |
 | GOV-04 | A society document repository (bylaws, registration, audit reports, minutes) | must | SOC-165 (new) | new ticket; M2 design, M3 design | Applies |
 | GOV-05 | Polls that are clearly not elections | should | SOC-167 (new) | new ticket; M2 design | Applies |
@@ -397,7 +398,7 @@ against the current code and PRs.
 | PLT-05 | Resident notification inbox API with read state | should | SOC-32 (new) | new ticket | Applies |
 | PLT-06 | Per-society settings with defaults, versions and audit | should | SOC-53 (new) | new ticket | Applies |
 | PLT-07 | Society timezone, business date and a tenant job-run ledger | must | SOC-23 (new) | new ticket; module-1 timezone line | Applies |
-| PLT-08 | Event contract registry, with no event left without a consumer | must | SOC-24 (new); PR #39 | new ticket; events.md consumers | Applies |
+| PLT-08 | Event contract registry, with no event left without a consumer | must | SOC-24 (new); PRs #39, #44 | new ticket; events.md consumers | Applies |
 | PLT-09 | Every `Location` header must resolve | should | SOC-54 (new), SOC-111 | new ticket; societies.md, payouts.md | Applies |
 | PLT-10 | Publish a machine-readable API contract and test against it | should | SOC-7 (new) | new ticket | Applies |
 | PLT-11 | Fix stale active docs found in this review | must | done in this PR | the stale docs listed in the item are corrected | Applies |

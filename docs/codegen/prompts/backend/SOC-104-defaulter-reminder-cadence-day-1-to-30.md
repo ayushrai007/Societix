@@ -8,7 +8,7 @@ Backlog item **SOC-104** · component **Treasury** · suggested sprint **W5** ·
 size **3 point(s)** · priority **High**.
 
 ## Goal
-Automatic chasing of unpaid bills: day 1 gentle in-app/WhatsApp nudge, day 10 SMS/call, day 15 late fee added (respecting state-law caps), day 30 a formal notice document. Stops instantly when they pay. Uses the scheduled jobs (SOC-22) and notifications (SOC-30).
+Automatic chasing of unpaid bills with reminder messages only: day 1 gentle in-app/WhatsApp nudge, day 10 SMS/call, day 15 a firmer reminder, day 30 a formal notice document. Late fees and interest are not part of the cadence: they are posted by the dated billing rules in docs/api/billing.md, from the society's bylaw settings, and no statutory cap is assumed. Stops instantly when they pay. Uses the scheduled jobs (SOC-22) and notifications (SOC-30).
 
 ## Preconditions (must already exist)
 SOC-22, SOC-30, SOC-40, SOC-103.
@@ -44,6 +44,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - GET /api/v1/billing/arrears?asOf returns principal, interest, late fee, advance, oldest due date and ageing bucket per unit
 - a waiver needs an approver different from the requester; an open dispute or deferment stops reminders for that invoice
 - non-urgent reminders respect society quiet hours
+- the late-fee and interest rule (a dated bylaw rule, no assumed statutory cap) is recorded as an ADR (PLT-24)
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

@@ -34,7 +34,8 @@ two inboxes.
 
 ### GOV-02 · "Read" is its own delivery state
 
-Ticket: SOC-160 (PR #38) and SOC-33. Planned, not built. `master` stores a WhatsApp
+Ticket: SOC-160 (PR #38) and SOC-33. **Proposed, not decided**: GOV-02 waits for a team decision, and
+nothing here is built. If it is accepted, the state precedence below applies. `master` stores a WhatsApp
 "read" callback as `DELIVERED` in `notification_delivery_attempt`, which PR #38 reads. PR #41 (SOC-31)
 does the same for Twilio. Evidence stored that way cannot be split again.
 - Add `READ` as a distinct state. State precedence is

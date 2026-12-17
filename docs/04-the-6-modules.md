@@ -68,8 +68,8 @@ counting by show-of-hands is disputable.
 
 **What it does:**
 - Sends the legally-required **meeting notices** and proves they were delivered *(In PR #38,
-  SOC-160)*. Delivery and reading are recorded separately, because only delivery to the registered
-  channel is the proof, and "read" is extra evidence.
+  SOC-160)*. Recording reading separately from delivery is planned but not decided (GOV-02, SOC-33,
+  proposed): only delivery to the registered channel would be the proof, and "read" extra evidence.
 - Tracks attendance live so the committee knows when **quorum** is met and voting can begin
   (including votes delegated to others — **proxies**).
 - Runs **secret, verifiable online voting**: your vote is private, but the final count can be proven

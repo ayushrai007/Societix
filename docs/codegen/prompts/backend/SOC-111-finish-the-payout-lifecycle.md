@@ -33,7 +33,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - a checker can reject with a reason; a maker can cancel before approval; FAILED and RETURNED post reversal journals
 - provider callbacks are stored once per (provider, merchant_ref, event_id) and replays are no-ops
 - a provider success for a payout in a closed period opens a reconciliation case instead of failing
-- every treasury.payout.* event has a consumer or the AUDIT_ONLY marker; docs/api/payouts.md and events.md are updated
+- treasury.payout.submitted has a consumer (never AUDIT_ONLY) and parked or SUBMITTED payouts are replayed to it; every other treasury.payout.* event has a consumer or the AUDIT_ONLY marker; docs/api/payouts.md and events.md are updated
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

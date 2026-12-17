@@ -296,7 +296,7 @@ _The outbox table + background jobs that power automatic behaviour._
 **Acceptance criteria:**
 - every emitted event type is registered with its owner and consumers or AUDIT_ONLY
 - a unit test fails when code emits an unregistered type or the registry and docs/api/events.md differ
-- treasury.payout.* events are AUDIT_ONLY until SOC-111 adds consumers and are no longer parked
+- treasury.payout.requested, .approved and .executed are AUDIT_ONLY until SOC-111 adds consumers and are no longer parked; treasury.payout.submitted is never AUDIT_ONLY (it is the hand-off to the payment aggregator) and keeps retrying, then is parked, until SOC-111 adds its handler
 - platform.membership.claims.sync is documented in docs/api/events.md
 
 ### SOC-25 — Asynchronous report runs with expiring downloads
@@ -356,15 +356,15 @@ _Sending in-app / WhatsApp / SMS messages, with fallback._
 
 - **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,notify,nbh-review`
 
-**Description:** Notifications have no message class or quiet hours, and a WhatsApp or SMS read callback is stored as DELIVERED (master behaviour carried by PR #38 and PR #41). Add message_class to notification.requested, defer non-urgent sends in society quiet hours, batch COMMUNITY messages into a daily digest unless the member opts in, and record READ as its own state with explicit precedence for late callbacks. Follow-up of SOC-31. (Review items: PLT-15, GOV-02.)
+**Description:** Notifications have no message class or quiet hours, and a WhatsApp or SMS read callback is stored as DELIVERED (master behaviour carried by PR #38 and PR #41). Add message_class to notification.requested, defer non-urgent sends in society quiet hours, batch COMMUNITY messages into a daily digest unless the member opts in, and, if GOV-02 is accepted (proposed, not decided yet), record READ as its own state with explicit precedence for late callbacks. Follow-up of SOC-31. (Review items: PLT-15, GOV-02.)
 
 **Acceptance criteria:**
 - notification.requested carries message_class EMERGENCY, ACTION_REQUIRED, TRANSACTIONAL or COMMUNITY
 - non-urgent sends wait for the end of society quiet hours (default 22:00-07:00); EMERGENCY is never delayed
-- a READ callback is stored as READ with read_at; state precedence is READ > DELIVERED > FAILED > SENT > ACCEPTED > UNKNOWN and a late lower-precedence callback never overwrites a higher state
+- if GOV-02 is accepted, a READ callback is stored as READ with read_at; state precedence is READ > DELIVERED > FAILED > SENT > ACCEPTED > UNKNOWN and a late lower-precedence callback never overwrites a higher state
 - docs/api/events.md documents the class x channel matrix
 - a failed callback after SENT is stored as FAILED and starts the fallback; after ACCEPTED it does the same, and it never replaces DELIVERED or READ
-- the V14 status check on notification_delivery_attempt, which does not allow READ, is extended in a new migration
+- if GOV-02 is accepted, the V14 status check on notification_delivery_attempt, which does not allow READ, is extended in a new migration
 
 ## Epic: Foundations: Audit & Monitoring
 
@@ -572,6 +572,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 - an invoice with nothing allocated can be cancelled by a full reversal; credit and debit notes post linked balanced journals and need a second approver above a society threshold
 - the bill PDF is rendered at posting, stored immutably with its SHA-256 and served as a short-lived grant
 - a resident sees their unit's dues and invoices with the basis of each line (GET /api/v1/me/units/{unitId}/dues, GET /api/v1/me/units/{unitId}/invoices/{invoiceId})
+- the receivable-posting rule (an invoice debits the unit's receivable and a receipt credits it) is recorded as an ADR (PLT-24)
 
 ### SOC-102 — Give each flat a payment number (VAN / UPI VPA)
 
@@ -603,7 +604,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 - **Points:** 3  |  **Priority:** High  |  **Sprint:** W5  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury`
 
-**Description:** Automatic chasing of unpaid bills: day 1 gentle in-app/WhatsApp nudge, day 10 SMS/call, day 15 late fee added (respecting state-law caps), day 30 a formal notice document. Stops instantly when they pay. Uses the scheduled jobs (SOC-22) and notifications (SOC-30). Review deltas: the cadence becomes a reminder_rule table seeded with the day +1/+10/+15/+30 defaults; interest and late fees are dated interest rules sourced from the society's registered bylaws (Societix assumes no state cap), with waivers (maker != checker), disputes that pause reminders, and deferments. Each step is claimed once in job_run and respects quiet hours.
+**Description:** Automatic chasing of unpaid bills with reminder messages only: day 1 gentle in-app/WhatsApp nudge, day 10 SMS/call, day 15 a firmer reminder, day 30 a formal notice document. Late fees and interest are not part of the cadence: they are posted by the dated billing rules in docs/api/billing.md, from the society's bylaw settings, and no statutory cap is assumed. Stops instantly when they pay. Uses the scheduled jobs (SOC-22) and notifications (SOC-30). Review deltas: the cadence becomes a reminder_rule table seeded with the day +1/+10/+15/+30 defaults; interest and late fees are dated interest rules sourced from the society's registered bylaws (Societix assumes no state cap), with waivers (maker != checker), disputes that pause reminders, and deferments. Each step is claimed once in job_run and respects quiet hours.
 
 **Acceptance criteria:**
 - an unpaid invoice triggers the reminder defined for each configured step (seeded +1/+10/+15/+30), claimed once per (invoice, step) in job_run
@@ -613,6 +614,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 - GET /api/v1/billing/arrears?asOf returns principal, interest, late fee, advance, oldest due date and ageing bucket per unit
 - a waiver needs an approver different from the requester; an open dispute or deferment stops reminders for that invoice
 - non-urgent reminders respect society quiet hours
+- the late-fee and interest rule (a dated bylaw rule, no assumed statutory cap) is recorded as an ADR (PLT-24)
 
 ### SOC-105 — Financial statements (trial balance, P&L, balance sheet)
 
@@ -696,7 +698,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 - a checker can reject with a reason; a maker can cancel before approval; FAILED and RETURNED post reversal journals
 - provider callbacks are stored once per (provider, merchant_ref, event_id) and replays are no-ops
 - a provider success for a payout in a closed period opens a reconciliation case instead of failing
-- every treasury.payout.* event has a consumer or the AUDIT_ONLY marker; docs/api/payouts.md and events.md are updated
+- treasury.payout.submitted has a consumer (never AUDIT_ONLY) and parked or SUBMITTED payouts are replayed to it; every other treasury.payout.* event has a consumer or the AUDIT_ONLY marker; docs/api/payouts.md and events.md are updated
 
 ### SOC-112 — Vendor master with approved bank revisions
 
@@ -881,7 +883,7 @@ _No ads, 30-day auto-delete of visitor data, resident consent._
 
 - **Points:** 3  |  **Priority:** High  |  **Sprint:** W4  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy`
 
-**Description:** Visitor photos and phone numbers must be hard-deleted 30 days after the visit. Driven by the scheduled jobs. The deletion itself is audited (so we can prove it happened). See glossary (DPDP). Review deltas: define what the deletion keeps. At visit end + 30 days delete name, phone, photo, vehicle number and free-text notes; if no end is recorded within 24 hours of arrival (proposed default), the daily job closes the visit and the 30 days count from arrival; keep unit, category, entry point, times, decision actor and device event ids as non-personal history. A society may choose a shorter window, never longer. Each purge run is recorded in the audit chain, and a restore replays purge records before going live.
+**Description:** Visitor photos and phone numbers must be hard-deleted 30 days after the visit. Driven by the scheduled jobs. The deletion itself is audited (so we can prove it happened). See glossary (DPDP). Review deltas: define what the deletion keeps. At visit end + 30 days delete name, phone, photo, vehicle number and free-text notes; if no end is recorded within 24 hours of arrival (proposed default), the daily job closes the visit and the 30 days count from arrival; keep unit, category, entry point, times, decision actor and device event ids as non-personal history. A society may choose a shorter window, never longer. Each purge run is recorded in the audit chain, and a restore replays purge records before going live. The gate tablet's copies follow the same window: PR #32 keeps visitor names in the tablet's encrypted SQLite operation log, including check-ins pulled from other devices. They expire on the tablet even while it is offline, and a reconnect never restores a purged name.
 
 **Acceptance criteria:**
 - visitor personal data (name, phone, photo, vehicle number, notes) is deleted 30 days after the visit ends (or after arrival, when no end is recorded), or sooner if the society chose a shorter window
@@ -891,6 +893,9 @@ _No ads, 30-day auto-delete of visitor data, resident consent._
 - a society setting can shorten but never lengthen the window; an incident hold is recorded explicitly
 - a restore re-applies purge records before the system goes live
 - a visit with no recorded end is closed by the daily job 24 hours after arrival (proposed default; the team can change it), and its personal data is deleted no later than 30 days after arrival
+- the gate tablet deletes, or blanks the personal fields of, every locally stored operation (including check-ins pulled from other devices) whose visit is past the society's retention window, using the device clock and the last server time, even while offline; a test runs with the network disabled
+- on reconnect the server never sends personal fields for a visit past retention, so a pull cannot restore a purged name; pulled operations carry personal fields only while within the window
+- the server purge covers gate_operation.visitor_name (PR #32, V18)
 
 ### SOC-142 — Resident consent and directory masking
 
@@ -942,13 +947,13 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 - **Points:** 2  |  **Priority:** High  |  **Sprint:** W6  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
 
-**Description:** Create and send the legally-required meeting notices the right number of days in advance, and record proof they were delivered (via the notification service). See docs/04-the-6-modules.md#m2. Review delta: record READ separately from DELIVERED so statutory proof can show both delivery to the registered channel and reading; the proof endpoint reports delivered_at, read_at and channel per recipient. General notices are SOC-166.
+**Description:** Create and send the legally-required meeting notices the right number of days in advance, and record proof they were delivered (via the notification service). See docs/04-the-6-modules.md#m2. Review delta (proposed; GOV-02 is not decided yet): record READ separately from DELIVERED so statutory proof can show both delivery to the registered channel and reading; the proof endpoint reports delivered_at, read_at and channel per recipient. General notices are SOC-166.
 
 **Acceptance criteria:**
 - a notice can be scheduled with the required notice period
 - delivery is recorded as proof
 - residents receive it on their preferred channel
-- a read callback is stored as READ with read_at, never folded into DELIVERED, and the proof shows delivered_at and read_at per recipient
+- if GOV-02 is accepted: a read callback is stored as READ with read_at, never folded into DELIVERED, and the proof shows delivered_at and read_at per recipient
 
 ### SOC-161 — Live quorum engine
 

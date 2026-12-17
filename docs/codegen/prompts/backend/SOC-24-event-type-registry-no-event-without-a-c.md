@@ -28,7 +28,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 ## Acceptance criteria (all must be demonstrably met)
 - every emitted event type is registered with its owner and consumers or AUDIT_ONLY
 - a unit test fails when code emits an unregistered type or the registry and docs/api/events.md differ
-- treasury.payout.* events are AUDIT_ONLY until SOC-111 adds consumers and are no longer parked
+- treasury.payout.requested, .approved and .executed are AUDIT_ONLY until SOC-111 adds consumers and are no longer parked; treasury.payout.submitted is never AUDIT_ONLY (it is the hand-off to the payment aggregator) and keeps retrying, then is parked, until SOC-111 adds its handler
 - platform.membership.claims.sync is documented in docs/api/events.md
 
 ## Tests to write

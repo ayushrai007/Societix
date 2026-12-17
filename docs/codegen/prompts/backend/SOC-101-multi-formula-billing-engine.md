@@ -53,6 +53,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - an invoice with nothing allocated can be cancelled by a full reversal; credit and debit notes post linked balanced journals and need a second approver above a society threshold
 - the bill PDF is rendered at posting, stored immutably with its SHA-256 and served as a short-lived grant
 - a resident sees their unit's dues and invoices with the basis of each line (GET /api/v1/me/units/{unitId}/dues, GET /api/v1/me/units/{unitId}/invoices/{invoiceId})
+- the receivable-posting rule (an invoice debits the unit's receivable and a receipt credits it) is recorded as an ADR (PLT-24)
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

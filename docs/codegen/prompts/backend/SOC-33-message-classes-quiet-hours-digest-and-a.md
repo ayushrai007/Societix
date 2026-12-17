@@ -11,7 +11,7 @@ review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../rev
 API shapes follow [`docs/api/conventions.md`](../../../api/conventions.md).
 
 ## Goal
-Notifications have no message class or quiet hours, and a WhatsApp or SMS read callback is stored as DELIVERED (master behaviour carried by PR #38 and PR #41). Add message_class to notification.requested, defer non-urgent sends in society quiet hours, batch COMMUNITY messages into a daily digest unless the member opts in, and record READ as its own state with explicit precedence for late callbacks. Follow-up of SOC-31.
+Notifications have no message class or quiet hours, and a WhatsApp or SMS read callback is stored as DELIVERED (master behaviour carried by PR #38 and PR #41). Add message_class to notification.requested, defer non-urgent sends in society quiet hours, batch COMMUNITY messages into a daily digest unless the member opts in, and, if GOV-02 is accepted (proposed, not decided yet), record READ as its own state with explicit precedence for late callbacks. Follow-up of SOC-31.
 
 ## Preconditions (must already exist)
 SOC-31, SOC-53.
@@ -32,10 +32,10 @@ every acceptance criterion below. Keep strictly to this task's scope.
 ## Acceptance criteria (all must be demonstrably met)
 - notification.requested carries message_class EMERGENCY, ACTION_REQUIRED, TRANSACTIONAL or COMMUNITY
 - non-urgent sends wait for the end of society quiet hours (default 22:00-07:00); EMERGENCY is never delayed
-- a READ callback is stored as READ with read_at; state precedence is READ > DELIVERED > FAILED > SENT > ACCEPTED > UNKNOWN and a late lower-precedence callback never overwrites a higher state
+- if GOV-02 is accepted, a READ callback is stored as READ with read_at; state precedence is READ > DELIVERED > FAILED > SENT > ACCEPTED > UNKNOWN and a late lower-precedence callback never overwrites a higher state
 - docs/api/events.md documents the class x channel matrix
 - a failed callback after SENT is stored as FAILED and starts the fallback; after ACCEPTED it does the same, and it never replaces DELIVERED or READ
-- the V14 status check on notification_delivery_attempt, which does not allow READ, is extended in a new migration
+- if GOV-02 is accepted, the V14 status check on notification_delivery_attempt, which does not allow READ, is extended in a new migration
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

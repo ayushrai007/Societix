@@ -26,6 +26,7 @@ Planned (SOC-141). Full rules are in [the M4 gate design](M4-gate-design.md#revi
 | Data | Rule |
 |---|---|
 | Visitor name, phone, photo, vehicle number, free-text notes | Deleted at visit end + 30 days, or arrival + 30 days when no end is recorded within 24 hours (proposed default) |
+| Visitor name in the gate tablet's encrypted SQLite operation log (PR #32), including check-ins pulled from other devices | Deleted or blanked on the tablet by the same window, even offline (device clock and last server time). A pull never resends personal fields past the window, so a reconnect cannot restore them |
 | Unit, category, entry point, times, decision actor, device event IDs | Kept as non-personal history |
 
 A society may choose a shorter window only. Each purge run is recorded in the SOC-40 audit chain. A

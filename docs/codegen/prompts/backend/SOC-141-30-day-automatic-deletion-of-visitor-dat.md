@@ -19,6 +19,7 @@ If a precondition is missing, **stop and tell me** instead of building around it
 These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: GATE-10, PLT-13.
 
 - GATE-10: the purge also reaches PR #32's gate_operation.visitor_name.
+- GATE-10: PR #32 also keeps visitor names in the gate tablet's encrypted SQLite operation log, including check-ins pulled from other devices. Those copies expire on the tablet by the same window even while offline, and a reconnect never restores a purged name (the server sends no personal fields past the window).
 - GATE-10: a guard can forget to record an exit, so the clock must not depend on one. If no end is recorded within 24 hours of arrival (**Proposed** default; the team can change it), the daily job closes the visit and the clock starts from the arrival time.
 - PLT-13: the full data-principal rights service is SOC-143.
 
@@ -39,6 +40,9 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - a society setting can shorten but never lengthen the window; an incident hold is recorded explicitly
 - a restore re-applies purge records before the system goes live
 - a visit with no recorded end is closed by the daily job 24 hours after arrival (proposed default; the team can change it), and its personal data is deleted no later than 30 days after arrival
+- the gate tablet deletes, or blanks the personal fields of, every locally stored operation (including check-ins pulled from other devices) whose visit is past the society's retention window, using the device clock and the last server time, even while offline; a test runs with the network disabled
+- on reconnect the server never sends personal fields for a visit past retention, so a pull cannot restore a purged name; pulled operations carry personal fields only while within the window
+- the server purge covers gate_operation.visitor_name (PR #32, V18)
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

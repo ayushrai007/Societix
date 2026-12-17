@@ -22,7 +22,8 @@ attempts. Every event type a module writes must appear here with its consumer (P
 Planned (SOC-24): an event type registry. Each type declares its schema version, owner module and
 consumers, or an explicit `AUDIT_ONLY` marker that the processor acknowledges without a handler. A
 test fails when code writes a type that is not registered, or when the registry and this page
-differ. The `treasury.payout.*` events get `AUDIT_ONLY` until SOC-111 adds consumers.
+differ. Until SOC-111 adds consumers, `treasury.payout.requested`, `.approved` and `.executed` get
+`AUDIT_ONLY`. `treasury.payout.submitted` never does: it is the hand-off to the payment aggregator, so acknowledging it without a handler would lose the payout. It keeps retrying, is then parked, and SOC-111 replays parked or `SUBMITTED` payouts when it adds the handler.
 
 ## `notification.requested`
 
@@ -95,7 +96,8 @@ processed, and a WhatsApp `read` status is only partly kept: `whatsapp_delivery_
   quiet hours are held until they end. `EMERGENCY` and `ACTION_REQUIRED` are never held.
 - **Community digest.** `COMMUNITY` messages are batched into one daily digest, unless the member
   chooses instant delivery.
-- **Delivery states.** `READ` becomes its own state, separate from `DELIVERED` (GOV-02). A late
+- **Delivery states (proposed; GOV-02 is not decided yet).** `READ` would become its own state,
+  separate from `DELIVERED`. A late
   provider callback never moves a message back to an earlier state. `FAILED` after `SENT` still
   applies and starts the channel fallback. State precedence is
   `READ > DELIVERED > FAILED > SENT > ACCEPTED > UNKNOWN`.
@@ -143,7 +145,8 @@ so no claims-sync event is written that could never be delivered.
 **Producer:** `treasury.internal.PayoutService`
 
 **Handler key:** none registered yet. With polling on, these events retry and are then parked.
-Planned (SOC-24): mark them `AUDIT_ONLY` until SOC-111 adds consumers.
+Planned (SOC-24): mark `requested`, `approved` and `executed` `AUDIT_ONLY` until SOC-111 adds consumers.
+`treasury.payout.submitted` never does: it is the hand-off to the payment aggregator, so acknowledging it without a handler would lose the payout. It keeps retrying, is then parked, and SOC-111 replays parked or `SUBMITTED` payouts when it adds the handler.
 
 **Purpose:** record each SOC-106 vendor payout state change. See [`payouts.md`](payouts.md).
 
