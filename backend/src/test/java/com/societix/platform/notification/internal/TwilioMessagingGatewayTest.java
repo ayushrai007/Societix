@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpMethod;
@@ -50,6 +51,16 @@ class TwilioMessagingGatewayTest {
                 .andRespond(withSuccess("{\"sid\":\"SM" + "1".repeat(32) + "\"}", MediaType.APPLICATION_JSON));
 
         send(gateway(true), "sms");
+        server.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"+14155238886", ""})
+    void smsSimulationRejectsAnyOtherSenderBeforeSending(String sender) {
+        assertThatThrownBy(() -> new TwilioMessagingGateway((tenant, resident) -> PHONE,
+                JsonMapper.builder().build(), builder.build(), ACCOUNT, TOKEN, sender, "", "", false, "", true))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("SMS simulation requires sender +15005550006");
         server.verify();
     }
 

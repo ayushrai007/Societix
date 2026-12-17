@@ -211,8 +211,8 @@ _Sending in-app / WhatsApp / SMS messages, with fallback._
 - the same event never sends two duplicate messages
 
 **Provider follow-up (PR #41):** Twilio supplies opt-in SMS and WhatsApp for the trial.
-India domestic SMS rollout still requires registration of the business and sender ID,
-approval of matching DLT content templates, and verification with a registered sender.
+India domestic SMS rollout still requires DLT registration of the business and sender ID,
+gateway support for alphanumeric sender IDs, approved matching templates, and handset verification.
 
 ## Epic: Foundations: Audit & Monitoring
 

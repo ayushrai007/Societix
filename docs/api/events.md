@@ -55,7 +55,7 @@ outcome. A definite provider 4xx can be retried. Meta retains the provider statu
 ### Twilio SMS and WhatsApp
 
 When enabled, Twilio sends SMS and can send WhatsApp through an approved Content template.
-Twilio flattens whitespace in approved template variables. Only an explicitly configured
+Societix flattens whitespace in approved Twilio template variables. Only an explicitly configured
 WhatsApp Sandbox can submit free-form WhatsApp messages. Twilio SMS can run alongside Meta
 WhatsApp when no Twilio WhatsApp sender is configured.
 Twilio correlates delivery through POST `/webhooks/twilio/{channel}/{societyId}/{eventId}`.

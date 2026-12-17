@@ -29,6 +29,7 @@ class TwilioMessagingConfiguration {
 
     @Bean
     @Primary
+    @Conditional(SmsSenderConfigured.class)
     SmsGateway twilioSmsGateway(TwilioMessagingGateway gateway) {
         return (society, resident, title, body, event) ->
                 gateway.send(NotificationChannel.SMS, society, resident, title, body, event);
@@ -46,6 +47,13 @@ class TwilioMessagingConfiguration {
         }
         return (society, resident, title, body, event) ->
                 gateway.send(NotificationChannel.WHATSAPP, society, resident, title, body, event);
+    }
+
+    static class SmsSenderConfigured implements Condition {
+        @Override
+        public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
+            return !context.getEnvironment().getProperty("societix.notifications.twilio.sms-from", "").isBlank();
+        }
     }
 
     static class WhatsAppSenderConfigured implements Condition {

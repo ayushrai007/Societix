@@ -23,7 +23,7 @@ Set `SOCIETIX_TWILIO_ENABLED=true` and `SOCIETIX_TWILIO_TEST_CREDENTIALS=true`
 on a test deployment. Supply the Twilio **test** Account SID and Auth Token via
 `SOCIETIX_TWILIO_ACCOUNT_SID` and `SOCIETIX_TWILIO_AUTH_TOKEN`. Set
 `SOCIETIX_TWILIO_SMS_FROM=+15005550006`. Leave the Twilio WhatsApp sender empty.
-Twilio simulates API acceptance with these credentials. The attempt appears
+Simulation mode requires this exact sender at startup. Twilio simulates API acceptance with these credentials. The attempt appears
 as `SENT` in the test database. No SMS reaches a phone, and Twilio sends no delivery callback.
 
 ## Trial delivery to a handset
@@ -48,8 +48,9 @@ reachable HTTPS origin without a trailing slash. The proxy must preserve the cal
 
 For an SMS-only trial, leave `SOCIETIX_TWILIO_WHATSAPP_FROM` blank to keep the existing Meta
 WhatsApp configuration. If a Twilio WhatsApp sender is set, disable Meta WhatsApp before starting
-the backend. When Twilio is disabled, SMS uses the existing stub. India domestic SMS needs DLT registration and matching content,
-which is tracked under [SOC-31](../jira/backlog.md#soc-31--channel-fallback-and-delivery-logging).
+the backend. SMS uses the existing stub when Twilio is disabled or its SMS sender is blank.
+India domestic SMS needs a DLT-registered alphanumeric sender and matching approved content.
+That work is tracked under [SOC-31](../jira/backlog.md#soc-31--channel-fallback-and-delivery-logging).
 
 Compare the outbox event ID with `notification_delivery_attempt` under the resident's tenant.
 `SENT` means provider acceptance. A signed delivery callback records `DELIVERED`. A `read`

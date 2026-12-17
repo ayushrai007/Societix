@@ -24,6 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
 class TwilioMessagingGateway {
 
     static final String CALLBACK_PATH = "/webhooks/twilio";
+    private static final String SMS_SIMULATION_SENDER = "+15005550006";
 
     private final ResidentContactResolver contacts;
     private final JsonMapper mapper;
@@ -59,6 +60,9 @@ class TwilioMessagingGateway {
         this.testCredentials = testCredentials;
         if (!accountSid.matches("AC[0-9a-fA-F]{32}") || authToken.isBlank()) {
             throw new IllegalStateException("Twilio account SID and auth token are required");
+        }
+        if (testCredentials && !SMS_SIMULATION_SENDER.equals(smsFrom)) {
+            throw new IllegalStateException("Twilio SMS simulation requires sender " + SMS_SIMULATION_SENDER);
         }
         if ((!smsFrom.isEmpty() && !isPhone(smsFrom))
                 || (!whatsappFrom.isEmpty() && !isPhone(whatsappFrom))
