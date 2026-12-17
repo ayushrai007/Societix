@@ -62,6 +62,16 @@ societix:
     poll-delay-ms: ${SOCIETIX_OUTBOX_POLL_DELAY_MS:3000}
     batch-size: ${SOCIETIX_OUTBOX_BATCH_SIZE:100}
   notifications:
+    twilio:
+      enabled: ${SOCIETIX_TWILIO_ENABLED:false}
+      test-credentials: ${SOCIETIX_TWILIO_TEST_CREDENTIALS:false}
+      account-sid: ${SOCIETIX_TWILIO_ACCOUNT_SID:}
+      auth-token: ${SOCIETIX_TWILIO_AUTH_TOKEN:}
+      sms-from: ${SOCIETIX_TWILIO_SMS_FROM:}
+      whatsapp-from: ${SOCIETIX_TWILIO_WHATSAPP_FROM:}
+      whatsapp-content-sid: ${SOCIETIX_TWILIO_WHATSAPP_CONTENT_SID:}
+      whatsapp-sandbox: ${SOCIETIX_TWILIO_WHATSAPP_SANDBOX:false}
+      public-base-url: ${SOCIETIX_TWILIO_PUBLIC_BASE_URL:}
     whatsapp:
       enabled: ${SOCIETIX_WHATSAPP_ENABLED:false}
       graph-api-version: ${SOCIETIX_WHATSAPP_GRAPH_API_VERSION:}
