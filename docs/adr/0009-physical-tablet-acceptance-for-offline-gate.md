@@ -1,0 +1,38 @@
+# ADR-0009: Physical tablet acceptance for offline gate
+
+- **Status** Proposed
+- **Date** 2026-12-17 (review request)
+- **Deciders** Gate maintainers and PR reviewers
+
+## Context
+
+SOC-120, SOC-121, and SOC-122 deliver the offline Android gate workflow in PR #32. The automated
+tests cover the SQLite store, the sync protocol, and backend routing. Physical device acceptance
+for native SQLCipher storage, Firebase sign-in, and save-to-confirmation timing remains open under
+[review finding B2](https://github.com/ayushrai007/Societix/pull/32#pullrequestreview-6373598134).
+The development workspace has no physical Android tablet available for the run.
+
+## Decision
+
+Record physical tablet acceptance separately from automated verification. Use the [device acceptance
+checklist](../../mobile/gate/README.md#device-acceptance-checklist) on the Android tablet and app build
+under review. Keep B2 pending until the results are recorded and reviewed.
+
+| Task | Evidence to record |
+| --- | --- |
+| [SOC-120](../tasks/SOC-120.md) | Tablet model, Android version, app build, successful Firebase sign-in, a check-in saved in airplane mode, and offline force-stop and relaunch with the cached flat searchable and the queued visit visible. |
+| [SOC-121](../tasks/SOC-121.md) | Outage duration, number of check-ins queued, confirmation that each synced once after reconnection, and a stale-routing **Review and retry** round trip that preserves the saved visit. |
+| [SOC-122](../tasks/SOC-122.md) | Number of timed check-ins and median and slowest times from **Save check-in** to the saved confirmation, assessed against the under-1.5-second target. |
+
+Track the run in the three existing tasks. Each already owns its acceptance criteria.
+
+## Consequences
+
+Automated CI remains evidence for store and sync behavior. Native acceptance requires a test tablet,
+the Android development build, and a configured Firebase and backend test environment. The three
+task records are the place to publish the results for review.
+
+## Alternatives considered
+
+An emulator can assist with Android smoke testing. The physical run supplies the device-specific
+restart and timing evidence required by B2.

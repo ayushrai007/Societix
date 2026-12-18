@@ -23,7 +23,8 @@ backend/src/main/resources/db/migration/
 ├── V12__create_vendor_payouts.sql      # SOC-106 maker-checker vendor payouts and payout accounts
 ├── V14__create_notification_delivery_attempts.sql # SOC-31 channel attempts and delivery timestamps
 ├── V15__create_audit_log.sql           # SOC-40 tenant audit chains and triggers
-└── V16__create_units_and_occupancy.sql # SOC-14 tenant-scoped unit and occupancy records
+├── V16__create_units_and_occupancy.sql # SOC-14 tenant-scoped unit and occupancy records
+└── V18__create_gate_operations.sql    # Gate device, operation log and visit recipients
 ```
 
 V13 is intentionally unused because V14 and V15 are already in the migration history. Flyway
@@ -39,7 +40,7 @@ reservation lapses):
 | V15 | SOC-40 ([#30](https://github.com/ayushrai007/Societix/pull/30)) | Audit log and chain |
 | V16 | SOC-14 | `V16__create_units_and_occupancy.sql`: tenant-scoped unit applications, unit master, and occupancy history |
 | V17 | SOC-100 part 2 | `V17__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle and posting trigger ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
-| V18 | SOC-120/121/122 | Planned gate operations; finalize migration contents in the relevant implementation PR |
+| V18 | SOC-120/121/122 | Gate operations and flat routing ([#32](https://github.com/ayushrai007/Societix/pull/32)). Coordinate rollout after V17. If V18 is applied first, SOC-100 part 2 must take the next free version above it. |
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were

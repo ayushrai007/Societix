@@ -99,3 +99,18 @@ it as money having reached the vendor. No PA adapter is wired yet.
 If mutable ledger prerequisites become unavailable after submission, confirmation remains visibly
 failed and emits no `treasury.payout.executed` event; the payout remains `SUBMITTED` for operator
 reconciliation.
+
+## `gate.visit.logged`
+
+Emitted through the transactional outbox for each newly accepted gate check-in. Exact
+replays do not emit another event. The tenant is supplied by the outbox envelope.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `visitId` | UUID string | Visit identifier |
+| `unitId` | UUID string | SOC-14 flat targeted by the check-in |
+| `operationId` | String | Original device operation ID for replay tracking |
+| `firstCheckIn` | Boolean | True for the first accepted check-in for the visit |
+
+The first check-in queues a notification for each still-approved occupant in the visit’s recipient snapshot. The payload omits the visitor name and
+device credential.

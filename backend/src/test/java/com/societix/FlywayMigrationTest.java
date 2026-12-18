@@ -235,6 +235,20 @@ class FlywayMigrationTest {
     }
 
     @Test
+    void gateMigrationCreatesForcedRlsAndPoliciesForEveryTable() {
+        appliedMigration("18", "V18__create_gate_operations.sql");
+        for (String table : List.of("gate_device", "gate_operation", "gate_visit_recipient")) {
+            assertThat(jdbcTemplate.queryForObject("""
+                    SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = to_regclass(?)
+                    """, Boolean.class, table)).isTrue();
+            assertThat(jdbcTemplate.queryForObject("""
+                    SELECT count(*) FROM pg_policies
+                    WHERE schemaname = current_schema() AND tablename = ? AND policyname = ?
+                    """, Integer.class, table, table + "_tenant")).isEqualTo(1);
+        }
+    }
+
+    @Test
     void outboxMigrationFailsWhenQueueReaderHasRoleCreationPrivileges() {
         String guardTestDatabase = "societix_outbox_attr_guard_test";
         jdbcTemplate.execute("ALTER ROLE societix_outbox_queue_reader CREATEROLE");
