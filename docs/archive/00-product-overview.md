@@ -60,7 +60,7 @@ Societix ships **6 modules** (authoritative numbering, maps 1:1 to BRD §8–9).
 |---|---|
 | Gate check-in latency | < 1.5 s visitor push (4G/5G), 5,000 req/s stress |
 | Offline data integrity | zero loss over 6-hour gate blackout (SQLite WAL + CRDT) |
-| Platform availability | 99.95% across treasury & security; single-region + managed-Postgres backups/PITR in v1, multi-region active-passive as a later scale step |
+| Platform availability | See [`../standards/nfr.md`](../standards/nfr.md) (the pilot target is a hypothesis; the 99.95% figure is superseded) |
 | AI query response | < 2.5 s end-to-end for NL committee queries |
 | Data isolation | per-society row/schema tenancy (PostgreSQL RLS, dedicated keys) |
 
@@ -70,7 +70,7 @@ Societix ships **6 modules** (authoritative numbering, maps 1:1 to BRD §8–9).
   Payment Aggregator. Societix is a *technology layer only* (RBI PA alignment). See
   [ADR-0003](adr/0003-payment-aggregator-no-float.md).
 - **Zero ads / zero commercial tracking:** no third-party ad or tracking SDKs, ever (M5).
-- **Data residency:** personal data stays in sovereign Indian regions (Mumbai & Hyderabad).
+- **Data residency:** personal data stays in Indian cloud regions. The pilot runs in a single region; see [`../standards/nfr.md`](../standards/nfr.md).
 - **Immutable audit:** every admin action (ledger adjustment, visitor-photo query, vote) is recorded
   in a write-once tamper-evident log.
 

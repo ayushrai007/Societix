@@ -26,7 +26,7 @@ SOC-
 
 - [ ] Branched from `master`, one task only, no self-merge (docs/standards/git-workflow.md §5)
 - [ ] Linked story + FR ID; AC met
-- [ ] Follows docs/standards/coding-standards.md, docs/archive/standards/api-guidelines.md, docs/standards/git-workflow.md
+- [ ] Follows docs/standards/coding-standards.md, docs/api/conventions.md, docs/standards/git-workflow.md
 - [ ] Unit/slice tests added; patch coverage >= 80% (critical paths >= 95%)
 - [ ] Contract tests pass (if interface changed)
 - [ ] Tenancy isolation covered (if tenant data touched)
@@ -37,6 +37,16 @@ SOC-
 - [ ] OpenAPI + docs updated; event catalogue updated for new topics
 - [ ] Feature-flagged if risky/user-facing
 - [ ] Accessibility + i18n checked (UI only)
+
+## Docs status
+
+<!-- Keep the docs true in the same PR (review item PLT-11). Tick or mark N/A. -->
+
+- [ ] Backlog status updated in docs/jira/backlog.md and docs/jira/societix-backlog.csv (`In Progress` while open, `Done` when merged)
+- [ ] Task doc (docs/tasks/ or docs/delivery/tasks/) states the merge state and any known limits
+- [ ] docs/api page added or updated for every endpoint, event or error code this PR changes
+- [ ] Migration version recorded in docs/database-migrations.md; tenant foreign keys include `tenant_id`
+- [ ] No do-not-copy rule broken (docs/reviews/nobrokerhood-comparison-changes.md)
 
 ## Follow-ups
 

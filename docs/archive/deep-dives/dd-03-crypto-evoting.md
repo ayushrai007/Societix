@@ -2,6 +2,14 @@
 
 **Document:** SOC-DOC-DD-03 · **Status:** Engineering deep dive · **Supports:** M2 Governance/e-AGM, BRD FR-2.2 / FR-2.3
 
+> **Review delta (NoBrokerHood comparison, 2026-12).** The electorate and voting weight come from
+> unit ownership rows valid on a record date (SOC-17), not from roles. Co-owners share one vote per
+> unit, or the first-named owner votes where the bylaw says so. A `voter_roll` is frozen when the
+> notice is issued, and proxies are recorded as `proxy_authorisation` rows (GOV-06). SOC-161 and
+> SOC-162 depend on SOC-17. See the
+> [active M2 design](../../delivery/tasks/M2-governance-design.md#review-deltas-nobrokerhood-comparison-2026-12)
+> and the register in [`../../reviews/nobrokerhood-comparison-changes.md`](../../reviews/nobrokerhood-comparison-changes.md).
+
 > Prerequisite reading: [Architecture anchor](../01-architecture.md) (`agm.vote.cast`, append-only
 > audit), [Data model](../03-data-model.md), [Glossary](../glossary.md), and the module spec
 > [M2 — Governance/e-AGM](../modules/module-2-governance-agm.md). Scheme decision:
