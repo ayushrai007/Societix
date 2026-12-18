@@ -25,6 +25,12 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Do-not-copy rules
 - **DNC-16:** Breadth follows the shared records: household and units, then periods and books, then billing and receipts, then gate on units, then notices. Voting and AI follow once the electorate and invoices exist.
 
+## Data model and contract (from the comparison review)
+Restored from review item RES-03. Field and state names are the starting design; a change needs a reason in the review register.
+- `unit_ownership(tenant_id, id, unit_id, membership_id, share_bps CHECK (share_bps BETWEEN 1 AND 10000), valid_during daterange, transfer_ref)` with active shares summing to at most 10000 via a deferred constraint trigger plus service check.
+- `unit_occupancy.relationship` widens to `('OWNER_RESIDENT','TENANT','FAMILY','CARETAKER')`; active occupancy unique index moves from `(membership_id)` to `(tenant_id, unit_id, membership_id) WHERE ended_at IS NULL`; `started_at` and `ended_at` move to `DATE`.
+- API: `GET /api/v1/units/{id}/owners`, `GET /api/v1/units/{id}/residents`, `POST /api/v1/units/{id}/household-members` (creates a pending `FAMILY` membership).
+
 ## Open questions (decide before building; do not guess)
 - How existing OWNER occupancy rows become unit_ownership rows, and what share each gets when a unit has several owners.
 - Correction: an exclusion constraint cannot enforce a sum of shares in PostgreSQL. Use a deferred constraint trigger plus the service check.

@@ -721,10 +721,10 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 **Acceptance criteria:**
 - GET/POST /api/v1/vendors, PATCH /api/v1/vendors/{id} (expectedVersion) and POST /api/v1/vendors/{id}/deactivate work and are tenant-isolated
 - a bank revision needs approval by a different user; a payout approved before a bank change must be re-approved
-- vendor_payout (and vendor_contract) carry vendor_id and vendor_bank_revision_id; legacy vendor_reference is kept as a display column and backfilled
+- vendor_payout (and vendor_contract, if PR #39 has merged) carry vendor_id and vendor_bank_revision_id; legacy vendor_reference is kept as a display column and backfilled
 - contracts link to payouts by vendor_id and date range, not by string equality
 - POST /api/v1/vendors/{id}/bank-revisions proposes a bank account and POST /api/v1/vendors/{id}/bank-revisions/{rid}/approve approves it (a different user); vendors store msme_udyam, GSTIN and an encrypted PAN
-- vendor_contract gains renewal_reminder_on, and a job claims one renewal reminder per contract and date in job_run (VEN-05)
+- if PR #39 has merged, vendor_contract gains renewal_reminder_on, and a job claims one renewal reminder per contract and date in job_run (VEN-05)
 
 ### SOC-113 — Vendor bills and payment against bills
 
@@ -786,7 +786,7 @@ _Offline visitor logging, QR passes, number-plate reading._
 
 - **Points:** 5  |  **Priority:** High  |  **Sprint:** Post-1-Jan  |  **Assignee:** Ayush  |  **Status:** In Progress  |  **Component:** Gate  |  **Labels:** `phase-1,m4,gate,mobile`
 
-**Description:** When the internet returns, the tablet syncs local changes up and server changes down, merging automatically without conflicts (CRDT). The server ingest is idempotent. See the archived offline-gate deep-dive for the technique; most of this task is wiring the sync layer. Review delta: document the shipped push/pull protocol (device key binding, cursor paging, accepted and rejected arrays) and a two-gate conflict as sequence diagrams.
+**Description:** When the internet returns, the tablet syncs local changes up and server changes down, merging deterministically (operation IDs, HLC, cursor). The server ingest is idempotent. Read M4 gate design first (PR #32 sync protocol); the archived offline-gate deep-dive gives algorithm background only where they do not differ; most of this task is wiring the sync layer. Review delta: document the shipped push/pull protocol (device key binding, cursor paging, accepted and rejected arrays) and a two-gate conflict as sequence diagrams.
 
 **Acceptance criteria:**
 - after a long offline period, all local check-ins reach the server with zero loss
@@ -1216,7 +1216,7 @@ _Import old data (Tally/Excel/MyGate), verify, parallel run._
 **Acceptance criteria:**
 - the export needs Secretary and Treasurer approval before it runs
 - the package contains a manifest, versioned CSV headers, stable ids, file checksums and a reconciliation summary
-- restoring the package into a new tenant reproduces the balances
+- importing the package's Tally-importable ledger into a new tenant via SOC-200 reproduces the balances (full-package restore awaits its own importer)
 - the package expires after 24 hours, each download is a 5-minute grant, and every download is logged
 
 ## Epic: Helpdesk
@@ -1243,7 +1243,7 @@ _Resident complaints with categories, priorities, assignment rules, SLA timers a
 **Description:** The PR #39 ticket has no unit or location, priority, subcategory, reference, attachments, due times or reopen path; its category is a CHECK enum and its foreign keys omit tenant_id. Add ticket_category, a society-scoped reference, unit or location, priority, visibility, due timestamps, version and a reopen event; use composite tenant keys and stored-file attachments. Publish docs/api/helpdesk.md with the state diagram. (Review items: HD-02, HD-06.)
 
 **Acceptance criteria:**
-- a resident raises a ticket for their unit or a common area and sees its reference and due time
+- a resident raises a ticket for their unit or a common area and sees its reference (and its due time once SOC-222 ships)
 - categories are rows, not a CHECK enum; foreign keys include tenant_id
 - POST /api/v1/tickets/{id}/comments, /transitions {target, reason, expectedVersion} and /reopen work; reopening keeps the history
 - docs/api/helpdesk.md shows OPEN -> ASSIGNED -> IN_PROGRESS <-> PAUSED -> RESOLVED -> CLOSED -> REOPENED

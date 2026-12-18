@@ -31,10 +31,11 @@ matching money to flats in a spreadsheet.
   cheques, cash, transfers to the society's own bank account, bounces, disputes and unmatched money
   go to an exception queue the Treasurer works through *(Planned, SOC-107/108)*.
 - **Chases defaulters by rule** *(Planned, SOC-104)*. A reminder sequence (the **cadence**) runs by
-  itself from a configurable rule table (defaults: a nudge on day 1, an SMS/call on day 10, interest
-  or a late fee from day 15, a formal notice on day 30). Interest follows the society's registered
-  bylaws, which Societix does not assume. Reminders stop when the member pays, disputes or is
-  deferred. Essential services are never cut for defaulters.
+  itself from a configurable rule table (defaults: a nudge on day 1, an SMS/call on day 10, a
+  firmer reminder on day 15, a formal notice on day 30). Reminders only send messages; interest and
+  late fees are separate dated `interest_rule`s from the society's registered bylaws, which Societix
+  does not assume. Reminders stop when the member pays, disputes or is deferred. Essential services
+  are never cut for defaulters.
 - **Lets mistakes be corrected without deleting anything** *(Planned, SOC-101/109)*: cancellations,
   credit and debit notes and manual vouchers are reversals with their own journals.
 - **Keeps proper accounts** using a **double-entry ledger** (the standard accounting method where

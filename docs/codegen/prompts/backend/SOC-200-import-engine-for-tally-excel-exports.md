@@ -27,6 +27,7 @@ These change or add to the design for this task. Reason and priority for each it
 - RES-10 and FIN-16: an unmapped ledger silently drops a balance; explicit mapping is what makes Smart-Switch credible.
 - FIN-01 Delta 3 (decided 2026-12-15): create earlier financial years' periods through a dedicated import path in the society's mode; post one balanced starting journal, then the vouchers as ordinary entries; verify (SOC-202); close with maker-checker.
 - Tag entries with the existing V11 columns: `source_type` (system), `source_ref` (source key) and `idempotency_key` (both).
+- Mapping contract (`FIN-16`): `external_account_map(tenant_id, system ∈ {TALLY, EXCEL, MYGATE}, external_code, external_name, account_id NULL, bill_head_id NULL, unit_id NULL, valid_during)` and `PUT /api/v1/imports/mappings/{system}`.
 - Retained source data is a separate store. It is never part of the books and never a way to skip an unmapped balance.
 
 ### Do-not-copy rules

@@ -17,13 +17,11 @@ M6 covers import only. Offer an exit path: POST /api/v1/exports/society runs a r
 SOC-25, SOC-114.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
-## Design notes
-
 ## Do-not-copy rules
 - **DNC-07:** No tenant data on third-party surfaces: dashboards come from Societix's own API, and reports are delivered only as links to role-checked downloads, never as attachments to arbitrary addresses.
 
 ## Open questions (decide before building; do not guess)
-- Restoring the package into a new tenant needs an importer for its format; SOC-200 reads Tally and Excel, not this package.
+- Full-package restore into a new tenant (beyond importing the Tally-importable ledger via SOC-200) needs an importer for the package's entity CSVs in a follow-up ticket.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
@@ -33,7 +31,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 ## Acceptance criteria (all must be demonstrably met)
 - the export needs Secretary and Treasurer approval before it runs
 - the package contains a manifest, versioned CSV headers, stable ids, file checksums and a reconciliation summary
-- restoring the package into a new tenant reproduces the balances
+- importing the package's Tally-importable ledger into a new tenant via SOC-200 reproduces the balances (full-package restore awaits its own importer)
 - the package expires after 24 hours, each download is a 5-minute grant, and every download is logged
 
 ## Tests to write

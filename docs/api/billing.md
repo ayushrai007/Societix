@@ -223,6 +223,12 @@ path, so "zero-touch" is the happy path of the general model, not a separate one
 
 ## Bank statements and suspense (FIN-04)
 
+| Table | Key fields |
+|---|---|
+| `bank_statement_import` | `tenant_id`, `id`, `bank_account_id`, `file_id`, `period`, `status` |
+| `bank_statement_line` | `tenant_id`, `id`, `import_id`, `value_on`, `amount_minor`, `direction`, `reference`, `narration_hash`, `UNIQUE(tenant_id, bank_account_id, value_on, amount_minor, reference)` |
+| `reconciliation_match` | `tenant_id`, `statement_line_id`, `ledger_transaction_id`, `matched_by`, `matched_at` |
+
 | Method | Path | Result |
 |---|---|---|
 | `POST` | `/api/v1/bank-statements` | Upload a statement file; `202` with a job |
@@ -299,7 +305,7 @@ owner; who else may see a unit's dues is settled in SOC-19.
 | `GET` | `/api/v1/me/units/{unitId}/invoices?cursor` and `/invoices/{invoiceId}` | Invoices with their lines and `basis_snapshot` |
 | `GET` | `/api/v1/me/units/{unitId}/invoices/{invoiceId}/document` | A short-lived download grant (SOC-52) |
 | `POST` | `/api/v1/me/units/{unitId}/invoices/{invoiceId}/dispute {reason}` | Opens a dispute; pauses reminders for that invoice |
-| `POST` | `/api/v1/me/units/{unitId}/invoices/{invoiceId}/dispute/withdraw` | Withdraws the caller's open dispute; reminders resume |
+| `POST` | `/api/v1/me/units/{unitId}/invoices/{invoiceId}/dispute/withdraw {expectedVersion}` | Withdraws the caller's open dispute (at most one `OPEN` dispute per invoice; stale version returns `409`); reminders resume |
 | `POST` | `/api/v1/me/units/{unitId}/payment-claims {amountMinor, method, reference, paidOn, proofFileId}` | Reports a payment made outside Societix |
 
 ## Events

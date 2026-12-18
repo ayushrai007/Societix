@@ -185,7 +185,7 @@ do-not-copy rules.
 | SOC-104 | FIN-05, FIN-06 | Reminder rule table, dated interest rules from bylaws, waivers, disputes, deferments, arrears endpoint, quiet hours. |
 | SOC-120 / 121 / 122 / 123 / 124 | GATE-01..04, 07, 11..14, PRK-01, PLT-19 | See PR #32 above; passes as signed offline-verifiable tokens; ANPR adapter that never auto-opens on low confidence; language set from `docs/standards/nfr.md`. |
 | SOC-140 / 141 / 142 | DNC-01, GATE-10, PLT-13, RES-07, PLT-14 | No-ads rule; retention table and shorter-only window; restore replays purges; masked member list with logged reveal. |
-| SOC-160 / 161 / 162 / 163 / 164 | GOV-01..03, GOV-06, FIN-10, HD-01, VEN-05, FIN-12, PLT-08, PLT-23 | READ state; voter roll from ownership (needs SOC-17); PR #39 fixes above. |
+| SOC-160 / 161 / 162 / 163 / 164 | GOV-01..03, GOV-06, FIN-10, HD-01, VEN-05, FIN-12, PLT-08, PLT-23 | READ state (proposed, GOV-02 not decided); voter roll from ownership (needs SOC-17); PR #39 fixes above. |
 | SOC-180 / 181 / 182 / 183 | AI-01..05, GOV-07, VEN-04 | Help corpus first; corpus sources must exist and be versioned; citations or abstention; role and unit-scoped, read-only; confirmed ticket drafts; minutes and quotations need their stores. |
 | SOC-200 / 201 / 202 / 203 | FIN-01, RES-10, FIN-16, PRK-01, FIN-09 | Full transaction history with one starting journal; import jobs with preview and source keys; explicit Tally account mapping; unused source data retained under privacy rules; vehicles into the register; verification at each period end; ledger-level comparison. |
 

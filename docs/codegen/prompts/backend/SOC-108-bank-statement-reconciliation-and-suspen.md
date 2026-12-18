@@ -26,6 +26,14 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Do-not-copy rules
 - **DNC-03:** Never delete a posted ledger entry or voucher. Corrections are reversals or adjustments in an open period; closed periods are sealed.
 
+## Data model and contract (from the comparison review)
+Restored from review item FIN-04. Field and state names are the starting design; a change needs a reason in the review register.
+- `bank_statement_import(tenant_id, id, bank_account_id, file_id, period, status)`.
+- `bank_statement_line(tenant_id, id, import_id, value_on, amount_minor, direction, reference, narration_hash, UNIQUE(tenant_id, bank_account_id, value_on, amount_minor, reference))` (join or store `bank_account_id` for the unique key).
+- `reconciliation_match(tenant_id, statement_line_id, ledger_transaction_id, matched_by, matched_at)`.
+- Add an `UNMATCHED_RECEIPTS` suspense liability account (`2350` in [`billing-journals.md`](../../../api/billing-journals.md)) in the seed chart.
+- API: `POST /api/v1/bank-statements` (upload -> `202` job), `GET /api/v1/bank-statements/{id}/lines?status=UNMATCHED`, `POST /api/v1/reconciliation-matches`, `POST /api/v1/billing/suspense/{lineId}/allocate {unitId}`.
+
 ## Open questions (decide before building; do not guess)
 - The bank statement file format (CSV columns, or a bank-specific format) for the first bank.
 

@@ -25,7 +25,7 @@ If a precondition is missing, **stop and tell me** instead of building around it
 
 ## Data model and contract (from the comparison review)
 Restored from review item PLT-04. Field and state names are the starting design; a change needs a reason in the review register.
-- `stored_file(tenant_id, id, purpose ∈ {TICKET_PHOTO, DOCUMENT, CONTRACT, BILL_PDF, RECEIPT_PROOF, REPORT_EXPORT, MOVE_DOCUMENT}, owner_record_type, owner_record_id, declared_type, sniffed_type, size_bytes, sha256, status ∈ {PENDING_UPLOAD, SCANNING, AVAILABLE, REJECTED, DELETED}, retention_class, delete_after, created_by)`.
+- `stored_file(tenant_id, id, purpose ∈ {TICKET_PHOTO, DOCUMENT, CONTRACT, BILL_PDF, RECEIPT_PROOF, REPORT_EXPORT, MOVE_DOCUMENT}, owner_record_type, owner_record_id, declared_type, sniffed_type, size_bytes, sha256, status ∈ {PENDING_UPLOAD, SCANNING, AVAILABLE, REJECTED, DELETED}, retention_class, delete_after, created_by)`. Retained original import source files from `SOC-200` and `SOC-201` use `DOCUMENT` (or an `IMPORT_SOURCE` value if `SOC-200` adds it).
 - `POST /api/v1/uploads {purpose, contentType, size}` refuses a size over the per-purpose limit before issuing the upload URL.
 
 ## Open questions (decide before building; do not guess)

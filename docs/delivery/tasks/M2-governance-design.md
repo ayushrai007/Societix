@@ -24,13 +24,14 @@ will finally live.
 
 ### GOV-01 · One notice model
 
-Planned (SOC-166). A general `notice` with `kind ∈ {CIRCULAR, MEETING_NOTICE, MINUTES, EMERGENCY}`,
-audience (all, blocks, roles or units), attachments, status (`DRAFT`, `SCHEDULED`, `PUBLISHED`,
-`WITHDRAWN`, `SUPERSEDED`), expiry, revision and corrections. Recipients are frozen when it is
-published. SOC-160's meeting notice (`governance_meeting_notice` in PR #38) becomes the
-`MEETING_NOTICE` kind. It keeps its append-only record, its proof of delivery and its notice-period
-check. The body is Markdown rendered through an allow-list, not raw HTML. Two notice models would mean
-two inboxes.
+Planned (SOC-166). A general `notice` (`kind ∈ {CIRCULAR, MEETING_NOTICE, MINUTES, EMERGENCY}`,
+`meeting_id`, `title`, `body_markdown`, `audience`, `attachments`, `status` in `DRAFT`, `SCHEDULED`,
+`PUBLISHED`, `WITHDRAWN`, `SUPERSEDED`, `publish_at`, `expires_on`, `revision`, `supersedes_id`)
+and `notice_recipient` (`notice_id`, `membership_id`, `unit_id`, `first_channel`, `event_id`,
+`read_at`, `acknowledged_at`). Recipients are frozen when it is published. SOC-160's meeting notice
+(`governance_meeting_notice` in PR #38) becomes the `MEETING_NOTICE` kind. It keeps its append-only
+record, its proof of delivery and its notice-period check. The body is Markdown rendered through an
+allow-list, not raw HTML. Two notice models would mean two inboxes.
 
 ### GOV-02 · "Read" is its own delivery state
 
@@ -60,18 +61,21 @@ seats to all members through `GET /api/v1/committee`.
 
 ### GOV-04 · Society document repository
 
-Planned (SOC-165). Folders with visibility (`ALL_MEMBERS`, `OWNERS`, `COMMITTEE`, `AUDITOR`) and
-versioned documents (`BYLAW`, `REGISTRATION`, `AUDIT_REPORT`, `MINUTES`, `CONTRACT`, `POLICY`,
-`OTHER`). Files go through the file service (SOC-52). Downloads use a short-lived, logged grant.
-Bylaws carry `effective_from`, so the copilot can cite the version in force. M3's bylaw advice
-(SOC-180) cannot start without it.
+Planned (SOC-165). `document_folder` (`parent_id`, `name`, `visibility` in `ALL_MEMBERS`, `OWNERS`,
+`COMMITTEE`, `AUDITOR`) and versioned `document` (`folder_id`, `kind` in `BYLAW`, `REGISTRATION`,
+`AUDIT_REPORT`, `MINUTES`, `CONTRACT`, `POLICY`, `OTHER`, `title`, `file_id`, `effective_from`,
+`superseded_by`, `uploaded_by`, `version`). Files go through the file service (SOC-52). Downloads
+use a short-lived, logged grant. Bylaws carry `effective_from`, so the copilot can cite the version
+in force. M3's bylaw advice (SOC-180) cannot start without it.
 
 ### GOV-05 · Polls are not elections
 
 Planned (SOC-167). A poll is a quick, non-binding opinion check (gym timings, festival budget). It
-has its own `poll` and `poll_response` tables, one response per member or per unit, and a results
-visibility setting. Every poll is labelled "non-binding" in the API and the app. Polls never use the
-ballot, quorum or tally machinery in the archived spec, so a poll cannot be mistaken for a resolution.
+has its own `poll` (`question`, `options`, `audience`, `one_response_per`, `opens_at`, `closes_at`,
+`results_visibility`, `status`) and `poll_response` (`poll_id`, `respondent_key`, `option`,
+`responded_at`, `UNIQUE(tenant_id, poll_id, respondent_key)`) tables. Every poll is labelled
+"non-binding" in the API and the app. Polls never use the ballot, quorum or tally machinery in the
+archived spec, so a poll cannot be mistaken for a resolution.
 
 ### GOV-06 · The electorate comes from ownership, not roles
 

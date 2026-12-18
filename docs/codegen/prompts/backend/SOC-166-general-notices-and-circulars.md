@@ -27,6 +27,13 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Do-not-copy rules
 - **DNC-10:** Only the committee sends notices. Vendors never message residents through Societix.
 
+## Data model and contract (from the comparison review)
+Restored from review item GOV-01. Field and state names are the starting design; a change needs a reason in the review register.
+- `notice(tenant_id, id, kind ∈ {CIRCULAR, MEETING_NOTICE, MINUTES, EMERGENCY}, meeting_id NULL, title, body_markdown, audience jsonb {all | blockIds | roles | unitIds}, attachments, status ∈ {DRAFT, SCHEDULED, PUBLISHED, WITHDRAWN, SUPERSEDED}, publish_at, expires_on, revision, supersedes_id)`.
+- `notice_recipient(tenant_id, notice_id, membership_id, unit_id, first_channel, event_id, read_at NULL, acknowledged_at NULL)`. (`read_at` is supporting evidence; whether `READ` is tracked as its own delivery state follows `GOV-02` if accepted.)
+- `SOC-160`'s meeting notice becomes the `MEETING_NOTICE` kind, keeping its append-only record, notice-period check, and proof guarantees.
+- API: `POST /api/v1/notices`, `POST /api/v1/notices/{id}/publish {expectedVersion}`, `POST /api/v1/notices/{id}/corrections`, `GET /api/v1/me/notices`, `POST /api/v1/me/notices/{id}/read`, `GET /api/v1/notices/{id}/recipients?read=false`. Store body as Markdown rendered with an allow-list, never raw HTML.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

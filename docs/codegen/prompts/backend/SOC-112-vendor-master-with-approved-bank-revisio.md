@@ -39,10 +39,10 @@ every acceptance criterion below. Keep strictly to this task's scope.
 ## Acceptance criteria (all must be demonstrably met)
 - GET/POST /api/v1/vendors, PATCH /api/v1/vendors/{id} (expectedVersion) and POST /api/v1/vendors/{id}/deactivate work and are tenant-isolated
 - a bank revision needs approval by a different user; a payout approved before a bank change must be re-approved
-- vendor_payout (and vendor_contract) carry vendor_id and vendor_bank_revision_id; legacy vendor_reference is kept as a display column and backfilled
+- vendor_payout (and vendor_contract, if PR #39 has merged) carry vendor_id and vendor_bank_revision_id; legacy vendor_reference is kept as a display column and backfilled
 - contracts link to payouts by vendor_id and date range, not by string equality
 - POST /api/v1/vendors/{id}/bank-revisions proposes a bank account and POST /api/v1/vendors/{id}/bank-revisions/{rid}/approve approves it (a different user); vendors store msme_udyam, GSTIN and an encrypted PAN
-- vendor_contract gains renewal_reminder_on, and a job claims one renewal reminder per contract and date in job_run (VEN-05)
+- if PR #39 has merged, vendor_contract gains renewal_reminder_on, and a job claims one renewal reminder per contract and date in job_run (VEN-05)
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

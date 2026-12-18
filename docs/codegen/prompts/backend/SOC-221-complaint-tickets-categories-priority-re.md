@@ -27,7 +27,7 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Data model and contract (from the comparison review)
 Restored from review item HD-02. Field and state names are the starting design; a change needs a reason in the review register.
 - `ticket_category(tenant_id, id, parent_id NULL, name, active)` replaces the CHECK enum.
-- `ticket` adds `reference` (society sequence such as `T-2026-000123`, `UNIQUE (tenant_id, reference)`), `unit_id NULL`, `location_label NULL`, `priority ∈ {LOW, MEDIUM, HIGH, URGENT}`, `category_id`, `subcategory_id`, `first_response_due_at`, `resolution_due_at`, `first_responded_at`, `sla_rule_version`, `visibility ∈ {PRIVATE, COMMUNITY}` and `version`.
+- `ticket` adds `reference` (society sequence such as `T-2026-000123`, `UNIQUE (tenant_id, reference)`), `unit_id NULL`, `location_label NULL`, `priority ∈ {LOW, MEDIUM, HIGH, URGENT}`, `category_id`, `subcategory_id`, `first_response_due_at`, `resolution_due_at`, `first_responded_at`, `sla_rule_version`, `visibility ∈ {PRIVATE, COMMUNITY}`, `version`, and composite tenant FKs `(tenant_id, raised_by_membership_id)` and `(tenant_id, unit_id)`.
 - The reporter may reopen a `CLOSED` ticket within N days (a society setting, SOC-53); reopening is a new event and keeps the history.
 
 ## Open questions (decide before building; do not guess)
@@ -39,7 +39,7 @@ Produce the code **and tests** for this task, following the per-task loop in the
 every acceptance criterion below. Keep strictly to this task's scope.
 
 ## Acceptance criteria (all must be demonstrably met)
-- a resident raises a ticket for their unit or a common area and sees its reference and due time
+- a resident raises a ticket for their unit or a common area and sees its reference (and its due time once SOC-222 ships)
 - categories are rows, not a CHECK enum; foreign keys include tenant_id
 - POST /api/v1/tickets/{id}/comments, /transitions {target, reason, expectedVersion} and /reopen work; reopening keeps the history
 - docs/api/helpdesk.md shows OPEN -> ASSIGNED -> IN_PROGRESS <-> PAUSED -> RESOLVED -> CLOSED -> REOPENED

@@ -17,8 +17,6 @@ Many societies employ a facility manager and an outsourced accountant (inferred)
 SOC-12.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
-## Design notes
-
 ## Do-not-copy rules
 - **DNC-09:** Opinionated defaults with a small, versioned settings registry: at most three escalation levels, about ten amenity policy fields, fixed roles plus the two named personas; no free-form ACL editor.
 

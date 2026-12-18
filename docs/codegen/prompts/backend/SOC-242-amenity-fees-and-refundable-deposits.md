@@ -17,8 +17,6 @@ Keep amenity money inside the same auditable books. Confirmation raises an ad-ho
 SOC-241, SOC-101, SOC-107.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
-## Design notes
-
 ## Do-not-copy rules
 - **DNC-03:** Never delete a posted ledger entry or voucher. Corrections are reversals or adjustments in an open period; closed periods are sealed.
 

@@ -23,6 +23,13 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Design notes
 - Schema changes go in a new migration with the next free version from docs/database-migrations.md (V23 or later); never edit a merged migration.
 
+## Data model and contract (from the comparison review)
+Restored from review item GOV-05. Field and state names are the starting design; a change needs a reason in the review register.
+- `poll(tenant_id, id, question, options jsonb, audience, one_response_per ∈ {MEMBER, UNIT}, opens_at, closes_at, results_visibility ∈ {LIVE, AFTER_CLOSE, COMMITTEE_ONLY}, status)`.
+- `poll_response(tenant_id, poll_id, respondent_key, option, responded_at, UNIQUE(tenant_id, poll_id, respondent_key))`.
+- Every poll is labelled `"non-binding"` in the API and UI and never uses the ballot, quorum, or tally machinery.
+- API: `POST /api/v1/polls`, `POST /api/v1/polls/{id}/responses`, `GET /api/v1/polls/{id}/results`.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

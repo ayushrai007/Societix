@@ -26,6 +26,12 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Do-not-copy rules
 - **DNC-07:** No tenant data on third-party surfaces: dashboards come from Societix's own API, and reports are delivered only as links to role-checked downloads, never as attachments to arbitrary addresses.
 
+## Data model and contract (from the comparison review)
+Restored from review item GOV-04. Field and state names are the starting design; a change needs a reason in the review register.
+- `document_folder(tenant_id, id, parent_id, name, visibility ∈ {ALL_MEMBERS, OWNERS, COMMITTEE, AUDITOR})`.
+- `document(tenant_id, id, folder_id, kind ∈ {BYLAW, REGISTRATION, AUDIT_REPORT, MINUTES, CONTRACT, POLICY, OTHER}, title, file_id, effective_from NULL, superseded_by NULL, uploaded_by, version)`. Files go through `SOC-52` (`PLT-04`).
+- API: `GET/POST /api/v1/documents`, `POST /api/v1/documents/{id}/versions`, `GET /api/v1/documents/{id}/download` (a short-lived, logged grant). Bylaws carry `effective_from` so `SOC-180` can cite the version in force (`AI-05`).
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

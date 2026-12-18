@@ -24,6 +24,15 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Do-not-copy rules
 - **DNC-09:** Opinionated defaults with a small, versioned settings registry: at most three escalation levels, about ten amenity policy fields, fixed roles plus the two named personas; no free-form ACL editor.
 
+## Data model and contract (from the comparison review)
+Restored from review item VEN-03. Field and state names are the starting design; a change needs a reason in the review register.
+- `approval_policy(tenant_id, id, subject ∈ {PAYOUT, PURCHASE_REQUEST, PURCHASE_ORDER, VENDOR_BILL, VOUCHER, WAIVER, MOVE_REQUEST}, min_amount_minor, max_amount_minor NULL, version)`.
+- `approval_level(policy_id, position, eligible_roles[], eligible_membership_ids[], required_approvals)` (include `tenant_id` for RLS and composite tenant FKs per `PLT-23`).
+- `approval_round(tenant_id, id, subject, subject_id, subject_version, policy_version, status)`.
+- `approval_decision(round_id, level, actor_membership_id, decision, comment, UNIQUE(round_id, level, actor_membership_id))` (include `tenant_id` for RLS and composite tenant FKs per `PLT-23`).
+- Rules: maker can never approve; an amount above a threshold adds a level.
+- API: `GET /api/v1/approvals/inbox` (all pending items for the caller across modules) and `POST /api/v1/approvals/{roundId}/decisions {level, decision, expectedVersion}`. Migrate `SOC-106` payouts to it first with the same default behaviour.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

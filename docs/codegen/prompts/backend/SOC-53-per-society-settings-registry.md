@@ -25,6 +25,12 @@ If a precondition is missing, **stop and tell me** instead of building around it
 - **DNC-09:** Opinionated defaults with a small, versioned settings registry: at most three escalation levels, about ten amenity policy fields, fixed roles plus the two named personas; no free-form ACL editor.
 - **DNC-12:** Gate personal data is kept at most 30 days after the visit ends or, when no end is recorded, after arrival. A society may choose a shorter window, never a longer one; an incident hold is recorded explicitly.
 
+## Data model and contract (from the comparison review)
+Restored from review item PLT-06. Field and state names are the starting design; a change needs a reason in the review register.
+- `society_setting(tenant_id, key, value jsonb, version, updated_by, updated_at)` backed by a typed registry in code (key, schema, default, allowed range, and role allowed to change it).
+- Every change writes an audit row (`society.setting.changed`) and increments `version`; dependent records pin `version`.
+- API: `GET /api/v1/society/settings` and `PUT /api/v1/society/settings/{key} {value, expectedVersion}`.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

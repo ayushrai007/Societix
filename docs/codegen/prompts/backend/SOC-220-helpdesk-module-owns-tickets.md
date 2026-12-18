@@ -17,8 +17,6 @@ PR #39 builds ticket and ticket_event inside governance because no other ticket 
 SOC-164.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
-## Design notes
-
 ## Do-not-copy rules
 - **DNC-16:** Breadth follows the shared records: household and units, then periods and books, then billing and receipts, then gate on units, then notices. Voting and AI follow once the electorate and invoices exist.
 

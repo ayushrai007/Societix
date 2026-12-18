@@ -17,8 +17,6 @@ API shapes follow [`docs/api/conventions.md`](../../../api/conventions.md).
 SOC-41.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
-## Design notes
-
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

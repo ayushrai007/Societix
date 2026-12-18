@@ -20,6 +20,11 @@ If a precondition is missing, **stop and tell me** instead of building around it
 ## Design notes
 - Schema changes go in a new migration with the next free version from docs/database-migrations.md (V23 or later); never edit a merged migration.
 
+## Data model and contract (from the comparison review)
+Restored from review item PLT-05. Field and state names are the starting design; a change needs a reason in the review register.
+- `resident_notification` adds `read_at` (with a column-level UPDATE grant for the runtime role) and `deep_link` (resource type and ID, never a URL).
+- API: `GET /api/v1/me/notifications?cursor&unread=true`, `GET /api/v1/me/notifications/unread-count`, `POST /api/v1/me/notifications/{id}/read`, `POST /api/v1/me/notifications/read-all`.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy

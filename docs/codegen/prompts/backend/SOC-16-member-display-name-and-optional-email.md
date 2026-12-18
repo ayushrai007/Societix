@@ -21,6 +21,11 @@ If a precondition is missing, **stop and tell me** instead of building around it
 - The name belongs to the membership in a society, not to the global identity.
 - Schema changes go in a new migration with the next free version from docs/database-migrations.md (V23 or later); never edit a merged migration.
 
+## Data model and contract (from the comparison review)
+Restored from review item RES-02. Field and state names are the starting design; a change needs a reason in the review register.
+- `society_membership` adds `display_name VARCHAR(120) NOT NULL` (backfilled from the application), optional `email_enc`, `name_verified_by`, and `name_verified_at`.
+- Collect `displayName` (and optional `email`) in `POST /api/v1/onboarding/membership-requests`, and return them with the unit label in `PendingMembershipResponse` and `ManagedMembershipResponse`.
+
 ## Open questions (decide before building; do not guess)
 - The backfill value for members whose name was never collected (for example a placeholder shown until they set one).
 

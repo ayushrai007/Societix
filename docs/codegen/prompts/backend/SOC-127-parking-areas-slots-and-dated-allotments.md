@@ -22,6 +22,7 @@ If a precondition is missing, **stop and tell me** instead of building around it
 
 ## Design notes
 - PRK-03 parking charges are a SOC-101 charge basis; PRK-04 visitor parking sessions are parked.
+- Committee roles create areas and allotments, as listed in the data model below.
 - Schema changes go in a new migration with the next free version from docs/database-migrations.md (V23 or later); never edit a merged migration.
 
 ## Do-not-copy rules
@@ -34,9 +35,6 @@ Restored from review item PRK-02. Field and state names are the starting design;
 - `parking_slot(tenant_id, id, area_id, label, vehicle_kind, capacity DEFAULT 1, status ∈ {ACTIVE, RETIRED})` with `UNIQUE (tenant_id, area_id, label)`.
 - `parking_allotment(tenant_id, id, slot_id, unit_id, vehicle_id NULL, valid_during daterange)` with `EXCLUDE USING gist (tenant_id WITH =, slot_id WITH =, valid_during WITH &&)`.
 - API: `GET/POST /api/v1/parking-areas`, `POST /api/v1/parking-areas/{id}/slots:bulk {prefix, from, to, vehicleKind}`, `GET/POST /api/v1/parking-allotments` and `POST /api/v1/parking-allotments/{id}/release` (committee).
-
-## Open questions (decide before building; do not guess)
-- Who may create areas and allotments (committee roles), as listed in the data model above.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook

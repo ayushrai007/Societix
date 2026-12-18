@@ -28,7 +28,7 @@ If a precondition is missing, **stop and tell me** instead of building around it
 Restored from review item AMN-03. Field and state names are the starting design; a change needs a reason in the review register.
 - `amenity_booking(tenant_id, id, amenity_unit_id, unit_id, booked_by, slot tstzrange, headcount, status ∈ {HELD, PENDING_APPROVAL, PENDING_PAYMENT, CONFIRMED, CANCELLED, EXPIRED, COMPLETED, NO_SHOW}, hold_expires_at, policy_version, payment_status ∈ {NOT_REQUIRED, DUE, PAID, REFUND_DUE, REFUNDED}, version)`.
 - `EXCLUDE USING gist (tenant_id WITH =, amenity_unit_id WITH =, slot WITH &&) WHERE (status IN ('HELD','PENDING_APPROVAL','PENDING_PAYMENT','CONFIRMED'))`: only those four states block a slot.
-- `GET /api/v1/amenities/{id}/availability?date` lists free slots.
+- API: `GET /api/v1/amenities/{id}/availability?date` (lists free slots), `POST /api/v1/amenity-bookings` (10-minute `HELD`, `Idempotency-Key`), `POST /api/v1/amenity-bookings/{id}/confirm`, `POST /api/v1/amenity-bookings/{id}/decision`, and `POST /api/v1/amenity-bookings/{id}/cancel`.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
