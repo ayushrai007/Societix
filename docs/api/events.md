@@ -19,6 +19,11 @@ attempts. Every event type a module writes must appear here with its consumer (P
 | `treasury.period.request-decided` | `treasury.internal.AccountingPeriodRequestService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | Processed |
 | `treasury.period.mode-changed` | `treasury.internal.AccountingPeriodRequestService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | Processed |
 | `treasury.period.coverage-low` | `treasury.internal.AccountingPeriodJob` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only (SOC-30 will add a consumer) | Processed |
+| `treasury.period.closing-started` | `treasury.internal.AccountingPeriodCloseService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | Processed |
+| `treasury.period.closed` | `treasury.internal.AccountingPeriodCloseService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | Processed |
+| `treasury.period.close-rejected` | `treasury.internal.AccountingPeriodCloseService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | Processed |
+| `treasury.period.reopened` | `treasury.internal.AccountingPeriodCloseService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | Processed |
+| `treasury.financial-year.closed` | `treasury.internal.AccountingPeriodCloseService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | Processed |
 | `treasury.payout.requested` | `treasury.internal.PayoutService` | No consumer yet | Will be parked after retries |
 | `treasury.payout.approved` | `treasury.internal.PayoutService` | No consumer yet | Will be parked after retries |
 | `treasury.payout.submitted` | `treasury.internal.PayoutService` | No consumer yet (the PA payout adapter, SOC-111) | Will be parked after retries |
