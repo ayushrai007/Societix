@@ -470,6 +470,56 @@ class CommitteeHandoverIT {
         assertThat(fixtures.rolesOf(scenario.secretary())).containsExactly("OWNER", "SECRETARY");
     }
 
+    /**
+     * The pack is read from the snapshot taken when generation starts. A ticket raised while the generation
+     * waits for the handover lock is not half-included: it is left out of this pack altogether.
+     */
+    @Test
+    void thePackIsReadFromOneSnapshot() throws Exception {
+        Scenario scenario = scenario();
+        UUID handover = scenario.handover();
+        raiseTicket(scenario.resident(), "Lift is noisy");
+        java.util.concurrent.CountDownLatch locked = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            // Another session holds the handover row, as an overlapping generation or cancel would.
+            java.util.concurrent.Future<?> holder = pool.submit(() -> {
+                try (Connection owner = DriverManager.getConnection(
+                        postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())) {
+                    owner.setAutoCommit(false);
+                    try (PreparedStatement lock = owner.prepareStatement(
+                            "SELECT id FROM committee_handover WHERE id = ? FOR UPDATE")) {
+                        lock.setObject(1, handover);
+                        lock.executeQuery();
+                    }
+                    locked.countDown();
+                    release.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                    owner.commit();
+                }
+                return null;
+            });
+            assertThat(locked.await(30, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            java.util.concurrent.Future<ResultActions> generation = pool.submit(() ->
+                    perform(post("/api/v1/committee-handovers/{id}/packs", handover), scenario.secretary()));
+            Thread.sleep(1_000);
+            assertThat(generation.isDone()).as("generation waits for the handover lock").isFalse();
+
+            // Raised after the generation's snapshot was taken.
+            raiseTicket(scenario.resident(), "Gate light is out");
+            release.countDown();
+            holder.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            JsonNode pack = json(generation.get(30, java.util.concurrent.TimeUnit.SECONDS)
+                            .andExpect(status().isCreated()))
+                    .get("content");
+            assertThat(pack.get("openTickets")).hasSize(1);
+            assertThat(pack.get("openTickets").get(0).get("title").asString()).isEqualTo("Lift is noisy");
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+    }
+
     @Test
     void cancellingAHandoverEndsTheIncomingCommitteesAccessToItsPack() throws Exception {
         Scenario scenario = scenario();

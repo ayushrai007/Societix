@@ -25,7 +25,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -160,12 +163,21 @@ public class CommitteeHandoverService {
     /**
      * Generates the next pack version from the society's current records. Any member of the outgoing
      * committee may generate it while the handover is in DRAFT.
+     *
+     * <p>The pack is read from one database snapshot (repeatable read), so its balances, contracts,
+     * signatories, tickets and payouts all describe the same moment. A generation that overlaps another
+     * one for the same handover cannot see the other's version, so it fails with 409 and nothing is stored.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
     public HandoverPack generatePack(UUID societyId, UUID userId, UUID handoverId) {
         tenantSql.setTenant(societyId);
         UUID generator = actor.membership(societyId, userId);
-        CommitteeHandover handover = lockedHandover(handoverId);
+        CommitteeHandover handover;
+        try {
+            handover = lockedHandover(handoverId);
+        } catch (ConcurrencyFailureException concurrent) {
+            throw concurrentGeneration();
+        }
         CommitteeTerm outgoing = term(handover.outgoingTermId());
         if (!outgoing.seats(generator)) {
             throw GovernanceException.forbidden("Only the outgoing committee can generate the handover pack");
@@ -177,14 +189,19 @@ public class CommitteeHandoverService {
         requireNoLaterSignatoryChanges(
                 societyId, handover.signatoryPlan(), LocalDate.ofInstant(now, ZoneOffset.UTC));
         int version = handovers.latestPack(handoverId).map(HandoverPack::version).orElse(0) + 1;
-        HandoverPack pack = handovers.insertPack(
-                societyId,
-                handoverId,
-                version,
-                generator,
-                now,
-                assembler.assemble(
-                        societyId, handover, outgoing, term(handover.incomingTermId()), version, generator, now));
+        HandoverPack pack;
+        try {
+            pack = handovers.insertPack(
+                    societyId,
+                    handoverId,
+                    version,
+                    generator,
+                    now,
+                    assembler.assemble(
+                            societyId, handover, outgoing, term(handover.incomingTermId()), version, generator, now));
+        } catch (DuplicateKeyException | ConcurrencyFailureException concurrent) {
+            throw concurrentGeneration();
+        }
         ObjectNode payload = payload(handoverId, HandoverStatus.DRAFT)
                 .put("packVersion", pack.version())
                 .put("contentSha256", pack.contentSha256());
@@ -410,6 +427,10 @@ public class CommitteeHandoverService {
             throw GovernanceException.conflict(
                     "Bank signatories cannot move to the incoming committee: " + exception.getMessage());
         }
+    }
+
+    private static GovernanceException concurrentGeneration() {
+        return GovernanceException.conflict("Another pack was generated at the same time; generate it again");
     }
 
     private CommitteeHandover lockedHandover(UUID handoverId) {

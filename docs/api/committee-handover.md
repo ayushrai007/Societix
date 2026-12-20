@@ -93,6 +93,10 @@ Pack content (`schema: societix.committee-handover-pack/v1`):
 | `financialReportLinks` | `kind: live-report-link` plus links to the SOC-105 trial balance, P&L and balance sheet for the outgoing term |
 | `summary` | counts and totals |
 
+Each pack is read from one database snapshot taken when generation starts, so every section describes
+the same moment. A generation that overlaps another for the same handover returns `409` and stores
+nothing; generating again then succeeds.
+
 The pack carries membership IDs only: no names, phone numbers or full account numbers. AGM notices
 and their delivery proof (SOC-160) join the pack once SOC-160 is on master.
 
