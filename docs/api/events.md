@@ -14,6 +14,11 @@ attempts. Every event type a module writes must appear here with its consumer (P
 |---|---|---|---|
 | `notification.requested` | `platform.notification.NotificationService` | `NotificationRequestedHandler` (`platform-notification-requested-v1`) | Consumed |
 | `platform.membership.claims.sync` | `platform.identity.internal.MembershipService` | `FirebaseClaimsSyncHandler` (`platform.firebase-membership-claims`) | Consumed |
+| `treasury.period.created` | V17's `ensure_accounting_periods` (onboarding, the daily `AccountingPeriodJob` and the backfill) and `treasury.internal.AccountingPeriodRequestService` for an approved manual period | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | Processed; the lasting record is `accounting_period_event` |
+| `treasury.period.request-raised` | `treasury.internal.AccountingPeriodRequestService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | Processed |
+| `treasury.period.request-decided` | `treasury.internal.AccountingPeriodRequestService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | Processed |
+| `treasury.period.mode-changed` | `treasury.internal.AccountingPeriodRequestService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | Processed |
+| `treasury.period.coverage-low` | `treasury.internal.AccountingPeriodJob` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only (SOC-30 will add a consumer) | Processed |
 | `treasury.payout.requested` | `treasury.internal.PayoutService` | No consumer yet | Will be parked after retries |
 | `treasury.payout.approved` | `treasury.internal.PayoutService` | No consumer yet | Will be parked after retries |
 | `treasury.payout.submitted` | `treasury.internal.PayoutService` | No consumer yet (the PA payout adapter, SOC-111) | Will be parked after retries |
