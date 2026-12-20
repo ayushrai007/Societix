@@ -237,9 +237,12 @@ In the push (`POST /api/v1/gate/sync`):
   form and SOC-141's purge of the column, so the constraint must allow a null name once the row records
   when its personal data expired or was purged. Change it inside the unmerged V18.
 
-Test: with the network disabled, record check-in A, move the device clock past A's window, record check-in
-B, then reconnect. A and B are each accepted exactly once, A has no name on the server or the tablet,
-B keeps its name and its approval request, and a later pull does not restore A's name.
+Test: with the network disabled, record check-in A, advance the tablet and test-server clocks together past
+A's window (or seed A with an HLC already older than the window), record check-in B, then reconnect. A and B
+are each accepted exactly once, A has no name on the server or the tablet, B keeps its name and its approval
+request, and a later pull does not restore A's name. Moving only the tablet clock would make B more than five
+minutes ahead of the server, which PR #32 rejects. A separate clock-skew case checks that a named check-in
+more than five minutes ahead is still rejected.
 
 ### PR #32 sync protocol (GATE-14)
 

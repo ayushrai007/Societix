@@ -55,7 +55,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 
 
 - MANDATORY privacy test: data that must auto-delete is actually gone; no PII in logs.
-- MANDATORY offline-expiry test: with the network disabled, record check-in A, move the device clock past A's retention window, record check-in B, then reconnect. A and B are each accepted exactly once (a second sync adds nothing), A reaches the server and stays on the tablet without its name, B keeps its name, and a later pull does not restore A's name.
+- MANDATORY offline-expiry test: with the network disabled, record check-in A, advance the tablet and test-server clocks together past A's retention window (or seed A with an HLC already older than the window), record check-in B, then reconnect. A and B are each accepted exactly once (a second sync adds nothing), A reaches the server and stays on the tablet without its name, B keeps its name, and a later pull does not restore A's name. A separate clock-skew case checks that a named check-in whose HLC is more than five minutes ahead of the server is still rejected.
 
 ## Out of scope
 Anything not required by the acceptance criteria, and anything owned by a later backlog task.

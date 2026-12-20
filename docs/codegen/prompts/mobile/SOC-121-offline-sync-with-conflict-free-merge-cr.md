@@ -47,7 +47,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).
 - Use Testcontainers (real Postgres/Redis) for anything touching the DB, RLS, or the outbox.
 - MANDATORY tenancy-isolation test: a new society-owned table must prove society A cannot read society B.
-- MANDATORY offline-expiry test (tablet and Testcontainers): with the network disabled, record check-in A, move the device clock past A's retention window, record check-in B, then reconnect. A and B are each accepted exactly once (a second sync adds nothing), A is stored with no visitor name and no approval request, B keeps its name and its approval request, and a later pull does not restore A's name. A second case replays A redacted after its first, named copy was accepted, and the server keeps one row with no name.
+- MANDATORY offline-expiry test (tablet and Testcontainers): with the network disabled, record check-in A, advance the tablet and test-server clocks together past A's retention window (or seed A with an HLC already older than the window), record check-in B, then reconnect. A and B are each accepted exactly once (a second sync adds nothing), A is stored with no visitor name and no approval request, B keeps its name and its approval request, and a later pull does not restore A's name. A second case replays A redacted after its first, named copy was accepted, and the server keeps one row with no name. A separate clock-skew case checks that a named check-in whose HLC is more than five minutes ahead of the server is still rejected.
 
 
 
