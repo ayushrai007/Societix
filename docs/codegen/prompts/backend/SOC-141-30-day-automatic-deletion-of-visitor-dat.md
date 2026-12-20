@@ -23,6 +23,7 @@ These change or add to the design for this task. Reason and priority for each it
 
 - GATE-10: the purge also reaches PR #32's gate_operation.visitor_name.
 - GATE-10: PR #32 also keeps visitor names in the gate tablet's encrypted SQLite operation log, including check-ins pulled from other devices. Those copies expire on the tablet by the same window even while offline, and a reconnect never restores a purged name (the server sends no personal fields past the window).
+- GATE-10 (added 2026-12-20 from the PR #42 review): a check-in can pass the retention window before its first accepted upload, for example after a long outage. The tablet must not delete it, because that loses the check-in, and must not send it with a blank name, because PR #32's push rejects the whole batch. It removes the personal fields, marks the operation as expired and keeps it queued with its operation ID, HLC, visit, unit, routing version and guard. The upload carries it without personal fields and the server keeps it as non-personal history. The sync contract is in SOC-121 and the [M4 gate design](../../../delivery/tasks/M4-gate-design.md#check-ins-that-expire-before-their-first-upload-gate-10).
 - GATE-10: a guard can forget to record an exit, so the clock must not depend on one. If no end is recorded within 24 hours of arrival (**Proposed** default; the team can change it), the daily job closes the visit and the clock starts from the arrival time.
 - PLT-13: the full data-principal rights service is SOC-143.
 
@@ -43,7 +44,8 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - a society setting can shorten but never lengthen the window; an incident hold is recorded explicitly
 - a restore re-applies purge records before the system goes live
 - a visit with no recorded end is closed by the daily job 24 hours after arrival (proposed default; the team can change it), and its personal data is deleted no later than 30 days after arrival
-- the gate tablet deletes, or blanks the personal fields of, every locally stored operation (including check-ins pulled from other devices) whose visit is past the society's retention window, using the device clock and the last server time, even while offline; a test runs with the network disabled
+- the gate tablet removes the personal fields of every locally stored operation (including check-ins pulled from other devices) whose visit is past the society's retention window, using the device clock and the last server time, even while offline; an operation the server has accepted, or one pulled from the server, may be deleted whole, but one the server has not yet accepted is never deleted: it keeps its non-personal fields, is marked as expired and stays queued for upload; a test runs with the network disabled
+- a check-in that expires before its first accepted upload reaches the server exactly once, without personal fields, under its original operation ID and HLC (sync contract in SOC-121)
 - on reconnect the server never sends personal fields for a visit past retention, so a pull cannot restore a purged name; pulled operations carry personal fields only while within the window
 - the server purge covers gate_operation.visitor_name (PR #32, V18)
 
@@ -53,6 +55,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 
 
 - MANDATORY privacy test: data that must auto-delete is actually gone; no PII in logs.
+- MANDATORY offline-expiry test: with the network disabled, record check-in A, move the device clock past A's retention window, record check-in B, then reconnect. A and B are each accepted exactly once (a second sync adds nothing), A reaches the server and stays on the tablet without its name, B keeps its name, and a later pull does not restore A's name.
 
 ## Out of scope
 Anything not required by the acceptance criteria, and anything owned by a later backlog task.

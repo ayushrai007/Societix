@@ -104,6 +104,7 @@ hours is **Proposed**: a default the team can change.
 |---|---|
 | Visitor name (incl. PR #32 `gate_operation.visitor_name`), phone, photo, vehicle number, free-text notes | Deleted at visit end + 30 days, or arrival + 30 days when no end is recorded |
 | Visitor name in the gate tablet's encrypted SQLite operation log (PR #32), including check-ins pulled from other devices | Deleted or blanked on the tablet by the same window, even offline (device clock and last server time). A pull never resends personal fields past the window, so a reconnect cannot restore them |
+| A check-in still waiting for its first accepted upload when its window passes | Personal fields removed on the tablet; the operation is kept and uploaded without them, then kept as non-personal history. See [check-ins that expire before their first upload](#check-ins-that-expire-before-their-first-upload-gate-10) |
 | `unit_id`, category, entry point, times, decision actor, device event IDs | Kept as non-personal operational history |
 
 - A society may choose a shorter window, never a longer one (DNC-12).
@@ -203,6 +204,42 @@ stateDiagram-v2
 daily job closes a visit that has no recorded end 24 hours after arrival (proposed default); its clock
 then starts from the arrival time. Each entry made with a pass is its own visit and counts against the
 pass's `max_entries`.
+
+### Check-ins that expire before their first upload (GATE-10)
+
+**Proposed** (SOC-121 and SOC-141; added 2026-12-20 from the PR #42 review). An outage can outlast the
+retention window while check-ins are still waiting to upload. Deleting them loses the check-ins, and
+blanking `visitorName` makes PR #32's push reject the whole batch, because each name must be non-blank.
+
+On the tablet:
+
+- A `WAITING` operation past the window keeps its row. Its personal fields are removed, it is marked
+  `personal_data_expired`, and it stays queued with its operation ID, HLC, visit, unit, routing version
+  and guard. It is never deleted before the server accepts it.
+- A `REJECTED` operation past the window loses its personal fields too. If it was rejected only for a
+  stale routing version, the tablet sends it again as a redacted replacement (`retryOf` set) without
+  asking the guard, because the visit is over and nobody can be asked to approve it.
+- A `SYNCED` or pulled operation past the window may be deleted whole or kept without personal fields.
+
+In the push (`POST /api/v1/gate/sync`):
+
+- A redacted check-in carries `personalDataExpired: true` and no `visitorName` or other personal field.
+  `visitorName` stays required when the flag is absent.
+- The server stores it as non-personal history: no approval request to the current occupants, no
+  notification, and no rejection for a stale routing version. The unit must still belong to the society.
+- A redacted check-in is accepted whatever its HLC says, because the name cannot be recovered; the server
+  counts check-ins redacted while still inside the window, so a wrong tablet clock shows up.
+- A named check-in whose HLC is already past the window is stored without its personal fields.
+- A redacted replay of an operation already accepted with its name is the same operation: the push
+  answers `accepted`, adds nothing and restores nothing. Only the personal fields may differ.
+- A pull returns the operation with no personal fields.
+- PR #32's V18 check constraint requires `visitor_name` on every `CHECK_IN`. That blocks both the redacted
+  form and SOC-141's purge of the column, so the constraint must allow a null name once the row records
+  when its personal data expired or was purged. Change it inside the unmerged V18.
+
+Test: with the network disabled, record check-in A, move the device clock past A's window, record check-in
+B, then reconnect. A and B are each accepted exactly once, A has no name on the server or the tablet,
+B keeps its name and its approval request, and a later pull does not restore A's name.
 
 ### PR #32 sync protocol (GATE-14)
 

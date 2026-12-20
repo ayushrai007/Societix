@@ -32,10 +32,10 @@ our own words; nothing from its UI text, routes, assets or branding is reproduce
 - **Open PR branches were not touched.** Each change an open PR needs is written here for its author.
   Only the ticket docs on `master` were edited.
 
-## Re-check against the current code (2026-12-14)
+## Re-check against the current code (2026-12-14, updated 2026-12-20)
 
 The review was written against `master` at `7928b59`. Since then only PR #40 (assignees) has merged. Open
-PRs were re-read, most recently on 2026-12-16:
+PRs were re-read, most recently on 2026-12-20:
 
 | What changed since the review | Effect on items |
 |---|---|
@@ -44,9 +44,11 @@ PRs were re-read, most recently on 2026-12-16:
 | PR [#40](https://github.com/ayushrai007/Societix/pull/40) merged on 2026-12-15 | SOC-180..183 belong to Aditya. This PR keeps that and now also lists SOC-10 under Aditya in `docs/05-building-it.md`. |
 | PRs [#43](https://github.com/ayushrai007/Societix/pull/43) and [#44](https://github.com/ayushrai007/Societix/pull/44) (SOC-100 part 2A and 2B, opened after the review) | They use V17 and V22. The full order is in [`docs/database-migrations.md`](../database-migrations.md#order-of-the-reserved-versions). |
 | PRs [#38](https://github.com/ayushrai007/Societix/pull/38), [#39](https://github.com/ayushrai007/Societix/pull/39) | #38 was updated on 2026-12-16 (head `0b6ab94`): it is now up to date with `master`, and its proof report is read from one database snapshot. It still reads the delivery log, so GOV-02 is unchanged. #39 is unchanged and still forks from `15504bc`. |
+| Re-read on 2026-12-20: #32 (head `ddd5b62`) added only ADR-0009 and task-doc notes on 2026-12-18; #41 (head `6aebaa3`) changed only its SMS test-sender rule on 2026-12-17 and still maps a Twilio "read" callback to `DELIVERED`; #38, #39, #43 and #44 are unchanged since the last re-read. | No item changes. |
+| PR #42 review by the repo owner on 2026-12-20: a check-in can pass the retention window before its first accepted upload, and PR #32's push rejects a blank `visitorName`. | **GATE-10 widened:** an expired check-in still waiting to upload is uploaded without personal fields and kept as non-personal history. Rules in the [M4 gate design](../delivery/tasks/M4-gate-design.md#check-ins-that-expire-before-their-first-upload-gate-10); acceptance criteria in SOC-121 and SOC-141. |
 
-**No item was dropped as already done.** Two were adjusted (GATE-01, PLT-22) and one was widened
-(GOV-02), as above. Every master-side claim the review makes about missing endpoints, columns and
+**No item was dropped as already done.** Two were adjusted (GATE-01, PLT-22) and two were widened
+(GOV-02, GATE-10), as above. Every master-side claim the review makes about missing endpoints, columns and
 handlers was confirmed (for example: no payout GET, no `springdoc`, no `society.timezone`, only two
 outbox handlers, `platform.membership.claims.sync` missing from `docs/api/events.md`).
 
@@ -78,6 +80,7 @@ is in [`docs/delivery/tasks/SOC-200-history-import.md`](../delivery/tasks/SOC-20
 | GATE-03 | must | Add a society `gate_policy` (approval timeout, on-timeout action DENY / ESCALATE_TO_COMMITTEE_ON_DUTY / GUARD_DECIDES_WITH_REASON, delivery default, quiet hours) and a `TIMED_OUT` state; record the final actor. Add a "Gate decisions" section to `docs/api/gate.md`. | An unanswered call is the most common gate case; silence must never become permission, and an auditor must be able to check the rule. | SOC-122 |
 | GATE-07 | should | Add `entry_point` and `gate_device.entry_point_id`, plus `guard_shift` with re-authentication at handover. | Two gates deciding offline on one pass is the conflict case the design must reproduce and test. | SOC-120 |
 | GATE-10 | must | Add the retention table to `docs/api/gate.md`: delete name, phone, photo, vehicle number and notes (including `gate_operation.visitor_name`) at visit end + 30 days. If no end is recorded within 24 hours of arrival (proposed default), the daily job closes the visit and the clock starts from the arrival time; keep unit, category, entry point, times, decision actor and device event ids. The tablet's SQLite operation log (`gateStore.ts`, which also stores check-ins pulled from other devices) follows the same window even while offline, and a pull never restores a purged name (added 2026-12-17 at the owner's request). | The privacy promise must say exactly what survives, on the server and on the tablet. | SOC-141, SOC-121 |
+| GATE-10 | must | Accept a redacted check-in in `POST /api/v1/gate/sync`: with `personalDataExpired: true` and no personal fields it is stored as non-personal history, with no approval request, no notification and no stale-routing rejection; a redacted replay of an operation already accepted with its name is the same operation. V18's check constraint requires `visitor_name` on every `CHECK_IN`, which blocks both this and SOC-141's purge of that column; relax it inside the unmerged V18 (for example, allow a null name once the row records when its personal data expired or was purged). The tablet keeps an expired `WAITING` operation queued without its personal fields instead of deleting it. Proposed rules in [`docs/delivery/tasks/M4-gate-design.md`](../delivery/tasks/M4-gate-design.md#check-ins-that-expire-before-their-first-upload-gate-10) (added 2026-12-20 from the owner's PR #42 review). | An outage can outlast the window while check-ins wait to upload: deleting them loses check-ins, and a blank `visitorName` fails the whole batch today. | SOC-121, SOC-141 |
 | GATE-11 | should | Optional in this PR: a unit delivery preference and a parcel handover log. | Parcels are the main reason residents are interrupted (inferred). | SOC-122 / SOC-123 |
 | GATE-12 | should | Define the 1.5 s target as p95 scan-to-decision on the local path on a named reference device with N passes cached, and test the five adverse cases (interrupted sync, duplicated device event, shift change, clock skew, host do-not-disturb). | An unmeasurable target cannot pass or fail a pilot. | SOC-122 |
 | GATE-14 | must | Put the visit lifecycle diagram, the sync sequence (key binding, cursor paging, accepted/rejected arrays, stale routing version) and a two-gate conflict sequence in `docs/api/gate.md`. Drafts are now in `docs/delivery/tasks/M4-gate-design.md`. | The old diagrams describe local-only decisions that the backlog no longer follows. | SOC-121 / SOC-122 |
