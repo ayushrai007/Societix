@@ -25,7 +25,8 @@ backend/src/main/resources/db/migration/
 ├── V15__create_audit_log.sql           # SOC-40 tenant audit chains and triggers
 ├── V16__create_units_and_occupancy.sql # SOC-14 tenant-scoped unit and occupancy records
 ├── V23__create_vendor_master.sql      # SOC-112 vendor master, bank revisions, payouts by vendor_id
-└── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
+├── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
+└── V28__add_blocks_and_unit_attributes.sql # SOC-18 blocks, label history, unit attributes and meters
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -54,7 +55,7 @@ Recent and reserved versions:
 | V25 | SOC-23 (PR to follow) | Society time zone, holidays and the `job_run` ledger |
 | V26 | SOC-16 (PR to follow) | Member display name and optional encrypted email |
 | V27 | SOC-17 (PR to follow) | Unit ownership and wider residence relationships |
-| V28 | SOC-18 (PR to follow) | Blocks, unit label history and unit billing attributes |
+| V28 | SOC-18 (PR to follow, stacked on #50) | `V28__add_blocks_and_unit_attributes.sql`: `society_block`, unit identity (block, label) with `NULLS NOT DISTINCT`, `unit_label_history`, unit billing attributes, `unit_meter`, and blocks backfilled from typed wings |
 | V29 | SOC-15 (PR to follow) | Membership in more than one society |
 | V30 | SOC-32 (PR to follow) | Resident notification read state and deep link |
 | V31 | SOC-33 (PR to follow, stacked on SOC-23) | Message classes, quiet hours and the community digest |

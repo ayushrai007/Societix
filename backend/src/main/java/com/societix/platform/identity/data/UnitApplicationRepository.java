@@ -118,8 +118,10 @@ public class UnitApplicationRepository {
         UUID unitId = UUID.randomUUID();
         jdbc.update(
                 """
-                INSERT INTO society_unit(id, tenant_id, unit_label, wing, floor_label, carpet_area_sqft)
-                VALUES (:id, :tenantId, :label, :wing, :floorLabel, :area)
+                INSERT INTO society_unit(id, tenant_id, unit_label, wing, floor_label, carpet_area_sqft, block_id)
+                VALUES (:id, :tenantId, :label, :wing, :floorLabel, :area,
+                        -- A proposed wing that names one of the society's blocks puts the unit in it (SOC-18).
+                        (SELECT id FROM society_block WHERE tenant_id = :tenantId AND name = btrim(CAST(:wing AS text))))
                 """,
                 new MapSqlParameterSource()
                         .addValue("id", unitId)

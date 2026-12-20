@@ -8,6 +8,12 @@ import com.societix.platform.identity.api.UnitUpdateRequest;
 import com.societix.platform.identity.data.UnitAdministrationRepository;
 import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.identity.domain.UnitLifecycleState;
+import com.societix.platform.identity.api.BlockRequest;
+import com.societix.platform.identity.api.BlockResponse;
+import com.societix.platform.identity.api.UnitLabelHistoryResponse;
+import com.societix.platform.identity.api.UnitMeterRequest;
+import com.societix.platform.identity.api.UnitMeterResponse;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -41,6 +47,14 @@ public class UnitAdministrationService {
         UnitResponse current = units.lockById(tenantId, unitId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Society unit was not found"));
         requireVersion(current, request.expectedVersion());
+        if (request.blockId() != null && !units.blockExists(tenantId, request.blockId())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Block was not found");
+        }
+        if (!java.util.Objects.equals(current.blockId(), request.blockId())
+                || !current.unitLabel().equals(request.unitLabel())) {
+            // Bills issued before the rename keep the label they printed (SOC-18).
+            units.recordLabel(tenantId, unitId, current.blockId(), current.unitLabel());
+        }
         try {
             units.update(tenantId, unitId, request);
         } catch (DataIntegrityViolationException exception) {
@@ -81,6 +95,58 @@ public class UnitAdministrationService {
         }
         units.updateLifecycle(tenantId, unitId, target);
         return requireUnit(tenantId, unitId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<UnitLabelHistoryResponse> labelHistory(UUID tenantId, UUID unitId) {
+        tenantSql.setTenant(tenantId);
+        requireUnit(tenantId, unitId);
+        return units.findLabelHistory(tenantId, unitId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<UnitMeterResponse> meters(UUID tenantId, UUID unitId) {
+        tenantSql.setTenant(tenantId);
+        requireUnit(tenantId, unitId);
+        return units.findMeters(tenantId, unitId);
+    }
+
+    @Transactional
+    public List<UnitMeterResponse> addMeter(UUID tenantId, UUID unitId, UnitMeterRequest request) {
+        tenantSql.setTenant(tenantId);
+        requireUnit(tenantId, unitId);
+        try {
+            units.insertMeter(tenantId, unitId, request);
+        } catch (DataIntegrityViolationException exception) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This meter is already registered", exception);
+        }
+        return units.findMeters(tenantId, unitId);
+    }
+
+    /** The society's blocks, towers, wings or phases in their sort order (SOC-18). */
+    @Transactional(readOnly = true)
+    public List<BlockResponse> blocks(UUID tenantId) {
+        tenantSql.setTenant(tenantId);
+        return units.findBlocks(tenantId);
+    }
+
+    @Transactional
+    public BlockResponse createBlock(UUID tenantId, BlockRequest request) {
+        tenantSql.setTenant(tenantId);
+        try {
+            return units.insertBlock(tenantId, request);
+        } catch (DataIntegrityViolationException exception) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A block with this name already exists", exception);
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<UnitResponse> unitsInBlock(UUID tenantId, UUID blockId) {
+        tenantSql.setTenant(tenantId);
+        if (!units.blockExists(tenantId, blockId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Block was not found");
+        }
+        return units.findUnitsInBlock(tenantId, blockId);
     }
 
     private static void requireVersion(UnitResponse current, Long expectedVersion) {

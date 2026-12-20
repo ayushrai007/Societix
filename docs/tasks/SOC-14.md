@@ -90,10 +90,8 @@ are in `docs/reviews/nobrokerhood-comparison-changes.md`.
   membership, including owners who let out the flat or leave it empty. They lose society access
   while they still owe maintenance and hold a vote. Planned (SOC-17, RES-03): vacating ends
   residence only; ownership and membership stay.
-- **Unit label is the identity.** Labels are unique per society and `wing` is free text, so two
-  towers that both have a flat "101" must use labels such as "A-101" and "B-101", and nothing stops
-  "A-101" being recorded in wing "B". Planned (SOC-18, RES-08): blocks or wings as records, part of
-  the unit's uniqueness, with label history.
+- **Unit label was the identity.** SOC-18 (V28) made blocks records and the unit's identity
+  (block, label), with label history and billing attributes. See [`SOC-18.md`](SOC-18.md).
 - **Offset paging.** Lists use `page`/`size` with a cap of 100. This is allowed for capped admin
   lists, but larger or append-only lists move to cursor paging (see
   [API conventions](../api/conventions.md), SOC-50).
