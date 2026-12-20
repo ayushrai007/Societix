@@ -194,7 +194,9 @@ Part 2B differs from it in these points:
   the database as well as the service.
 - A reopened period cannot be returned to `OPEN` by rejecting its close. Otherwise one person could turn an
   approved reopen into an `OPEN` period, against R6.3.
-- A financial year can close only if its periods reach 31 March. A closed year accepts no new period, so
+- A financial year can close only if its periods cover every day from 1 April to 31 March. Reaching
+  31 March is not enough: a society's first period may have started later, or a gap may predate V17. A
+  closed year accepts no new period, so
   closing a partly covered manual year would leave dates that can never be covered.
 
 **Migration `V17__create_accounting_period_lifecycle.sql` (reserved).** It follows SOC-31's applied

@@ -174,10 +174,10 @@ public class AccountingPeriodCloseService {
                             + " is " + unclosed.status());
         });
         // A closed year accepts no new period, so closing a partly covered year would leave a permanent gap.
-        LocalDate yearEnd = yearStart.plusYears(1).minusDays(1);
-        if (periods.findLastInYear(yearStart).filter(last -> last.endsOn().equals(yearEnd)).isEmpty()) {
+        if (!periods.coversWholeYear(yearStart)) {
             throw new AccountingPeriodConflictException(
-                    "The accounting periods of the financial year must reach " + yearEnd);
+                    "The accounting periods of the financial year must cover every day from " + yearStart + " to "
+                            + yearStart.plusYears(1).minusDays(1) + " without a gap");
         }
         if (requests.hasPendingOtherThan(requestId)) {
             throw new AccountingPeriodConflictException(

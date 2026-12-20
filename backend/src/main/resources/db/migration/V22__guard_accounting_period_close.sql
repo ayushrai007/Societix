@@ -85,11 +85,17 @@ BEGIN
     END IF;
 
     PERFORM lock_accounting_periods(NEW.tenant_id);
-    -- A closed year accepts no new period, so a year that ends early would leave a permanent gap.
-    IF (SELECT max(ends_on) FROM accounting_period
-            WHERE tenant_id = NEW.tenant_id AND financial_year_start = NEW.starts_on)
-       IS DISTINCT FROM (NEW.starts_on + interval '1 year' - interval '1 day')::date THEN
-        RAISE EXCEPTION 'the accounting periods of the financial year must reach 31 March' USING ERRCODE = '23514';
+    -- A closed year accepts no new period, so any uncovered day would stay uncovered for good. Periods never
+    -- overlap (V17), so they cover the year exactly when they start on 1 April, end on 31 March and their
+    -- days add up to the whole year.
+    IF NOT coalesce((SELECT min(ends_on) IS NOT NULL
+                            AND min(starts_on) = NEW.starts_on
+                            AND max(ends_on) = (NEW.starts_on + interval '1 year' - interval '1 day')::date
+                            AND sum(ends_on - starts_on + 1) = (NEW.starts_on + interval '1 year')::date - NEW.starts_on
+                     FROM accounting_period
+                     WHERE tenant_id = NEW.tenant_id AND financial_year_start = NEW.starts_on), false) THEN
+        RAISE EXCEPTION 'the accounting periods of the financial year must cover 1 April to 31 March without a gap'
+            USING ERRCODE = '23514';
     END IF;
     IF EXISTS (SELECT 1 FROM accounting_period_request
                WHERE tenant_id = NEW.tenant_id AND status = 'PENDING') THEN

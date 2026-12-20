@@ -543,9 +543,9 @@ class AccountingPeriodCloseIT {
         Fixture f = fixture("MANUAL");
         long partial = period(f, 0);
         close(f, partial);
-        raiseRefused(f, yearClose(YEAR), 409, "must reach " + THIS_YEAR.minusDays(1));
-        guardRefuses(f, "must reach 31 March", "update accounting_financial_year set status = 'CLOSED', closed_by = '"
-                + f.auditor + "', closed_at = now() where starts_on = '" + YEAR + "'");
+        raiseRefused(f, yearClose(YEAR), 409, "must cover every day from " + YEAR + " to " + THIS_YEAR.minusDays(1));
+        guardRefuses(f, "must cover 1 April to 31 March", "update accounting_financial_year set status = 'CLOSED', "
+                + "closed_by = '" + f.auditor + "', closed_at = now() where starts_on = '" + YEAR + "'");
 
         inSociety(f.society, () -> jdbc.update(insertPeriod(f.society, YEAR.plusDays(30), THIS_YEAR.minusDays(1))));
         raiseRefused(f, yearClose(YEAR), 409, "must be closed first");
@@ -557,6 +557,22 @@ class AccountingPeriodCloseIT {
         // The next year carries on normally.
         raise(f, "{\"kind\":\"MANUAL_CREATE\",\"startsOn\":\"" + THIS_YEAR + "\",\"endsOn\":\""
                 + THIS_YEAR.plusDays(29) + "\"}", "next-year");
+    }
+
+    @Test
+    void financialYearCloseNeedsCoverFromFirstApril() throws Exception {
+        // Reaching 31 March is not enough: periods that start after 1 April leave days that no period covers.
+        UUID society = onboarding.onboard(new CreateSocietyRequest(
+                        "Close Test " + UUID.randomUUID(), "1 Test Road, Pune", "MH", "MANUAL"))
+                .getId();
+        inSociety(society, () -> jdbc.update(insertPeriod(society, YEAR.plusDays(30), THIS_YEAR.minusDays(1))));
+        Fixture f = new Fixture(society, member(society), member(society), member(society));
+        close(f, period(f, 0));
+
+        raiseRefused(f, yearClose(YEAR), 409, "must cover every day from " + YEAR + " to " + THIS_YEAR.minusDays(1));
+        guardRefuses(f, "must cover 1 April to 31 March", "update accounting_financial_year set status = 'CLOSED', "
+                + "closed_by = '" + f.auditor + "', closed_at = now() where starts_on = '" + YEAR + "'");
+        assertThat(yearStatus(f, YEAR)).isEqualTo("OPEN");
     }
 
     // ---- 15: history and events ------------------------------------------------------------------------

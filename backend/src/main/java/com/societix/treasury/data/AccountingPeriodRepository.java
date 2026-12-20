@@ -10,6 +10,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -95,8 +96,24 @@ public class AccountingPeriodRepository {
         return one("WHERE financial_year_start = ? AND status <> 'CLOSED' ORDER BY starts_on LIMIT 1", yearStart);
     }
 
-    public Optional<AccountingPeriod> findLastInYear(LocalDate yearStart) {
-        return one("WHERE financial_year_start = ? ORDER BY starts_on DESC LIMIT 1", yearStart);
+    /**
+     * Whether the year's periods cover every day from 1 April to 31 March. Periods never overlap (V17), so
+     * they do exactly when they start on the first day, end on the last and their days add up to the year.
+     */
+    public boolean coversWholeYear(LocalDate yearStart) {
+        LocalDate nextYear = yearStart.plusYears(1);
+        Boolean covered = jdbc.queryForObject(
+                """
+                SELECT coalesce(min(starts_on) = ? AND max(ends_on) = ? AND sum(ends_on - starts_on + 1) = ?, false)
+                FROM accounting_period
+                WHERE financial_year_start = ?
+                """,
+                Boolean.class,
+                yearStart,
+                nextYear.minusDays(1),
+                ChronoUnit.DAYS.between(yearStart, nextYear),
+                yearStart);
+        return Boolean.TRUE.equals(covered);
     }
 
     /** Whether the period's total debits equal its total credits. */

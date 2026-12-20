@@ -165,7 +165,7 @@ belong to the `kind` returns `400`, and so does a `periodId` that is not a whole
 | `MANUAL_CREATE` | The year must use `MANUAL` mode. The period starts the day after the latest one ends. A society's first period must start on 1 April of its financial year. |
 | `MANUAL_EDIT` | Moves the end of an `OPEN` manual period. If another period follows, its start moves too, and it must also be `OPEN` and manual. No existing posting may end up outside its period. |
 | `REOPEN` | The period is the most recent `CLOSED` one, its financial year is open, and no later period is `CLOSING`. |
-| `FINANCIAL_YEAR_CLOSE` | Every period of the year is `CLOSED`, the periods reach 31 March, and no other request is pending. |
+| `FINANCIAL_YEAR_CLOSE` | Every period of the year is `CLOSED`, the periods cover every day from 1 April to 31 March without a gap, and no other request is pending. |
 
 An approved `REOPEN` puts the period back to `CLOSING`, not `OPEN`, so it accepts adjustments only. Its
 close cannot be rejected; it is closed again with `confirm-close`, by somebody other than the treasurer who
