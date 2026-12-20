@@ -26,16 +26,24 @@ public class Society {
     @Column(name = "state", nullable = false, length = 2)
     private String state;
 
+    @Column(name = "timezone", nullable = false, length = 64)
+    private String timezone;
+
     protected Society() {
         // Required by JPA.
     }
 
     public Society(UUID id, String name, String address, String state) {
+        this(id, name, address, state, "Asia/Kolkata");
+    }
+
+    public Society(UUID id, String name, String address, String state, String timezone) {
         this.id = id;
         this.tenantId = id;
         this.name = name;
         this.address = address;
         this.state = state;
+        this.timezone = timezone;
     }
 
     public UUID getId() {
@@ -56,5 +64,10 @@ public class Society {
 
     public String getState() {
         return state;
+    }
+
+    /** The society's IANA time zone; its dates are calendar dates in this zone. */
+    public String getTimezone() {
+        return timezone;
     }
 }
