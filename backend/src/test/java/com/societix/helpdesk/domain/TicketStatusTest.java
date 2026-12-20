@@ -1,4 +1,4 @@
-package com.societix.governance.domain;
+package com.societix.helpdesk.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

@@ -10,9 +10,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /** Maps governance errors to problem+json. Details name the rule broken, never personal data. */
-@RestControllerAdvice(assignableTypes = {
-    CommitteeTermController.class, CommitteeHandoverController.class, TicketController.class
-})
+@RestControllerAdvice(assignableTypes = {CommitteeTermController.class, CommitteeHandoverController.class})
 public class GovernanceExceptionHandler {
 
     @ExceptionHandler(GovernanceException.class)

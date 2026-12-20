@@ -1,4 +1,4 @@
-package com.societix.governance.domain;
+package com.societix.helpdesk.domain;
 
 import java.util.EnumSet;
 import java.util.Set;

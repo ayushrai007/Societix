@@ -1,7 +1,7 @@
-package com.societix.governance.api;
+package com.societix.helpdesk.api;
 
-import com.societix.governance.domain.TicketStatus;
-import com.societix.governance.internal.TicketService;
+import com.societix.helpdesk.domain.TicketStatus;
+import com.societix.helpdesk.internal.TicketService;
 import com.societix.platform.tenancy.RequestTenantContext;
 import jakarta.validation.Valid;
 import java.net.URI;
@@ -33,11 +33,11 @@ public class TicketController {
     }
 
     @PostMapping
-    @PreAuthorize(GovernanceRequest.TICKET_RAISERS)
+    @PreAuthorize(HelpdeskRequest.TICKET_RAISERS)
     public ResponseEntity<TicketResponse> raise(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody RaiseTicketRequest request) {
         TicketResponse response = TicketResponse.detail(tickets.raise(
                 RequestTenantContext.require(),
-                GovernanceRequest.userId(jwt),
+                HelpdeskRequest.userId(jwt),
                 request.title(),
                 request.description(),
                 request.category()));
@@ -46,13 +46,13 @@ public class TicketController {
 
     /** Tickets in the given statuses; without {@code status}, the open ones (OPEN and IN_PROGRESS). */
     @GetMapping
-    @PreAuthorize(GovernanceRequest.COMMITTEE_OR_AUDITOR)
-    public GovernancePage<TicketResponse> list(
+    @PreAuthorize(HelpdeskRequest.COMMITTEE_OR_AUDITOR)
+    public TicketPage<TicketResponse> list(
             @RequestParam(name = "status", required = false) Set<TicketStatus> statuses,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size) {
-        GovernanceRequest.requireValidPage(page, size);
-        return GovernancePage.of(
+        HelpdeskRequest.requireValidPage(page, size);
+        return TicketPage.of(
                 tickets.pageByStatus(RequestTenantContext.require(), statuses == null ? Set.of() : statuses, page, size),
                 page,
                 size,
@@ -60,44 +60,44 @@ public class TicketController {
     }
 
     @GetMapping("/mine")
-    @PreAuthorize(GovernanceRequest.TICKET_RAISERS)
-    public GovernancePage<TicketResponse> mine(
+    @PreAuthorize(HelpdeskRequest.TICKET_RAISERS)
+    public TicketPage<TicketResponse> mine(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size) {
-        GovernanceRequest.requireValidPage(page, size);
-        return GovernancePage.of(
-                tickets.pageMine(RequestTenantContext.require(), GovernanceRequest.userId(jwt), page, size),
+        HelpdeskRequest.requireValidPage(page, size);
+        return TicketPage.of(
+                tickets.pageMine(RequestTenantContext.require(), HelpdeskRequest.userId(jwt), page, size),
                 page,
                 size,
                 TicketResponse::summary);
     }
 
     @GetMapping("/{ticketId}")
-    @PreAuthorize(GovernanceRequest.TICKET_READERS)
+    @PreAuthorize(HelpdeskRequest.TICKET_READERS)
     public TicketResponse get(@AuthenticationPrincipal Jwt jwt, Authentication authentication, @PathVariable UUID ticketId) {
         return TicketResponse.detail(tickets.get(
                 RequestTenantContext.require(),
-                GovernanceRequest.userId(jwt),
+                HelpdeskRequest.userId(jwt),
                 ticketId,
-                GovernanceRequest.committeeOrAuditor(authentication)));
+                HelpdeskRequest.committeeOrAuditor(authentication)));
     }
 
     @PutMapping("/{ticketId}/assignee")
-    @PreAuthorize(GovernanceRequest.COMMITTEE)
+    @PreAuthorize(HelpdeskRequest.COMMITTEE)
     public TicketResponse assign(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID ticketId, @Valid @RequestBody AssignTicketRequest request) {
         return TicketResponse.detail(tickets.assign(
-                RequestTenantContext.require(), GovernanceRequest.userId(jwt), ticketId, request.assigneeMembershipId()));
+                RequestTenantContext.require(), HelpdeskRequest.userId(jwt), ticketId, request.assigneeMembershipId()));
     }
 
     @PutMapping("/{ticketId}/status")
-    @PreAuthorize(GovernanceRequest.COMMITTEE)
+    @PreAuthorize(HelpdeskRequest.COMMITTEE)
     public TicketResponse changeStatus(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID ticketId,
             @Valid @RequestBody ChangeTicketStatusRequest request) {
         return TicketResponse.detail(tickets.changeStatus(
-                RequestTenantContext.require(), GovernanceRequest.userId(jwt), ticketId, request.status(), request.note()));
+                RequestTenantContext.require(), HelpdeskRequest.userId(jwt), ticketId, request.status(), request.note()));
     }
 }

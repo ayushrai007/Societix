@@ -1,8 +1,8 @@
-package com.societix.governance.data;
+package com.societix.helpdesk.data;
 
-import com.societix.governance.domain.Ticket;
-import com.societix.governance.domain.TicketCategory;
-import com.societix.governance.domain.TicketStatus;
+import com.societix.helpdesk.domain.Ticket;
+import com.societix.helpdesk.domain.TicketCategory;
+import com.societix.helpdesk.domain.TicketStatus;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;

@@ -61,7 +61,7 @@ class TicketIT {
                 .andExpect(jsonPath("$.history[0].action").value("RAISED"));
         perform(get("/api/v1/tickets/{id}", ticket), society.otherOwner())
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("SOC-404-GOVERNANCE"));
+                .andExpect(jsonPath("$.code").value("SOC-404-HELPDESK"));
         perform(get("/api/v1/tickets/{id}", ticket), society.committeeMember()).andExpect(status().isOk());
         perform(get("/api/v1/tickets/{id}", ticket), society.auditor()).andExpect(status().isOk());
         perform(get("/api/v1/tickets/mine"), society.owner())
@@ -76,9 +76,9 @@ class TicketIT {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
         perform(get("/api/v1/tickets?size=0"), society.secretary()).andExpect(status().isBadRequest());
-        assertThat(fixtures.count(society.tenant(), "outbox", "event_type = 'governance.ticket.raised'")).isEqualTo(2);
+        assertThat(fixtures.count(society.tenant(), "outbox", "event_type = 'helpdesk.ticket.raised'")).isEqualTo(2);
         assertThat(fixtures.count(society.tenant(), "outbox",
-                        "event_type = 'governance.ticket.raised' and payload::text like '%leak%'"))
+                        "event_type = 'helpdesk.ticket.raised' and payload::text like '%leak%'"))
                 .isZero();
     }
 
@@ -121,7 +121,7 @@ class TicketIT {
         perform(get("/api/v1/tickets"), society.secretary())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(0));
-        assertThat(fixtures.count(society.tenant(), "outbox", "event_type = 'governance.ticket.status-changed'"))
+        assertThat(fixtures.count(society.tenant(), "outbox", "event_type = 'helpdesk.ticket.status-changed'"))
                 .isEqualTo(5);
         assertThatThrownBy(() -> fixtures.inTenant(society.tenant(), () -> jdbcTemplate.update(
                         "update ticket_event set note = 'rewritten' where ticket_id = ?", ticket)))

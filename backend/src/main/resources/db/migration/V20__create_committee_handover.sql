@@ -32,13 +32,14 @@ CREATE TABLE vendor_contract (
     document_reference TEXT CHECK (length(btrim(document_reference)) BETWEEN 1 AND 500),
     status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'TERMINATED')),
     terminated_on DATE,
-    created_by_membership_id UUID NOT NULL REFERENCES society_membership(id),
+    created_by_membership_id UUID NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (tenant_id, id),
     CHECK (ends_on IS NULL OR ends_on >= starts_on),
     CHECK ((renewal_type = 'NONE') = (renewal_notice_days IS NULL)),
     CHECK ((status = 'TERMINATED') = (terminated_on IS NOT NULL)),
-    CHECK (terminated_on IS NULL OR terminated_on >= starts_on)
+    CHECK (terminated_on IS NULL OR terminated_on >= starts_on),
+    FOREIGN KEY (tenant_id, created_by_membership_id) REFERENCES society_membership(tenant_id, id)
 );
 
 CREATE INDEX ix_vendor_contract_vendor ON vendor_contract(tenant_id, vendor_reference);
@@ -51,17 +52,18 @@ CREATE TABLE bank_account (
     bank_name TEXT NOT NULL CHECK (length(btrim(bank_name)) BETWEEN 1 AND 100),
     ifsc TEXT NOT NULL CHECK (ifsc ~ '^[A-Z]{4}0[A-Z0-9]{6}$'),
     account_number_last4 TEXT NOT NULL CHECK (account_number_last4 ~ '^[0-9]{4}$'),
-    created_by_membership_id UUID NOT NULL REFERENCES society_membership(id),
+    created_by_membership_id UUID NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (tenant_id, id),
-    UNIQUE (tenant_id, account_label)
+    UNIQUE (tenant_id, account_label),
+    FOREIGN KEY (tenant_id, created_by_membership_id) REFERENCES society_membership(tenant_id, id)
 );
 
 CREATE TABLE bank_signatory (
     id UUID PRIMARY KEY,
     tenant_id UUID NOT NULL,
     bank_account_id UUID NOT NULL,
-    membership_id UUID NOT NULL REFERENCES society_membership(id),
+    membership_id UUID NOT NULL,
     -- A signatory may sign from effective_from up to, but not including, effective_to.
     effective_from DATE NOT NULL,
     effective_to DATE,
@@ -72,7 +74,8 @@ CREATE TABLE bank_signatory (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     FOREIGN KEY (tenant_id, bank_account_id) REFERENCES bank_account(tenant_id, id),
     CHECK (effective_to IS NULL OR effective_to >= effective_from),
-    CHECK ((effective_to IS NULL) = (ended_reference IS NULL))
+    CHECK ((effective_to IS NULL) = (ended_reference IS NULL)),
+    FOREIGN KEY (tenant_id, membership_id) REFERENCES society_membership(tenant_id, id)
 );
 
 CREATE UNIQUE INDEX ux_bank_signatory_period
@@ -88,7 +91,7 @@ CREATE TABLE committee_term (
     elected_on DATE,
     starts_on DATE,
     ends_on DATE,
-    recorded_by_membership_id UUID NOT NULL REFERENCES society_membership(id),
+    recorded_by_membership_id UUID NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (tenant_id, id),
     CHECK (
@@ -96,7 +99,8 @@ CREATE TABLE committee_term (
         OR (status = 'ACTIVE' AND starts_on IS NOT NULL AND ends_on IS NULL)
         OR (status = 'ENDED' AND starts_on IS NOT NULL AND ends_on IS NOT NULL AND ends_on >= starts_on)
     ),
-    CHECK (elected_on IS NULL OR starts_on IS NULL OR elected_on <= starts_on)
+    CHECK (elected_on IS NULL OR starts_on IS NULL OR elected_on <= starts_on),
+    FOREIGN KEY (tenant_id, recorded_by_membership_id) REFERENCES society_membership(tenant_id, id)
 );
 
 CREATE UNIQUE INDEX ux_committee_term_one_active ON committee_term(tenant_id) WHERE status = 'ACTIVE';
@@ -105,10 +109,11 @@ CREATE UNIQUE INDEX ux_committee_term_one_proposed ON committee_term(tenant_id) 
 CREATE TABLE committee_term_seat (
     tenant_id UUID NOT NULL,
     term_id UUID NOT NULL,
-    membership_id UUID NOT NULL REFERENCES society_membership(id),
+    membership_id UUID NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('SECRETARY', 'TREASURER', 'COMMITTEE_MEMBER')),
     PRIMARY KEY (tenant_id, term_id, membership_id, role),
-    FOREIGN KEY (tenant_id, term_id) REFERENCES committee_term(tenant_id, id)
+    FOREIGN KEY (tenant_id, term_id) REFERENCES committee_term(tenant_id, id),
+    FOREIGN KEY (tenant_id, membership_id) REFERENCES society_membership(tenant_id, id)
 );
 
 CREATE TABLE committee_handover (
@@ -118,12 +123,12 @@ CREATE TABLE committee_handover (
     incoming_term_id UUID NOT NULL,
     status TEXT NOT NULL DEFAULT 'DRAFT'
         CHECK (status IN ('DRAFT', 'TRANSFERRED', 'ACKNOWLEDGED', 'CANCELLED')),
-    created_by_membership_id UUID NOT NULL REFERENCES society_membership(id),
+    created_by_membership_id UUID NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    transferred_by_membership_id UUID REFERENCES society_membership(id),
+    transferred_by_membership_id UUID,
     transferred_at TIMESTAMPTZ,
     transferred_pack_version INTEGER,
-    cancelled_by_membership_id UUID REFERENCES society_membership(id),
+    cancelled_by_membership_id UUID,
     cancelled_at TIMESTAMPTZ,
     UNIQUE (tenant_id, id),
     FOREIGN KEY (tenant_id, outgoing_term_id) REFERENCES committee_term(tenant_id, id),
@@ -139,7 +144,10 @@ CREATE TABLE committee_handover (
         OR (status = 'CANCELLED' AND transferred_at IS NULL AND transferred_by_membership_id IS NULL
             AND transferred_pack_version IS NULL AND cancelled_at IS NOT NULL
             AND cancelled_by_membership_id IS NOT NULL)
-    )
+    ),
+    FOREIGN KEY (tenant_id, created_by_membership_id) REFERENCES society_membership(tenant_id, id),
+    FOREIGN KEY (tenant_id, transferred_by_membership_id) REFERENCES society_membership(tenant_id, id),
+    FOREIGN KEY (tenant_id, cancelled_by_membership_id) REFERENCES society_membership(tenant_id, id)
 );
 
 CREATE UNIQUE INDEX ux_committee_handover_one_draft ON committee_handover(tenant_id) WHERE status = 'DRAFT';
@@ -149,10 +157,11 @@ CREATE TABLE committee_handover_signatory_plan (
     tenant_id UUID NOT NULL,
     handover_id UUID NOT NULL,
     bank_account_id UUID NOT NULL,
-    membership_id UUID NOT NULL REFERENCES society_membership(id),
+    membership_id UUID NOT NULL,
     PRIMARY KEY (tenant_id, handover_id, bank_account_id, membership_id),
     FOREIGN KEY (tenant_id, handover_id) REFERENCES committee_handover(tenant_id, id),
-    FOREIGN KEY (tenant_id, bank_account_id) REFERENCES bank_account(tenant_id, id)
+    FOREIGN KEY (tenant_id, bank_account_id) REFERENCES bank_account(tenant_id, id),
+    FOREIGN KEY (tenant_id, membership_id) REFERENCES society_membership(tenant_id, id)
 );
 
 CREATE TABLE committee_handover_pack (
@@ -160,37 +169,40 @@ CREATE TABLE committee_handover_pack (
     tenant_id UUID NOT NULL,
     handover_id UUID NOT NULL,
     version INTEGER NOT NULL CHECK (version > 0),
-    generated_by_membership_id UUID NOT NULL REFERENCES society_membership(id),
+    generated_by_membership_id UUID NOT NULL,
     generated_at TIMESTAMPTZ NOT NULL,
     content JSONB NOT NULL CHECK (jsonb_typeof(content) = 'object'),
     -- SHA-256 of content::text, so anyone can re-check that a stored version was not altered.
     content_sha256 TEXT NOT NULL CHECK (content_sha256 ~ '^[0-9a-f]{64}$'),
     UNIQUE (tenant_id, handover_id, version),
-    FOREIGN KEY (tenant_id, handover_id) REFERENCES committee_handover(tenant_id, id)
+    FOREIGN KEY (tenant_id, handover_id) REFERENCES committee_handover(tenant_id, id),
+    FOREIGN KEY (tenant_id, generated_by_membership_id) REFERENCES society_membership(tenant_id, id)
 );
 
 CREATE TABLE committee_access_change (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     tenant_id UUID NOT NULL,
     handover_id UUID NOT NULL,
-    membership_id UUID NOT NULL REFERENCES society_membership(id),
+    membership_id UUID NOT NULL,
     roles_before JSONB NOT NULL CHECK (jsonb_typeof(roles_before) = 'array'),
     roles_after JSONB NOT NULL CHECK (jsonb_typeof(roles_after) = 'array'),
     changed_at TIMESTAMPTZ NOT NULL,
     UNIQUE (tenant_id, handover_id, membership_id),
-    FOREIGN KEY (tenant_id, handover_id) REFERENCES committee_handover(tenant_id, id)
+    FOREIGN KEY (tenant_id, handover_id) REFERENCES committee_handover(tenant_id, id),
+    FOREIGN KEY (tenant_id, membership_id) REFERENCES society_membership(tenant_id, id)
 );
 
 CREATE TABLE committee_handover_acknowledgement (
     tenant_id UUID NOT NULL,
     handover_id UUID NOT NULL,
-    membership_id UUID NOT NULL REFERENCES society_membership(id),
+    membership_id UUID NOT NULL,
     pack_version INTEGER NOT NULL CHECK (pack_version > 0),
     acknowledged_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (tenant_id, handover_id, membership_id),
     FOREIGN KEY (tenant_id, handover_id) REFERENCES committee_handover(tenant_id, id),
     FOREIGN KEY (tenant_id, handover_id, pack_version)
-        REFERENCES committee_handover_pack(tenant_id, handover_id, version)
+        REFERENCES committee_handover_pack(tenant_id, handover_id, version),
+    FOREIGN KEY (tenant_id, membership_id) REFERENCES society_membership(tenant_id, id)
 );
 
 CREATE TABLE ticket (
@@ -198,18 +210,20 @@ CREATE TABLE ticket (
     tenant_id UUID NOT NULL REFERENCES society(id),
     title TEXT NOT NULL CHECK (length(btrim(title)) BETWEEN 1 AND 200),
     description TEXT NOT NULL CHECK (length(btrim(description)) BETWEEN 1 AND 4000),
-    category TEXT NOT NULL
-        CHECK (category IN ('MAINTENANCE', 'SECURITY', 'BILLING', 'AMENITIES', 'GOVERNANCE', 'OTHER')),
+    -- The application's TicketCategory decides the allowed values, so adding a category needs no migration.
+    category TEXT NOT NULL CHECK (category ~ '^[A-Z][A-Z_]{0,39}$'),
     status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED')),
-    raised_by_membership_id UUID NOT NULL REFERENCES society_membership(id),
-    assignee_membership_id UUID REFERENCES society_membership(id),
+    raised_by_membership_id UUID NOT NULL,
+    assignee_membership_id UUID,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     resolved_at TIMESTAMPTZ,
     closed_at TIMESTAMPTZ,
     UNIQUE (tenant_id, id),
     CHECK ((status = 'CLOSED') = (closed_at IS NOT NULL)),
-    CHECK (status <> 'RESOLVED' OR resolved_at IS NOT NULL)
+    CHECK (status <> 'RESOLVED' OR resolved_at IS NOT NULL),
+    FOREIGN KEY (tenant_id, raised_by_membership_id) REFERENCES society_membership(tenant_id, id),
+    FOREIGN KEY (tenant_id, assignee_membership_id) REFERENCES society_membership(tenant_id, id)
 );
 
 CREATE INDEX ix_ticket_status ON ticket(tenant_id, status, created_at, id);
@@ -220,13 +234,15 @@ CREATE TABLE ticket_event (
     tenant_id UUID NOT NULL,
     ticket_id UUID NOT NULL,
     action TEXT NOT NULL CHECK (action IN ('RAISED', 'ASSIGNED', 'STATUS_CHANGED')),
-    actor_membership_id UUID NOT NULL REFERENCES society_membership(id),
+    actor_membership_id UUID NOT NULL,
     from_status TEXT,
     to_status TEXT NOT NULL,
-    assignee_membership_id UUID REFERENCES society_membership(id),
+    assignee_membership_id UUID,
     note TEXT CHECK (length(btrim(note)) BETWEEN 1 AND 1000),
     acted_at TIMESTAMPTZ NOT NULL,
-    FOREIGN KEY (tenant_id, ticket_id) REFERENCES ticket(tenant_id, id)
+    FOREIGN KEY (tenant_id, ticket_id) REFERENCES ticket(tenant_id, id),
+    FOREIGN KEY (tenant_id, actor_membership_id) REFERENCES society_membership(tenant_id, id),
+    FOREIGN KEY (tenant_id, assignee_membership_id) REFERENCES society_membership(tenant_id, id)
 );
 
 CREATE INDEX ix_ticket_event_ticket ON ticket_event(tenant_id, ticket_id, id);

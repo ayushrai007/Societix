@@ -1,4 +1,4 @@
-package com.societix.governance.api;
+package com.societix.helpdesk.api;
 
 import jakarta.validation.constraints.NotNull;
 import java.util.UUID;

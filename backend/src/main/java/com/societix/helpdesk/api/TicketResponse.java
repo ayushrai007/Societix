@@ -1,6 +1,6 @@
-package com.societix.governance.api;
+package com.societix.helpdesk.api;
 
-import com.societix.governance.domain.Ticket;
+import com.societix.helpdesk.domain.Ticket;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;

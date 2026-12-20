@@ -1,6 +1,6 @@
-package com.societix.governance.api;
+package com.societix.helpdesk.api;
 
-import com.societix.governance.domain.TicketStatus;
+import com.societix.helpdesk.domain.TicketStatus;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 

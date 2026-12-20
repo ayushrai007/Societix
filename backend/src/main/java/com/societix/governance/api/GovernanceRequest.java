@@ -20,12 +20,6 @@ final class GovernanceRequest {
     static final String RESIDENTS_COMMITTEE_OR_AUDITOR = "hasAnyRole(" + ROLE + "SECRETARY.name(), " + ROLE
             + "TREASURER.name(), " + ROLE + "COMMITTEE_MEMBER.name(), " + ROLE + "OWNER.name(), " + ROLE
             + "TENANT.name(), " + ROLE + "AUDITOR.name())";
-    static final String TICKET_RAISERS = "hasAnyRole(" + ROLE + "SECRETARY.name(), " + ROLE + "TREASURER.name(), "
-            + ROLE + "COMMITTEE_MEMBER.name(), " + ROLE + "OWNER.name(), " + ROLE + "TENANT.name(), " + ROLE
-            + "GUARD.name())";
-    static final String TICKET_READERS = "hasAnyRole(" + ROLE + "SECRETARY.name(), " + ROLE + "TREASURER.name(), "
-            + ROLE + "COMMITTEE_MEMBER.name(), " + ROLE + "OWNER.name(), " + ROLE + "TENANT.name(), " + ROLE
-            + "GUARD.name(), " + ROLE + "AUDITOR.name())";
 
     static final int MAX_PAGE_SIZE = 100;
 

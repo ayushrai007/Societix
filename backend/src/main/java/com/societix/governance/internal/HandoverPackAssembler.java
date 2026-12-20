@@ -2,7 +2,8 @@ package com.societix.governance.internal;
 
 import com.societix.governance.domain.CommitteeHandover;
 import com.societix.governance.domain.CommitteeTerm;
-import com.societix.governance.domain.Ticket;
+import com.societix.helpdesk.tickets.OpenTicket;
+import com.societix.helpdesk.tickets.OpenTickets;
 import com.societix.treasury.handover.TreasuryHandoverRecords;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -30,10 +31,10 @@ class HandoverPackAssembler {
     static final String SCHEMA = "societix.committee-handover-pack/v1";
 
     private final TreasuryHandoverRecords treasury;
-    private final TicketService tickets;
+    private final OpenTickets tickets;
     private final JsonMapper jsonMapper;
 
-    HandoverPackAssembler(TreasuryHandoverRecords treasury, TicketService tickets, JsonMapper jsonMapper) {
+    HandoverPackAssembler(TreasuryHandoverRecords treasury, OpenTickets tickets, JsonMapper jsonMapper) {
         this.treasury = treasury;
         this.tickets = tickets;
         this.jsonMapper = jsonMapper;
@@ -153,12 +154,12 @@ class HandoverPackAssembler {
             Instant createdAt,
             Instant updatedAt) {
 
-        static TicketSection from(Ticket ticket) {
+        static TicketSection from(OpenTicket ticket) {
             return new TicketSection(
-                    ticket.id(),
+                    ticket.ticketId(),
                     ticket.title(),
-                    ticket.category().name(),
-                    ticket.status().name(),
+                    ticket.category(),
+                    ticket.status(),
                     ticket.raisedByMembershipId(),
                     ticket.assigneeMembershipId(),
                     ticket.createdAt(),
