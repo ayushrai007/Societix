@@ -3,7 +3,11 @@
 -- The name the member gives with their request. Existing rows predate names, so they get a placeholder
 -- that a Secretary can recognise as one; it is never marked verified.
 ALTER TABLE society_membership ADD COLUMN display_name VARCHAR(120);
+-- The table owner runs this backfill. Forced RLS would hide every row from it, so it is lifted for this
+-- transaction only; Flyway runs the migration in one transaction.
+ALTER TABLE society_membership NO FORCE ROW LEVEL SECURITY;
 UPDATE society_membership SET display_name = 'Name not given';
+ALTER TABLE society_membership FORCE ROW LEVEL SECURITY;
 ALTER TABLE society_membership ALTER COLUMN display_name SET NOT NULL;
 ALTER TABLE society_membership ADD CONSTRAINT society_membership_display_name_present
     CHECK (length(btrim(display_name)) BETWEEN 1 AND 120);
