@@ -90,8 +90,9 @@ Every approval, role change, and suspension change increments `authorizationVers
 claims-sync event in the same Postgres transaction. Protected requests compare the signed token to
 the current RLS-scoped membership row, so an old token is rejected immediately. Role names come
 from the SOC-12 `Role` enum (`PLATFORM_ADMIN`, `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER`,
-`OWNER`, `TENANT`, `GUARD`, `AUDITOR`); only `PLATFORM_ADMIN` cannot be assigned to a society
-membership.
+`OWNER`, `TENANT`, `GUARD`, `AUDITOR`, and since SOC-51 `FACILITY_MANAGER` and `ACCOUNTANT`); only
+`PLATFORM_ADMIN` cannot be assigned to a society membership. What each role may call is in the
+generated [capability matrix](capabilities.md).
 
 Resident requests that were already `PENDING` before the unit-application migration have no unit
 application and cannot be approved. Before production rollout, reject and resubmit those requests

@@ -14,7 +14,7 @@ returns `404`, as for a payout that does not exist.
 
 | Method | Path | Role | Result |
 |---|---|---|---|
-| `POST` | `/api/v1/payouts` | `TREASURER` (maker) | `201`, status `REQUESTED` |
+| `POST` | `/api/v1/payouts` | `TREASURER` or `ACCOUNTANT` (maker) | `201`, status `REQUESTED` |
 | `POST` | `/api/v1/payouts/{id}/approve` with `If-Match: "<version>"` | `COMMITTEE_MEMBER` (checker, not the maker) | `200`, status `APPROVED` |
 | `POST` | `/api/v1/payouts/{id}/execute` with `If-Match: "<version>"` | `TREASURER` | `202`, status `SUBMITTED` |
 

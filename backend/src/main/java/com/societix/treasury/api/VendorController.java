@@ -43,7 +43,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/vendors")
 public class VendorController {
 
-    private static final String READERS = "hasAnyRole('TREASURER', 'COMMITTEE_MEMBER', 'SECRETARY')";
+    private static final String READERS = "hasAnyRole('TREASURER', 'COMMITTEE_MEMBER', 'SECRETARY', 'ACCOUNTANT')";
+    /** Drafting vendor records and bank details; a committee member approves bank changes (SOC-51). */
+    private static final String MAKERS = "hasAnyRole('TREASURER', 'ACCOUNTANT')";
 
     private final VendorService vendors;
     private final IdempotentCommands idempotent;
@@ -69,7 +71,7 @@ public class VendorController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole(T(com.societix.platform.identity.domain.Role).TREASURER.name())")
+    @PreAuthorize(MAKERS)
     public ResponseEntity<VendorResponse> create(
             @AuthenticationPrincipal Jwt jwt,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
@@ -85,7 +87,7 @@ public class VendorController {
     }
 
     @PatchMapping("/{vendorId}")
-    @PreAuthorize("hasRole(T(com.societix.platform.identity.domain.Role).TREASURER.name())")
+    @PreAuthorize(MAKERS)
     public VendorResponse update(@PathVariable UUID vendorId, @Valid @RequestBody UpdateVendor request) {
         return VendorResponse.from(vendors.update(
                 RequestTenantContext.require(), vendorId, request.expectedVersion(), request.details()));
@@ -105,7 +107,7 @@ public class VendorController {
     }
 
     @PostMapping("/{vendorId}/bank-revisions")
-    @PreAuthorize("hasRole(T(com.societix.platform.identity.domain.Role).TREASURER.name())")
+    @PreAuthorize(MAKERS)
     public ResponseEntity<BankRevisionResponse> proposeBankRevision(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID vendorId,

@@ -59,7 +59,7 @@ Recent and reserved versions:
 | V30 | SOC-32 (PR to follow) | Resident notification read state and deep link |
 | V31 | SOC-33 (PR to follow, stacked on SOC-23) | Message classes, quiet hours and the community digest |
 | V32 | SOC-42 (PR to follow) | Audit-log filter indexes |
-| V33 | SOC-51 (PR to follow) | Facility-manager and accountant roles |
+| V33 | SOC-51 | Not used: roles live in `society_membership.roles` with no database list, so the two new roles need no migration. The number stays unused; later versions keep theirs |
 | V34 | SOC-144 (PR to follow) | Append-only access log |
 | V35 | SOC-142 (PR to follow, stacked on SOC-144) | Directory consent choices |
 

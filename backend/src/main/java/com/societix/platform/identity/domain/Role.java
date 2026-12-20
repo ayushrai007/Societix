@@ -11,7 +11,11 @@ public enum Role {
     OWNER,
     TENANT,
     GUARD,
-    AUDITOR;
+    AUDITOR,
+    /** Runs the building: helpdesk, amenities, assets and gate oversight. No finance (SOC-51). */
+    FACILITY_MANAGER,
+    /** An outsourced accountant: drafts money commands but never approves or executes one (SOC-51). */
+    ACCOUNTANT;
 
     public String authority() {
         return "ROLE_" + name();
