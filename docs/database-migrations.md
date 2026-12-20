@@ -50,7 +50,18 @@ Recent and reserved versions:
 | V21 | SOC-180 (no PR yet) | Proposed, not firmly reserved: pgvector and the knowledge index |
 | V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), open, stacked on #43) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close |
 | V23 | SOC-112 ([#48](https://github.com/ayushrai007/Societix/pull/48), open) | `V23__create_vendor_master.sql`: vendor master, maker-checker bank revisions, `vendor_payout.vendor_id` with a back-fill from `vendor_reference`, bank snapshot at approval, approval revocation on a bank change |
-| V24 | SOC-50 (PR to follow, stacked on #48) | `V24__add_versions_and_idempotency_records.sql`: `version` on payouts, bank revisions and units with a trigger that raises it on every update, and `idempotency_record` for Idempotency-Key replay |
+| V24 | SOC-50 ([#50](https://github.com/ayushrai007/Societix/pull/50), open, stacked on #48) | `V24__add_versions_and_idempotency_records.sql`: `version` on payouts, bank revisions and units with a trigger that raises it on every update, and `idempotency_record` for Idempotency-Key replay |
+| V25 | SOC-23 (PR to follow) | Society time zone, holidays and the `job_run` ledger |
+| V26 | SOC-16 (PR to follow) | Member display name and optional encrypted email |
+| V27 | SOC-17 (PR to follow) | Unit ownership and wider residence relationships |
+| V28 | SOC-18 (PR to follow) | Blocks, unit label history and unit billing attributes |
+| V29 | SOC-15 (PR to follow) | Membership in more than one society |
+| V30 | SOC-32 (PR to follow) | Resident notification read state and deep link |
+| V31 | SOC-33 (PR to follow, stacked on SOC-23) | Message classes, quiet hours and the community digest |
+| V32 | SOC-42 (PR to follow) | Audit-log filter indexes |
+| V33 | SOC-51 (PR to follow) | Facility-manager and accountant roles |
+| V34 | SOC-144 (PR to follow) | Append-only access log |
+| V35 | SOC-142 (PR to follow, stacked on SOC-144) | Directory consent choices |
 
 ### Order of the reserved versions
 
@@ -88,8 +99,11 @@ whatever order they merged in. Whoever merges a migration must check this table 
 - V23 (SOC-112) and V24 (SOC-50) are above every reserved number, so they should merge after V17
   to V22, V23 before V24. If they merge first, the PRs still waiting take numbers above V24, as
   described above.
+- V25 to V35 are the follow-up tickets for the closed PRs of Ayush and Shree, built on 2026-12-20
+  on top of SOC-50 (#50). They merge after V24 and in number order. A ticket that turns out to need
+  no migration leaves its number unused.
 
-**New work takes V23 or later.** This includes the follow-up tickets added by the
+**New work takes V36 or later.** This includes the follow-up tickets added by the
 [NoBrokerHood comparison review](reviews/nobrokerhood-comparison-changes.md), for example SOC-15 to
 SOC-19, SOC-23, SOC-111, SOC-112 and SOC-126. They take the next free number when their PR is opened.
 Changes the review asks for in the open PRs #32, #38 and #39 stay inside their unmerged migrations.
