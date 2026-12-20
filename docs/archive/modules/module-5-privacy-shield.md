@@ -41,6 +41,8 @@ hidden from whom), **PurgeSchedule** (TTL-driven deletion of PII), and **PurgeAu
 deletion). Encryption of PII columns uses per-tenant envelope keys (see
 [Architecture §6](../01-architecture.md#6-multi-tenancy-model)).
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 classDiagram
     class ConsentRecord {
@@ -77,6 +79,8 @@ Full schema + key management in [`../03-data-model.md`](../03-data-model.md) and
 
 ### 4.1 30-day purge scheduler (FR-5.2)
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 sequenceDiagram
     participant M4 as Gate (M4)
@@ -99,6 +103,8 @@ The purge is a **hard delete** of the PII columns (not a flag); visit *metadata*
 (timestamps, allow/deny) may be retained in de-identified form per the society's policy.
 
 ### 4.2 Consent / directory masking (FR-5.3)
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 stateDiagram-v2
