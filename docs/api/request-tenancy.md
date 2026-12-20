@@ -13,7 +13,9 @@ rows, even if application code forgets a `WHERE tenant_id = ?` filter. See
    `society_membership` row. The membership must be `APPROVED` and the version must match.
 3. Only after that check passes, the filter binds the `tenantId` claim as the request's society.
 4. Every database transaction the request starts sets `app.tenant_id` to that society as its first
-   statement (`set_config('app.tenant_id', <society>, true)`, the same as `SET LOCAL`).
+   statement (`set_config('app.tenant_id', <society>, true)`, the same as `SET LOCAL`). The same
+   statement sets `app.actor_identity_id` to the token's verified `userId`, which the audit log uses
+   to record the acting membership (SOC-42); it grants nothing.
 5. When the request ends, successfully or not, the binding is removed. PostgreSQL discards the
    transaction-local setting at commit or rollback, so a pooled connection carries no society into
    its next use.

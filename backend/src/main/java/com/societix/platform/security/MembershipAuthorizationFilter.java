@@ -62,6 +62,7 @@ public class MembershipAuthorizationFilter extends OncePerRequestFilter {
         }
 
         UUID requestTenant = null;
+        UUID actorIdentity = null;
         try {
             boolean platformAdmin = authentication.getAuthorities().stream()
                     .anyMatch(authority -> authority.getAuthority()
@@ -76,6 +77,7 @@ public class MembershipAuthorizationFilter extends OncePerRequestFilter {
                 return;
             }
             UUID userId = UUID.fromString(userIdClaim);
+            actorIdentity = userId;
             boolean current = true;
             if (platformAdmin) {
                 current = memberships.hasActivePlatformAdmin(jwt.getSubject(), userId, version.longValue());
@@ -115,7 +117,7 @@ public class MembershipAuthorizationFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
             return;
         }
-        try (RequestTenantContext.Binding ignored = RequestTenantContext.bind(requestTenant)) {
+        try (RequestTenantContext.Binding ignored = RequestTenantContext.bind(requestTenant, actorIdentity)) {
             filterChain.doFilter(request, response);
         }
     }

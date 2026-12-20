@@ -25,7 +25,8 @@ backend/src/main/resources/db/migration/
 ├── V15__create_audit_log.sql           # SOC-40 tenant audit chains and triggers
 ├── V16__create_units_and_occupancy.sql # SOC-14 tenant-scoped unit and occupancy records
 ├── V23__create_vendor_master.sql      # SOC-112 vendor master, bank revisions, payouts by vendor_id
-└── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
+├── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
+└── V32__add_audit_log_filters.sql # SOC-42 audit-log filters by record, actor and time
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -58,7 +59,7 @@ Recent and reserved versions:
 | V29 | SOC-15 (PR to follow) | Membership in more than one society |
 | V30 | SOC-32 (PR to follow) | Resident notification read state and deep link |
 | V31 | SOC-33 (PR to follow, stacked on SOC-23) | Message classes, quiet hours and the community digest |
-| V32 | SOC-42 (PR to follow) | Audit-log filter indexes |
+| V32 | SOC-42 (PR to follow, stacked on #50) | `V32__add_audit_log_filters.sql`: `resource_type`, `resource_id` and `actor_membership_id` on `audit_log` (outside the hash chain) with an index for each filter, producing triggers that name the record, an append trigger that records the acting membership, and a back-fill of existing entries |
 | V33 | SOC-51 (PR to follow) | Facility-manager and accountant roles |
 | V34 | SOC-144 (PR to follow) | Append-only access log |
 | V35 | SOC-142 (PR to follow, stacked on SOC-144) | Directory consent choices |

@@ -3,6 +3,8 @@ package com.societix.platform.audit.internal;
 import com.societix.platform.audit.AuditLog;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.util.ArrayList;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.HexFormat;
@@ -38,17 +40,43 @@ class JdbcAuditLog implements AuditLog {
 
     @Override
     @Transactional(readOnly = true)
-    public List<Entry> page(UUID tenantId, long after, int limit) {
+    public List<Entry> page(UUID tenantId, Filter filter, long after, int limit) {
         requireTenant(tenantId);
-        return jdbc.query("""
+        StringBuilder sql = new StringBuilder("""
                 SELECT chain_position, action, operation_id, recorded_at,
-                       encode(previous_hash, 'hex') AS previous_hash, encode(entry_hash, 'hex') AS entry_hash
+                       encode(previous_hash, 'hex') AS previous_hash, encode(entry_hash, 'hex') AS entry_hash,
+                       resource_type, resource_id, actor_membership_id
                 FROM audit_log WHERE tenant_id = ? AND chain_position > ?
-                ORDER BY chain_position LIMIT ?
-                """, (row, index) -> new Entry(
+                """);
+        List<Object> arguments = new ArrayList<>(List.of(tenantId, after));
+        if (filter.resourceType() != null) {
+            sql.append(" AND resource_type = ?");
+            arguments.add(filter.resourceType());
+        }
+        if (filter.resourceId() != null) {
+            sql.append(" AND resource_id = ?");
+            arguments.add(filter.resourceId());
+        }
+        if (filter.actorMembershipId() != null) {
+            sql.append(" AND actor_membership_id = ?");
+            arguments.add(filter.actorMembershipId());
+        }
+        if (filter.from() != null) {
+            sql.append(" AND recorded_at >= ?");
+            arguments.add(Timestamp.from(filter.from()));
+        }
+        if (filter.to() != null) {
+            sql.append(" AND recorded_at < ?");
+            arguments.add(Timestamp.from(filter.to()));
+        }
+        sql.append(" ORDER BY chain_position LIMIT ?");
+        arguments.add(limit);
+        return jdbc.query(sql.toString(), (row, index) -> new Entry(
                 row.getLong("chain_position"), row.getString("action"),
                 row.getObject("operation_id", UUID.class), row.getObject("recorded_at", OffsetDateTime.class),
-                row.getString("previous_hash"), row.getString("entry_hash")), tenantId, after, limit);
+                row.getString("previous_hash"), row.getString("entry_hash"),
+                row.getString("resource_type"), row.getObject("resource_id", UUID.class),
+                row.getObject("actor_membership_id", UUID.class)), arguments.toArray());
     }
 
     @Override
