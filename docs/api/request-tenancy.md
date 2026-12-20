@@ -85,3 +85,5 @@ a client-supplied society ID never decides the scope on its own (DNC-06).
   handlers, onboarding).
 - `TenantSql.setOperatorTenant(societyId)` is reserved for platform-administrator operations that
   target a named society.
+
+For checks on one unit (dues, visitors, tickets), see [unit-scoped authorization](authorization.md) (SOC-19).

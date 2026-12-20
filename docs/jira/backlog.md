@@ -227,7 +227,7 @@ _Login, roles, and keeping each society's data private (RLS)._
 
 ### SOC-19 — Unit-scoped object authorization
 
-- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,auth,privacy,nbh-review`
+- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,auth,privacy,nbh-review`
 
 **Description:** Authorization is role plus tenant only; nothing says an owner may read B-1204's dues but not B-1205's. Add a UnitAccessPolicy in platform that resolves (membership, unit, purpose) from dated ownership and residence rows, call it from every /me/units/{unitId}/... endpoint, return 404 for units the caller cannot see, and document the matrix in docs/api/authorization.md. Follow-up of SOC-12. (Review items: PLT-02.)
 
