@@ -138,7 +138,7 @@ public class PayoutService {
     public VendorPayout approve(UUID tenantId, UUID checkerId, UUID payoutId, String idempotencyKey) {
         tenantSql.setTenant(tenantId);
         String key = idempotencyKey(idempotencyKey);
-        VendorPayout current = payouts.findForUpdate(payoutId).orElseThrow(PayoutNotFoundException::new);
+        VendorPayout current = lockVendorThenPayout(payoutId);
         if (current.status() != PayoutStatus.REQUESTED) {
             if (checkerId.equals(current.checkerId())) {
                 return current;
@@ -163,6 +163,20 @@ public class PayoutService {
     }
 
     /**
+     * Locks the payout's vendor, then the payout, in the same order as bank-account approval
+     * ({@code VendorService.approveBankRevision} locks the vendor and then revokes approved payouts). A
+     * bank-account change therefore either finishes first, so this sees the new account, or waits until
+     * this decision has committed and then revokes it.
+     */
+    private VendorPayout lockVendorThenPayout(UUID payoutId) {
+        UUID vendorId = payouts.vendorIdOf(payoutId).orElseThrow(PayoutNotFoundException::new);
+        if (!vendors.lockForPayoutDecision(vendorId)) {
+            throw new PayoutNotFoundException();
+        }
+        return payouts.findForUpdate(payoutId).orElseThrow(PayoutNotFoundException::new);
+    }
+
+    /**
      * Hands an approved payout to the payment aggregator (ADR-0003).
      *
      * <p>This records intent only. The payout becomes {@code SUBMITTED} and a
@@ -174,7 +188,7 @@ public class PayoutService {
     public VendorPayout submitForExecution(UUID tenantId, UUID actorId, UUID payoutId, String idempotencyKey) {
         tenantSql.setTenant(tenantId);
         String key = idempotencyKey(idempotencyKey);
-        VendorPayout current = payouts.findForUpdate(payoutId).orElseThrow(PayoutNotFoundException::new);
+        VendorPayout current = lockVendorThenPayout(payoutId);
         if (current.status() == PayoutStatus.SUBMITTED || current.status() == PayoutStatus.EXECUTED) {
             return current;
         }

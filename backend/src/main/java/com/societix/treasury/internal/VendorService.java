@@ -300,6 +300,14 @@ public class VendorService {
         return revisions.forVendor(vendorId);
     }
 
+    /** One bank-account revision of the vendor; another society's or another vendor's is not found. */
+    @Transactional(readOnly = true)
+    public VendorBankRevision bankRevision(UUID tenantId, UUID vendorId, UUID revisionId) {
+        tenantSql.setTenant(tenantId);
+        vendors.find(vendorId).orElseThrow(VendorException::vendorNotFound);
+        return revisions.find(vendorId, revisionId).orElseThrow(VendorException::revisionNotFound);
+    }
+
     private Vendor matchingCreate(Vendor existing, UUID actorId, Normalized fields) {
         boolean same = actorId.equals(existing.createdBy())
                 && existing.legalName().equals(fields.legalName())
