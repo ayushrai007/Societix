@@ -18,7 +18,9 @@ collects them, and:
 - the processor acknowledges an `AUDIT_ONLY` event without a handler: it sets `processed_at` and
   writes no receipt. A `CONSUMED` or `AWAITING_CONSUMER` event with no handler still fails dispatch,
   is retried with backoff and is parked (`failed_at` set) after 10 attempts, so it can be replayed
-  once its handler exists.
+  once its handler exists. A `CONSUMED` event fails the same way while any of its declared consumers
+  is not installed, before any handler runs, so a partly configured deployment never acknowledges
+  it and skips the missing consumer.
 - `EventTypeRegistryTest` fails when code writes a type that is not registered, or when the
   registry and the table below differ in any column but Producer.
 
@@ -35,7 +37,7 @@ What each delivery means:
 
 | Delivery | Handler needed | With no handler |
 |---|---|---|
-| `CONSUMED` | At least one, listed by handler key | Retried, then parked |
+| `CONSUMED` | Every listed handler key | Retried, then parked, also when only some are installed |
 | `AUDIT_ONLY` | None; the row is the record | Acknowledged at once |
 | `AWAITING_CONSUMER` | One, not built yet | Retried, then parked for replay |
 

@@ -29,7 +29,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** The registry's delivery rules, run against the real processor and database (SOC-24). */
 @SpringBootTest(properties = "societix.outbox.poller.enabled=false")
-@Import({TestcontainersConfiguration.class, OutboxTestEventTypes.class})
+@Import({TestcontainersConfiguration.class, OutboxTestEventTypes.class, OutboxEventTypeIT.PartialConsumers.class})
 class OutboxEventTypeIT {
 
     @Autowired
@@ -85,6 +85,23 @@ class OutboxEventTypeIT {
         assertThat(state(society, eventId)).containsEntry("processed", false);
     }
 
+    /** One of two declared consumers is installed: the event is not acknowledged and the installed one has not run. */
+    @Test
+    void anEventIsNotProcessedWhileADeclaredConsumerIsMissing() {
+        UUID society = createSociety();
+        UUID eventId = append(society, OutboxTestEventTypes.PARTIAL);
+        PartialConsumers.INSTALLED_RUNS.set(0);
+
+        assertThatThrownBy(() -> processor.process(society, eventId))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(OutboxTestEventTypes.PARTIAL_MISSING)
+                .hasMessageContaining("not installed");
+        assertThat(state(society, eventId))
+                .containsEntry("processed", false)
+                .containsEntry("receipts", 0L);
+        assertThat(PartialConsumers.INSTALLED_RUNS.get()).isZero();
+    }
+
     @Test
     void anUnregisteredTypeIsNeverWritten() {
         UUID society = createSociety();
@@ -138,5 +155,32 @@ class OutboxEventTypeIT {
             jdbcTemplate.queryForObject("select set_config('app.tenant_id', ?, true)", String.class, society.toString());
             return work.get();
         });
+    }
+
+    /** Installs only the first of {@link OutboxTestEventTypes#PARTIAL}'s two declared consumers. */
+    @org.springframework.boot.test.context.TestConfiguration(proxyBeanMethods = false)
+    static class PartialConsumers {
+
+        static final java.util.concurrent.atomic.AtomicInteger INSTALLED_RUNS = new java.util.concurrent.atomic.AtomicInteger();
+
+        @org.springframework.context.annotation.Bean
+        OutboxEventHandler partialInstalledConsumer() {
+            return new OutboxEventHandler() {
+                @Override
+                public String eventType() {
+                    return OutboxTestEventTypes.PARTIAL;
+                }
+
+                @Override
+                public String handlerKey() {
+                    return OutboxTestEventTypes.PARTIAL_INSTALLED;
+                }
+
+                @Override
+                public void handle(com.societix.platform.outbox.OutboxMessage message) {
+                    INSTALLED_RUNS.incrementAndGet();
+                }
+            };
+        }
     }
 }

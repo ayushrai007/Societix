@@ -10,7 +10,9 @@ import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -68,6 +70,18 @@ public class OutboxEventProcessor {
         if (handlers.isEmpty() && delivery != Delivery.AUDIT_ONLY) {
             // AWAITING_CONSUMER, or a consumer missing from this deployment: retry, then park for replay.
             throw new IllegalStateException("No handler registered for outbox event type " + message.eventType());
+        }
+        if (delivery == Delivery.CONSUMED) {
+            // Every declared consumer must be installed. Otherwise the missing one would be skipped for good
+            // once the event is marked processed; retry and park instead, before any handler runs.
+            Set<String> installed = handlers.stream().map(OutboxEventHandler::handlerKey).collect(Collectors.toSet());
+            List<String> missing = eventTypes.find(message.eventType()).orElseThrow().consumers().stream()
+                    .filter(consumer -> !installed.contains(consumer))
+                    .toList();
+            if (!missing.isEmpty()) {
+                throw new IllegalStateException("Declared consumer " + String.join(", ", missing)
+                        + " is not installed for outbox event type " + message.eventType());
+            }
         }
 
         for (OutboxEventHandler handler : handlers) {

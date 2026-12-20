@@ -15,6 +15,10 @@ class OutboxTestEventTypes {
     static final String RECEIPT = "societix.test.receipt";
     static final String WRITER = "societix.test.writer";
     static final String AUDIT_ONLY = "societix.test.audit-only";
+    /** Declares two consumers; tests install only the first, as a partly configured deployment would. */
+    static final String PARTIAL = "societix.test.partial";
+    static final String PARTIAL_INSTALLED = "test-partial-installed-v1";
+    static final String PARTIAL_MISSING = "test-partial-missing-v1";
 
     @Bean
     EventTypeDeclarations outboxTestEventTypes() {
@@ -23,6 +27,7 @@ class OutboxTestEventTypes {
                 EventTypeDeclaration.awaitingConsumer(RETRY, 1, "test"),
                 EventTypeDeclaration.awaitingConsumer(RECEIPT, 1, "test"),
                 EventTypeDeclaration.awaitingConsumer(WRITER, 1, "test"),
-                EventTypeDeclaration.auditOnly(AUDIT_ONLY, 1, "test"));
+                EventTypeDeclaration.auditOnly(AUDIT_ONLY, 1, "test"),
+                EventTypeDeclaration.consumed(PARTIAL, 1, "test", PARTIAL_INSTALLED, PARTIAL_MISSING));
     }
 }
