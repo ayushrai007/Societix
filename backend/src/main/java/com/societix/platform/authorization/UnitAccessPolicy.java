@@ -56,6 +56,8 @@ public class UnitAccessPolicy {
         return units(tenantId, membershipId, null, on);
     }
 
+    /** Whether the member may use the unit for {@code purpose} on {@code on}. Opens its own tenant-bound transaction. */
+    @Transactional(readOnly = true)
     public boolean allows(UUID tenantId, UUID membershipId, UUID unitId, UnitPurpose purpose, LocalDate on) {
         return access(tenantId, membershipId, unitId, on).map(access -> access.allows(purpose)).orElse(false);
     }

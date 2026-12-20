@@ -72,6 +72,21 @@ class UnitScopeIT {
                 .containsExactlyInAnyOrder(UnitRelationshipKind.OWNER, UnitRelationshipKind.OWNER_RESIDENT);
     }
 
+    /** Called directly on the injected bean with no surrounding transaction, as another module would. */
+    @Test
+    void allowsWorksOutsideAnExistingTransaction() {
+        assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())
+                .isFalse();
+        assertThat(policy.allows(fixture.society, fixture.coOwner.membershipId(), fixture.unit, UnitPurpose.VOTE, MID_2026))
+                .isTrue();
+        assertThat(policy.allows(fixture.society, fixture.tenant.membershipId(), fixture.unit, UnitPurpose.VOTE, MID_2026))
+                .isFalse();
+        assertThat(policy.allows(fixture.society, fixture.tenant.membershipId(), fixture.unit, UnitPurpose.BOOK, MID_2026))
+                .isTrue();
+        assertThat(policy.allows(fixture.society, fixture.unrelated.membershipId(), fixture.unit, UnitPurpose.BOOK, MID_2026))
+                .isFalse();
+    }
+
     @Test
     void aUnitTheMemberCannotUseIsNotFoundNotForbidden() {
         assertThatThrownBy(() -> policy.require(
