@@ -65,6 +65,12 @@ public class NotificationRequestedHandler implements OutboxEventHandler {
     }
 
     private void dispatchStartingAt(OutboxMessage message, String channelKey, boolean fromOutbox) {
+        // A fallback held over quiet hours is a new outbox event, but it delivers the original notification:
+        // its attempts and the provider's dedupe key use the original event, so a late callback's immediate
+        // fallback and the deferred one claim the same SMS attempt and only one is ever sent.
+        UUID notificationId = message.payload().hasNonNull("fallbackOf")
+                ? UUID.fromString(message.payload().required("fallbackOf").stringValue())
+                : message.id();
         UUID residentId = UUID.fromString(message.payload().required("residentId").stringValue());
         String title = message.payload().required("title").stringValue();
         String body = message.payload().required("body").stringValue();
@@ -86,7 +92,7 @@ public class NotificationRequestedHandler implements OutboxEventHandler {
                 }
             }
             NotificationDeliveryAttemptStore.Decision decision =
-                    attempts.begin(message.societyId(), message.id(), nextChannel);
+                    attempts.begin(message.societyId(), notificationId, nextChannel);
             if (decision == NotificationDeliveryAttemptStore.Decision.COMPLETE) {
                 return;
             }
@@ -99,35 +105,35 @@ public class NotificationRequestedHandler implements OutboxEventHandler {
             }
 
             try {
-                channelsByKey.get(nextChannel).send(message.societyId(), residentId, title, body, message.id());
+                channelsByKey.get(nextChannel).send(message.societyId(), residentId, title, body, notificationId);
             } catch (NotificationDeliveryException failure) {
                 if (failure.outcomeUnknown()) {
-                    attempts.markUnknown(message.societyId(), message.id(), nextChannel);
+                    attempts.markUnknown(message.societyId(), notificationId, nextChannel);
                     throw failure;
                 }
                 if (failure.retryable()) {
-                    attempts.markRetryable(message.societyId(), message.id(), nextChannel);
+                    attempts.markRetryable(message.societyId(), notificationId, nextChannel);
                 } else {
-                    attempts.markFailed(message.societyId(), message.id(), nextChannel);
+                    attempts.markFailed(message.societyId(), notificationId, nextChannel);
                 }
                 continue;
             } catch (DataAccessException failure) {
                 if (NotificationChannel.IN_APP.equals(nextChannel)) {
                     // The real adapter has already rolled back its savepoint.
-                    attempts.markRetryable(message.societyId(), message.id(), nextChannel);
+                    attempts.markRetryable(message.societyId(), notificationId, nextChannel);
                     continue;
                 }
-                attempts.markUnknown(message.societyId(), message.id(), nextChannel);
+                attempts.markUnknown(message.societyId(), notificationId, nextChannel);
                 throw new NotificationDeliveryException("Notification delivery outcome is unknown", true);
             } catch (RuntimeException failure) {
-                attempts.markUnknown(message.societyId(), message.id(), nextChannel);
+                attempts.markUnknown(message.societyId(), notificationId, nextChannel);
                 throw new IllegalStateException(
                         "Notification delivery outcome is unknown; duplicate send suppressed");
             }
             if (NotificationChannel.IN_APP.equals(nextChannel)) {
-                attempts.markDelivered(message.societyId(), message.id(), nextChannel);
+                attempts.markDelivered(message.societyId(), notificationId, nextChannel);
             } else {
-                attempts.markSent(message.societyId(), message.id(), nextChannel);
+                attempts.markSent(message.societyId(), notificationId, nextChannel);
             }
             return;
         }

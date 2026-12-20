@@ -117,6 +117,9 @@ The in-app inbox makes no sound, so it never waits. How a held message waits:
   once. It becomes a new `notification.requested` event for SMS, due when quiet hours end, with
   `fallbackOf` naming the original event; a repeated callback adds no second event. The fallback is
   queued only while no channel has a `SENT` or `DELIVERED` attempt and WhatsApp's attempt is `FAILED`.
+  The new event still delivers the original notification: its attempts and the provider's dedupe key
+  use the `fallbackOf` event, so it and a repeated callback after quiet hours claim the same SMS
+  attempt, and only one SMS is sent.
 
 **Late callbacks.** A WhatsApp `failed` callback after `SENT` (the provider accepted the message) is
 stored as `FAILED` and starts the SMS fallback. A `failed`, `sent` or other lower callback never

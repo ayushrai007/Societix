@@ -143,6 +143,45 @@ class NotificationQuietHoursIT {
         assertThat(payloadClass(society, replacement)).isEqualTo("COMMUNITY");
     }
 
+    /**
+     * The deferred SMS and a repeated callback after quiet hours both deliver the original notification,
+     * so they claim one SMS attempt between them and the deferred event never sends a second SMS.
+     */
+    @Test
+    void aRepeatedCallbackAfterQuietHoursAndTheDeferredSmsSendOneSms() throws Exception {
+        UUID society = createSociety();
+        UUID event = send(society, "whatsapp", MessageClass.COMMUNITY);
+        insertAttempt(society, event, "whatsapp", "SENT");
+        quietNow(society);
+        attempts.recordWhatsAppStatus(society, event, "failed");
+        fallbackDispatcher.fallbackAfterWhatsAppFailure(society, event);
+        UUID deferred = inTenant(society, () -> jdbcTemplate.queryForObject(
+                "SELECT id FROM outbox WHERE payload->>'fallbackOf' = ?", UUID.class, event.toString()));
+
+        // Quiet hours end; WhatsApp repeats its failure callback, which takes the immediate path.
+        setQuietHours(society, LocalTime.now(KOLKATA).plusHours(3), LocalTime.now(KOLKATA).plusHours(4));
+        fallbackDispatcher.fallbackAfterWhatsAppFailure(society, event);
+        assertThat(attemptCount(society, event, "sms")).isEqualTo(1);
+        String smsAfterCallback = attemptStatus(society, event, "sms");
+
+        // The deferred event becomes due and is processed.
+        inTenant(society, () -> jdbcTemplate.update(
+                "UPDATE outbox SET next_attempt_at = now() WHERE id = ?", deferred));
+        // The SMS already ran under the original notification (the test provider fails it), so the deferred
+        // event sends nothing and ends where the original's route ended.
+        assertThatThrownBy(() -> process(society, deferred))
+                .isInstanceOf(com.societix.platform.notification.NotificationDeliveryException.class)
+                .hasMessageContaining("All notification channels failed");
+
+        assertThat(attemptCount(society, event, "sms")).as("still the one SMS claim").isEqualTo(1);
+        assertThat(attemptStatus(society, event, "sms")).isEqualTo(smsAfterCallback);
+        assertThat(inTenant(society, () -> jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM notification_delivery_attempt WHERE event_id = ?",
+                        Integer.class, deferred)))
+                .as("the deferred event records nothing under its own id")
+                .isZero();
+    }
+
     private UUID send(UUID society, String channel, MessageClass messageClass) {
         return inTenant(society, () -> notifications.notifyResident(new NotificationRequest(
                 society, UUID.randomUUID(), channel, "Notice", "Water tank cleaning", messageClass)));
