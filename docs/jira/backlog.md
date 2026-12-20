@@ -189,7 +189,7 @@ _Login, roles, and keeping each society's data private (RLS)._
 
 ### SOC-16 — Member display name and optional email
 
-- **Points:** 2  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
+- **Points:** 2  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
 
 **Description:** Neither identity_account nor society_membership has a name, so a Secretary approves a phone number. Add society_membership.display_name (required, backfilled), an optional encrypted email and name-verification fields; collect the name in the membership request; return it with the unit label in pending and managed membership responses. Follow-up of SOC-14. (Review items: RES-02.)
 

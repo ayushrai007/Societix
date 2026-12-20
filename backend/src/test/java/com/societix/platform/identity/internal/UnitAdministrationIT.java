@@ -301,7 +301,7 @@ class UnitAdministrationIT {
                 new UnitApplicationRequest(
                         null,
                         new ProposedUnitDetails(unitLabel, null, null, null),
-                        UnitRelationship.OWNER));
+                        UnitRelationship.OWNER), "Test Member", null);
     }
 
     private int claimsSyncEventCount(UUID societyId, UUID membershipId) {

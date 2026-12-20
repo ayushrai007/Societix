@@ -382,8 +382,8 @@ class AuditLogIT {
                     """, identity, uid);
             return jdbc.update("""
                     INSERT INTO society_membership
-                        (id, tenant_id, identity_id, membership_type, status, roles, authorization_version)
-                    VALUES (?, ?, ?, 'RESIDENT', 'APPROVED', jsonb_build_array(?::text), 1)
+                        (id, tenant_id, identity_id, display_name, membership_type, status, roles, authorization_version)
+                    VALUES (?, ?, ?, 'Test Member', 'RESIDENT', 'APPROVED', jsonb_build_array(?::text), 1)
                     """, UUID.randomUUID(), tenant, identity, role);
         });
         return jwt().jwt(token -> token.subject(uid)

@@ -264,8 +264,8 @@ class NotificationServiceIT {
                     phoneNumberProtector.encrypt(phoneNumber));
             jdbcTemplate.update(
                     """
-                    INSERT INTO society_membership (id, tenant_id, identity_id, membership_type, status)
-                    VALUES (?, ?, ?, 'RESIDENT', ?)
+                    INSERT INTO society_membership (id, tenant_id, identity_id, display_name, membership_type, status)
+                    VALUES (?, ?, ?, 'Test Member', 'RESIDENT', ?)
                     """,
                     membershipId,
                     societyId,
