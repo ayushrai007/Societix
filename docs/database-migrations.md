@@ -146,7 +146,7 @@ The backend uses three database roles on `jdbc:postgresql://localhost:5432/socie
 |---|---|---|
 | `societix` (owner) | Flyway, to run migrations; owns the schema and tables | `SPRING_FLYWAY_USER`, `SPRING_FLYWAY_PASSWORD` |
 | `societix_app` (runtime) | The application's own queries | `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` |
-| `societix_outbox_queue_reader` | Owns narrowly scoped `SECURITY DEFINER` functions for RLS-bypassing maintenance | Provisioned by Flyway's `beforeMigrate.sql` callback; `NOLOGIN`, `NOSUPERUSER`, `BYPASSRLS`, normally `SELECT` on `outbox` only |
+| `societix_outbox_queue_reader` | Owns narrowly scoped `SECURITY DEFINER` functions for RLS-bypassing maintenance | Provisioned by Flyway's `beforeMigrate.sql` callback; `NOLOGIN`, `NOSUPERUSER`, `BYPASSRLS`; permanently `SELECT` on `outbox` and on `society(id)` only |
 
 The runtime role is not a superuser, cannot bypass row-level security and owns no tables, so the
 tenant RLS policies apply to every query the application makes; a query without a valid
@@ -166,6 +166,26 @@ SOC-100 temporarily grants the queue reader only the society and ledger privileg
 security-definer fund backfill (including `CREATE` on schema `public`, so the migration role must own
 the schema or database), then drops the helper and revokes those grants. It does not make the
 application runtime or Flyway migration role a `BYPASSRLS` role.
+
+V17 (SOC-100 part 2) uses the queue reader in two ways:
+
+- **Permanent: `SELECT (id)` on `society`.** The daily accounting-period job must know which societies
+  exist. `accounting_period_tenants(after, limit)` returns society IDs only, and only the runtime role
+  may call it. The job then handles each society in its own transaction under that `app.tenant_id`. Do
+  not `REVOKE SELECT ON society` from the queue reader in a later migration, as V11 does after its
+  backfill: a table-level revoke also removes this column grant, and the job would fail. If a
+  migration needs a wider temporary grant, grant the column again afterwards.
+- **Temporary: the backfill.** `SELECT` and `INSERT` on the period tables, `UPDATE` on
+  `accounting_financial_year`, `INSERT` on `outbox` and `CREATE` on schema `public` are revoked in the
+  same migration, and the helper is dropped. The migration role must own the schema or database.
+
+V17 creates the `btree_gist` extension, which the no-overlap constraint needs. PostgreSQL marks it
+[trusted](https://www.postgresql.org/docs/18/btree-gist.html), so a database owner without superuser
+can install it.
+
+V17 gives every society without periods the `MONTHLY` mode and the current financial year. A society
+that already has periods becomes `MANUAL` and keeps its rows. If existing periods overlap or cross
+31 March, V17 stops with a message and changes nothing; correct those rows, then start again.
 
 Creating a `BYPASSRLS` role requires a PostgreSQL superuser; `CREATEROLE` alone is not enough.
 The local Compose owner is the PostgreSQL bootstrap superuser. Production must run this callback
