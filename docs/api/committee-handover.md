@@ -58,12 +58,18 @@ secretary, and every member must be an approved resident.
 | `POST` | `/api/v1/committee-handovers/{id}/packs` | committee | outgoing seat, `DRAFT` only | `201`, next version |
 | `GET` | `/api/v1/committee-handovers/{id}/packs` | resident, committee or `AUDITOR` | see below | versions without content |
 | `GET` | `/api/v1/committee-handovers/{id}/packs/latest` or `/{version}` | resident, committee or `AUDITOR` | see below | one version with content |
-| `POST` | `/api/v1/committee-handovers/{id}/transfer` | `SECRETARY` | outgoing secretary | `200`, `TRANSFERRED`; retry is a no-op |
+| `POST` | `/api/v1/committee-handovers/{id}/transfer` | any member | outgoing secretary for a `DRAFT`; see below for a retry | `200`, `TRANSFERRED`; retry is a no-op |
 | `POST` | `/api/v1/committee-handovers/{id}/cancel` | `SECRETARY` | outgoing secretary, `DRAFT` only | `200`, `CANCELLED` |
 | `POST` | `/api/v1/committee-handovers/{id}/acknowledgements` | committee | incoming seat, after transfer | `200`, `ACKNOWLEDGED`; once per member |
 
-Pack readers: the incoming committee always, the outgoing committee only while the handover is
-`DRAFT`, and auditors always. Access therefore moves with the transfer.
+Pack readers: the incoming committee once the handover is not cancelled, the outgoing committee while
+the handover is `DRAFT` or `CANCELLED`, and auditors always. Access therefore moves with the transfer,
+and a cancel ends the incoming committee's access because it withdraws their term.
+
+Transfer is checked by committee seat, not by the caller's current roles. A transfer moves committee
+roles, so the departing secretary may hold no roles when the response is lost. A retry of a completed
+transfer is accepted from whoever made the transfer and from any outgoing or incoming seat; it returns
+the same handover for the same pack version and `409` for another version. Everyone else gets `403`.
 
 Create body:
 

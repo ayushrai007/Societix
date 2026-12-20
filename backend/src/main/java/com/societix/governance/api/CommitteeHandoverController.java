@@ -108,8 +108,13 @@ public class CommitteeHandoverController {
         return readPack(jwt, authentication, handoverId, version);
     }
 
+    /**
+     * Only the outgoing committee's secretary can transfer; the service checks that by seat. A retry
+     * after the transfer is open to the members of either committee whatever their roles are now, because
+     * the transfer itself took the departing secretary's role away.
+     */
     @PostMapping("/{handoverId}/transfer")
-    @PreAuthorize(GovernanceRequest.SECRETARY)
+    @PreAuthorize("isAuthenticated()")
     public HandoverResponse transfer(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID handoverId,

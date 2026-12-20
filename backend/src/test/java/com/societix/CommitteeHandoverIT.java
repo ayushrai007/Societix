@@ -471,6 +471,82 @@ class CommitteeHandoverIT {
     }
 
     @Test
+    void cancellingAHandoverEndsTheIncomingCommitteesAccessToItsPack() throws Exception {
+        Scenario scenario = scenario();
+        UUID handover = scenario.handover();
+        Member auditor = fixtures.member(scenario.tenant(), "AUDITOR");
+        perform(post("/api/v1/committee-handovers/{id}/packs", handover), scenario.secretary())
+                .andExpect(status().isCreated());
+        perform(get("/api/v1/committee-handovers/{id}/packs/latest", handover), scenario.incomingSecretary())
+                .andExpect(status().isOk());
+
+        perform(post("/api/v1/committee-handovers/{id}/cancel", handover), scenario.secretary())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        for (Member named : List.of(scenario.incomingSecretary(), scenario.incomingTreasurer())) {
+            perform(get("/api/v1/committee-handovers/{id}/packs/latest", handover), named)
+                    .andExpect(status().isForbidden());
+            perform(get("/api/v1/committee-handovers/{id}/packs/1", handover), named)
+                    .andExpect(status().isForbidden());
+            perform(get("/api/v1/committee-handovers/{id}/packs", handover), named)
+                    .andExpect(status().isForbidden());
+        }
+        // The outgoing committee is still in office and keeps its pack; auditors always read it.
+        perform(get("/api/v1/committee-handovers/{id}/packs/latest", handover), scenario.secretary())
+                .andExpect(status().isOk());
+        perform(get("/api/v1/committee-handovers/{id}/packs/latest", handover), auditor)
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void theDepartingSecretaryCanConfirmACompletedTransferWithTheirNewRoles() throws Exception {
+        Scenario scenario = scenario();
+        UUID handover = scenario.handover();
+        // A secretary with no other role, so the transfer leaves them with none.
+        ownerUpdate("UPDATE society_membership SET roles = '[\"SECRETARY\"]'::jsonb WHERE id = ?",
+                scenario.secretary().membershipId());
+        perform(post("/api/v1/committee-handovers/{id}/packs", handover), scenario.secretary())
+                .andExpect(status().isCreated());
+        perform(post("/api/v1/committee-handovers/{id}/transfer", handover), scenario.secretary(),
+                        Map.of("packVersion", 1))
+                .andExpect(status().isOk());
+        assertThat(fixtures.rolesOf(scenario.secretary())).isEmpty();
+
+        // The response was lost: the retry with the refreshed token, which carries no role, confirms it.
+        perform(post("/api/v1/committee-handovers/{id}/transfer", handover), scenario.secretary(),
+                        Map.of("packVersion", 1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("TRANSFERRED"))
+                .andExpect(jsonPath("$.transferredByMembershipId").value(scenario.secretary().membershipId().toString()))
+                .andExpect(jsonPath("$.transferredPackVersion").value(1));
+        perform(post("/api/v1/committee-handovers/{id}/transfer", handover), scenario.treasurer(),
+                        Map.of("packVersion", 1))
+                .andExpect(status().isOk());
+        perform(post("/api/v1/committee-handovers/{id}/transfer", handover), scenario.secretary(),
+                        Map.of("packVersion", 2))
+                .andExpect(status().isConflict());
+        perform(post("/api/v1/committee-handovers/{id}/transfer", handover), scenario.resident(),
+                        Map.of("packVersion", 1))
+                .andExpect(status().isForbidden());
+        assertThat(fixtures.count(scenario.tenant(), "committee_access_change", "handover_id = ?", handover))
+                .isEqualTo(4);
+    }
+
+    @Test
+    void aMemberWhoIsNotTheOutgoingSecretaryStillCannotTransfer() throws Exception {
+        Scenario scenario = scenario();
+        UUID handover = scenario.handover();
+        perform(post("/api/v1/committee-handovers/{id}/packs", handover), scenario.secretary())
+                .andExpect(status().isCreated());
+        for (Member other : List.of(scenario.resident(), scenario.incomingSecretary(), scenario.committeeMember())) {
+            perform(post("/api/v1/committee-handovers/{id}/transfer", handover), other, Map.of("packVersion", 1))
+                    .andExpect(status().isForbidden());
+        }
+        assertThat(fixtures.rolesOf(scenario.secretary())).containsExactly("OWNER", "SECRETARY");
+    }
+
+    @Test
     void sittingCommitteeAndIncomingSeatsAreValidated() throws Exception {
         UUID tenant = fixtures.society();
         Member secretary = fixtures.member(tenant, "OWNER", "SECRETARY");

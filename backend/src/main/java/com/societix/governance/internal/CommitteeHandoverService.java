@@ -224,6 +224,12 @@ public class CommitteeHandoverService {
         CommitteeTerm outgoing = term(handover.outgoingTermId());
         CommitteeTerm incoming = term(handover.incomingTermId());
         if (handover.status() == HandoverStatus.TRANSFERRED || handover.status() == HandoverStatus.ACKNOWLEDGED) {
+            // A retry after a lost response. The transfer changed the caller's roles, so it is checked by
+            // seat on either committee or by who transferred, not by the caller's current role.
+            if (!transferrer.equals(handover.transferredByMembershipId())
+                    && !outgoing.seats(transferrer) && !incoming.seats(transferrer)) {
+                throw GovernanceException.forbidden("Only a member of the outgoing or incoming committee can confirm a transfer");
+            }
             if (packVersion == handover.transferredPackVersion()) {
                 return view(societyId, handoverId);
             }
@@ -350,10 +356,16 @@ public class CommitteeHandoverService {
         UUID reader = actor.membership(societyId, userId);
         CommitteeHandover handover = handovers.find(handoverId)
                 .orElseThrow(() -> GovernanceException.notFound("Committee handover was not found"));
-        if (auditor || term(handover.incomingTermId()).seats(reader)) {
+        if (auditor) {
             return;
         }
-        if (handover.status() == HandoverStatus.DRAFT && term(handover.outgoingTermId()).seats(reader)) {
+        // A cancelled handover withdrew its incoming term, so the people named on it lose access to the pack.
+        if (handover.status() != HandoverStatus.CANCELLED && term(handover.incomingTermId()).seats(reader)) {
+            return;
+        }
+        // The outgoing committee keeps access while it is still in office: before the transfer, or after a cancel.
+        if ((handover.status() == HandoverStatus.DRAFT || handover.status() == HandoverStatus.CANCELLED)
+                && term(handover.outgoingTermId()).seats(reader)) {
             return;
         }
         throw GovernanceException.forbidden("Only the incoming committee can read this handover pack");
