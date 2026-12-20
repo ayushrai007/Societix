@@ -17,9 +17,9 @@ import org.springframework.stereotype.Repository;
 public class VendorPayoutRepository {
 
     private static final String SELECT_COLUMNS = """
-            id, tenant_id, vendor_reference, payout_date, base_amount_minor,
+            id, tenant_id, vendor_id, vendor_reference, payout_date, base_amount_minor,
             gst_input_tax_minor, tds_withheld_minor, net_amount_minor, status,
-            maker_id, checker_id, ledger_transaction_id, idempotency_key,
+            maker_id, checker_id, vendor_bank_revision_id, ledger_transaction_id, idempotency_key,
             requested_at, approved_at, submitted_at, provider_reference, executed_at
             """;
 
@@ -34,14 +34,15 @@ public class VendorPayoutRepository {
         return jdbcTemplate.update(
                         """
                         INSERT INTO vendor_payout(
-                            id, tenant_id, vendor_reference, payout_date, base_amount_minor,
+                            id, tenant_id, vendor_id, vendor_reference, payout_date, base_amount_minor,
                             gst_input_tax_minor, tds_withheld_minor, maker_id, idempotency_key,
                             requested_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
                         """,
                         payout.id(),
                         payout.tenantId(),
+                        payout.vendorId(),
                         payout.vendorReference(),
                         payout.payoutDate(),
                         payout.baseAmountMinor(),
@@ -65,10 +66,11 @@ public class VendorPayoutRepository {
         jdbcTemplate.update(
                 """
                 UPDATE vendor_payout
-                SET status = 'APPROVED', checker_id = ?, approved_at = ?
+                SET status = 'APPROVED', checker_id = ?, vendor_bank_revision_id = ?, approved_at = ?
                 WHERE id = ? AND status = 'REQUESTED'
                 """,
                 payout.checkerId(),
+                payout.vendorBankRevisionId(),
                 timestamp(payout.approvedAt()),
                 payout.id());
     }
@@ -97,6 +99,28 @@ public class VendorPayoutRepository {
                 payout.id());
     }
 
+    /**
+     * Sends every approved, not yet submitted payout of the vendor back to {@code REQUESTED}, because
+     * the bank account its checker approved is no longer current (SOC-112).
+     */
+    public List<VendorPayout> revokeApprovals(UUID vendorId) {
+        return jdbcTemplate.query(
+                "UPDATE vendor_payout SET status = 'REQUESTED', checker_id = NULL, approved_at = NULL, "
+                        + "vendor_bank_revision_id = NULL WHERE vendor_id = ? AND status = 'APPROVED' "
+                        + "RETURNING " + SELECT_COLUMNS,
+                rowMapper,
+                vendorId);
+    }
+
+    public boolean hasAction(UUID payoutId, String action, String idempotencyKey) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM payout_action WHERE payout_id = ? AND action = ? AND idempotency_key = ?)",
+                Boolean.class,
+                payoutId,
+                action,
+                idempotencyKey));
+    }
+
     public void appendAction(VendorPayout payout, String action, UUID actorId, String idempotencyKey, Instant actedAt) {
         jdbcTemplate.update(
                 """
@@ -120,6 +144,7 @@ public class VendorPayoutRepository {
         return new VendorPayout(
                 result.getObject("id", UUID.class),
                 result.getObject("tenant_id", UUID.class),
+                result.getObject("vendor_id", UUID.class),
                 result.getString("vendor_reference"),
                 result.getObject("payout_date", java.time.LocalDate.class),
                 result.getLong("base_amount_minor"),
@@ -129,6 +154,7 @@ public class VendorPayoutRepository {
                 PayoutStatus.valueOf(result.getString("status")),
                 result.getObject("maker_id", UUID.class),
                 result.getObject("checker_id", UUID.class),
+                result.getObject("vendor_bank_revision_id", UUID.class),
                 result.getObject("ledger_transaction_id", UUID.class),
                 result.getString("idempotency_key"),
                 result.getTimestamp("requested_at").toInstant(),

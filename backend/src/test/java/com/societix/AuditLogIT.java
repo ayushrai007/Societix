@@ -74,22 +74,25 @@ class AuditLogIT {
                            CASE WHEN code = '5000' THEN 100 ELSE 0 END
                     FROM ledger_account WHERE tenant_id = ? AND code IN ('1000', '5000')
                     """, journal, tenant);
+            UUID vendor = VendorTestData.vendorWithBankAccount(jdbc, tenant, "private vendor");
             jdbc.update("""
-                    INSERT INTO vendor_payout (id, tenant_id, vendor_reference, payout_date,
+                    INSERT INTO vendor_payout (id, tenant_id, vendor_id, vendor_reference, payout_date,
                         base_amount_minor, gst_input_tax_minor, tds_withheld_minor, maker_id, idempotency_key)
-                    VALUES (?, ?, 'private vendor', '2026-06-01', 100, 0, 0, ?, 'test')
-                    """, payout, tenant, UUID.randomUUID());
+                    VALUES (?, ?, ?, 'private vendor', '2026-06-01', 100, 0, 0, ?, 'test')
+                    """, payout, tenant, vendor, UUID.randomUUID());
             return jdbc.update("""
-                    UPDATE vendor_payout SET status = 'APPROVED', checker_id = ?, approved_at = now()
+                    UPDATE vendor_payout SET status = 'APPROVED', checker_id = ?, approved_at = now(),
+                        vendor_bank_revision_id = (SELECT id FROM vendor_bank_revision WHERE vendor_id = ?)
                     WHERE id = ?
-                    """, UUID.randomUUID(), payout);
+                    """, UUID.randomUUID(), vendor, payout);
         });
 
         var rows = inTenant(tenant, () -> reader.page(tenant, 0));
         assertThat(rows).extracting(AuditLog.Entry::action)
-                .containsExactly("LEDGER_POSTED", "PAYOUT_REQUESTED", "PAYOUT_APPROVED");
+                .containsExactly("LEDGER_POSTED", "VENDOR_BANK_REVISION_PROPOSED", "PAYOUT_REQUESTED",
+                        "PAYOUT_APPROVED");
         assertThat(rows).extracting(AuditLog.Entry::operationId)
-                .containsExactly(journal, payout, payout);
+                .containsExactly(journal, bankRevision(tenant), payout, payout);
     }
 
     @Test
@@ -429,6 +432,10 @@ class AuditLogIT {
         return jdbc.update("""
                 INSERT INTO audit_log (tenant_id, action, operation_id) VALUES (?, 'DATA_DELETED', ?)
                 """, tenant, operation);
+    }
+
+    private UUID bankRevision(UUID tenant) {
+        return inTenant(tenant, () -> jdbc.queryForObject("SELECT id FROM vendor_bank_revision", UUID.class));
     }
 
     private <T> T inTenant(UUID tenant, Supplier<T> work) {

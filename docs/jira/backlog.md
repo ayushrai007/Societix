@@ -714,7 +714,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-112 — Vendor master with approved bank revisions
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,vendors,nbh-review`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,vendors,nbh-review`
 
 **Description:** Payouts identify a vendor by free text, and PR #39 adds contracts keyed by the same free text. Changing a vendor's bank account is the classic payment-fraud vector. Add vendor (legal name, GSTIN, encrypted PAN, default TDS section, status, payable account) and vendor_bank_revision with maker-checker, and move payouts and contracts to vendor_id plus a bank-revision snapshot at approval. If PR #39 merges first, this ticket also moves vendor_contract to vendor_id and a stored-file id. (Review items: VEN-01, VEN-05.)
 

@@ -4,12 +4,16 @@ import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.outbox.OutboxEvent;
 import com.societix.platform.outbox.OutboxWriter;
 import com.societix.treasury.data.PayoutLedgerRepository;
+import com.societix.treasury.data.VendorBankRevisionRepository;
 import com.societix.treasury.data.VendorPayoutRepository;
+import com.societix.treasury.data.VendorRepository;
 import com.societix.treasury.domain.PayoutConflictException;
 import com.societix.treasury.domain.PayoutNotFoundException;
 import com.societix.treasury.domain.PayoutRequestException;
 import com.societix.treasury.domain.PayoutStatus;
 import com.societix.treasury.domain.ProviderPayoutConfirmation;
+import com.societix.treasury.domain.Vendor;
+import com.societix.treasury.domain.VendorBankRevision;
 import com.societix.treasury.domain.VendorPayout;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -29,6 +33,9 @@ import tools.jackson.databind.json.JsonMapper;
  * (SOC-13); {@link TenantSql#setTenant(UUID)} only confirms it and refuses any other society.
  * {@link #confirmProviderExecution} is not a user request: it has no request society, so the same
  * call binds the society of the verified provider confirmation explicitly.
+ *
+ * <p>SOC-112: a payout names a vendor from the vendor master. Approval snapshots the vendor's current
+ * approved bank account, and submission refuses a snapshot that is no longer current.
  */
 @Service
 public class PayoutService {
@@ -37,6 +44,8 @@ public class PayoutService {
 
     private final TenantSql tenantSql;
     private final VendorPayoutRepository payouts;
+    private final VendorRepository vendors;
+    private final VendorBankRevisionRepository bankRevisions;
     private final PayoutLedgerRepository ledger;
     private final OutboxWriter outbox;
     private final JsonMapper jsonMapper;
@@ -44,11 +53,15 @@ public class PayoutService {
     public PayoutService(
             TenantSql tenantSql,
             VendorPayoutRepository payouts,
+            VendorRepository vendors,
+            VendorBankRevisionRepository bankRevisions,
             PayoutLedgerRepository ledger,
             OutboxWriter outbox,
             JsonMapper jsonMapper) {
         this.tenantSql = tenantSql;
         this.payouts = payouts;
+        this.vendors = vendors;
+        this.bankRevisions = bankRevisions;
         this.ledger = ledger;
         this.outbox = outbox;
         this.jsonMapper = jsonMapper;
@@ -58,7 +71,7 @@ public class PayoutService {
     public VendorPayout request(
             UUID tenantId,
             UUID makerId,
-            String vendorReference,
+            UUID vendorId,
             LocalDate payoutDate,
             long baseAmountMinor,
             long gstInputTaxMinor,
@@ -66,18 +79,23 @@ public class PayoutService {
             String idempotencyKey) {
         tenantSql.setTenant(tenantId);
         String key = idempotencyKey(idempotencyKey);
-        String reference = vendorReference.trim();
         var existing = payouts.findByIdempotencyKey(key);
         if (existing.isPresent()) {
             return matchingRequest(
                     existing.get(),
                     tenantId,
                     makerId,
-                    reference,
+                    vendorId,
                     payoutDate,
                     baseAmountMinor,
                     gstInputTaxMinor,
                     tdsWithheldMinor);
+        }
+
+        Vendor vendor = vendors.find(vendorId)
+                .orElseThrow(() -> new PayoutRequestException("The vendor does not exist"));
+        if (!vendor.active()) {
+            throw new PayoutConflictException("The vendor is inactive");
         }
 
         Instant now = Instant.now();
@@ -86,7 +104,8 @@ public class PayoutService {
             payout = VendorPayout.request(
                     UUID.randomUUID(),
                     tenantId,
-                    reference,
+                    vendor.id(),
+                    vendor.displayName(),
                     payoutDate,
                     baseAmountMinor,
                     gstInputTaxMinor,
@@ -104,7 +123,7 @@ public class PayoutService {
                     concurrent,
                     tenantId,
                     makerId,
-                    reference,
+                    vendorId,
                     payoutDate,
                     baseAmountMinor,
                     gstInputTaxMinor,
@@ -127,8 +146,16 @@ public class PayoutService {
             throw new PayoutConflictException("The payout was already approved by another checker");
         }
 
+        if (payouts.hasAction(payoutId, "APPROVED", key)) {
+            throw new PayoutConflictException(
+                    "This Idempotency-Key approved the payout before a bank account change revoked that approval; "
+                            + "approve again with a new key");
+        }
+        VendorBankRevision bankAccount = bankRevisions.findCurrent(current.vendorId())
+                .orElseThrow(() -> new PayoutConflictException("The vendor has no approved bank account"));
+
         Instant now = Instant.now();
-        VendorPayout approved = current.approve(checkerId, now);
+        VendorPayout approved = current.approve(checkerId, bankAccount.id(), now);
         payouts.saveApproval(approved);
         payouts.appendAction(approved, "APPROVED", checkerId, key, now);
         outbox.append(new OutboxEvent(tenantId, "treasury.payout.approved", event(approved)));
@@ -155,6 +182,14 @@ public class PayoutService {
             throw new PayoutConflictException("An unapproved payout cannot execute");
         }
 
+        boolean snapshotCurrent = current.vendorBankRevisionId() != null
+                && bankRevisions.findCurrent(current.vendorId())
+                        .map(revision -> revision.id().equals(current.vendorBankRevisionId()))
+                        .orElse(false);
+        if (!snapshotCurrent) {
+            throw new PayoutConflictException(
+                    "The vendor's bank account changed after approval; the payout must be re-approved");
+        }
         ledger.requirePostable(current);
         Instant now = Instant.now();
         VendorPayout submitted = current.submit(now);
@@ -212,14 +247,14 @@ public class PayoutService {
             VendorPayout existing,
             UUID tenantId,
             UUID makerId,
-            String vendorReference,
+            UUID vendorId,
             LocalDate payoutDate,
             long baseAmountMinor,
             long gstInputTaxMinor,
             long tdsWithheldMinor) {
         if (!existing.matchesRequest(
                 tenantId,
-                vendorReference,
+                vendorId,
                 payoutDate,
                 baseAmountMinor,
                 gstInputTaxMinor,
@@ -241,6 +276,7 @@ public class PayoutService {
         ObjectNode payload = jsonMapper.createObjectNode()
                 .put("payoutId", payout.id().toString())
                 .put("status", payout.status().name())
+                .put("vendorId", payout.vendorId().toString())
                 .put("vendorReference", payout.vendorReference())
                 .put("payoutDate", payout.payoutDate().toString())
                 .put("baseAmountMinor", payout.baseAmountMinor())
@@ -249,6 +285,9 @@ public class PayoutService {
                 .put("netAmountMinor", payout.netAmountMinor());
         if (payout.checkerId() != null) {
             payload.put("checkerId", payout.checkerId().toString());
+        }
+        if (payout.vendorBankRevisionId() != null) {
+            payload.put("vendorBankRevisionId", payout.vendorBankRevisionId().toString());
         }
         if (payout.providerReference() != null) {
             payload.put("providerReference", payout.providerReference());

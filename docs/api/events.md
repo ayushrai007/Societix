@@ -163,13 +163,15 @@ Payload:
 {
   "payoutId": "uuid",
   "status": "REQUESTED | APPROVED | SUBMITTED | EXECUTED",
-  "vendorReference": "string",
+  "vendorId": "uuid (SOC-112)",
+  "vendorReference": "vendor display name at request time",
   "payoutDate": "YYYY-MM-DD",
   "baseAmountMinor": 100000,
   "gstInputTaxMinor": 18000,
   "tdsWithheldMinor": 2000,
   "netAmountMinor": 116000,
   "checkerId": "uuid, from approved onward",
+  "vendorBankRevisionId": "uuid of the approved bank account, from approved onward (SOC-112)",
   "providerReference": "string, executed only",
   "ledgerTransactionId": "uuid, executed only"
 }

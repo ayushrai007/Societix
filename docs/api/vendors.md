@@ -1,0 +1,158 @@
+# Vendor master API
+
+SOC-112 gives each society one vendor master (DNC-14). Payouts name a vendor from it by `vendorId`,
+and a vendor's bank account changes only through maker-checker bank revisions. Changing a vendor's
+bank account is the classic payment-fraud route, so a new account needs a second person's approval,
+and payouts approved against the old account must be approved again.
+
+All endpoints need a verified Firebase ID token with Societix `tenantId`, `userId`, `roles` and
+`authorizationVersion` claims and an approved membership in that society. The society is always the
+token's verified society ([request society context](request-tenancy.md), SOC-13). A vendor or bank
+revision of another society returns `404`, as for one that does not exist. Errors use
+`application/problem+json`.
+
+| Method | Path | Role | Result |
+|---|---|---|---|
+| `GET` | `/api/v1/vendors?status=&page=0&size=50` | `TREASURER`, `COMMITTEE_MEMBER` or `SECRETARY` | `200`, `{items, page, size, totalElements}`; `size` at most 100; ordered by display name |
+| `GET` | `/api/v1/vendors/{id}` | same | `200` |
+| `POST` | `/api/v1/vendors` | `TREASURER` | `201` with `Location`; needs `Idempotency-Key` |
+| `PATCH` | `/api/v1/vendors/{id}` | `TREASURER` | `200`; needs `expectedVersion` |
+| `POST` | `/api/v1/vendors/{id}/deactivate` | `TREASURER` | `200`; needs `expectedVersion` |
+| `GET` | `/api/v1/vendors/{id}/bank-revisions` | `TREASURER`, `COMMITTEE_MEMBER` or `SECRETARY` | `200`, `{items}`, newest first, at most 100 |
+| `POST` | `/api/v1/vendors/{id}/bank-revisions` | `TREASURER` | `201`, status `PROPOSED`; needs `Idempotency-Key` |
+| `POST` | `/api/v1/vendors/{id}/bank-revisions/{revisionId}/approve` | `COMMITTEE_MEMBER`, not the proposer | `200`, status `APPROVED` |
+
+## Vendors
+
+Request body for `POST /api/v1/vendors`:
+
+```json
+{
+  "legalName": "Sparkle Housekeeping LLP",
+  "displayName": "Sparkle",
+  "gstin": "27ABCDE1234F1Z5",
+  "pan": "ABCDE1234F",
+  "tdsSectionDefault": "194C",
+  "msmeUdyam": "UDYAM-MH-01-0000001",
+  "category": "HOUSEKEEPING",
+  "payableAccountId": 42
+}
+```
+
+- `legalName` and `category` are required. `displayName` defaults to `legalName`.
+- `gstin`, `pan`, `tdsSectionDefault` and `msmeUdyam` are optional and checked against their
+  formats. Letters are upper-cased. Two vendors of one society cannot share a GSTIN (`409
+  SOC-409-CONFLICT`).
+- `category` is a code in capital letters and underscores, such as `HOUSEKEEPING` or `LIFT_AMC`.
+- `payableAccountId`, when given, must be an active `LIABILITY` account of the society's ledger.
+- The PAN is stored only as AES-GCM ciphertext (`SOCIETIX_VENDOR_ENCRYPTION_KEY`, falling back to
+  the phone key). It is never returned; responses carry `panOnFile`.
+- Replaying the same `Idempotency-Key` with the same body returns the first vendor with `201`; the
+  same key with another body returns `409 SOC-409-IDEMPOTENCY-CONFLICT`.
+
+`PATCH` takes `expectedVersion` and any of the fields above. A field that is absent or `null` keeps
+its value, so a field cannot be cleared yet. A version that is not the current one returns
+`409 SOC-409-STALE-VERSION` and changes nothing. Each change adds 1 to `version`.
+
+`deactivate` takes `{"expectedVersion": n}` and sets `status` to `INACTIVE`. New payouts to an
+inactive vendor return `409`; payouts already requested are not changed. Deactivating an inactive
+vendor returns it unchanged, whatever version is sent.
+
+Response body:
+
+```json
+{
+  "id": "uuid",
+  "legalName": "Sparkle Housekeeping LLP",
+  "displayName": "Sparkle",
+  "gstin": "27ABCDE1234F1Z5",
+  "panOnFile": true,
+  "tdsSectionDefault": "194C",
+  "msmeUdyam": "UDYAM-MH-01-0000001",
+  "category": "HOUSEKEEPING",
+  "status": "ACTIVE | INACTIVE",
+  "payableAccountId": 42,
+  "version": 0,
+  "createdAt": "instant",
+  "updatedAt": "instant"
+}
+```
+
+V23 created one vendor (category `UNCATEGORISED`) for each distinct free-text payout reference that
+existed before it, and linked those payouts to it.
+
+## Bank revisions
+
+Request body for `POST /api/v1/vendors/{id}/bank-revisions`:
+
+```json
+{
+  "accountNumber": "50100123456789",
+  "ifsc": "HDFC0001234",
+  "beneficiaryName": "Sparkle Housekeeping LLP"
+}
+```
+
+The account number (9 to 18 digits) is stored only as ciphertext; responses show `accountLast4`.
+Proposed bank details cannot be edited. To change them, propose a new revision.
+
+`approve` needs a committee member who did not propose the revision (`409 SOC-409-MAKER-CHECKER`
+otherwise). On approval:
+
+1. The vendor's previous current account stops being current (`validTo` is set).
+2. The new revision becomes current (`validFrom` is the approval time, `validTo` is `null`).
+3. Every `APPROVED` payout of the vendor goes back to `REQUESTED` and must be approved again against
+   the new account. The response lists them in `reapprovalRequiredPayoutIds`. Payouts already
+   `SUBMITTED` to the payment aggregator are not changed.
+
+Approving again as the same approver returns the revision with an empty list. Approval by another
+user of an already approved revision returns `409 SOC-409-INVALID-TRANSITION-VENDOR`. So does
+approving a proposal that was made before the vendor's current account was approved, so an old
+proposal cannot silently replace a newer account; propose it again instead.
+
+Response body of `approve`:
+
+```json
+{
+  "revision": {
+    "id": "uuid",
+    "vendorId": "uuid",
+    "accountLast4": "6789",
+    "ifsc": "HDFC0001234",
+    "beneficiaryName": "Sparkle Housekeeping LLP",
+    "status": "PROPOSED | APPROVED",
+    "current": true,
+    "proposedBy": "uuid",
+    "proposedAt": "instant",
+    "approvedBy": "uuid or null",
+    "approvedAt": "instant or null",
+    "validFrom": "instant or null",
+    "validTo": "instant or null"
+  },
+  "reapprovalRequiredPayoutIds": ["uuid"]
+}
+```
+
+The proposal and list endpoints return the `revision` object alone.
+
+## Database guards
+
+- `vendor` and `vendor_bank_revision` have forced row-level security on `app.tenant_id`, and their
+  foreign keys include `tenant_id`.
+- `vendor_bank_revision` refuses `approved_by = proposed_by`, allows one current approved revision
+  per vendor, and a trigger keeps proposed details immutable. The runtime role can update only the
+  approval columns.
+- `vendor_payout.vendor_bank_revision_id` must belong to the payout's vendor. A trigger lets a payout
+  be approved only against the vendor's current account, and submitted only while that is still
+  the current account.
+- Proposals, approvals and payout approval revocations are written to the audit chain
+  ([audit log](audit-log.md)).
+
+## Not built yet
+
+- Vendor contracts (PR #39, `vendor_contract`) still use a free-text vendor and document reference.
+  The contract criteria of SOC-112 (`vendor_contract.vendor_id`, a stored-file id from SOC-52,
+  `renewal_reminder_on` with one reminder claimed per contract and date in `job_run` from SOC-23,
+  and linking contracts to payouts by `vendor_id` and date range) apply once PR #39 merges.
+- A proposal cannot be withdrawn or rejected; an unapproved proposal simply stays `PROPOSED`.
+- No `treasury.vendor.*` events are written; the audit chain records bank changes.

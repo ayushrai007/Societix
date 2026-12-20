@@ -246,7 +246,7 @@ Story,,M1 Treasury (Money),[SOC-112] Vendor master with approved bank revisions,
 - vendor_payout (and vendor_contract, if PR #39 has merged) carry vendor_id and vendor_bank_revision_id; legacy vendor_reference is kept as a display column and backfilled
 - contracts link to payouts by vendor_id and date range, not by string equality
 - POST /api/v1/vendors/{id}/bank-revisions proposes a bank account and POST /api/v1/vendors/{id}/bank-revisions/{rid}/approve approves it (a different user); vendors store msme_udyam, GSTIN and an encrypted PAN
-- if PR #39 has merged, vendor_contract gains renewal_reminder_on, and a job claims one renewal reminder per contract and date in job_run (VEN-05)",3,High,"phase-1,m1,treasury,vendors,nbh-review",Treasury,Backlog,Aditya,To Do
+- if PR #39 has merged, vendor_contract gains renewal_reminder_on, and a job claims one renewal reminder per contract and date in job_run (VEN-05)",3,High,"phase-1,m1,treasury,vendors,nbh-review",Treasury,Backlog,Aditya,In Progress
 Story,,M1 Treasury (Money),[SOC-113] Vendor bills and payment against bills,"A payout is a standalone amount with no underlying bill, partial payment or advance. Add vendor_bill (unique per vendor invoice number) whose approval posts expense, input tax, TDS payable and vendor payable, and payout_allocation so payouts settle bills.","- POST /api/v1/vendor-bills and POST /api/v1/vendor-bills/{id}/approve work; a duplicate vendor invoice number is rejected
 - approval posts a balanced accrual journal; a payout against bills debits vendor payable and credits bank
 - GET /api/v1/vendors/{id}/outstanding and the vendor ageing report work

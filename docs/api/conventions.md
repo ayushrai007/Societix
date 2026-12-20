@@ -71,7 +71,9 @@ Item ids such as PLT-01 point to the NoBrokerHood comparison register,
   `POST /api/v1/payouts/{id}/approve` and `POST /api/v1/payouts/{id}/execute`. The archived "no
   verbs in paths" rule is dropped.
 - **Current.** `PUT` replaces a whole resource or one whole setting (for example
-  `PUT /api/v1/units/{id}` and `PUT /api/v1/memberships/{id}/roles`). `PATCH` is not used yet.
+  `PUT /api/v1/units/{id}` and `PUT /api/v1/memberships/{id}/roles`).
+- **Current.** `PATCH` makes a partial update: absent or `null` fields keep their values. Only
+  `PATCH /api/v1/vendors/{id}` uses it (SOC-112).
 
 ## 4. Lists
 
@@ -149,6 +151,11 @@ Shipped codes that change under SOC-50:
 | `SOC-409-PAYOUT` | Every payout conflict, including maker equals checker | `SOC-409-MAKER-CHECKER`, `SOC-409-INVALID-TRANSITION-PAYOUT` or `SOC-409-IDEMPOTENCY-CONFLICT` |
 | `SOC-409-CONFLICT` | Generic conflict | Kept for conflicts with no more specific slug |
 
+The vendor endpoints (SOC-112) already use the target codes: `SOC-400-VALIDATION-VENDOR`,
+`SOC-404-NOT-FOUND-VENDOR`, `SOC-409-STALE-VERSION`, `SOC-409-IDEMPOTENCY-CONFLICT`,
+`SOC-409-MAKER-CHECKER`, `SOC-409-INVALID-TRANSITION-VENDOR`, `SOC-409-CONFLICT` (duplicate GSTIN),
+`SOC-403-FORBIDDEN` and `SOC-503-SERVICE-UNAVAILABLE` (vendor encryption key missing).
+
 New codes are added to this table in the same PR that introduces them.
 
 ## 6. Concurrency
@@ -156,7 +163,9 @@ New codes are added to this table in the same PR that introduces them.
 - **Target (SOC-50).** Every state-changing request carries the version it was based on, either as
   `expectedVersion` in the body or as an `If-Match` header. A mismatch returns
   `409 SOC-409-STALE-VERSION` and changes nothing.
-- Today no endpoint takes a version. Payout commands are protected by their state checks only.
+- **Current.** `PATCH /api/v1/vendors/{id}` and `POST /api/v1/vendors/{id}/deactivate` take
+  `expectedVersion` (SOC-112). No other endpoint takes a version yet. Payout commands are protected
+  by their state checks only.
   The archived `423` response for conflicts is not used.
 
 ## 7. Idempotency
@@ -168,9 +177,10 @@ New codes are added to this table in the same PR that introduces them.
   response. Redis may be a short-lived fast path, but never the only record.
 - Same key and same request: the original status and body are returned, and nothing happens twice.
 - Same key and a different request: `409 SOC-409-IDEMPOTENCY-CONFLICT`.
-- **Current.** Only the payout endpoints take `Idempotency-Key`. Keys are kept by database unique
-  constraints on the payout tables, and a create replay is matched by comparing the stored fields.
-  A replay re-reads the payout and returns its *current* state with the endpoint's usual status. A
+- **Current.** Only the payout endpoints, `POST /api/v1/vendors` and
+  `POST /api/v1/vendors/{id}/bank-revisions` take `Idempotency-Key`. Keys are kept by database unique
+  constraints on the payout and vendor tables, and a create replay is matched by comparing the
+  stored fields. A replay re-reads the record and returns its *current* state with the endpoint's usual status. A
   replayed `POST /api/v1/payouts` answers `201 Created` again, even though nothing new was
   created. No original response is stored.
 - Webhooks and outbox consumers are idempotent by provider event ID or outbox event ID

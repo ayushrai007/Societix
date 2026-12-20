@@ -54,6 +54,7 @@ class PayoutIT {
     private final TransactionTemplate transactions;
     private final PayoutService payouts;
     private final PostgreSQLContainer postgres;
+    private final Map<UUID, UUID> vendors = new java.util.concurrent.ConcurrentHashMap<>();
 
     @Autowired
     PayoutIT(
@@ -298,7 +299,7 @@ class PayoutIT {
                         .with(actor(fixture.tenant(), fixture.maker(), "OWNER"))
                         .header("Idempotency-Key", "owner-denied")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(requestBody()))
+                        .content(requestBody(fixture.tenant(), "2026-11-23")))
                 .andExpect(status().isForbidden());
 
         UUID payoutId = uuid(request(fixture.tenant(), fixture.maker(), "role-check").get("id"));
@@ -366,7 +367,7 @@ class PayoutIT {
             assertThatThrownBy(() -> payouts.request(
                             societyB.tenant(),
                             societyA.maker(),
-                            "vendor-42",
+                            vendors.get(societyA.tenant()),
                             LocalDate.parse("2026-11-23"),
                             100_000,
                             18_000,
@@ -437,6 +438,9 @@ class PayoutIT {
         inTenant(society.getId(), () -> jdbcTemplate.update(
                 "insert into accounting_period(tenant_id, starts_on, ends_on) values (?, '2026-04-01', '2027-03-31')",
                 society.getId()));
+        UUID vendor = inTenant(society.getId(), () ->
+                VendorTestData.vendorWithBankAccount(jdbcTemplate, society.getId(), "vendor-42"));
+        vendors.put(society.getId(), vendor);
         return new Fixture(society.getId(), member(society.getId()), member(society.getId()));
     }
 
@@ -470,7 +474,7 @@ class PayoutIT {
                         .with(actor(tenantId, makerId, "TREASURER"))
                         .header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(requestBody(payoutDate)))
+                        .content(requestBody(tenantId, payoutDate)))
                 .andExpect(status().isCreated())
                 .andReturn()
                 .getResponse()
@@ -497,20 +501,16 @@ class PayoutIT {
         return payoutId;
     }
 
-    private String requestBody() {
-        return requestBody("2026-11-23");
-    }
-
-    private String requestBody(String payoutDate) {
+    private String requestBody(UUID tenantId, String payoutDate) {
         return """
                 {
-                  "vendorReference": "vendor-42",
+                  "vendorId": "%s",
                   "payoutDate": "%s",
                   "baseAmountMinor": 100000,
                   "gstInputTaxMinor": 18000,
                   "tdsWithheldMinor": 2000
                 }
-                """.formatted(payoutDate);
+                """.formatted(vendors.get(tenantId), payoutDate);
     }
 
     private RequestPostProcessor actor(UUID tenantId, UUID userId, String role) {
