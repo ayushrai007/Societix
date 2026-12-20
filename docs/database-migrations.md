@@ -26,7 +26,8 @@ backend/src/main/resources/db/migration/
 ├── V16__create_units_and_occupancy.sql # SOC-14 tenant-scoped unit and occupancy records
 ├── V23__create_vendor_master.sql      # SOC-112 vendor master, bank revisions, payouts by vendor_id
 ├── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
-└── V34__create_access_log.sql # SOC-144 access log and daily checkpoints
+├── V34__create_access_log.sql # SOC-144 access log and daily checkpoints
+└── V35__create_member_consent.sql # SOC-142 consent choices
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -62,7 +63,7 @@ Recent and reserved versions:
 | V32 | SOC-42 (PR to follow) | Audit-log filter indexes |
 | V33 | SOC-51 (PR to follow) | Facility-manager and accountant roles |
 | V34 | SOC-144 (PR to follow, stacked on #50) | `V34__create_access_log.sql`: append-only `access_log` and `access_log_checkpoint` under forced RLS, the day digest function, a narrow `SECURITY DEFINER` tenant list for the daily job, and the `ACCESS_LOG_CHECKPOINT` audit action |
-| V35 | SOC-142 (PR to follow, stacked on SOC-144) | Directory consent choices |
+| V35 | SOC-142 (PR to follow, stacked on #63) | `V35__create_member_consent.sql`: append-only `member_consent_event` under forced RLS, and a GIN index on membership roles for the member-list filter |
 
 ### Order of the reserved versions
 

@@ -38,7 +38,7 @@ startup and how to add a new `V<n>__<description>.sql` migration.
 
 - **[API conventions](api/conventions.md)** — the one active rule set for lists, errors, versions,
   idempotency and dates. Each shipped area has its own page under [`api/`](api/), including the
-  [audit log](api/audit-log.md), the [access log](api/access-log.md), the [report catalogue](api/reports.md) and the planned
+  [audit log](api/audit-log.md), the [access log](api/access-log.md), the [directory and privacy choices](api/directory-and-privacy.md), the [report catalogue](api/reports.md) and the planned
   [billing contract](api/billing.md) with its [worked journals](api/billing-journals.md).
 - **[Non-functional requirements](standards/nfr.md)** — accessibility, languages and the measured
   (or still hypothetical) performance and availability targets.

@@ -67,8 +67,13 @@ secretary's verified token only; none of them accepts a society ID. See
 - `GET /api/v1/membership-requests/pending?limit=50&cursor=` (a page of `{items, nextCursor}` in
   request order; [API conventions](conventions.md) section 4)
 - Pending resident responses include `unitApplication` details (or `null` for unitless guard requests).
-- `GET /api/v1/memberships?limit=50&cursor=` to list approved and suspended users with their membership IDs and
-  contact numbers
+- `GET /api/v1/memberships?limit=50&cursor=&status=&role=&unitId=&text=` to list approved and suspended
+  users with their membership IDs, a masked phone (`phoneMasked`, for example `+********3401`) and their
+  current unit labels. The filters are optional: `status` (`APPROVED` or `SUSPENDED`), `role`, `unitId`,
+  and `text`, which matches a unit label (at most 64 characters). See
+  [directory and privacy](directory-and-privacy.md).
+- `POST /api/v1/memberships/{membershipId}/phone-reveal` with `{"purpose":"..."}` returns the full number
+  and records the reveal in the [access log](access-log.md)
 - `POST /api/v1/membership-requests/{membershipId}/approve` with
   `{"roles":["OWNER"],"expectedVersion":0}` for a resident or `{"roles":["GUARD"],"expectedVersion":0}`
   for a security guard. For a proposed unit, the Secretary may
@@ -105,8 +110,6 @@ The behaviour above is what is built. These limits are known and planned to chan
   identity, so a person who owns flats in two societies cannot join the second one (it returns
   `409`). Planned (SOC-15, RES-01): membership in more than one society, with the selected society
   validated by the server.
-- **Phones in clear.** `GET /api/v1/memberships` returns each member's full verified phone number.
-  Planned (SOC-142, RES-07): masked by default, with logged, purpose-limited reveals.
 - **No display name.** Neither the identity nor the membership stores a name, so the Secretary sees
   only a phone number. Planned (SOC-16, RES-02): a display name and an optional email.
 
