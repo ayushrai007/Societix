@@ -26,6 +26,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -167,16 +168,27 @@ class VendorIT {
     void creatingAVendorAndProposingABankAccountAreIdempotent() throws Exception {
         Fixture fixture = fixture();
         UUID first = uuid(json(createVendor(fixture, "idem-vendor", vendorBody("Sparkle Housekeeping LLP"))
-                .andExpect(status().isCreated())).get("id"));
+                .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"))).get("id"));
+        // A client retrying after losing the first response gets the same resource URL back.
         UUID replay = uuid(json(createVendor(fixture, "idem-vendor", vendorBody("Sparkle Housekeeping LLP"))
-                .andExpect(status().isCreated())).get("id"));
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(header().string("Location", "/api/v1/vendors/" + first))).get("id"));
         assertThat(replay).isEqualTo(first);
         createVendor(fixture, "idem-vendor", vendorBody("Another Vendor LLP"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("SOC-409-IDEMPOTENCY-CONFLICT"));
 
-        UUID revision = proposed(fixture, first, "idem-bank");
-        assertThat(proposed(fixture, first, "idem-bank")).isEqualTo(revision);
+        MvcResult proposal = propose(fixture, first, "idem-bank").andExpect(status().isCreated()).andReturn();
+        UUID revision = uuid(jsonMapper.readTree(proposal.getResponse().getContentAsString()).get("id"));
+        String revisionLocation = proposal.getResponse().getHeader("Location");
+        assertThat(revisionLocation).isNotBlank().contains(revision.toString());
+        propose(fixture, first, "idem-bank")
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(header().string("Location", revisionLocation))
+                .andExpect(jsonPath("$.id").value(revision.toString()));
         propose(fixture, first, "idem-bank", "50100999999999")
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("SOC-409-IDEMPOTENCY-CONFLICT"));

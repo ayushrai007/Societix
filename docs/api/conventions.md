@@ -194,9 +194,10 @@ is no lost update), and `POST /api/v1/audit-log/verification` (it changes nothin
   characters). A missing key returns `400 SOC-400-VALIDATION`.
 - **Current.** The first successful response is stored in `idempotency_record` (V24), in the same
   transaction as the business change, with a SHA-256 hash of the caller, the path variables and the
-  body, and the original status and body. Records are per society.
-- **Current.** Same key, same caller and same request: the original status and body are returned
-  with `Idempotent-Replayed: true`, and nothing happens twice. A replayed approval returns the
+  body, and the original status, body and `Location` header. Records are per society.
+- **Current.** Same key, same caller and same request: the original status, body and `Location`
+  are returned with `Idempotent-Replayed: true`, so a client that lost a `201` can still follow the
+  resource URL, and nothing happens twice. A replayed approval returns the
   approval's response even after the payout has moved on.
 - **Current.** Same key with a different request or another caller:
   `409 SOC-409-IDEMPOTENCY-CONFLICT`.

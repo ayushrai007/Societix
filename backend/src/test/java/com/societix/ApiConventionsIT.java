@@ -151,15 +151,19 @@ class ApiConventionsIT {
     void aReplayedCommandReturnsTheOriginalStatusAndBody() throws Exception {
         Fixture fixture = fixture();
         MvcResult created = requestPayout(fixture, "replay-create").andExpect(status().isCreated()).andReturn();
+        String location = created.getResponse().getHeader("Location");
+        assertThat(location).startsWith("/api/v1/payouts/");
         MvcResult replayed = requestPayout(fixture, "replay-create")
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(header().string("Location", location))
                 .andReturn();
         assertThat(json(replayed)).isEqualTo(json(created));
         UUID payoutId = UUID.fromString(json(created).get("id").asText());
 
         JsonNode approved = json(approve(fixture, payoutId, "replay-approve", "0")
                 .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Location"))
                 .andExpect(jsonPath("$.status").value("APPROVED"))
                 .andExpect(jsonPath("$.version").value(1)));
         execute(fixture, payoutId, "replay-execute", "1").andExpect(status().isAccepted());
