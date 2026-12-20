@@ -201,7 +201,7 @@ _Login, roles, and keeping each society's data private (RLS)._
 
 ### SOC-17 — Separate unit ownership, residence and membership
 
-- **Points:** 5  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
+- **Points:** 5  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
 
 **Description:** unit_occupancy allows one active occupancy per membership, conflates owning and living, and vacating a unit suspends its owners. Add dated unit_ownership with shares, widen occupancy relationships (OWNER_RESIDENT, TENANT, FAMILY, CARETAKER), key active occupancy by (tenant, unit, membership), and make vacating end residence only. SOC-101 billing, SOC-161/162 voting and SOC-19 authorization depend on it. Follow-up of SOC-14. (Review items: RES-03.)
 

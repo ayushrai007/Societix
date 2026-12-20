@@ -1,20 +1,25 @@
 package com.societix.platform.identity.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.societix.TestcontainersConfiguration;
+import com.societix.platform.identity.api.HouseholdMemberRequest;
 import com.societix.platform.identity.api.MembershipResponse;
 import com.societix.platform.identity.api.ProposedUnitDetails;
 import com.societix.platform.identity.api.UnitApplicationRequest;
+import com.societix.platform.identity.api.UnitOwnerResponse;
 import com.societix.platform.identity.api.UnitResponse;
 import com.societix.platform.identity.domain.MembershipStatus;
 import com.societix.platform.identity.domain.MembershipType;
+import com.societix.platform.identity.domain.ResidenceRelationship;
 import com.societix.platform.identity.domain.Role;
 import com.societix.platform.identity.domain.UnitLifecycleState;
 import com.societix.platform.identity.domain.UnitRelationship;
@@ -35,6 +40,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 @SpringBootTest
@@ -109,9 +115,10 @@ class UnitAdministrationIT {
         MembershipResponse secretaryPending = requestResident(societyId, secretaryUid, "L-SECRETARY");
         memberships.approve(societyId, secretaryPending.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
         String residentUid = "lifecycle-resident-" + UUID.randomUUID();
-        MembershipResponse residentPending = requestResident(societyId, residentUid, "L-101");
+        // A tenant: vacating ends their only relationship, so they are suspended (SOC-17).
+        MembershipResponse residentPending = requestTenant(societyId, residentUid, "L-101");
         MembershipResponse resident = memberships.approve(
-                societyId, residentPending.membershipId(), Set.of(Role.OWNER), secretaryUid);
+                societyId, residentPending.membershipId(), Set.of(Role.TENANT), secretaryUid);
         int claimsSyncEventsBeforeVacating = claimsSyncEventCount(societyId, residentPending.membershipId());
         UUID unitId = units.list(societyId, 0, 50).items().stream()
                 .filter(unit -> unit.unitLabel().equals("L-101"))
@@ -161,6 +168,173 @@ class UnitAdministrationIT {
     }
 
     @Test
+    void vacatingEndsResidenceButOwnersKeepOwnershipAndMembership() throws Exception {
+        UUID societyId = createSociety();
+        String secretaryUid = "owner-vacate-secretary-" + UUID.randomUUID();
+        MembershipResponse secretary = requestResident(societyId, secretaryUid, "OV-SECRETARY");
+        memberships.approve(societyId, secretary.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        MembershipResponse owner = requestResident(societyId, "owner-vacate-" + UUID.randomUUID(), "OV-101");
+        memberships.approve(societyId, owner.membershipId(), Set.of(Role.OWNER), secretaryUid);
+        UUID unitId = unitIdByLabel(societyId, "OV-101");
+        MembershipResponse tenant = requestForUnit(
+                societyId, "owner-vacate-tenant-" + UUID.randomUUID(), unitId, UnitRelationship.TENANT);
+        memberships.approve(societyId, tenant.membershipId(), Set.of(Role.TENANT), secretaryUid);
+        RequestPostProcessor token = secretaryToken(societyId, secretaryUid, secretary.membershipId());
+
+        mockMvc.perform(put("/api/v1/units/{unitId}/lifecycle", unitId)
+                        .with(token)
+                        .contentType("application/json")
+                        .content(lifecycleBody("VACANT", societyId, unitId)))
+                .andExpect(status().isOk());
+
+        assertThat(memberships.getMembership(societyId, owner.membershipId()).status())
+                .isEqualTo(MembershipStatus.APPROVED);
+        assertThat(memberships.getMembership(societyId, tenant.membershipId()).status())
+                .isEqualTo(MembershipStatus.SUSPENDED);
+        mockMvc.perform(get("/api/v1/units/{unitId}/owners", unitId).with(token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].membershipId").value(owner.membershipId().toString()))
+                .andExpect(jsonPath("$.items[0].shareBasisPoints").value(10000));
+        mockMvc.perform(get("/api/v1/units/{unitId}/residents", unitId).with(token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isEmpty());
+        assertThat(units.occupancyHistory(societyId, unitId, 0, 10).items())
+                .hasSize(2)
+                .allSatisfy(stay -> {
+                    assertThat(stay.endedAt()).isNotNull();
+                    assertThat(stay.movedOutOn()).isNotNull().isAfterOrEqualTo(stay.movedInOn());
+                });
+    }
+
+    @Test
+    void aTenantWhoStillLivesElsewhereIsNotSuspended() {
+        UUID societyId = createSociety();
+        String secretaryUid = "two-homes-secretary-" + UUID.randomUUID();
+        MembershipResponse secretary = requestResident(societyId, secretaryUid, "TH-SECRETARY");
+        memberships.approve(societyId, secretary.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        MembershipResponse tenant = requestTenant(societyId, "two-homes-tenant-" + UUID.randomUUID(), "TH-101");
+        memberships.approve(societyId, tenant.membershipId(), Set.of(Role.TENANT), secretaryUid);
+        UUID firstUnit = unitIdByLabel(societyId, "TH-101");
+        UUID secondUnit = unitIdByLabel(societyId, "TH-SECRETARY");
+        units.addHouseholdMember(societyId, secondUnit,
+                new HouseholdMemberRequest(tenant.membershipId(), ResidenceRelationship.CARETAKER, null));
+
+        units.updateLifecycle(societyId, firstUnit, UnitLifecycleState.VACANT, version(societyId, firstUnit));
+
+        assertThat(memberships.getMembership(societyId, tenant.membershipId()).status())
+                .isEqualTo(MembershipStatus.APPROVED);
+        assertThat(units.residents(societyId, secondUnit))
+                .anySatisfy(resident -> assertThat(resident.relationship()).isEqualTo(ResidenceRelationship.CARETAKER));
+    }
+
+    @Test
+    void anOwnerCanHoldTwoUnitsAndCoOwnersShareAtMostTheWhole() throws Exception {
+        UUID societyId = createSociety();
+        String secretaryUid = "co-owner-secretary-" + UUID.randomUUID();
+        MembershipResponse secretary = requestResident(societyId, secretaryUid, "CO-SECRETARY");
+        memberships.approve(societyId, secretary.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        MembershipResponse owner = requestResident(societyId, "co-owner-a-" + UUID.randomUUID(), "CO-101");
+        memberships.approve(societyId, owner.membershipId(), Set.of(Role.OWNER), secretaryUid);
+        MembershipResponse other = requestTenant(societyId, "co-owner-b-" + UUID.randomUUID(), "CO-102");
+        memberships.approve(societyId, other.membershipId(), Set.of(Role.TENANT), secretaryUid);
+        UUID secondUnit = unitIdByLabel(societyId, "CO-102");
+        RequestPostProcessor token = secretaryToken(societyId, secretaryUid, secretary.membershipId());
+
+        mockMvc.perform(post("/api/v1/units/{unitId}/owners", secondUnit)
+                        .with(token)
+                        .contentType("application/json")
+                        .content("{\"membershipId\":\"" + owner.membershipId() + "\",\"shareBasisPoints\":6000}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].shareBasisPoints").value(6000));
+        MembershipResponse coOwner = requestForUnit(
+                societyId, "co-owner-c-" + UUID.randomUUID(), secondUnit, UnitRelationship.OWNER);
+        memberships.approve(societyId, coOwner.membershipId(), Set.of(Role.OWNER), secretaryUid);
+        assertThat(units.owners(societyId, secondUnit))
+                .extracting(UnitOwnerResponse::shareBasisPoints)
+                .containsExactlyInAnyOrder(6000, 4000);
+        assertThat(units.owners(societyId, unitIdByLabel(societyId, "CO-101")))
+                .singleElement()
+                .satisfies(own -> assertThat(own.membershipId()).isEqualTo(owner.membershipId()));
+
+        mockMvc.perform(post("/api/v1/units/{unitId}/owners", secondUnit)
+                        .with(token)
+                        .contentType("application/json")
+                        .content("{\"membershipId\":\"" + other.membershipId() + "\",\"shareBasisPoints\":1}"))
+                .andExpect(status().isConflict());
+        // An owner approved onto a fully owned unit: shares are split equally from today, and the old
+        // shares stay as history with an end date.
+        MembershipResponse thirdOwner = requestForUnit(
+                societyId, "co-owner-d-" + UUID.randomUUID(), secondUnit, UnitRelationship.OWNER);
+        memberships.approve(societyId, thirdOwner.membershipId(), Set.of(Role.OWNER), secretaryUid);
+        assertThat(units.owners(societyId, secondUnit))
+                .extracting(UnitOwnerResponse::shareBasisPoints)
+                .containsExactlyInAnyOrder(3334, 3333, 3333);
+        Integer endedShares = transactions.execute(status -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
+            return jdbc.queryForObject(
+                    "SELECT count(*) FROM unit_ownership WHERE unit_id = ? AND ends_on IS NOT NULL", Integer.class, secondUnit);
+        });
+        assertThat(endedShares).isEqualTo(2);
+    }
+
+    @Test
+    void householdMembersJoinAnExistingUnitAndOwnershipEndpointsAreTenantIsolated() throws Exception {
+        UUID societyId = createSociety();
+        String secretaryUid = "household-secretary-" + UUID.randomUUID();
+        MembershipResponse secretary = requestResident(societyId, secretaryUid, "HH-SECRETARY");
+        memberships.approve(societyId, secretary.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        MembershipResponse owner = requestResident(societyId, "household-owner-" + UUID.randomUUID(), "HH-101");
+        memberships.approve(societyId, owner.membershipId(), Set.of(Role.OWNER), secretaryUid);
+        UUID unitId = unitIdByLabel(societyId, "HH-101");
+
+        assertThatThrownBy(() -> memberships.requestMembership(
+                        "household-proposal-" + UUID.randomUUID(), "+919876543210", societyId, MembershipType.RESIDENT,
+                        new UnitApplicationRequest(null, new ProposedUnitDetails("HH-NEW", null, null, null),
+                                UnitRelationship.FAMILY)))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("existing unit");
+        MembershipResponse family = requestForUnit(
+                societyId, "household-family-" + UUID.randomUUID(), unitId, UnitRelationship.FAMILY);
+        assertThat(family.status()).isEqualTo(MembershipStatus.PENDING);
+        memberships.approve(societyId, family.membershipId(), Set.of(Role.TENANT), secretaryUid);
+
+        MembershipResponse caretaker = requestTenant(societyId, "household-caretaker-" + UUID.randomUUID(), "HH-102");
+        memberships.approve(societyId, caretaker.membershipId(), Set.of(Role.TENANT), secretaryUid);
+        RequestPostProcessor token = secretaryToken(societyId, secretaryUid, secretary.membershipId());
+        mockMvc.perform(post("/api/v1/units/{unitId}/household-members", unitId)
+                        .with(token)
+                        .contentType("application/json")
+                        .content("{\"membershipId\":\"" + caretaker.membershipId()
+                                + "\",\"relationship\":\"CARETAKER\",\"movedInOn\":\"2026-12-01\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/units/{unitId}/residents", unitId).with(token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.items[0].relationship").value("CARETAKER"))
+                .andExpect(jsonPath("$.items[0].movedInOn").value("2026-12-01"));
+        assertThat(units.owners(societyId, unitId))
+                .as("family and caretakers live there without owning it")
+                .singleElement()
+                .satisfies(own -> assertThat(own.membershipId()).isEqualTo(owner.membershipId()));
+
+        UUID otherSociety = createSociety();
+        String otherSecretaryUid = "household-other-secretary-" + UUID.randomUUID();
+        MembershipResponse otherSecretary = requestResident(otherSociety, otherSecretaryUid, "OTHER-SECRETARY");
+        memberships.approve(otherSociety, otherSecretary.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        RequestPostProcessor outsider = secretaryToken(otherSociety, otherSecretaryUid, otherSecretary.membershipId());
+        mockMvc.perform(get("/api/v1/units/{unitId}/owners", unitId).with(outsider))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/units/{unitId}/residents", unitId).with(outsider))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/v1/units/{unitId}/household-members", unitId)
+                        .with(outsider)
+                        .contentType("application/json")
+                        .content("{\"membershipId\":\"" + otherSecretary.membershipId()
+                                + "\",\"relationship\":\"FAMILY\"}"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void vacatingUnitEndsOccupancyForMembershipAlreadySuspended() {
         UUID societyId = createSociety();
         String secretaryUid = "already-suspended-secretary-" + UUID.randomUUID();
@@ -189,7 +363,8 @@ class UnitAdministrationIT {
     void cannotVacateTheOnlySecretaryUnitAndRollsBackTheChange() throws Exception {
         UUID societyId = createSociety();
         String secretaryUid = "only-secretary-" + UUID.randomUUID();
-        MembershipResponse secretary = requestResident(societyId, secretaryUid, "ONLY-SECRETARY");
+        // A tenant secretary: vacating would suspend them, which would leave the society without one.
+        MembershipResponse secretary = requestTenant(societyId, secretaryUid, "ONLY-SECRETARY");
         memberships.approve(societyId, secretary.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
         UUID secretaryUnitId = units.list(societyId, 0, 50).items().getFirst().unitId();
         int claimsSyncEventsBeforeVacating = claimsSyncEventCount(societyId, secretary.membershipId());
@@ -290,6 +465,36 @@ class UnitAdministrationIT {
                         .claim("membershipAuthorizationVersion", membership.authorizationVersion())
                         .claim("roles", List.of(Role.SECRETARY.name())))
                 .authorities(new SimpleGrantedAuthority(Role.SECRETARY.authority()));
+    }
+
+    private MembershipResponse requestTenant(UUID societyId, String firebaseUid, String unitLabel) {
+        return memberships.requestMembership(
+                firebaseUid,
+                "+919876543210",
+                societyId,
+                MembershipType.RESIDENT,
+                new UnitApplicationRequest(
+                        null,
+                        new ProposedUnitDetails(unitLabel, null, null, null),
+                        UnitRelationship.TENANT));
+    }
+
+    private MembershipResponse requestForUnit(
+            UUID societyId, String firebaseUid, UUID unitId, UnitRelationship relationship) {
+        return memberships.requestMembership(
+                firebaseUid,
+                "+919876543210",
+                societyId,
+                MembershipType.RESIDENT,
+                new UnitApplicationRequest(unitId, null, relationship));
+    }
+
+    private UUID unitIdByLabel(UUID societyId, String label) {
+        return units.list(societyId, 0, 100).items().stream()
+                .filter(unit -> unit.unitLabel().equals(label))
+                .findFirst()
+                .orElseThrow()
+                .unitId();
     }
 
     private MembershipResponse requestResident(UUID societyId, String firebaseUid, String unitLabel) {

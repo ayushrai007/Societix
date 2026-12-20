@@ -58,9 +58,38 @@ changes nothing (SOC-50). Every change, including an approval that activates the
 
 `GET /api/v1/units/{unitId}/occupancy-history?page=0&size=50`
 
-Returns a page of current and ended occupancy records, ordered by start time. Each item contains
-`membershipId`, `relationship` (`OWNER` or `TENANT`), `startedAt`, and nullable `endedAt`.
-Pagination uses the same defaults and bounds as unit listing.
+Returns a page of current and ended stays, ordered by start time. Each item contains
+`membershipId`, `relationship` (`OWNER_RESIDENT`, `TENANT`, `FAMILY` or `CARETAKER`), `movedInOn` and
+nullable `movedOutOn` (society-local calendar dates), and `startedAt` and nullable `endedAt` (when
+the stay was recorded). Pagination uses the same defaults and bounds as unit listing. Since SOC-17 an
+owner who lived in the unit shows as `OWNER_RESIDENT`, not `OWNER`.
+
+## Owners, residents and household members (SOC-17)
+
+Owning a unit, living in it and being a member are separate. A member may own several units, a unit
+may have co-owners, and a member may live in or look after more than one unit.
+
+- `GET /api/v1/units/{unitId}/owners` returns `{"items":[{"membershipId","shareBasisPoints","startsOn"}],"nextCursor":null}`:
+  the current owners. Shares are basis points; co-owners' active shares add up to at most 10000.
+- `GET /api/v1/units/{unitId}/residents` returns `{"items":[{"membershipId","relationship","movedInOn"}],"nextCursor":null}`:
+  who lives in or looks after the unit now.
+- `POST /api/v1/units/{unitId}/owners` with `{"membershipId","shareBasisPoints","startsOn"}` records an
+  approved resident member as an owner. `startsOn` defaults to today. A share that would take the
+  total above 10000, or a member who already owns the unit, returns `409`.
+- `POST /api/v1/units/{unitId}/household-members` with `{"membershipId","relationship","movedInOn"}`
+  adds an approved resident member as `FAMILY` or `CARETAKER`. `movedInOn` defaults to today; a vacant
+  unit becomes active.
+
+A person who is not a member yet joins a household by requesting membership with
+`"relationship":"FAMILY"` or `"CARETAKER"` and an existing `unitId`: that is a pending `FAMILY` (or
+`CARETAKER`) membership, which the Secretary approves like any other. A proposed unit is refused for
+these relationships.
+
+Approving an `OWNER` application records ownership as well as residence. The new owner takes the
+unowned share of the unit. If the owners already hold all of it (a co-owner applying for the same
+flat), the shares are split equally from today; the earlier shares end today and stay as history.
+
+All four endpoints are Secretary-only and return `404` for a unit or member of another society.
 
 ## Change unit lifecycle
 
@@ -71,9 +100,10 @@ Pagination uses the same defaults and bounds as unit listing.
 ```
 
 `lifecycleState` and `expectedVersion` are required and must be `ACTIVE`, `INACTIVE`, or `VACANT`. An occupied unit cannot
-be changed to `ACTIVE` or `INACTIVE`. Moving an occupied unit to `VACANT` ends its active
-occupancies, suspends its approved occupant memberships, increments their authorization versions,
-and queues membership-claims synchronization events in the same transaction. A society must retain
+be changed to `ACTIVE` or `INACTIVE`. Moving an occupied unit to `VACANT` ends its active stays
+(residence only). Owners keep their ownership and membership. An occupant who no longer lives in, looks
+after or owns any unit of the society is suspended: their authorization version increments and a
+membership-claims synchronization event is queued in the same transaction. A society must retain
 at least one approved Secretary; an attempt to vacate the only Secretary's unit is rejected and
 rolled back.
 
@@ -92,15 +122,10 @@ Errors use `application/problem+json` and include a Societix `code`. Common outc
 The behaviour above is what is built and is unchanged. These limits are known and planned to
 change. The reasons are in `docs/reviews/nobrokerhood-comparison-changes.md`.
 
-- **One active occupancy per membership.** A membership can be linked to only one unit at a
-  time, so an owner of two flats in the same society cannot be linked to both. Planned (SOC-17,
-  RES-03).
-- **Only `OWNER` and `TENANT`.** There is no family member, co-owner share, or "owner not
-  residing" relationship. Planned (SOC-17, RES-03).
-- **Vacating suspends owners too.** Moving a unit to `VACANT` suspends every approved occupant
-  membership, including owners who let out the flat or leave it empty. They lose society access
-  while they still owe maintenance and hold a vote. Planned (SOC-17, RES-03): vacating ends
-  residence only; ownership and membership stay.
+- **No transfer or end of ownership yet.** Ownership ends only by a co-owner split. Dated transfers
+  are SOC-61 (RES-06).
+- **Move dates use Asia/Kolkata.** Today's date for `startsOn` and `movedInOn` defaults is taken in
+  Asia/Kolkata until SOC-23's per-society calendar merges.
 - **Unit label is the identity.** Labels are unique per society and `wing` is free text, so two
   towers that both have a flat "101" must use labels such as "A-101" and "B-101", and nothing stops
   "A-101" being recorded in wing "B". Planned (SOC-18, RES-08): blocks or wings as records, part of

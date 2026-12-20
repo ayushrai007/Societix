@@ -106,7 +106,7 @@ class UnitSchemaRlsIT {
                     setTenant(tenantA.societyId());
                     jdbc.update("""
                             INSERT INTO unit_occupancy (id, tenant_id, unit_id, membership_id, relationship)
-                            VALUES (?, ?, ?, ?, 'OWNER')
+                            VALUES (?, ?, ?, ?, 'OWNER_RESIDENT')
                             """,
                             UUID.randomUUID(), tenantA.societyId(), tenantB.unitId(), additionalMembershipId);
                 }));
@@ -211,7 +211,7 @@ class UnitSchemaRlsIT {
                     unitId, societyId, "A-" + suffix);
             jdbc.update("INSERT INTO unit_application (id, tenant_id, membership_id, unit_id, relationship) VALUES (?, ?, ?, ?, 'OWNER')",
                     UUID.randomUUID(), societyId, membershipId, unitId);
-            jdbc.update("INSERT INTO unit_occupancy (id, tenant_id, unit_id, membership_id, relationship) VALUES (?, ?, ?, ?, 'OWNER')",
+            jdbc.update("INSERT INTO unit_occupancy (id, tenant_id, unit_id, membership_id, relationship) VALUES (?, ?, ?, ?, 'OWNER_RESIDENT')",
                     UUID.randomUUID(), societyId, unitId, membershipId);
         });
         return new Fixture(societyId, unitId, membershipId);

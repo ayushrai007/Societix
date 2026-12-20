@@ -9,6 +9,7 @@ import com.societix.platform.identity.api.UnitApplicationRequest;
 import com.societix.platform.identity.data.UnitApplicationRepository;
 import com.societix.platform.identity.domain.UnitApplicationDetails;
 import com.societix.platform.identity.domain.UnitLifecycleState;
+import com.societix.platform.identity.domain.UnitRelationship;
 import com.societix.platform.identity.domain.MembershipStatus;
 import com.societix.platform.identity.domain.MembershipType;
 import com.societix.platform.identity.domain.PhoneNumberProtector;
@@ -537,7 +538,11 @@ public class MembershipService {
     private void validateUnitApplication(MembershipType membershipType, UnitApplicationRequest application) {
         if (membershipType == MembershipType.RESIDENT) {
             if (application == null || !application.hasExactlyOneUnitSelection() || application.relationship() == null) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Resident requests require one unit and an OWNER or TENANT relationship");
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Resident requests require one unit and a relationship");
+            }
+            if (application.relationship().needsExistingUnit() && application.unitId() == null) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST, "Family members and caretakers apply to an existing unit");
             }
         } else if (application != null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Security guard requests cannot include a unit");
@@ -568,8 +573,11 @@ public class MembershipService {
                 unitApplications.activateVacantUnit(societyId, unitId);
             }
         }
+        if (application.relationship() == UnitRelationship.OWNER) {
+            unitApplications.createOwnership(societyId, unitId, membershipId);
+        }
         try {
-            unitApplications.createOccupancy(societyId, unitId, membershipId, application.relationship());
+            unitApplications.createOccupancy(societyId, unitId, membershipId, application.relationship().residence());
         } catch (DataIntegrityViolationException exception) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Membership already has an active unit occupancy", exception);
         }

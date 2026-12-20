@@ -5,11 +5,13 @@ import com.societix.platform.tenancy.RequestTenantContext;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import com.societix.platform.paging.CursorPage;
 import java.util.UUID;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -53,6 +55,30 @@ public class UnitAdministrationController {
     public UnitResponse updateLifecycle(
             @PathVariable UUID unitId, @Valid @RequestBody UnitLifecycleUpdateRequest request) {
         return units.updateLifecycle(requestTenant(), unitId, request.lifecycleState(), request.expectedVersion());
+    }
+
+    /** The unit's current owners and shares. A small list, so one page with no cursor (SOC-17). */
+    @GetMapping("/{unitId}/owners")
+    public CursorPage<UnitOwnerResponse> owners(@PathVariable UUID unitId) {
+        return new CursorPage<>(units.owners(requestTenant(), unitId), null);
+    }
+
+    /** Who currently lives in or looks after the unit (SOC-17). */
+    @GetMapping("/{unitId}/residents")
+    public CursorPage<UnitResidentResponse> residents(@PathVariable UUID unitId) {
+        return new CursorPage<>(units.residents(requestTenant(), unitId), null);
+    }
+
+    @PostMapping("/{unitId}/owners")
+    public CursorPage<UnitOwnerResponse> addOwner(
+            @PathVariable UUID unitId, @Valid @RequestBody AddUnitOwnerRequest request) {
+        return new CursorPage<>(units.addOwner(requestTenant(), unitId, request), null);
+    }
+
+    @PostMapping("/{unitId}/household-members")
+    public CursorPage<UnitResidentResponse> addHouseholdMember(
+            @PathVariable UUID unitId, @Valid @RequestBody HouseholdMemberRequest request) {
+        return new CursorPage<>(units.addHouseholdMember(requestTenant(), unitId, request), null);
     }
 
     private static UUID requestTenant() {

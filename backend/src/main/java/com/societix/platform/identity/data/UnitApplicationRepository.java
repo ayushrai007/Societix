@@ -4,9 +4,11 @@ import com.societix.platform.identity.api.ProposedUnitDetails;
 import com.societix.platform.identity.api.UnitApplicationRequest;
 import com.societix.platform.identity.domain.UnitApplicationDetails;
 import com.societix.platform.identity.domain.UnitLifecycleState;
+import com.societix.platform.identity.domain.ResidenceRelationship;
 import com.societix.platform.identity.domain.UnitRelationship;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -131,7 +133,7 @@ public class UnitApplicationRepository {
         return unitId;
     }
 
-    public void createOccupancy(UUID tenantId, UUID unitId, UUID membershipId, UnitRelationship relationship) {
+    public void createOccupancy(UUID tenantId, UUID unitId, UUID membershipId, ResidenceRelationship relationship) {
         jdbc.update(
                 """
                 INSERT INTO unit_occupancy(id, tenant_id, unit_id, membership_id, relationship)
@@ -144,6 +146,52 @@ public class UnitApplicationRepository {
                         "membershipId", membershipId,
                         "relationship", relationship.name()));
     }
+
+    /**
+     * Records an approved owner (SOC-17). The new owner takes whatever share of the unit is not yet owned.
+     * When the active owners already hold all of it, such as a co-owner applying for the same flat, the
+     * shares are split equally from today: the current rows end today and new rows start today, so the
+     * earlier shares stay as history. One owner takes any remainder of the split.
+     */
+    public void createOwnership(UUID tenantId, UUID unitId, UUID membershipId) {
+        Map<String, Object> keys = Map.of("tenantId", tenantId, "unitId", unitId, "membershipId", membershipId);
+        int inserted = jdbc.update(
+                """
+                INSERT INTO unit_ownership (id, tenant_id, unit_id, membership_id, share_basis_points, starts_on)
+                SELECT gen_random_uuid(), :tenantId, :unitId, :membershipId, 10000 - owned, %s
+                FROM (SELECT COALESCE(sum(share_basis_points), 0) AS owned FROM unit_ownership
+                      WHERE tenant_id = :tenantId AND unit_id = :unitId AND ends_on IS NULL) shares
+                WHERE owned < 10000
+                """.formatted(TODAY),
+                keys);
+        if (inserted == 1) {
+            return;
+        }
+        List<UUID> owners = jdbc.queryForList(
+                """
+                UPDATE unit_ownership SET ends_on = %s
+                WHERE tenant_id = :tenantId AND unit_id = :unitId AND ends_on IS NULL
+                RETURNING membership_id
+                """.formatted(TODAY),
+                keys,
+                UUID.class);
+        List<UUID> all = new java.util.ArrayList<>(owners);
+        all.add(membershipId);
+        int share = 10000 / all.size();
+        int remainder = 10000 % all.size();
+        for (int i = 0; i < all.size(); i++) {
+            jdbc.update(
+                    """
+                    INSERT INTO unit_ownership (id, tenant_id, unit_id, membership_id, share_basis_points, starts_on)
+                    VALUES (gen_random_uuid(), :tenantId, :unitId, :membershipId, :share, %s)
+                    """.formatted(TODAY),
+                    Map.of("tenantId", tenantId, "unitId", unitId, "membershipId", all.get(i),
+                            "share", share + (i == 0 ? remainder : 0)));
+        }
+    }
+
+    /** Today in the society's calendar. Every society so far is in Asia/Kolkata. */
+    private static final String TODAY = "(now() AT TIME ZONE 'Asia/Kolkata')::date";
 
     private UnitApplicationDetails mapDetails(ResultSet rs, int row) throws SQLException {
         String lifecycleState = rs.getString("lifecycle_state");

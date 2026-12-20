@@ -2,9 +2,11 @@ package com.societix.platform.identity.data;
 
 import com.societix.platform.identity.api.UnitResponse;
 import com.societix.platform.identity.api.UnitOccupancyHistoryResponse;
+import com.societix.platform.identity.api.UnitOwnerResponse;
+import com.societix.platform.identity.api.UnitResidentResponse;
 import com.societix.platform.identity.api.UnitUpdateRequest;
 import com.societix.platform.identity.domain.UnitLifecycleState;
-import com.societix.platform.identity.domain.UnitRelationship;
+import com.societix.platform.identity.domain.ResidenceRelationship;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
@@ -64,7 +66,7 @@ public class UnitAdministrationRepository {
     public List<UnitOccupancyHistoryResponse> findOccupancyHistory(UUID tenantId, UUID unitId, int page, int size) {
         return jdbc.query(
                 """
-                SELECT membership_id, relationship, started_at, ended_at
+                SELECT membership_id, relationship, moved_in_on, moved_out_on, started_at, ended_at
                 FROM unit_occupancy
                 WHERE tenant_id = :tenantId AND unit_id = :unitId
                 ORDER BY started_at DESC, id DESC
@@ -99,10 +101,102 @@ public class UnitAdministrationRepository {
                 (rs, row) -> rs.getObject("membership_id", UUID.class));
     }
 
+    /** Ends every current stay in the unit; ownership is not touched (SOC-17). */
     public void endActiveOccupancies(UUID tenantId, UUID unitId) {
         jdbc.update(
-                "UPDATE unit_occupancy SET ended_at = now() WHERE tenant_id = :tenantId AND unit_id = :unitId AND ended_at IS NULL",
+                """
+                UPDATE unit_occupancy
+                SET ended_at = now(), moved_out_on = GREATEST(moved_in_on, (now() AT TIME ZONE 'Asia/Kolkata')::date)
+                WHERE tenant_id = :tenantId AND unit_id = :unitId AND ended_at IS NULL
+                """,
                 Map.of("tenantId", tenantId, "unitId", unitId));
+    }
+
+    public boolean isApprovedResident(UUID tenantId, UUID membershipId) {
+        Boolean approved = jdbc.queryForObject(
+                """
+                SELECT EXISTS (SELECT 1 FROM society_membership
+                               WHERE tenant_id = :tenantId AND id = :membershipId
+                                 AND status = 'APPROVED' AND membership_type = 'RESIDENT')
+                """,
+                Map.of("tenantId", tenantId, "membershipId", membershipId),
+                Boolean.class);
+        return Boolean.TRUE.equals(approved);
+    }
+
+    /** Whether the member still lives in, looks after or owns any unit of the society. */
+    public boolean hasActiveRelationship(UUID tenantId, UUID membershipId) {
+        Boolean any = jdbc.queryForObject(
+                """
+                SELECT EXISTS (SELECT 1 FROM unit_occupancy
+                               WHERE tenant_id = :tenantId AND membership_id = :membershipId AND ended_at IS NULL)
+                    OR EXISTS (SELECT 1 FROM unit_ownership
+                               WHERE tenant_id = :tenantId AND membership_id = :membershipId AND ends_on IS NULL)
+                """,
+                Map.of("tenantId", tenantId, "membershipId", membershipId),
+                Boolean.class);
+        return Boolean.TRUE.equals(any);
+    }
+
+    public List<UnitOwnerResponse> findActiveOwners(UUID tenantId, UUID unitId) {
+        return jdbc.query(
+                """
+                SELECT membership_id, share_basis_points, starts_on FROM unit_ownership
+                WHERE tenant_id = :tenantId AND unit_id = :unitId AND ends_on IS NULL
+                ORDER BY starts_on, membership_id
+                """,
+                Map.of("tenantId", tenantId, "unitId", unitId),
+                (rs, row) -> new UnitOwnerResponse(
+                        rs.getObject("membership_id", UUID.class),
+                        rs.getInt("share_basis_points"),
+                        rs.getObject("starts_on", java.time.LocalDate.class)));
+    }
+
+    public List<UnitResidentResponse> findActiveResidents(UUID tenantId, UUID unitId) {
+        return jdbc.query(
+                """
+                SELECT membership_id, relationship, moved_in_on FROM unit_occupancy
+                WHERE tenant_id = :tenantId AND unit_id = :unitId AND ended_at IS NULL
+                ORDER BY moved_in_on, membership_id
+                """,
+                Map.of("tenantId", tenantId, "unitId", unitId),
+                (rs, row) -> new UnitResidentResponse(
+                        rs.getObject("membership_id", UUID.class),
+                        ResidenceRelationship.valueOf(rs.getString("relationship")),
+                        rs.getObject("moved_in_on", java.time.LocalDate.class)));
+    }
+
+    public void insertOwnership(UUID tenantId, UUID unitId, UUID membershipId, int shareBasisPoints, java.time.LocalDate startsOn) {
+        jdbc.update(
+                """
+                INSERT INTO unit_ownership (id, tenant_id, unit_id, membership_id, share_basis_points, starts_on)
+                VALUES (:id, :tenantId, :unitId, :membershipId, :share,
+                        COALESCE(CAST(:startsOn AS date), (now() AT TIME ZONE 'Asia/Kolkata')::date))
+                """,
+                new MapSqlParameterSource()
+                        .addValue("id", UUID.randomUUID())
+                        .addValue("tenantId", tenantId)
+                        .addValue("unitId", unitId)
+                        .addValue("membershipId", membershipId)
+                        .addValue("share", shareBasisPoints)
+                        .addValue("startsOn", startsOn));
+    }
+
+    public void insertOccupancy(
+            UUID tenantId, UUID unitId, UUID membershipId, ResidenceRelationship relationship, java.time.LocalDate movedInOn) {
+        jdbc.update(
+                """
+                INSERT INTO unit_occupancy (id, tenant_id, unit_id, membership_id, relationship, moved_in_on)
+                VALUES (:id, :tenantId, :unitId, :membershipId, :relationship,
+                        COALESCE(CAST(:movedInOn AS date), (now() AT TIME ZONE 'Asia/Kolkata')::date))
+                """,
+                new MapSqlParameterSource()
+                        .addValue("id", UUID.randomUUID())
+                        .addValue("tenantId", tenantId)
+                        .addValue("unitId", unitId)
+                        .addValue("membershipId", membershipId)
+                        .addValue("relationship", relationship.name())
+                        .addValue("movedInOn", movedInOn));
     }
 
     public void updateLifecycle(UUID tenantId, UUID unitId, UnitLifecycleState state) {
@@ -142,7 +236,9 @@ public class UnitAdministrationRepository {
     private UnitOccupancyHistoryResponse mapOccupancy(ResultSet rs, int row) throws SQLException {
         return new UnitOccupancyHistoryResponse(
                 rs.getObject("membership_id", UUID.class),
-                UnitRelationship.valueOf(rs.getString("relationship")),
+                ResidenceRelationship.valueOf(rs.getString("relationship")),
+                rs.getObject("moved_in_on", java.time.LocalDate.class),
+                rs.getObject("moved_out_on", java.time.LocalDate.class),
                 rs.getObject("started_at", java.time.OffsetDateTime.class),
                 rs.getObject("ended_at", java.time.OffsetDateTime.class));
     }
