@@ -17,7 +17,7 @@ must stay consistent with it.
 | [0001](../archive/adr/0001-modular-monolith-spring-modulith.md) | Modular monolith with Spring Modulith | Accepted |
 | [0002](../archive/adr/0002-postgres-rls-multitenancy.md) | Shared-schema multi-tenancy via PostgreSQL RLS | Accepted |
 | [0003](../archive/adr/0003-payment-aggregator-no-float.md) | Licensed Payment Aggregator; Societix holds no float | Accepted |
-| [0004](../archive/adr/0004-kafka-event-driven-cadence.md) | Kafka event backbone with transactional outbox | Superseded by [0008](0008-postgres-outbox-no-broker.md) |
+| [0004](../archive/adr/0004-kafka-event-driven-cadence.md) | Event-driven core via Postgres outbox; message broker deferred (archived; the file name still says Kafka) | Superseded by [0008](0008-postgres-outbox-no-broker.md): PostgreSQL transactional outbox, no broker in v1 |
 | [0005](../archive/adr/0005-offline-gate-sqlite-crdt.md) | Offline-authoritative gate: SQLite + CRDT | Accepted |
 | [0006](../archive/adr/0006-crypto-evoting-scheme.md) | Commit-reveal + hash-chained e-voting (not blockchain) | Accepted |
 | [0007](0007-maven-supported-version-baseline.md) | Maven build and supported version baseline | Accepted |

@@ -19,8 +19,8 @@ Another society's period or request returns `404`. Errors are `application/probl
 The mode is chosen at [onboarding](societies.md). `MONTHLY` and `ANNUAL` societies get every period of
 the current financial year at once, all `OPEN`, including months that have already passed. From
 1 March (India date) the daily job adds the next financial year. A `MANUAL` society gets no periods;
-its treasurer requests the first one before anything can post. Periods never overlap, never leave a
-gap, and never cross 31 March.
+its treasurer requests the first one, starting on 1 April, before anything can post. Periods never
+overlap, never leave a gap, and never cross 31 March.
 
 ## Which postings a period accepts
 
@@ -157,12 +157,12 @@ returns `201` with a `PENDING` request, and nothing changes until a different us
 ```
 
 `reason` is required for `REOPEN` and optional for the rest, up to 500 characters. A field that does not
-belong to the `kind` returns `400`.
+belong to the `kind` returns `400`, and so does a `periodId` that is not a whole number.
 
 | Kind | Rules (otherwise `409`) |
 |---|---|
 | `MODE_CHANGE` | Applies from `effectiveFrom`, the first financial year without periods. Existing periods never change. Leaving `MANUAL` needs the last period to end on 31 March. |
-| `MANUAL_CREATE` | The year must use `MANUAL` mode. The period starts the day after the latest one ends. A society's first manual period may start on any date. |
+| `MANUAL_CREATE` | The year must use `MANUAL` mode. The period starts the day after the latest one ends. A society's first period must start on 1 April of its financial year. |
 | `MANUAL_EDIT` | Moves the end of an `OPEN` manual period. If another period follows, its start moves too, and it must also be `OPEN` and manual. No existing posting may end up outside its period. |
 | `REOPEN` | The period is the most recent `CLOSED` one, its financial year is open, and no later period is `CLOSING`. |
 | `FINANCIAL_YEAR_CLOSE` | Every period of the year is `CLOSED`, the periods reach 31 March, and no other request is pending. |
@@ -205,7 +205,9 @@ Both return the request:
 ```
 
 `effectiveFrom` is set for `MODE_CHANGE`, and `financialYearStart` for `FINANCIAL_YEAR_CLOSE`. After
-`MANUAL_CREATE` is approved, `periodId` is the new period.
+`MANUAL_CREATE` is approved, `periodId` is the new period. Repeating a call with the same key, user and
+body returns the same result; reusing a key for something else returns `409`. Space around a `reason`
+is ignored, but a different reason is a different body.
 
 There is no endpoint to list requests yet, so the checker needs the request ID from the maker.
 

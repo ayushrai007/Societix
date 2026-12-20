@@ -14,6 +14,15 @@ Add an automated check in the build pipeline that fails if any ad/tracking SDK a
 SOC-4.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
+## Review deltas (NoBrokerHood comparison, 2026-12)
+These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: DNC-01.
+
+- DNC-01 is the rule this check enforces.
+
+### Do-not-copy rules
+- **DNC-01:** No advertising, tracking or cross-selling in transactional or governance flows; Societix earns by subscription.
+- **DNC-07:** No tenant data on third-party surfaces: dashboards come from Societix's own API, and reports are delivered only as links to role-checked downloads, never as attachments to arbitrary addresses.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review). Deliverables must satisfy
@@ -23,6 +32,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - a known tracker dependency makes the build fail
 - the check runs on every PR
 - the allowed/blocked list is documented
+- the documented blocked list covers ad, tracking and marketing SDKs, and the docs state the no-ads, no-cross-selling rule
 
 ## Tests to write
 - Tests that map 1:1 to the acceptance criteria above (name which test proves which criterion).

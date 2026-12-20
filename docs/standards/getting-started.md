@@ -249,7 +249,7 @@ To run only the accounting-period (SOC-100 part 2) tests:
 cd backend
 ./mvnw verify \
   -Dtest='AccountingPeriodCalendarTest,JournalLineTest,FlywayMigrationTest' \
-  -Dit.test='AccountingPeriodIT,AccountingPeriodCloseIT,AccountingPeriodMigrationRoleIT,LedgerIT,PayoutIT'
+  -Dit.test='AccountingPeriodIT,AccountingPeriodOutboxIT,AccountingPeriodCloseIT,AccountingPeriodMigrationRoleIT,LedgerIT,PayoutIT'
 ```
 
 ## 10. Troubleshooting

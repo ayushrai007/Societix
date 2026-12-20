@@ -6,7 +6,7 @@ The three client surfaces — the **Web console**, the **Resident mobile app**, 
 **Gate app** — plus shared concerns (auth, generated API client, state, i18n, accessibility,
 offline/optimistic UI, errors). Backend contracts come from the [API spec](04-api-specification.md)
 (OpenAPI 3.1 source of truth); cross-cutting mechanics are in [system design](02-system-design.md).
-The design tokens are lifted from the existing prototype at `/Users/I570995/Project/societix/styles.css`
+The design tokens are lifted from the existing prototype stylesheet, `styles.css` at the repository root
 (the mockup already demonstrates the **Resident** and **Committee** personas). Terms: [glossary](glossary.md).
 
 ---

@@ -28,3 +28,31 @@ These archived documents retain their original identifier schemes:
 
 **Canonical IDs:** All active engineering and project management work uses the unified **`SOC-n`** issue identifier scheme defined in the Jira backlog ([`../jira/societix-backlog.csv`](../jira/societix-backlog.csv)) and time plan ([`../05-building-it.md`](../05-building-it.md)).
 
+## Known contradictions with the active docs and code
+
+The archive is still read by people and by agents. Where it disagrees with the active docs or the
+code, use the "Current answer" below (PLT-24). Where the answer is not settled, the row names the
+ticket that decides it. Do not build from the archive text in those rows.
+
+| Topic | Archive says | Active docs or code say | Current answer | Source of truth |
+|---|---|---|---|---|
+| Sign-in | OIDC provider, Keycloak-compatible (`02-system-design.md` §1.1, `04-api-specification.md`) | Firebase Authentication | Firebase phone sign-in; the backend validates Firebase ID tokens | `backend/.../platform/security/FirebaseSecurityConfiguration.java`; [`../api/membership-onboarding.md`](../api/membership-onboarding.md) |
+| Society in the request | `tenant_id` claim plus a gateway `X-Tenant-Id` header (`02-system-design.md`, `04-api-specification.md`) | `tenantId` claim, no header | The `tenantId` claim, checked against the current approved membership. No tenant header is read. | `MembershipAuthorizationFilter.java`; [`../api/request-tenancy.md`](../api/request-tenancy.md) |
+| Missing tenant setting | `current_setting` throws (`adr/0002-postgres-rls-multitenancy.md`) | Zero rows (backlog SOC-13) | Zero rows. Policies use `current_setting('app.tenant_id', true)` and match nothing when it is missing or invalid. | RLS policies in `backend/src/main/resources/db/migration/`; [`../tasks/SOC-13.md`](../tasks/SOC-13.md) |
+| Gate system of record | The device's operation log is the source of truth (`deep-dives/dd-02-offline-gate-crdt.md`) | The backend is the central system of record | The backend PostgreSQL database. The gate device queues and syncs. | [`../jira/design/backend-architecture-and-deployment.md`](../jira/design/backend-architecture-and-deployment.md) §1 |
+| Gate clocks | Lamport clock (`modules/module-4-gate-infra.md` §4.1) | Hybrid logical clock (`deep-dives/dd-02-offline-gate-crdt.md`) | Operation IDs plus a hybrid logical clock, as in PR #32. Open until PR #32 merges — confirm in SOC-121. | PR #32; [`../delivery/tasks/M4-gate-design.md`](../delivery/tasks/M4-gate-design.md) |
+| Posting a resident payment | Dr Bank / Cr Maintenance Income (`modules/module-1-treasury-erp.md` §4) | Dr Bank / Cr Accounts Receivable (`deep-dives/dd-01-double-entry-ledger.md` §3.2) | Cr Accounts Receivable. Income is recognised when the bill is raised; the payment clears the member receivable. This is the planned posting rule (SOC-101, SOC-103); an ADR should record it. | [`../api/billing-journals.md`](../api/billing-journals.md) |
+| Day 15 of an unpaid bill | Compounding interest at the state cap (`modules/module-1-treasury-erp.md`) | A late fee (backlog SOC-104, `../04-the-6-modules.md`) | Decided: reminders only send messages; a late fee or interest is a dated rule from the society's bylaws, with no assumed state cap ([`../api/billing.md`](../api/billing.md)). SOC-104 records it as an ADR (FIN-05, PLT-24). | — |
+| Zero-touch payment matching | 99.8% (`modules/module-1-treasury-erp.md`) | 95% or more auto-allocated (`../delivery/development-plan.md`) | 95% or more is the pilot exit target, as a hypothesis to measure in SOC-103. | [`../delivery/development-plan.md`](../delivery/development-plan.md) |
+| Embedding size | `vector(1536)` (`03-data-model.md`) | `VECTOR(1024)` (`deep-dives/dd-04-ai-copilot-rag.md`) | Open — decide in SOC-180, from the embedding model chosen there. | — |
+| Outbox "done" marker | `processed` flag (`adr/0004-kafka-event-driven-cadence.md`; also the wording in active ADR-0008) | `processed_at` timestamp | `processed_at IS NULL` means pending. `failed_at` marks a parked event. | `backend/src/main/resources/db/migration/V4__create_outbox.sql`; `OutboxEventProcessor.java` |
+| Container platform | Kubernetes Secrets and pods (`05-security-compliance.md`, `01-architecture.md`) | No self-managed Kubernetes in v1 | Stateless app instances behind managed ingress, with managed PostgreSQL, Redis and secrets. | [`../jira/design/backend-architecture-and-deployment.md`](../jira/design/backend-architecture-and-deployment.md) §3; [`../03-tech-choices.md`](../03-tech-choices.md) |
+| Daily job timezone | IST calendar days (`modules/module-1-treasury-erp.md` §8) | UTC by default ([`../tasks/SOC-22.md`](../tasks/SOC-22.md)) | The job runs at 02:00 in `SOCIETIX_JOBS_ZONE`, default `UTC`. Planned (SOC-23): society timezone and local business date for due dates. | `backend/src/main/resources/application.yml`; [`../api/conventions.md`](../api/conventions.md) §9 |
+| Availability | 99.95% (`00-product-overview.md`, `01-architecture.md`) | 99.5% pilot | 99.5% per month, single region, as a hypothesis | [`../standards/nfr.md`](../standards/nfr.md) |
+| Migration versions | Timestamps, `V20261027__…` (`standards/git-workflow.md` §6) | Whole numbers from a reservation table | The next free whole number. A timestamp version would block every later whole number. | [`../database-migrations.md`](../database-migrations.md) |
+| API conventions | `standards/api-guidelines.md`, `04-api-specification.md` §1 | Shipped code differs | See the active conventions page | [`../api/conventions.md`](../api/conventions.md) |
+
+**Diagrams.** Every diagram in this archive is historical, unless an active document links to it as
+current. Several show tables, services or flows that do not exist. Current diagrams are planned in
+SOC-8.
+

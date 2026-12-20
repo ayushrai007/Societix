@@ -1,12 +1,9 @@
 package com.societix.treasury.api;
 
 import com.societix.platform.tenancy.RequestTenantContext;
-import com.societix.treasury.domain.PeriodChange;
 import com.societix.treasury.internal.AccountingPeriodRequestService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import java.time.LocalDate;
-import java.time.Month;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -41,12 +38,8 @@ public class AccountingPeriodRequestController {
             @AuthenticationPrincipal Jwt jwt,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody RaiseAccountingPeriodRequest body) {
-        LocalDate yearStart =
-                body.financialYear() == null ? null : LocalDate.of(body.financialYear(), Month.APRIL, 1);
-        PeriodChange change = new PeriodChange(
-                body.kind(), body.mode(), body.periodId(), body.startsOn(), body.endsOn(), yearStart);
         return AccountingPeriodRequestResponse.from(requests.raise(
-                RequestTenantContext.require(), TreasuryUser.id(jwt), change, body.reason(), idempotencyKey));
+                RequestTenantContext.require(), TreasuryUser.id(jwt), body.toChange(), body.reason(), idempotencyKey));
     }
 
     @PostMapping("/{requestId}/approve")
