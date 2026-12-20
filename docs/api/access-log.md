@@ -59,5 +59,10 @@ day, in the jobs time zone (`societix.jobs.zone`), once it ended at least 10 min
 3. An `ACCESS_LOG_CHECKPOINT` entry goes into the audit chain with the digest's first 16 bytes as its
    operation ID, so the chain's own verification covers it.
 
+Writes and sealing share one lock per society: each write takes it in shared mode before inserting
+and the job takes it exclusively. So the job waits for every write already under way, however long
+its transaction stays open, and a write that starts afterwards is stamped after the sealed day. A
+committed row is never left out of its day's checkpoint.
+
 To check a day, recompute `access_log_day_digest` for it and compare with the stored digest, then
 check that the audit entry's operation ID matches. A day with no rows has no checkpoint.
