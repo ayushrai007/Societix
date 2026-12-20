@@ -46,7 +46,10 @@ management:
         # UNAVAILABLE and DEGRADED sort after UP, so a missing SMS provider or a slow outbox never turns
         # the overall health (and /health) down.
         order: DOWN,OUT_OF_SERVICE,UP,UNAVAILABLE,DEGRADED,UNKNOWN
+        # Custom mappings replace Spring Boot's defaults, so DOWN and OUT_OF_SERVICE are mapped again here.
         http-mapping:
+          DOWN: 503
+          OUT_OF_SERVICE: 503
           UNAVAILABLE: 200
           DEGRADED: 200
       group:
