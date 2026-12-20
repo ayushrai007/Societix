@@ -122,7 +122,9 @@ it does not yet check for unmatched payments; SOC-103 adds that check.
 
 ## Post an adjustment
 
-`POST /api/v1/ledger/adjustments` with an `Idempotency-Key` header. Role: `TREASURER`. It returns `201`.
+`POST /api/v1/ledger/adjustments` with an `Idempotency-Key` header. Role: `TREASURER`. It returns `201`
+with a `Location` of `/api/v1/ledger/adjustments/{id}`, which `GET` reads (`TREASURER`, `SECRETARY` or
+`AUDITOR`; `404` for another society's adjustment or a journal that is not an adjustment).
 
 ```json
 {

@@ -44,6 +44,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -161,7 +162,19 @@ class AccountingPeriodCloseIT {
         assertThat(count(f.society, "ledger_transaction", "true")).isZero();
 
         // The caller's key cannot collide with the key another posting path derives, such as a payout's.
-        JsonNode posted = read(adjust(f, body, "vendor-payout:1").andExpect(status().isCreated()));
+        MvcResult created = adjust(f, body, "vendor-payout:1").andExpect(status().isCreated()).andReturn();
+        JsonNode posted = jsonMapper.readTree(created.getResponse().getContentAsString());
+        // The Location is a readable adjustment of this society only.
+        String location = created.getResponse().getHeader("Location");
+        assertThat(location).isEqualTo(ADJUSTMENTS + "/" + posted.get("id").asText());
+        assertThat(read(mvc.perform(get(location).with(actor(f.society, f.auditor, "AUDITOR")))
+                        .andExpect(status().isOk())))
+                .isEqualTo(posted);
+        mvc.perform(get(location).with(actor(f.society, f.secretary, "OWNER"))).andExpect(status().isForbidden());
+        Fixture other = fixture("ANNUAL");
+        mvc.perform(get(location).with(actor(other.society, other.treasurer, "TREASURER")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("SOC-404-ACCOUNTING-PERIOD"));
         assertThat(text(f.society, "select idempotency_key from ledger_transaction"))
                 .isEqualTo("adjustment:vendor-payout:1");
 

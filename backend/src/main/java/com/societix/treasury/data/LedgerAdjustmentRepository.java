@@ -83,12 +83,20 @@ public class LedgerAdjustmentRepository {
         return true;
     }
 
+    /** A manual adjustment of the transaction's society; another kind of journal is not one. */
+    public Optional<LedgerAdjustment> findById(UUID id) {
+        return find("id = ? AND entry_kind = 'ADJUSTMENT'", id);
+    }
+
     public Optional<LedgerAdjustment> findByIdempotencyKey(String idempotencyKey) {
+        return find("idempotency_key = ?", KEY_PREFIX + idempotencyKey);
+    }
+
+    private Optional<LedgerAdjustment> find(String predicate, Object argument) {
         return jdbc.query(
                         """
                         SELECT id, txn_date, period_id, adjustment_reason, posted_by, posted_at
-                        FROM ledger_transaction WHERE idempotency_key = ?
-                        """,
+                        FROM ledger_transaction WHERE\s""" + predicate,
                         (result, rowNumber) -> {
                             UUID id = result.getObject("id", UUID.class);
                             return new LedgerAdjustment(
@@ -100,7 +108,7 @@ public class LedgerAdjustmentRepository {
                                     AccountingPeriodRepository.instant(result, "posted_at"),
                                     findLines(id));
                         },
-                        KEY_PREFIX + idempotencyKey)
+                        argument)
                 .stream()
                 .findFirst();
     }

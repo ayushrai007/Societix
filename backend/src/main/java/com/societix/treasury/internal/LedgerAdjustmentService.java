@@ -3,6 +3,7 @@ package com.societix.treasury.internal;
 import com.societix.platform.identity.domain.TenantSql;
 import com.societix.treasury.data.LedgerAdjustmentRepository;
 import com.societix.treasury.domain.AccountingPeriodConflictException;
+import com.societix.treasury.domain.AccountingPeriodNotFoundException;
 import com.societix.treasury.domain.AccountingPeriodRequestException;
 import com.societix.treasury.domain.EntryKind;
 import com.societix.treasury.domain.JournalLine;
@@ -67,6 +68,14 @@ public class LedgerAdjustmentService {
             throw new AccountingPeriodConflictException("The idempotency key is already used for another adjustment");
         }
         return earlier;
+    }
+
+    /** One posted adjustment of the society, as {@code POST}'s {@code Location} names it. */
+    @Transactional(readOnly = true)
+    public LedgerAdjustment get(UUID tenantId, UUID adjustmentId) {
+        tenantSql.setTenant(tenantId);
+        return adjustments.findById(adjustmentId)
+                .orElseThrow(() -> new AccountingPeriodNotFoundException("The ledger adjustment was not found"));
     }
 
     private Map<String, Long> accounts(List<JournalLine> lines) {
