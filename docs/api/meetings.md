@@ -177,3 +177,85 @@ page disagree with its summary. The report reads SOC-31's
 recipient row has a foreign key to its outbox event, so the event cannot be deleted while the notice
 exists. A failed delivery stays in the report as evidence. Mapping residents to flats comes with
 SOC-14.
+
+## Diagrams
+
+These follow the tables in `V19__create_meeting_notices_and_channel_preferences.sql` and the outcome
+rules in `DeliveryProof.outcomeOf`. They replace the archived governance diagrams for meeting notices
+(review item GOV-09). The committee and handover diagrams belong with SOC-164.
+
+### Tables
+
+```mermaid
+classDiagram
+    class governance_notice_policy {
+      +uuid tenant_id PK
+      +smallint minimum_notice_days
+      +uuid updated_by
+    }
+    class governance_meeting {
+      +uuid id PK
+      +text meeting_type AGM or EGM
+      +timestamptz scheduled_at
+      +smallint required_notice_days
+      +text idempotency_key
+    }
+    class governance_meeting_notice {
+      +uuid id PK
+      +uuid meeting_id
+      +text title
+      +text body
+      +int recipient_count
+      +timestamptz issued_at
+    }
+    class governance_notice_recipient {
+      +uuid notice_id
+      +uuid resident_id
+      +text preferred_channel
+      +text first_channel
+      +uuid notification_event_id
+      +timestamptz queued_at
+    }
+    class resident_notification_preference {
+      +uuid resident_id
+      +text channel_key
+    }
+    class outbox {
+      +uuid id
+      +uuid tenant_id
+    }
+    class notification_delivery_attempt {
+      +text channel_key
+      +int attempt_number
+      +text status
+    }
+    governance_notice_policy ..> governance_meeting : sets the minimum notice days
+    governance_meeting "1" --> "0..1" governance_meeting_notice : (tenant_id, meeting_id)
+    governance_meeting_notice "1" --> "*" governance_notice_recipient : (tenant_id, notice_id)
+    resident_notification_preference ..> governance_notice_recipient : preferred_channel
+    governance_notice_recipient "*" --> "1" outbox : (notification_event_id, tenant_id)
+    outbox "1" --> "*" notification_delivery_attempt : SOC-31 attempt log
+```
+
+Every table is tenant-scoped with row-level security, and every foreign key between tenant tables
+includes `tenant_id`.
+
+### How a recipient's outcome is decided
+
+```mermaid
+flowchart TD
+    A{Any attempt DELIVERED?} -->|yes| DELIVERED
+    A -->|no| B{Any attempt SENT?}
+    B -->|yes| SENT
+    B -->|no| C{Any attempt UNKNOWN?}
+    C -->|yes| OUTCOME_UNKNOWN
+    C -->|no| D{Outbox parked the event, or every channel on the route definitively failed?}
+    D -->|no| PENDING
+    D -->|yes| E{A WhatsApp or SMS attempt left STARTED?}
+    E -->|yes| OUTCOME_UNKNOWN
+    E -->|no| FAILED
+```
+
+A channel has definitively failed when its latest attempt is `FAILED`, or `RETRYABLE` at SOC-31's
+attempt cap. A provider "read" callback is stored as `DELIVERED` today; keeping read as its own state
+is proposed in review item GOV-02 and not decided.
