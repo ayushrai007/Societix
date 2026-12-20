@@ -20,7 +20,8 @@ defaults to `50` and must be between `1` and `100`.
       "wing": "A",
       "floorLabel": "1",
       "carpetAreaSqft": 925.50,
-      "lifecycleState": "ACTIVE"
+      "lifecycleState": "ACTIVE",
+      "version": 3
     }
   ],
   "page": 0,
@@ -43,11 +44,15 @@ Unit labels must be unique within the society.
   "unitLabel": "A-101",
   "wing": "A",
   "floorLabel": "1",
-  "carpetAreaSqft": 925.50
+  "carpetAreaSqft": 925.50,
+  "expectedVersion": 3
 }
 ```
 
-Returns the updated unit using the same shape as a list item.
+Returns the updated unit using the same shape as a list item. `expectedVersion` is the unit's
+`version` from a read and is required; an older value returns `409 SOC-409-STALE-VERSION` and
+changes nothing (SOC-50). Every change, including an approval that activates the unit, raises
+`version`.
 
 ## Read occupancy history
 
@@ -62,10 +67,10 @@ Pagination uses the same defaults and bounds as unit listing.
 `PUT /api/v1/units/{unitId}/lifecycle`
 
 ```json
-{"lifecycleState":"VACANT"}
+{"lifecycleState":"VACANT","expectedVersion":3}
 ```
 
-`lifecycleState` is required and must be `ACTIVE`, `INACTIVE`, or `VACANT`. An occupied unit cannot
+`lifecycleState` and `expectedVersion` are required and must be `ACTIVE`, `INACTIVE`, or `VACANT`. An occupied unit cannot
 be changed to `ACTIVE` or `INACTIVE`. Moving an occupied unit to `VACANT` ends its active
 occupancies, suspends its approved occupant memberships, increments their authorization versions,
 and queues membership-claims synchronization events in the same transaction. A society must retain

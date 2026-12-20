@@ -22,7 +22,8 @@ public record VendorBankRevision(
         Instant approvedAt,
         Instant validFrom,
         Instant validTo,
-        String idempotencyKey) {
+        String idempotencyKey,
+        long version) {
 
     public boolean current() {
         return status == BankRevisionStatus.APPROVED && validTo == null;

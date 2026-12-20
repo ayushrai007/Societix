@@ -1,83 +1,89 @@
 package com.societix.treasury.domain;
 
+import com.societix.platform.error.ProblemCode;
+
 /**
  * A vendor-master failure with its HTTP status and catalogue code (docs/api/conventions.md section 5).
  */
 public class VendorException extends RuntimeException {
 
-    private final int status;
+    private final ProblemCode problem;
+    private final String suffix;
     private final String title;
-    private final String code;
 
-    private VendorException(int status, String title, String code, String detail) {
+    private VendorException(ProblemCode problem, String suffix, String title, String detail) {
         super(detail);
-        this.status = status;
+        this.problem = problem;
+        this.suffix = suffix;
         this.title = title;
-        this.code = code;
     }
 
     public static VendorException invalid(String detail) {
-        return new VendorException(400, "Invalid vendor request", "SOC-400-VALIDATION-VENDOR", detail);
+        return new VendorException(ProblemCode.VALIDATION, "VENDOR", "Invalid vendor request", detail);
     }
 
     public static VendorException vendorNotFound() {
-        return new VendorException(404, "Vendor not found", "SOC-404-NOT-FOUND-VENDOR", "Vendor was not found");
+        return new VendorException(ProblemCode.NOT_FOUND, "VENDOR", "Vendor not found", "Vendor was not found");
     }
 
     public static VendorException revisionNotFound() {
         return new VendorException(
-                404, "Bank revision not found", "SOC-404-NOT-FOUND-VENDOR", "Bank revision was not found");
+                ProblemCode.NOT_FOUND, "VENDOR", "Bank revision not found", "Bank revision was not found");
     }
 
     public static VendorException staleVersion(long current) {
+        return staleVersion("vendor", current);
+    }
+
+    public static VendorException staleVersion(String what, long current) {
         return new VendorException(
-                409,
+                ProblemCode.STALE_VERSION,
+                null,
                 "Stale version",
-                "SOC-409-STALE-VERSION",
-                "The vendor has changed; its current version is " + current);
+                "The " + what + " has changed; its current version is " + current);
     }
 
     public static VendorException idempotencyConflict() {
         return new VendorException(
-                409,
+                ProblemCode.IDEMPOTENCY_CONFLICT,
+                null,
                 "Idempotency conflict",
-                "SOC-409-IDEMPOTENCY-CONFLICT",
                 "The idempotency key is already used for another request");
     }
 
     public static VendorException makerChecker() {
         return new VendorException(
-                409,
+                ProblemCode.MAKER_CHECKER,
+                null,
                 "Maker-checker conflict",
-                "SOC-409-MAKER-CHECKER",
                 "A bank account must be approved by a different user than the one who proposed it");
     }
 
     public static VendorException invalidTransition(String detail) {
-        return new VendorException(409, "Vendor conflict", "SOC-409-INVALID-TRANSITION-VENDOR", detail);
+        return new VendorException(ProblemCode.INVALID_TRANSITION, "VENDOR", "Vendor conflict", detail);
     }
 
     public static VendorException conflict(String detail) {
-        return new VendorException(409, "Vendor conflict", "SOC-409-CONFLICT", detail);
+        return new VendorException(ProblemCode.CONFLICT, null, "Vendor conflict", detail);
     }
 
     public static VendorException unavailable() {
         return new VendorException(
-                503,
+                ProblemCode.SERVICE_UNAVAILABLE,
+                null,
                 "Service unavailable",
-                "SOC-503-SERVICE-UNAVAILABLE",
                 "Vendor data encryption is not configured");
     }
 
-    public int status() {
-        return status;
+    public ProblemCode problem() {
+        return problem;
+    }
+
+    public String suffix() {
+        return suffix;
     }
 
     public String title() {
         return title;
-    }
-
-    public String code() {
-        return code;
     }
 }

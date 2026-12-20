@@ -15,21 +15,21 @@ the independent verification method are in [SOC-40](../tasks/SOC-40.md).
 
 | Method | Path | Result |
 |---|---|---|
-| `GET` | `/api/v1/audit-log?after=<position>` | `200`, up to 100 entries after `after` |
+| `GET` | `/api/v1/audit-log?limit=50&cursor=<opaque>` | `200`, `{items, nextCursor}` in chain order |
 | `GET` | `/api/v1/audit-log/checkpoint` | `200` checkpoint file, or `204` for an empty chain |
 | `POST` | `/api/v1/audit-log/verification` | `200` verification result |
 
 ## Read entries
 
-`GET /api/v1/audit-log?after=0`
+`GET /api/v1/audit-log?limit=50`
 
-`after` is a chain position. It defaults to `0` and must be a non-negative whole number. The
-response is a JSON array of up to 100 entries with a position greater than `after`, in position
-order. To read the next page, pass the last returned `position` as `after`. An empty array means
-there are no more entries.
+The response is a page of entries in chain order ([API conventions](conventions.md) section 4).
+`limit` defaults to 50 and is at most 100. To read the next page, pass `nextCursor` as `cursor`. A
+`nextCursor` of `null` means there are no more entries.
 
 ```json
-[
+{
+  "items": [
   {
     "position": 1,
     "action": "PAYOUT_REQUESTED",
@@ -38,7 +38,9 @@ there are no more entries.
     "previousHash": "64 hex characters",
     "entryHash": "64 hex characters"
   }
-]
+  ],
+  "nextCursor": "opaque or null"
+}
 ```
 
 Action codes are `LEDGER_POSTED`, `PAYOUT_REQUESTED`, `PAYOUT_APPROVED`, `PAYOUT_SUBMITTED`,
@@ -50,7 +52,7 @@ account change revoked its approval; that revocation and the new approval use an
 derived from the payout ID and the bank revision involved, because the chain keeps one entry per
 action and operation ID.
 
-A negative or non-numeric `after` returns `400 SOC-400-VALIDATION`.
+A `limit` outside 1 to 100, or a cursor that the server did not issue, returns `400 SOC-400-VALIDATION`.
 
 ## Download a checkpoint
 
@@ -93,8 +95,6 @@ checkpoint position matches the saved hash. `firstInvalidPosition` is the first 
 
 ## Known gaps (planned)
 
-- **List shape.** The entry list is a bare array with an `after` position. Planned (SOC-50): the
-  `{items, nextCursor}` shape from [API conventions](conventions.md).
 - **Filters by business record.** An auditor cannot yet ask for "every entry for this payout" or
   filter by person or date. Planned (SOC-42, FIN-20): queries by business record, actor and date
   range.

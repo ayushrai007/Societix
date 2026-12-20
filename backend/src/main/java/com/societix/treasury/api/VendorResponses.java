@@ -72,7 +72,8 @@ final class VendorResponses {
             UUID approvedBy,
             Instant approvedAt,
             Instant validFrom,
-            Instant validTo) {
+            Instant validTo,
+            long version) {
 
         static BankRevisionResponse from(VendorBankRevision revision) {
             return new BankRevisionResponse(
@@ -88,7 +89,8 @@ final class VendorResponses {
                     revision.approvedBy(),
                     revision.approvedAt(),
                     revision.validFrom(),
-                    revision.validTo());
+                    revision.validTo(),
+                    revision.version());
         }
     }
 

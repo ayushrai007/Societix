@@ -52,7 +52,7 @@ public class UnitAdministrationController {
     @PutMapping("/{unitId}/lifecycle")
     public UnitResponse updateLifecycle(
             @PathVariable UUID unitId, @Valid @RequestBody UnitLifecycleUpdateRequest request) {
-        return units.updateLifecycle(requestTenant(), unitId, request.lifecycleState());
+        return units.updateLifecycle(requestTenant(), unitId, request.lifecycleState(), request.expectedVersion());
     }
 
     private static UUID requestTenant() {

@@ -24,7 +24,8 @@ backend/src/main/resources/db/migration/
 ├── V14__create_notification_delivery_attempts.sql # SOC-31 channel attempts and delivery timestamps
 ├── V15__create_audit_log.sql           # SOC-40 tenant audit chains and triggers
 ├── V16__create_units_and_occupancy.sql # SOC-14 tenant-scoped unit and occupancy records
-└── V23__create_vendor_master.sql      # SOC-112 vendor master, bank revisions, payouts by vendor_id
+├── V23__create_vendor_master.sql      # SOC-112 vendor master, bank revisions, payouts by vendor_id
+└── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -48,7 +49,8 @@ Recent and reserved versions:
 | V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39), open) | Committee terms and seats, handover packs, vendor contracts, bank signatories and tickets |
 | V21 | SOC-180 (no PR yet) | Proposed, not firmly reserved: pgvector and the knowledge index |
 | V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), open, stacked on #43) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close |
-| V23 | SOC-112 (PR to follow) | `V23__create_vendor_master.sql`: vendor master, maker-checker bank revisions, `vendor_payout.vendor_id` with a back-fill from `vendor_reference`, bank snapshot at approval, approval revocation on a bank change |
+| V23 | SOC-112 ([#48](https://github.com/ayushrai007/Societix/pull/48), open) | `V23__create_vendor_master.sql`: vendor master, maker-checker bank revisions, `vendor_payout.vendor_id` with a back-fill from `vendor_reference`, bank snapshot at approval, approval revocation on a bank change |
+| V24 | SOC-50 (PR to follow, stacked on #48) | `V24__add_versions_and_idempotency_records.sql`: `version` on payouts, bank revisions and units with a trigger that raises it on every update, and `idempotency_record` for Idempotency-Key replay |
 
 ### Order of the reserved versions
 
@@ -83,8 +85,9 @@ whatever order they merged in. Whoever merges a migration must check this table 
 **Other merge constraints:**
 - #39 rebases onto #38 after it merges, with one unified `GovernanceExceptionHandler`.
 - SOC-180 is free to take a different number. If #44 is ready first, SOC-180 gives up V21.
-- V23 (SOC-112) is above every reserved number, so it should merge after V17 to V22. If it merges
-  first, the PRs still waiting take numbers above V23, as described above.
+- V23 (SOC-112) and V24 (SOC-50) are above every reserved number, so they should merge after V17
+  to V22, V23 before V24. If they merge first, the PRs still waiting take numbers above V24, as
+  described above.
 
 **New work takes V23 or later.** This includes the follow-up tickets added by the
 [NoBrokerHood comparison review](reviews/nobrokerhood-comparison-changes.md), for example SOC-15 to

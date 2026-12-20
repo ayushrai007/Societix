@@ -22,7 +22,7 @@ public class VendorBankRevisionRepository {
     private static final String SELECT_COLUMNS = """
             id, tenant_id, vendor_id, account_last4, account_enc, ifsc, beneficiary_name, status,
             proposed_by, proposed_at, approved_by, approved_at, lower(valid_during) AS valid_from,
-            upper(valid_during) AS valid_to, idempotency_key
+            upper(valid_during) AS valid_to, idempotency_key, version
             """;
 
     private final JdbcTemplate jdbcTemplate;
@@ -123,7 +123,8 @@ public class VendorBankRevisionRepository {
                 instant(result, "approved_at"),
                 instant(result, "valid_from"),
                 instant(result, "valid_to"),
-                result.getString("idempotency_key"));
+                result.getString("idempotency_key"),
+                result.getLong("version"));
     }
 
     private static OffsetDateTime offset(Instant value) {

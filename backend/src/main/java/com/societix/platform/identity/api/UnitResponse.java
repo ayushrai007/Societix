@@ -10,4 +10,5 @@ public record UnitResponse(
         String wing,
         String floorLabel,
         BigDecimal carpetAreaSqft,
-        UnitLifecycleState lifecycleState) {}
+        UnitLifecycleState lifecycleState,
+        long version) {}

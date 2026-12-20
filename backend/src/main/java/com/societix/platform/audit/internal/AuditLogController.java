@@ -1,7 +1,8 @@
 package com.societix.platform.audit.internal;
 
-import com.societix.platform.BadRequestException;
 import com.societix.platform.audit.AuditLog;
+import com.societix.platform.paging.CursorPage;
+import com.societix.platform.paging.Cursors;
 import com.societix.platform.tenancy.RequestTenantContext;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -26,18 +27,23 @@ public class AuditLogController {
         this.reader = reader;
     }
 
+    /** {@code ?limit=50&cursor=}: entries in chain order as {@code {items, nextCursor}} (SOC-50). */
     @GetMapping
-    public List<AuditLog.Entry> entries(@RequestParam(defaultValue = "0") String after) {
-        long position;
+    public CursorPage<AuditLog.Entry> entries(
+            @RequestParam(required = false) Integer limit, @RequestParam(required = false) String cursor) {
+        int size = Cursors.limit(limit);
+        String key = Cursors.decode(cursor);
+        long after;
         try {
-            position = Long.parseLong(after);
+            after = key == null ? 0 : Long.parseLong(key);
         } catch (NumberFormatException exception) {
-            throw invalidCursor();
+            throw Cursors.invalidCursor();
         }
-        if (position < 0) {
-            throw invalidCursor();
+        if (after < 0) {
+            throw Cursors.invalidCursor();
         }
-        return reader.page(RequestTenantContext.require(), position);
+        List<AuditLog.Entry> rows = reader.page(RequestTenantContext.require(), after, size + 1);
+        return CursorPage.of(rows, size, entry -> Long.toString(entry.position()));
     }
 
     @GetMapping("/checkpoint")
@@ -53,10 +59,5 @@ public class AuditLogController {
     @PostMapping("/verification")
     public AuditLog.Verification verification(@Valid @RequestBody AuditLog.Checkpoint checkpoint) {
         return reader.verify(RequestTenantContext.require(), checkpoint);
-    }
-
-    private BadRequestException invalidCursor() {
-        return new BadRequestException(
-                "Validation failed", "The after cursor must be a non-negative chain position", "SOC-400-VALIDATION");
     }
 }

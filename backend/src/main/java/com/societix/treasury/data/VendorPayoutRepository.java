@@ -20,7 +20,7 @@ public class VendorPayoutRepository {
             id, tenant_id, vendor_id, vendor_reference, payout_date, base_amount_minor,
             gst_input_tax_minor, tds_withheld_minor, net_amount_minor, status,
             maker_id, checker_id, vendor_bank_revision_id, ledger_transaction_id, idempotency_key,
-            requested_at, approved_at, submitted_at, provider_reference, executed_at
+            requested_at, approved_at, submitted_at, provider_reference, executed_at, version
             """;
 
     private final JdbcTemplate jdbcTemplate;
@@ -161,7 +161,8 @@ public class VendorPayoutRepository {
                 instant(result, "approved_at"),
                 instant(result, "submitted_at"),
                 result.getString("provider_reference"),
-                instant(result, "executed_at"));
+                instant(result, "executed_at"),
+                result.getLong("version"));
     }
 
     private static Timestamp timestamp(Instant value) {

@@ -1,5 +1,6 @@
 package com.societix.platform.security;
 
+import com.societix.platform.error.ProblemCode;
 import com.societix.platform.error.ProblemResponseWriter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -15,7 +16,6 @@ import java.util.List;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -71,39 +71,18 @@ public class OnboardingRateLimitFilter extends OncePerRequestFilter {
         try {
             if (!withinLimit("ip", request.getRemoteAddr(), onboardingIpLimit, IP_WINDOW)) {
                 response.setHeader("Retry-After", Long.toString(IP_WINDOW.toSeconds()));
-                problemResponses.write(
-                        request,
-                        response,
-                        HttpStatus.TOO_MANY_REQUESTS,
-                        "https://errors.societix.dev/rate-limited",
-                        "Too Many Requests",
-                        "Too many onboarding requests",
-                        "SOC-429-RATE-LIMITED");
+                problemResponses.write(request, response, ProblemCode.RATE_LIMITED, "Too Many Requests", "Too many onboarding requests");
                 return;
             }
             if (request.getRequestURI().equals(MEMBERSHIP_REQUEST_PATH)
                     && "POST".equals(request.getMethod())
                     && !withinLimit("uid", jwt.getSubject(), membershipRequestUserLimit, USER_WINDOW)) {
                 response.setHeader("Retry-After", Long.toString(USER_WINDOW.toSeconds()));
-                problemResponses.write(
-                        request,
-                        response,
-                        HttpStatus.TOO_MANY_REQUESTS,
-                        "https://errors.societix.dev/rate-limited",
-                        "Too Many Requests",
-                        "Too many membership requests",
-                        "SOC-429-RATE-LIMITED");
+                problemResponses.write(request, response, ProblemCode.RATE_LIMITED, "Too Many Requests", "Too many membership requests");
                 return;
             }
         } catch (DataAccessException exception) {
-            problemResponses.write(
-                    request,
-                    response,
-                    HttpStatus.SERVICE_UNAVAILABLE,
-                    "https://errors.societix.dev/service-unavailable",
-                    "Service Unavailable",
-                    "Onboarding is temporarily unavailable",
-                    "SOC-503-SERVICE-UNAVAILABLE");
+            problemResponses.write(request, response, ProblemCode.SERVICE_UNAVAILABLE, "Service Unavailable", "Onboarding is temporarily unavailable");
             return;
         }
         filterChain.doFilter(request, response);

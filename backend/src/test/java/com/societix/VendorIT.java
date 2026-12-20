@@ -142,7 +142,8 @@ class VendorIT {
                 .andExpect(status().isNotFound());
         propose(societyB, vendorA, "isolation-b-bank").andExpect(status().isNotFound());
         mockMvc.perform(post("/api/v1/vendors/{id}/bank-revisions/{rid}/approve", vendorA, revisionA)
-                        .with(actor(societyB.tenant(), societyB.checker(), "COMMITTEE_MEMBER")))
+                        .with(actor(societyB.tenant(), societyB.checker(), "COMMITTEE_MEMBER"))
+                        .header("If-Match", "0"))
                 .andExpect(status().isNotFound());
 
         assertThat(inTenant(societyB.tenant(), () -> jdbcTemplate.queryForObject(
@@ -299,7 +300,7 @@ class VendorIT {
                 .andExpect(jsonPath("$.detail").value("An unapproved payout cannot execute"));
         approvePayout(fixture, payoutId, "rebank-approve")
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("SOC-409-PAYOUT"));
+                .andExpect(jsonPath("$.code").value("SOC-409-IDEMPOTENCY-CONFLICT"));
         approvePayout(fixture, payoutId, "rebank-approve-again")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("APPROVED"))
@@ -362,7 +363,8 @@ class VendorIT {
         UUID vendorId = createdVendor(fixture, "roles");
         UUID revision = proposed(fixture, vendorId, "roles-bank");
         mockMvc.perform(post("/api/v1/vendors/{id}/bank-revisions/{rid}/approve", vendorId, revision)
-                        .with(actor(fixture.tenant(), fixture.checker(), "TREASURER")))
+                        .with(actor(fixture.tenant(), fixture.checker(), "TREASURER"))
+                        .header("If-Match", "0"))
                 .andExpect(status().isForbidden());
     }
 
@@ -416,7 +418,8 @@ class VendorIT {
 
     private ResultActions approveBank(Fixture fixture, UUID vendorId, UUID revision, UUID approver) throws Exception {
         return mockMvc.perform(post("/api/v1/vendors/{id}/bank-revisions/{rid}/approve", vendorId, revision)
-                .with(actor(fixture.tenant(), approver, "COMMITTEE_MEMBER")));
+                .with(actor(fixture.tenant(), approver, "COMMITTEE_MEMBER"))
+                .header("If-Match", version(fixture.tenant(), "vendor_bank_revision", revision)));
     }
 
     private ResultActions requestPayout(Fixture fixture, UUID vendorId, String key) throws Exception {
@@ -433,13 +436,15 @@ class VendorIT {
     private ResultActions approvePayout(Fixture fixture, UUID payoutId, String key) throws Exception {
         return mockMvc.perform(post("/api/v1/payouts/{id}/approve", payoutId)
                 .with(actor(fixture.tenant(), fixture.third(), "COMMITTEE_MEMBER"))
-                .header("Idempotency-Key", key));
+                .header("Idempotency-Key", key)
+                .header("If-Match", version(fixture.tenant(), "vendor_payout", payoutId)));
     }
 
     private ResultActions executePayout(Fixture fixture, UUID payoutId, String key) throws Exception {
         return mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutId)
                 .with(actor(fixture.tenant(), fixture.maker(), "TREASURER"))
-                .header("Idempotency-Key", key));
+                .header("Idempotency-Key", key)
+                .header("If-Match", version(fixture.tenant(), "vendor_payout", payoutId)));
     }
 
     private static String vendorBody(String legalName) {
@@ -511,6 +516,13 @@ class VendorIT {
     private int count(UUID tenantId, String table, String predicate) {
         return inTenant(tenantId, () -> jdbcTemplate.queryForObject(
                 "select count(*) from " + table + " where " + predicate, Integer.class));
+    }
+
+    /** A row's current version for If-Match, or 0 when this society cannot see it. */
+    private String version(UUID tenantId, String table, UUID id) {
+        return Long.toString(inTenant(tenantId, () -> jdbcTemplate.queryForList(
+                        "select version from " + table + " where id = ?", Long.class, id))
+                .stream().findFirst().orElse(0L));
     }
 
     private static UUID uuid(JsonNode node) {

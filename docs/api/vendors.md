@@ -20,7 +20,7 @@ revision of another society returns `404`, as for one that does not exist. Error
 | `POST` | `/api/v1/vendors/{id}/deactivate` | `TREASURER` | `200`; needs `expectedVersion` |
 | `GET` | `/api/v1/vendors/{id}/bank-revisions` | `TREASURER`, `COMMITTEE_MEMBER` or `SECRETARY` | `200`, `{items}`, newest first, at most 100 |
 | `POST` | `/api/v1/vendors/{id}/bank-revisions` | `TREASURER` | `201`, status `PROPOSED`; needs `Idempotency-Key` |
-| `POST` | `/api/v1/vendors/{id}/bank-revisions/{revisionId}/approve` | `COMMITTEE_MEMBER`, not the proposer | `200`, status `APPROVED` |
+| `POST` | `/api/v1/vendors/{id}/bank-revisions/{revisionId}/approve` with `If-Match: "<version>"` | `COMMITTEE_MEMBER`, not the proposer | `200`, status `APPROVED` |
 
 ## Vendors
 
@@ -47,8 +47,9 @@ Request body for `POST /api/v1/vendors`:
 - `payableAccountId`, when given, must be an active `LIABILITY` account of the society's ledger.
 - The PAN is stored only as AES-GCM ciphertext (`SOCIETIX_VENDOR_ENCRYPTION_KEY`, falling back to
   the phone key). It is never returned; responses carry `panOnFile`.
-- Replaying the same `Idempotency-Key` with the same body returns the first vendor with `201`; the
-  same key with another body returns `409 SOC-409-IDEMPOTENCY-CONFLICT`.
+- Replaying the same `Idempotency-Key` with the same body returns the original `201` response with
+  `Idempotent-Replayed: true` (SOC-50); the same key with another body or caller returns
+  `409 SOC-409-IDEMPOTENCY-CONFLICT`. Proposing a bank account works the same way.
 
 `PATCH` takes `expectedVersion` and any of the fields above. A field that is absent or `null` keeps
 its value, so a field cannot be cleared yet. A version that is not the current one returns
@@ -96,7 +97,8 @@ Request body for `POST /api/v1/vendors/{id}/bank-revisions`:
 The account number (9 to 18 digits) is stored only as ciphertext; responses show `accountLast4`.
 Proposed bank details cannot be edited. To change them, propose a new revision.
 
-`approve` needs a committee member who did not propose the revision (`409 SOC-409-MAKER-CHECKER`
+`approve` takes the revision's `version` in `If-Match` (SOC-50; an older one returns
+`409 SOC-409-STALE-VERSION`) and needs a committee member who did not propose the revision (`409 SOC-409-MAKER-CHECKER`
 otherwise). On approval:
 
 1. The vendor's previous current account stops being current (`validTo` is set).
@@ -127,7 +129,8 @@ Response body of `approve`:
     "approvedBy": "uuid or null",
     "approvedAt": "instant or null",
     "validFrom": "instant or null",
-    "validTo": "instant or null"
+    "validTo": "instant or null",
+    "version": 0
   },
   "reapprovalRequiredPayoutIds": ["uuid"]
 }

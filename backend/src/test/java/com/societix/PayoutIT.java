@@ -81,14 +81,16 @@ class PayoutIT {
 
         mockMvc.perform(post("/api/v1/payouts/{id}/approve", payoutId)
                         .with(actor(fixture.tenant(), fixture.maker(), "COMMITTEE_MEMBER"))
-                        .header("Idempotency-Key", "same-person-approval"))
+                        .header("Idempotency-Key", "same-person-approval")
+                        .header("If-Match", version(fixture.tenant(), payoutId)))
                 .andExpect(status().isConflict())
                 .andExpect(content().contentType("application/problem+json"))
-                .andExpect(jsonPath("$.code").value("SOC-409-PAYOUT"));
+                .andExpect(jsonPath("$.code").value("SOC-409-MAKER-CHECKER"));
 
         mockMvc.perform(post("/api/v1/payouts/{id}/approve", payoutId)
                         .with(actor(fixture.tenant(), fixture.checker(), "COMMITTEE_MEMBER"))
-                        .header("Idempotency-Key", "different-person-approval"))
+                        .header("Idempotency-Key", "different-person-approval")
+                        .header("If-Match", version(fixture.tenant(), payoutId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("APPROVED"))
                 .andExpect(jsonPath("$.checkerId").value(fixture.checker().toString()));
@@ -122,7 +124,8 @@ class PayoutIT {
 
         mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutId)
                         .with(actor(fixture.tenant(), fixture.maker(), "TREASURER"))
-                        .header("Idempotency-Key", "execute-unapproved"))
+                        .header("Idempotency-Key", "execute-unapproved")
+                        .header("If-Match", version(fixture.tenant(), payoutId)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("An unapproved payout cannot execute"));
 
@@ -141,7 +144,8 @@ class PayoutIT {
         for (String key : new String[] {"execute-submit-only", "execute-submit-retry"}) {
             mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutId)
                             .with(actor(fixture.tenant(), fixture.maker(), "TREASURER"))
-                            .header("Idempotency-Key", key))
+                            .header("Idempotency-Key", key)
+                        .header("If-Match", version(fixture.tenant(), payoutId)))
                     .andExpect(status().isAccepted())
                     .andExpect(jsonPath("$.status").value("SUBMITTED"))
                     .andExpect(jsonPath("$.submittedAt").isNotEmpty())
@@ -250,7 +254,8 @@ class PayoutIT {
 
         mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutId)
                         .with(actor(fixture.tenant(), fixture.maker(), "TREASURER"))
-                        .header("Idempotency-Key", "execute-no-open-period"))
+                        .header("Idempotency-Key", "execute-no-open-period")
+                        .header("If-Match", version(fixture.tenant(), payoutId)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("No open accounting period contains the payout date"));
 
@@ -305,7 +310,8 @@ class PayoutIT {
         UUID payoutId = uuid(request(fixture.tenant(), fixture.maker(), "role-check").get("id"));
         mockMvc.perform(post("/api/v1/payouts/{id}/approve", payoutId)
                         .with(actor(fixture.tenant(), fixture.checker(), "TREASURER"))
-                        .header("Idempotency-Key", "treasurer-cannot-check"))
+                        .header("Idempotency-Key", "treasurer-cannot-check")
+                        .header("If-Match", version(fixture.tenant(), payoutId)))
                 .andExpect(status().isForbidden());
     }
 
@@ -354,14 +360,16 @@ class PayoutIT {
 
         mockMvc.perform(post("/api/v1/payouts/{id}/approve", payoutB)
                         .with(actor(societyA.tenant(), societyA.checker(), "COMMITTEE_MEMBER"))
-                        .header("Idempotency-Key", "retarget-approve"))
+                        .header("Idempotency-Key", "retarget-approve")
+                        .header("If-Match", version(societyA.tenant(), payoutB)))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("SOC-404-PAYOUT"));
+                .andExpect(jsonPath("$.code").value("SOC-404-NOT-FOUND-PAYOUT"));
         mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutB)
                         .with(actor(societyA.tenant(), societyA.maker(), "TREASURER"))
-                        .header("Idempotency-Key", "retarget-execute"))
+                        .header("Idempotency-Key", "retarget-execute")
+                        .header("If-Match", version(societyA.tenant(), payoutB)))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("SOC-404-PAYOUT"));
+                .andExpect(jsonPath("$.code").value("SOC-404-NOT-FOUND-PAYOUT"));
 
         try (RequestTenantContext.Binding ignored = RequestTenantContext.bind(societyA.tenant())) {
             assertThatThrownBy(() -> payouts.request(
@@ -375,10 +383,10 @@ class PayoutIT {
                             "retarget-service-request"))
                     .isInstanceOf(AccessDeniedException.class);
             assertThatThrownBy(() -> payouts.approve(
-                            societyB.tenant(), societyA.checker(), payoutB, "retarget-service-approve"))
+                            societyB.tenant(), societyA.checker(), payoutB, 0, "retarget-service-approve"))
                     .isInstanceOf(AccessDeniedException.class);
             assertThatThrownBy(() -> payouts.submitForExecution(
-                            societyB.tenant(), societyA.maker(), payoutB, "retarget-service-execute"))
+                            societyB.tenant(), societyA.maker(), payoutB, 0, "retarget-service-execute"))
                     .isInstanceOf(AccessDeniedException.class);
         }
         assertThat(RequestTenantContext.current()).isEmpty();
@@ -485,7 +493,8 @@ class PayoutIT {
     private void approve(Fixture fixture, UUID payoutId, String key) throws Exception {
         mockMvc.perform(post("/api/v1/payouts/{id}/approve", payoutId)
                         .with(actor(fixture.tenant(), fixture.checker(), "COMMITTEE_MEMBER"))
-                        .header("Idempotency-Key", key))
+                        .header("Idempotency-Key", key)
+                        .header("If-Match", version(fixture.tenant(), payoutId)))
                 .andExpect(status().isOk());
     }
 
@@ -495,7 +504,8 @@ class PayoutIT {
         approve(fixture, payoutId, key + "-approve");
         mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutId)
                         .with(actor(fixture.tenant(), fixture.maker(), "TREASURER"))
-                        .header("Idempotency-Key", key + "-execute"))
+                        .header("Idempotency-Key", key + "-execute")
+                        .header("If-Match", version(fixture.tenant(), payoutId)))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value("SUBMITTED"));
         return payoutId;
@@ -548,6 +558,13 @@ class PayoutIT {
             statement.setObject(1, tenantId);
             statement.executeUpdate();
         }
+    }
+
+    /** The payout's current version for If-Match, or 0 when this society cannot see it. */
+    private String version(UUID tenantId, UUID payoutId) {
+        return Long.toString(inTenant(tenantId, () -> jdbcTemplate.queryForList(
+                        "select version from vendor_payout where id = ?", Long.class, payoutId))
+                .stream().findFirst().orElse(0L));
     }
 
     private UUID uuid(JsonNode node) {

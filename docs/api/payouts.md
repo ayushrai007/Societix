@@ -15,8 +15,8 @@ returns `404`, as for a payout that does not exist.
 | Method | Path | Role | Result |
 |---|---|---|---|
 | `POST` | `/api/v1/payouts` | `TREASURER` (maker) | `201`, status `REQUESTED` |
-| `POST` | `/api/v1/payouts/{id}/approve` | `COMMITTEE_MEMBER` (checker, not the maker) | `200`, status `APPROVED` |
-| `POST` | `/api/v1/payouts/{id}/execute` | `TREASURER` | `202`, status `SUBMITTED` |
+| `POST` | `/api/v1/payouts/{id}/approve` with `If-Match: "<version>"` | `COMMITTEE_MEMBER` (checker, not the maker) | `200`, status `APPROVED` |
+| `POST` | `/api/v1/payouts/{id}/execute` with `If-Match: "<version>"` | `TREASURER` | `202`, status `SUBMITTED` |
 
 Request body for `POST /api/v1/payouts`:
 
@@ -33,6 +33,21 @@ Request body for `POST /api/v1/payouts`:
 Amounts are paise. The net amount paid to the vendor is base + GST − TDS and must be positive.
 Replaying a request with the same key and body returns the original payout; the same key with a
 different body returns `409`.
+
+### Replays, versions and error codes (SOC-50)
+
+- A replay with the same `Idempotency-Key`, caller and request returns the **original** status and
+  body with `Idempotent-Replayed: true`: a replayed approval still shows `APPROVED` after the payout
+  was submitted. The same key with another request or caller returns
+  `409 SOC-409-IDEMPOTENCY-CONFLICT`. A command that failed stores nothing
+  ([API conventions](conventions.md) section 7).
+- `approve` and `execute` need the payout's current `version` in `If-Match`. A missing header returns
+  `400 SOC-400-VALIDATION`; an older version returns `409 SOC-409-STALE-VERSION`. Each state change
+  adds 1 to `version`, including an approval revoked by a bank account change.
+- Codes: `400 SOC-400-VALIDATION-PAYOUT`, `403 SOC-403-FORBIDDEN`, `404 SOC-404-NOT-FOUND-PAYOUT`,
+  `409 SOC-409-MAKER-CHECKER` (the checker is the maker), `409 SOC-409-INVALID-TRANSITION-PAYOUT`
+  (the state does not allow the command), `409 SOC-409-IDEMPOTENCY-CONFLICT` and
+  `409 SOC-409-STALE-VERSION`.
 
 ## Vendor and bank account (SOC-112)
 
@@ -96,7 +111,8 @@ Response body (all endpoints):
   "approvedAt": "instant or null",
   "submittedAt": "instant or null",
   "providerReference": "string or null",
-  "executedAt": "instant or null"
+  "executedAt": "instant or null",
+  "version": 0
 }
 ```
 

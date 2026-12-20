@@ -87,7 +87,7 @@ class AuditLogIT {
                     """, UUID.randomUUID(), vendor, payout);
         });
 
-        var rows = inTenant(tenant, () -> reader.page(tenant, 0));
+        var rows = inTenant(tenant, () -> reader.page(tenant, 0, 100));
         assertThat(rows).extracting(AuditLog.Entry::action)
                 .containsExactly("LEDGER_POSTED", "VENDOR_BANK_REVISION_PROPOSED", "PAYOUT_REQUESTED",
                         "PAYOUT_APPROVED");
@@ -120,7 +120,7 @@ class AuditLogIT {
         var verification = inTenant(tenant, () -> reader.verify(tenant, checkpoint));
         assertThat(verification.valid()).isTrue();
         assertThat(verification.entryCount()).isEqualTo(2);
-        assertThat(inTenant(tenant, () -> reader.page(tenant, 1))).singleElement()
+        assertThat(inTenant(tenant, () -> reader.page(tenant, 1, 100))).singleElement()
                 .extracting(AuditLog.Entry::entryHash).isEqualTo(verification.headHash());
 
         tamper(tenant, "UPDATE audit_log SET operation_id = gen_random_uuid() "
@@ -279,7 +279,7 @@ class AuditLogIT {
         });
         assertThat(inTenant(tenant, () -> jdbc.queryForObject("SELECT count(*) FROM society", Integer.class)))
                 .isEqualTo(1);
-        assertThat(inTenant(tenant, () -> reader.page(tenant, 0))).singleElement()
+        assertThat(inTenant(tenant, () -> reader.page(tenant, 0, 100))).singleElement()
                 .extracting(AuditLog.Entry::operationId).isEqualTo(operation);
     }
 
@@ -315,7 +315,7 @@ class AuditLogIT {
             return append(tenant, operation);
         });
 
-        assertThat(inTenant(tenant, () -> reader.page(tenant, 0))).singleElement().satisfies(entry -> {
+        assertThat(inTenant(tenant, () -> reader.page(tenant, 0, 100))).singleElement().satisfies(entry -> {
             assertThat(entry.action()).isEqualTo("DATA_DELETED");
             assertThat(entry.operationId()).isEqualTo(operation);
             assertThat(entry.toString()).doesNotContain(personalData);
@@ -334,8 +334,9 @@ class AuditLogIT {
         var auditor = member(tenant, "AUDITOR");
         mvc.perform(get("/api/v1/audit-log").with(auditor))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].operationId").value(operation.toString()));
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].operationId").value(operation.toString()))
+                .andExpect(jsonPath("$.nextCursor").doesNotExist());
         var checkpoint = mvc.perform(get("/api/v1/audit-log/checkpoint").with(auditor))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.tenantId").value(tenant.toString()))
@@ -350,8 +351,10 @@ class AuditLogIT {
                 .andExpect(status().isBadRequest());
         mvc.perform(get("/api/v1/audit-log").with(member(tenant, "RESIDENT")))
                 .andExpect(status().isForbidden());
-        mvc.perform(get("/api/v1/audit-log").param("after", "-1").with(auditor))
+        mvc.perform(get("/api/v1/audit-log").param("cursor", "not-a-cursor").with(auditor))
                 .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"))
+                .andExpect(jsonPath("$.traceId").isNotEmpty())
                 .andExpect(content().contentTypeCompatibleWith("application/problem+json"));
     }
 

@@ -25,6 +25,11 @@ spring:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+  jackson:
+    deserialization:
+      # SOC-50: a request field the endpoint does not define is rejected with 400 SOC-400-VALIDATION
+      # (docs/api/conventions.md section 8). Webhook payloads are read as JsonNode and are not affected.
+      fail-on-unknown-properties: true
 
 logging:
   structured:

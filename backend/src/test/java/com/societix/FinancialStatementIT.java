@@ -222,8 +222,8 @@ class FinancialStatementIT {
                         .param("to", "2026-02-28"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentType("application/problem+json"))
-                .andExpect(jsonPath("$.type").value("https://errors.societix.dev/financial-statement-request"))
-                .andExpect(jsonPath("$.code").value("SOC-400-FINANCIAL-STATEMENT"));
+                .andExpect(jsonPath("$.type").value("https://errors.societix.dev/validation"))
+                .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION-FINANCIAL-STATEMENT"));
     }
 
     private MockHttpServletRequestBuilder statementGet(String path, RequestPostProcessor token) {
