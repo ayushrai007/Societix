@@ -6,6 +6,10 @@
 > [Data model](../03-data-model.md) · [API spec](../04-api-specification.md) ·
 > Deep dive: [dd-02 Offline Gate CRDT Sync](../deep-dives/dd-02-offline-gate-crdt.md).
 
+> **The active design is elsewhere.** The NoBrokerHood comparison (2026-12) changed parts of this spec.
+> Build from [M4 — Gate design](../../delivery/tasks/M4-gate-design.md): it lists which sections below are
+> superseded, and it wins wherever the two disagree. The text below is the original reference.
+
 ## 1. Purpose & scope
 
 M4 runs the security gate. The guard tablet is **authoritative offline**: it keeps operating through
@@ -16,6 +20,9 @@ delivery-partner fast-track, and ANPR vehicle scanning. Every visit it logs feed
 
 **Hot-path rule.** Gate check-in decisions are made **edge-local** (never a cloud round-trip on the
 critical path), targeting < 1.5 s (BRD NFR). The cloud is for sync, notification, and reporting only.
+
+> **Superseded (GATE-03).** Resident approval needs the network. Only pre-approved passes and staff
+> passcodes are decided on the tablet. See [the M4 design](../../delivery/tasks/M4-gate-design.md#review-deltas-nobrokerhood-comparison-2026-12).
 
 **Out of scope:** the purge itself (owned by M5), billing/access-fee logic (M1), and physical gate
 hardware control beyond reading ANPR/QR inputs.
@@ -33,6 +40,9 @@ hardware control beyond reading ANPR/QR inputs.
 Edge-local entities (SQLite) mirror a cloud projection. Each mutation is a CRDT operation tagged with
 a device/site id and a logical clock for deterministic merge. See
 [dd-02](../deep-dives/dd-02-offline-gate-crdt.md) and [`../03-data-model.md`](../03-data-model.md).
+
+> **Historical.** The class diagram below predates PR #32 and GATE-01/02/04/07. See
+> [the M4 design](../../delivery/tasks/M4-gate-design.md#review-deltas-nobrokerhood-comparison-2026-12).
 
 ```mermaid
 classDiagram
@@ -71,6 +81,9 @@ classDiagram
 ## 4. Key workflows
 
 ### 4.1 Offline check-in + reconnect sync (FR-4.1 / FR-4.3)
+
+> **Historical.** PR #32 does not use CRDT SyncOps or Lamport clocks. Its protocol is in the
+> [M4 gate design](../../delivery/tasks/M4-gate-design.md#pr-32-sync-protocol-gate-14).
 
 ```mermaid
 sequenceDiagram
@@ -117,6 +130,10 @@ stateDiagram-v2
 
 Full conventions in [`../04-api-specification.md`](../04-api-specification.md). Gate endpoints are
 sync/reporting only — check-in decisions are local.
+
+> **Superseded.** Resident decisions go through the API (GATE-03). PR #32's routes and the planned
+> routes are listed in [the M4 design](../../delivery/tasks/M4-gate-design.md#review-deltas-nobrokerhood-comparison-2026-12). The table
+> below is historical.
 
 | Method | Path | Purpose | Roles |
 |---|---|---|---|

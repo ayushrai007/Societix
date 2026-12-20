@@ -170,7 +170,7 @@ and [`definition-of-done.md`](definition-of-done.md).
 |---|---|---|
 | M6.1 | As a **Secretary**, I want to import our Tally ledgers, so that history carries over. | L |
 | M6.2 | As a **Secretary**, I want MyGate visitor/member data imported, so that we don't re-enter residents. | M |
-| M6.3 | As a **Treasurer**, I want migrated balances verified, so that I trust opening balances. | L |
+| M6.3 | As a **Treasurer**, I want migrated balances verified, so that I trust the imported books. | L |
 | M6.4 | As a **Secretary**, I want a parallel run, so that we switch over with zero downtime. | M |
 
 **M6.1 / M6.3 — Tally/MyGate migration (headline flow)** — *FR-6.1, FR-6.3*

@@ -30,7 +30,7 @@ Produce the code **and tests** for this task, following the per-task loop in the
 every acceptance criterion below. Keep strictly to this task's scope.
 
 ## Acceptance criteria (all must be demonstrably met)
-- a user can log in and receive a JWT
+- a user can log in and receive a Firebase ID token
 - approved users' Firebase ID tokens carry Societix `userId`, `tenantId`, `roles`, and
   `authorizationVersion` claims
 - expired/invalid tokens are rejected
