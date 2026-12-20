@@ -135,7 +135,7 @@ it does not yet check for unmatched payments; SOC-103 adds that check.
 }
 ```
 
-Amounts are in paise. Each line has either a positive `debitMinor` or a positive `creditMinor`, there are 2
+Amounts are whole paise: a decimal such as `10.9` is refused with `400`, never rounded. Each line has either a positive `debitMinor` or a positive `creditMinor`, there are 2
 to 100 lines, and total debits equal total credits. Every `accountCode` is an active account of the society.
 `reason` is required, up to 500 characters; `memo` is optional, up to 200. A date in a `CLOSED` period, or in
 no period, returns `409`: correct a closed month with an adjustment in an open one, or reopen it.

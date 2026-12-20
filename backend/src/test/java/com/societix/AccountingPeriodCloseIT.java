@@ -143,6 +143,17 @@ class AccountingPeriodCloseIT {
                     .andExpect(jsonPath("$.code").value("SOC-400-ACCOUNTING-PERIOD"));
         }
         adjust(f, journal(YEAR, "One line", line("5000", 700, 0)), "one-line").andExpect(status().isBadRequest());
+        // Fractional paise are refused at deserialization, not truncated into a balanced 10-paise entry.
+        for (String lines : List.of(
+                "{\"accountCode\":\"5000\",\"debitMinor\":10.9,\"creditMinor\":0},"
+                        + "{\"accountCode\":\"1000\",\"debitMinor\":0,\"creditMinor\":10.9}",
+                "{\"accountCode\":\"5000\",\"debitMinor\":100.9,\"creditMinor\":0}," + line("1000", 0, 100),
+                line("5000", 100, 0) + ",{\"accountCode\":\"1000\",\"debitMinor\":0,\"creditMinor\":100.9}")) {
+            adjust(f, journal(YEAR, "Fractional", lines), "fractional-" + lines.hashCode())
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("SOC-400-ACCOUNTING-PERIOD"));
+        }
+        assertThat(count(f.society, "ledger_transaction", "true")).isZero();
         mvc.perform(post(ADJUSTMENTS).with(actor(f.society, f.treasurer, "TREASURER"))
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest())
