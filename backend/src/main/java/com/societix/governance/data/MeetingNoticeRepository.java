@@ -82,6 +82,42 @@ public class MeetingNoticeRepository {
     }
 
     /**
+     * Meeting IDs of the notices sent to {@code residentId}, newest notice first, at most {@code limit}.
+     * Only the residents a notice was addressed to have a recipient row, whichever channel delivered it.
+     */
+    public List<UUID> meetingIdsSentTo(UUID tenantId, UUID residentId, int limit) {
+        return jdbcTemplate.queryForList(
+                """
+                SELECT notice.meeting_id
+                FROM governance_notice_recipient recipient
+                JOIN governance_meeting_notice notice
+                  ON notice.tenant_id = recipient.tenant_id AND notice.id = recipient.notice_id
+                WHERE recipient.tenant_id = ? AND recipient.resident_id = ?
+                ORDER BY notice.issued_at DESC, notice.id
+                LIMIT ?
+                """,
+                UUID.class,
+                tenantId,
+                residentId,
+                limit);
+    }
+
+    /** Whether the notice was addressed to {@code residentId}. */
+    public boolean wasSentTo(UUID tenantId, UUID noticeId, UUID residentId) {
+        Boolean sent = jdbcTemplate.queryForObject(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM governance_notice_recipient
+                    WHERE tenant_id = ? AND notice_id = ? AND resident_id = ?)
+                """,
+                Boolean.class,
+                tenantId,
+                noticeId,
+                residentId);
+        return Boolean.TRUE.equals(sent);
+    }
+
+    /**
      * One page of the notice's recipients, ordered by resident ID. That is the last column of the primary
      * key, so the order is total and stable. The key's index finds the notice's rows.
      */

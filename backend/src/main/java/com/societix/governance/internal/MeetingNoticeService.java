@@ -57,6 +57,7 @@ public class MeetingNoticeService {
 
     private static final Logger logger = LoggerFactory.getLogger(MeetingNoticeService.class);
     private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 200;
+    static final int MAX_RECEIVED_NOTICES = 100;
 
     private final TenantSql tenantSql;
     private final MeetingRepository meetings;
@@ -105,6 +106,9 @@ public class MeetingNoticeService {
             Meeting meeting,
             Optional<MeetingNotice> notice,
             Map<DeliveryProof.DeliveryOutcome, Integer> delivery) {}
+
+    /** A notice as its recipient reads it, with the meeting it calls (agenda, venue, date). */
+    public record ReceivedNotice(Meeting meeting, MeetingNotice notice) {}
 
     public record RecipientProof(NoticeRecipient recipient, DeliveryProof proof) {}
 
@@ -282,6 +286,36 @@ public class MeetingNoticeService {
         List<NoticeRecipient> recipients = notices.recipientPage(tenantId, notice.id(), size, (long) page * size);
         return new NoticeProof(
                 meeting, notice, summary, recipientProofs(tenantId, recipients), page, size, totalRecipients);
+    }
+
+    /**
+     * The notices sent to {@code residentId}, newest first (at most {@value #MAX_RECEIVED_NOTICES}). A
+     * resident is a recipient whichever channel delivered the notice, so one reached on WhatsApp or SMS
+     * can read the full notice, venue and agenda here although no in-app inbox item was created.
+     */
+    @Transactional
+    public List<ReceivedNotice> noticesSentTo(UUID tenantId, UUID residentId) {
+        tenantSql.setTenant(tenantId);
+        return notices.meetingIdsSentTo(tenantId, residentId, MAX_RECEIVED_NOTICES).stream()
+                .map(meetingId -> new ReceivedNotice(
+                        meeting(tenantId, meetingId),
+                        notices.findByMeeting(tenantId, meetingId).orElseThrow()))
+                .toList();
+    }
+
+    /**
+     * The meeting's notice as sent to {@code residentId}.
+     *
+     * @throws MeetingNotFoundException if the meeting is absent, its notice is not issued, or the notice
+     *     was not addressed to this resident (the same answer, so it reveals nothing to others)
+     */
+    @Transactional
+    public ReceivedNotice noticeSentTo(UUID tenantId, UUID residentId, UUID meetingId) {
+        tenantSql.setTenant(tenantId);
+        MeetingNotice notice = notices.findByMeeting(tenantId, meetingId)
+                .filter(issued -> notices.wasSentTo(tenantId, issued.id(), residentId))
+                .orElseThrow(() -> new MeetingNotFoundException("The meeting notice was not found"));
+        return new ReceivedNotice(meeting(tenantId, meetingId), notice);
     }
 
     private Meeting meeting(UUID tenantId, UUID meetingId) {

@@ -18,6 +18,8 @@ All endpoints need a verified Firebase ID token with Societix `tenantId`, `userI
 | `GET` | `/api/v1/meetings/{id}` | `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER`, `AUDITOR` | `200`, the meeting and its notice, if issued |
 | `POST` | `/api/v1/meetings/{id}/notices` | `SECRETARY` | `201` (or `200` if already issued), the notice and its delivery counts |
 | `GET` | `/api/v1/meetings/{id}/notices/proof?page=0&size=50` | `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER`, `AUDITOR` | `200`, the proof-of-delivery report |
+| `GET` | `/api/v1/me/meeting-notices` | any member, for themselves | `200`, the notices sent to the caller, newest first |
+| `GET` | `/api/v1/me/meeting-notices/{meetingId}` | a recipient of that notice | `200`, the notice with the meeting's date, venue and agenda; `404` otherwise |
 | `GET` | `/api/v1/me/notification-preference` | any approved member | `200`, the caller's preferred channel |
 | `PUT` | `/api/v1/me/notification-preference` | an approved resident, for themselves | `200`, the stored preference |
 
@@ -103,6 +105,25 @@ characters. So the event also carries a single-line `summary` for WhatsApp (and 
 The summary has no newlines or tabs and is at most 400 characters; a long meeting title is cut
 first, so the date, time and pointer always fit. The full text stays in-app, in the stored notice,
 and in the proof.
+
+## Reading a notice as a resident
+
+A notice delivered on WhatsApp or SMS leaves no in-app inbox item, so "Notices" in the app reads the
+notice from its recipient list instead. `GET /api/v1/me/meeting-notices` returns the notices sent to
+the caller, newest first (at most 100), and `GET /api/v1/me/meeting-notices/{meetingId}` returns one:
+
+```json
+{ "noticeId": "uuid", "meetingId": "uuid", "meetingType": "AGM",
+  "meetingTitle": "Annual General Meeting 2027", "scheduledAt": "2027-01-10T04:30:00Z",
+  "venue": "Clubhouse", "agenda": "1. Adopt accounts\n2. Elect committee",
+  "title": "Notice of Annual General Meeting: ...", "body": "Notice is hereby given ...",
+  "requiredNoticeDays": 14, "issuedAt": "2026-12-21T05:00:00Z" }
+```
+
+Access comes from the recipient row, not from a role: any resident the notice was addressed to can
+read it, whichever channel delivered it. Someone it was not sent to (for example a resident who
+joined after it was issued) gets `404`. The response has no delivery data and nothing about other
+residents. The meeting and proof routes above stay committee and auditor only.
 
 ## Preferred channel
 

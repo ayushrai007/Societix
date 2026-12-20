@@ -13,7 +13,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-@RestControllerAdvice(assignableTypes = {MeetingController.class, NoticePolicyController.class})
+@RestControllerAdvice(assignableTypes = {
+        MeetingController.class, NoticePolicyController.class, ReceivedNoticeController.class})
 public class GovernanceExceptionHandler {
 
     @ExceptionHandler(GovernanceRequestException.class)

@@ -383,6 +383,79 @@ class MeetingNoticeIT {
     }
 
     /**
+     * A resident reached on WhatsApp gets no in-app inbox item, so the full notice, venue and agenda are
+     * read from the notices sent to them. Owners and tenants see only notices addressed to them, and the
+     * committee meeting routes stay closed to them.
+     */
+    @Test
+    void recipientsReadTheFullNoticeWhicheverChannelDeliveredIt() throws Exception {
+        UUID society = society();
+        UUID secretary = member(society, "RESIDENT", "APPROVED");
+        UUID whatsAppOwner = member(society, "RESIDENT", "APPROVED");
+        UUID inAppTenant = member(society, "RESIDENT", "APPROVED");
+        setPreference(society, whatsAppOwner, "whatsapp");
+        confirmPolicy(society, secretary, 14);
+        UUID meetingId = scheduledMeeting(society, secretary, daysFromNow(20));
+        JsonNode notice = json(mockMvc.perform(post("/api/v1/meetings/{id}/notices", meetingId)
+                        .with(actor(society, secretary, "SECRETARY")))
+                .andExpect(status().isCreated()));
+        UUID joinedLater = member(society, "RESIDENT", "APPROVED");
+
+        Map<UUID, UUID> events = eventsByResident(society);
+        processor.process(society, events.get(whatsAppOwner));
+        processor.process(society, events.get(inAppTenant));
+        // The owner's notice went out on WhatsApp and left nothing in their in-app inbox.
+        assertThat(attemptSummary(recipient(proof(society, secretary, "SECRETARY", meetingId), whatsAppOwner)))
+                .containsExactly("whatsapp:SENT");
+        assertThat(count(society, "resident_notification", "resident_id = '" + whatsAppOwner + "'")).isZero();
+
+        String noticeId = notice.get("id").asText();
+        mockMvc.perform(get("/api/v1/me/meeting-notices").with(actor(society, whatsAppOwner, "OWNER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].noticeId").value(noticeId))
+                .andExpect(jsonPath("$[0].meetingId").value(meetingId.toString()))
+                .andExpect(jsonPath("$[0].venue").value("Clubhouse"))
+                .andExpect(jsonPath("$[0].agenda").value("1. Adopt accounts\n2. Elect committee"));
+        for (Map.Entry<UUID, String> reader : Map.of(whatsAppOwner, "OWNER", inAppTenant, "TENANT").entrySet()) {
+            mockMvc.perform(get("/api/v1/me/meeting-notices/{id}", meetingId)
+                            .with(actor(society, reader.getKey(), reader.getValue())))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.noticeId").value(noticeId))
+                    .andExpect(jsonPath("$.meetingType").value("AGM"))
+                    .andExpect(jsonPath("$.meetingTitle").value("Annual General Meeting 2027"))
+                    .andExpect(jsonPath("$.scheduledAt").exists())
+                    .andExpect(jsonPath("$.venue").value("Clubhouse"))
+                    .andExpect(jsonPath("$.agenda").value("1. Adopt accounts\n2. Elect committee"))
+                    .andExpect(jsonPath("$.title").value(notice.get("title").asText()))
+                    .andExpect(jsonPath("$.body").value(notice.get("body").asText()))
+                    .andExpect(jsonPath("$.requiredNoticeDays").value(14))
+                    .andExpect(jsonPath("$.deliveryAttempts").doesNotExist());
+            mockMvc.perform(get("/api/v1/meetings/{id}", meetingId)
+                            .with(actor(society, reader.getKey(), reader.getValue())))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(get("/api/v1/meetings/{id}/notices/proof", meetingId)
+                            .with(actor(society, reader.getKey(), reader.getValue())))
+                    .andExpect(status().isForbidden());
+        }
+
+        // A resident who joined after the notice was issued was not sent it.
+        mockMvc.perform(get("/api/v1/me/meeting-notices").with(actor(society, joinedLater, "OWNER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(get("/api/v1/me/meeting-notices/{id}", meetingId).with(actor(society, joinedLater, "OWNER")))
+                .andExpect(status().isNotFound());
+
+        // Another society's resident cannot read it, through their own society or by claiming this one.
+        UUID otherSociety = society();
+        UUID outsider = member(otherSociety, "RESIDENT", "APPROVED");
+        mockMvc.perform(get("/api/v1/me/meeting-notices/{id}", meetingId).with(actor(otherSociety, outsider, "OWNER")))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/me/meeting-notices/{id}", meetingId).with(actor(society, outsider, "OWNER")))
+                .andExpect(status().isForbidden());
+    }
+
+    /**
      * AC3: a channel that cannot send (the SMS stub, WhatsApp once its gateway is disabled) cannot be
      * chosen; a resident whose chosen provider has become unavailable since is reached on the next
      * working channel instead, and the proof records both their preference and the channel used.

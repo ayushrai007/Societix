@@ -99,6 +99,9 @@ CREATE TABLE governance_notice_recipient (
         CHECK (first_channel IN ('in-app', 'whatsapp', 'sms'))
 );
 
+-- A resident lists the notices sent to them (GET /api/v1/me/meeting-notices).
+CREATE INDEX governance_notice_recipient_by_resident ON governance_notice_recipient (tenant_id, resident_id);
+
 DO $$
 DECLARE table_name TEXT;
 BEGIN
