@@ -13,6 +13,7 @@ import com.societix.platform.notification.NotificationDeliveryException;
 import com.societix.platform.notification.NotificationService;
 import com.societix.platform.outbox.OutboxEvent;
 import com.societix.platform.outbox.OutboxWriter;
+import com.societix.platform.outbox.EventTypeRegistry;
 import com.societix.platform.outbox.internal.OutboxEventProcessor;
 import com.societix.platform.notification.ResidentContactResolver;
 import com.societix.platform.society.api.CreateSocietyRequest;
@@ -217,7 +218,7 @@ class WhatsAppCloudApiDeliveryIT {
     private OutboxEventProcessor processorFor(RestClient restClient) {
         var gateway = new WhatsAppCloudApiGateway((tenant, resident) -> "+919876543210", stateStore,
                 jsonMapper, restClient, "v27.0", "123456789", "test-token", "societix_notice", "en_US");
-        return new OutboxEventProcessor(jdbcTemplate, jsonMapper, List.of(
+        return new OutboxEventProcessor(jdbcTemplate, jsonMapper, EventTypeRegistry.of(new NotificationEventTypes()), List.of(
                 new NotificationRequestedHandler(List.of(inApp, new WhatsAppNotificationChannel(gateway), sms), attempts)));
     }
 

@@ -6,24 +6,47 @@ idempotent. This catalogue records the payload shape and handler contract shared
 
 ## Event types and consumers
 
-`OutboxEventProcessor` dispatches each event to the handlers registered for its type. An event type
-with no handler fails dispatch, is retried with backoff, and is parked (`failed_at` set) after 10
-attempts. Every event type a module writes must appear here with its consumer (PLT-08).
+Every event type is registered before code can write it (SOC-24, PLT-08). Each module that writes
+events provides an `EventTypeDeclarations` bean in its `internal` package
+(`NotificationEventTypes`, `IdentityEventTypes`, `TreasuryEventTypes`). `EventTypeRegistry`
+collects them, and:
 
-| Event type | Producer | Consumer (handler key) | Status |
-|---|---|---|---|
-| `notification.requested` | `platform.notification.NotificationService` | `NotificationRequestedHandler` (`platform-notification-requested-v1`) | Consumed |
-| `platform.membership.claims.sync` | `platform.identity.internal.MembershipService` | `FirebaseClaimsSyncHandler` (`platform.firebase-membership-claims`) | Consumed |
-| `treasury.payout.requested` | `treasury.internal.PayoutService` | No consumer yet | Will be parked after retries |
-| `treasury.payout.approved` | `treasury.internal.PayoutService` | No consumer yet | Will be parked after retries |
-| `treasury.payout.submitted` | `treasury.internal.PayoutService` | No consumer yet (the PA payout adapter, SOC-111) | Will be parked after retries |
-| `treasury.payout.executed` | `treasury.internal.PayoutService` | No consumer yet | Will be parked after retries |
+- `OutboxWriter.append` refuses a type that no module registers, so an unregistered event is never
+  written.
+- at startup, `OutboxEventProcessor` refuses a handler for an unregistered type, or a handler whose
+  key is not a declared consumer of its type.
+- the processor acknowledges an `AUDIT_ONLY` event without a handler: it sets `processed_at` and
+  writes no receipt. A `CONSUMED` or `AWAITING_CONSUMER` event with no handler still fails dispatch,
+  is retried with backoff and is parked (`failed_at` set) after 10 attempts, so it can be replayed
+  once its handler exists.
+- `EventTypeRegistryTest` fails when code writes a type that is not registered, or when the
+  registry and the table below differ in any column but Producer.
 
-Planned (SOC-24): an event type registry. Each type declares its schema version, owner module and
-consumers, or an explicit `AUDIT_ONLY` marker that the processor acknowledges without a handler. A
-test fails when code writes a type that is not registered, or when the registry and this page
-differ. Until SOC-111 adds consumers, `treasury.payout.requested`, `.approved` and `.executed` get
-`AUDIT_ONLY`. `treasury.payout.submitted` never does: it is the hand-off to the payment aggregator, so acknowledging it without a handler would lose the payout. It keeps retrying, is then parked, and SOC-111 replays parked or `SUBMITTED` payouts when it adds the handler.
+| Event type | Schema version | Owner module | Producer | Consumers (handler key) | Delivery |
+|---|---|---|---|---|---|
+| `notification.requested` | 1 | `platform.notification` | `NotificationService` | `NotificationRequestedHandler` (`platform-notification-requested-v1`) | `CONSUMED` |
+| `platform.membership.claims.sync` | 1 | `platform.identity` | `MembershipService` | `FirebaseClaimsSyncHandler` (`platform.firebase-membership-claims`) | `CONSUMED` |
+| `treasury.payout.approved` | 1 | `treasury` | `PayoutService` | None until SOC-111 | `AUDIT_ONLY` |
+| `treasury.payout.executed` | 1 | `treasury` | `PayoutService` | None until SOC-111 | `AUDIT_ONLY` |
+| `treasury.payout.requested` | 1 | `treasury` | `PayoutService` | None until SOC-111 | `AUDIT_ONLY` |
+| `treasury.payout.submitted` | 1 | `treasury` | `PayoutService` | The payment aggregator payout adapter (SOC-111) | `AWAITING_CONSUMER` |
+
+What each delivery means:
+
+| Delivery | Handler needed | With no handler |
+|---|---|---|
+| `CONSUMED` | At least one, listed by handler key | Retried, then parked |
+| `AUDIT_ONLY` | None; the row is the record | Acknowledged at once |
+| `AWAITING_CONSUMER` | One, not built yet | Retried, then parked for replay |
+
+`treasury.payout.submitted` is never `AUDIT_ONLY`: it is the hand-off to the payment aggregator, so
+acknowledging it without a handler would lose the payout. It keeps retrying, is then parked, and
+SOC-111 replays parked or `SUBMITTED` payouts when it adds the handler. When SOC-111 adds consumers
+for the other payout events, their delivery changes to `CONSUMED` in `TreasuryEventTypes` and here.
+
+**Adding an event type:** declare it in the owner module's `EventTypeDeclarations` with schema
+version 1, add a row here in the same change, and give it a section below with its payload. Bump the
+schema version when a payload field changes meaning.
 
 ## `notification.requested`
 
@@ -144,9 +167,10 @@ so no claims-sync event is written that could never be delivered.
 
 **Producer:** `treasury.internal.PayoutService`
 
-**Handler key:** none registered yet. With polling on, these events retry and are then parked.
-Planned (SOC-24): mark `requested`, `approved` and `executed` `AUDIT_ONLY` until SOC-111 adds consumers.
-`treasury.payout.submitted` never does: it is the hand-off to the payment aggregator, so acknowledging it without a handler would lose the payout. It keeps retrying, is then parked, and SOC-111 replays parked or `SUBMITTED` payouts when it adds the handler.
+**Handler key:** none yet. `requested`, `approved` and `executed` are `AUDIT_ONLY` until SOC-111
+adds consumers, so the processor acknowledges them at once. `submitted` is `AWAITING_CONSUMER`: it is
+the hand-off to the payment aggregator, so it keeps retrying, is then parked, and SOC-111 replays
+parked or `SUBMITTED` payouts when it adds the handler.
 
 **Purpose:** record each SOC-106 vendor payout state change. See [`payouts.md`](payouts.md).
 

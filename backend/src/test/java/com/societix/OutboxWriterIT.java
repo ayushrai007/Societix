@@ -24,7 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** SOC-20 outbox acceptance tests against the real PostgreSQL Testcontainer. */
 @SpringBootTest(properties = "societix.outbox.poller.enabled=false")
-@Import(TestcontainersConfiguration.class)
+@Import({TestcontainersConfiguration.class, OutboxTestEventTypes.class})
 class OutboxWriterIT {
 
     private final OutboxWriter outboxWriter;
@@ -54,7 +54,7 @@ class OutboxWriterIT {
         JsonNode payload = objectMapper.createObjectNode().put("invoiceId", "inv-123").put("amountPaise", 2500);
 
         UUID eventId = inTenantTransaction(society.getId(), () -> outboxWriter.append(
-                new OutboxEvent(society.getId(), "billing.invoice.raised", payload)));
+                new OutboxEvent(society.getId(), OutboxTestEventTypes.WRITER, payload)));
 
         assertThat(eventId).isNotNull();
         assertThat(countAsTenant(society.getId(), "select count(*) from outbox where id = '" + eventId + "'"))
@@ -66,7 +66,7 @@ class OutboxWriterIT {
                                 + "from outbox where id = ?",
                         eventId));
         assertThat(stored.get("tenant_id")).isEqualTo(society.getId());
-        assertThat(stored.get("event_type")).isEqualTo("billing.invoice.raised");
+        assertThat(stored.get("event_type")).isEqualTo(OutboxTestEventTypes.WRITER);
         assertThat(readJson((String) stored.get("payload"))).isEqualTo(payload);
         assertThat(stored.get("processed_at")).isNull();
         assertThat(stored.get("attempts")).isEqualTo(0);
@@ -77,7 +77,7 @@ class OutboxWriterIT {
         Society societyA = createSociety();
         Society societyB = createSociety();
         UUID eventId = inTenantTransaction(societyA.getId(), () -> outboxWriter.append(new OutboxEvent(
-                societyA.getId(), "payment.settled", objectMapper.createObjectNode().put("paymentId", "p-456"))));
+                societyA.getId(), OutboxTestEventTypes.WRITER, objectMapper.createObjectNode().put("paymentId", "p-456"))));
 
         assertThat(countAsTenant(societyA.getId(), "select count(*) from outbox where id = '" + eventId + "'"))
                 .isEqualTo(1);
@@ -92,7 +92,7 @@ class OutboxWriterIT {
         Society societyA = createSociety();
         Society societyB = createSociety();
         OutboxEvent event = new OutboxEvent(
-                societyB.getId(), "payment.settled", objectMapper.createObjectNode().put("paymentId", "p-789"));
+                societyB.getId(), OutboxTestEventTypes.WRITER, objectMapper.createObjectNode().put("paymentId", "p-789"));
 
         Throwable failure = catchThrowable(
                 () -> inTenantTransaction(societyA.getId(), () -> outboxWriter.append(event)));
@@ -109,12 +109,12 @@ class OutboxWriterIT {
         JsonNode payload = objectMapper.createObjectNode().put("reason", "rollback check");
 
         assertThatThrownBy(() -> inTenantTransaction(society.getId(), () -> {
-                    outboxWriter.append(new OutboxEvent(society.getId(), "society.updated", payload));
+                    outboxWriter.append(new OutboxEvent(society.getId(), OutboxTestEventTypes.WRITER, payload));
                     throw new IntentionalRollbackException();
                 }))
                 .isInstanceOf(IntentionalRollbackException.class);
 
-        assertThat(countAsTenant(society.getId(), "select count(*) from outbox where event_type = 'society.updated'"))
+        assertThat(countAsTenant(society.getId(), "select count(*) from outbox where event_type = '" + OutboxTestEventTypes.WRITER + "'"))
                 .isZero();
     }
 
@@ -122,7 +122,7 @@ class OutboxWriterIT {
     void writerRequiresAnExistingTransaction() {
         Society society = createSociety();
         OutboxEvent event = new OutboxEvent(
-                society.getId(), "test.event", objectMapper.createObjectNode().put("key", "value"));
+                society.getId(), OutboxTestEventTypes.WRITER, objectMapper.createObjectNode().put("key", "value"));
 
         assertThatThrownBy(() -> outboxWriter.append(event))
                 .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
