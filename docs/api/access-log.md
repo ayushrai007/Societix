@@ -1,0 +1,63 @@
+# Access log
+
+The audit log (SOC-40) records changes. The access log (SOC-144) records reads of personal or bulk
+data: who read what, why, and under which request. It is a separate, append-only table, sealed day
+by day into the audit chain.
+
+## What is recorded
+
+Each row has a kind, the acting identity and their approved membership in the society, what was
+read (`subjectType` and `subjectId`, or neither), a purpose of 1 to 200 characters, the request's
+trace ID (the `X-Trace-Id` response header, so the row can be matched with the logs) and the time.
+
+| Kind | Written by |
+|---|---|
+| `PHONE_REVEAL` | revealing a member's full phone number (SOC-142) |
+| `EXPORT` | an export of member or financial data (planned with the file service, SOC-52) |
+| `DOWNLOAD` | a file that leaves the system; today `GET /api/v1/audit-log/checkpoint` |
+| `COPILOT_QUERY` | a copilot question over society data (planned) |
+| `DIRECTORY_SEARCH` | a resident directory read (SOC-142) |
+| `RETAINED_IMPORT_READ` | a read of original import data kept for reconciliation (SOC-200) |
+
+Code records an access with `AccessLog.record(...)` in the same transaction as the read, so a read
+whose row cannot be written fails. `UPDATE`, `DELETE` and `TRUNCATE` are rejected for every role,
+the table owner included, and the runtime role may insert only its own columns (not the ID or time).
+
+## Read the log
+
+`GET /api/v1/access-log?limit=50&cursor=<opaque>` returns the request society's rows, oldest first,
+as `{items, nextCursor}`. Only `AUDITOR` may call it; any other role gets `403`.
+
+```json
+{
+  "items": [
+    {
+      "id": 41,
+      "kind": "PHONE_REVEAL",
+      "actorIdentityId": "uuid",
+      "actorMembershipId": "uuid",
+      "subjectType": "society_membership",
+      "subjectId": "uuid",
+      "purpose": "Delivery at the gate",
+      "traceId": "32 hex characters",
+      "recordedAt": "2026-12-20T09:15:00.123456Z"
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+## Daily checkpoint
+
+The daily job (`platform.access-log-checkpoint`, run by the platform scheduler) seals each finished
+day, in the jobs time zone (`societix.jobs.zone`), once it ended at least 10 minutes ago:
+
+1. `access_log_day_digest(tenant, from, to)` hashes the day's rows in ID order with SHA-256. Each row
+   becomes `id|kind|actor identity|actor membership|subject type|subject id|hex(purpose)|trace id|
+   microseconds since 1970`, one per line.
+2. The digest, row count and last row ID are stored in `access_log_checkpoint`, also append-only.
+3. An `ACCESS_LOG_CHECKPOINT` entry goes into the audit chain with the digest's first 16 bytes as its
+   operation ID, so the chain's own verification covers it.
+
+To check a day, recompute `access_log_day_digest` for it and compare with the stored digest, then
+check that the audit entry's operation ID matches. A day with no rows has no checkpoint.
