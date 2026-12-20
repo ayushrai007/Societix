@@ -52,9 +52,9 @@ Item ids such as PLT-01 point to the NoBrokerHood comparison register,
   approved membership, then binds it for the request. The society is never read from a body, path,
   query parameter or header on a society-scoped request (DNC-06). See
   [request society context](request-tenancy.md).
-- **Planned (SOC-15).** When one person can belong to more than one society, the selected society
-  becomes a server-validated session choice. It is never a trusted request parameter (RES-01,
-  DNC-06).
+- **Current (SOC-15).** One person can belong to more than one society. The token speaks for the
+  selected society, a server-validated choice made with `POST /api/v1/session/society`. It is never a
+  trusted request parameter (RES-01, DNC-06).
 - **Current (SOC-50).** A record from another society returns `404`, as if it did not exist (see
   [request-tenancy.md](request-tenancy.md)).
 - **Target (SOC-19).** The same rule applies inside a society. A unit-scoped object that the caller

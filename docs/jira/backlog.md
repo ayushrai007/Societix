@@ -176,7 +176,7 @@ _Login, roles, and keeping each society's data private (RLS)._
 
 ### SOC-15 — Membership in more than one society
 
-- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,auth,tenancy,nbh-review`
+- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,auth,tenancy,nbh-review`
 
 **Description:** Today one identity can hold only one active society membership (V9 unique index) and custom claims carry one tenantId. Allow one person to belong to several societies: swap the index to (tenant_id, identity_id), keep the Firebase token society-agnostic (or a memberships claim map) and add a server-validated society selection. Do this before production data exists. Follow-up of SOC-11. (Review items: RES-01.)
 

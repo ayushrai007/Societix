@@ -73,10 +73,25 @@ public class FirebaseClaimsSyncHandler implements OutboxEventHandler {
         }
 
         MembershipClaims membership = current.getFirst();
+        boolean approvedMembership = membership.status() == MembershipStatus.APPROVED;
+        if (approvedMembership) {
+            // A first approval becomes the person's selected society (SOC-15).
+            jdbcTemplate.update(
+                    "UPDATE identity_account SET selected_society_id = ? WHERE id = ? AND selected_society_id IS NULL",
+                    message.societyId(),
+                    membership.identityId());
+        }
+        UUID selected = jdbcTemplate.queryForObject(
+                "SELECT selected_society_id FROM identity_account WHERE id = ?", UUID.class, membership.identityId());
+        if (selected != null && !selected.equals(message.societyId())) {
+            // The token speaks for the selected society only; this membership's claims are written when
+            // the person selects its society (POST /api/v1/session/society).
+            markSynchronized(message.societyId(), membershipId, membership.authorizationVersion());
+            return;
+        }
         Map<String, Object> claims = new HashMap<>();
         claims.put("userId", membership.identityId().toString());
         List<Role> roles = new ArrayList<>();
-        boolean approvedMembership = membership.status() == MembershipStatus.APPROVED;
         if (approvedMembership) {
             claims.put("tenantId", message.societyId().toString());
             claims.put("membershipAuthorizationVersion", membership.authorizationVersion());
@@ -91,16 +106,19 @@ public class FirebaseClaimsSyncHandler implements OutboxEventHandler {
                 "authorizationVersion",
                 activePlatformAdmin ? membership.platformAdminVersion() : membership.authorizationVersion());
         firebaseClaims.setCustomClaims(membership.firebaseUid(), Map.copyOf(claims));
+        markSynchronized(message.societyId(), membershipId, membership.authorizationVersion());
+    }
 
+    private void markSynchronized(UUID societyId, UUID membershipId, long authorizationVersion) {
         jdbcTemplate.update(
                 """
                 UPDATE society_membership SET claims_sync_version = ?
                 WHERE tenant_id = ? AND id = ? AND authorization_version = ?
                 """,
-                membership.authorizationVersion(),
-                message.societyId(),
+                authorizationVersion,
+                societyId,
                 membershipId,
-                membership.authorizationVersion());
+                authorizationVersion);
     }
 
     private List<Role> readRoles(String json) {
