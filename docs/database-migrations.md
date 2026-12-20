@@ -26,7 +26,8 @@ backend/src/main/resources/db/migration/
 ├── V16__create_units_and_occupancy.sql # SOC-14 tenant-scoped unit and occupancy records
 ├── V23__create_vendor_master.sql      # SOC-112 vendor master, bank revisions, payouts by vendor_id
 ├── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
-└── V25__add_society_timezone_and_job_runs.sql # SOC-23 society time zone, holidays and job_run
+├── V25__add_society_timezone_and_job_runs.sql # SOC-23 society time zone, holidays and job_run
+└── V31__add_notification_quiet_hours.sql # SOC-33 society quiet hours
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -58,7 +59,7 @@ Recent and reserved versions:
 | V28 | SOC-18 (PR to follow) | Blocks, unit label history and unit billing attributes |
 | V29 | SOC-15 (PR to follow) | Membership in more than one society |
 | V30 | SOC-32 (PR to follow) | Resident notification read state and deep link |
-| V31 | SOC-33 (PR to follow, stacked on SOC-23) | Message classes, quiet hours and the community digest |
+| V31 | SOC-33 (PR to follow, stacked on #52) | `V31__add_notification_quiet_hours.sql`: `society.quiet_hours_start` and `quiet_hours_end` (default 22:00 to 07:00, read in the society time zone) |
 | V32 | SOC-42 (PR to follow) | Audit-log filter indexes |
 | V33 | SOC-51 (PR to follow) | Facility-manager and accountant roles |
 | V34 | SOC-144 (PR to follow) | Append-only access log |

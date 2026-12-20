@@ -27,13 +27,14 @@ public class OutboxWriter {
         UUID eventId = UUID.randomUUID();
         jdbcTemplate.update(
                 """
-                INSERT INTO outbox (id, tenant_id, event_type, payload)
-                VALUES (?, ?, ?, ?::jsonb)
+                INSERT INTO outbox (id, tenant_id, event_type, payload, next_attempt_at)
+                VALUES (?, ?, ?, ?::jsonb, COALESCE(?, now()))
                 """,
                 eventId,
                 event.societyId(),
                 event.eventType(),
-                event.payload().toString());
+                event.payload().toString(),
+                event.notBefore() == null ? null : java.sql.Timestamp.from(event.notBefore()));
         return eventId;
     }
 }

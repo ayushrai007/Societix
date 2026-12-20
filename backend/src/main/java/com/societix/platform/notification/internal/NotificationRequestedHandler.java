@@ -1,15 +1,20 @@
 package com.societix.platform.notification.internal;
 
+import com.societix.platform.notification.MessageClass;
 import com.societix.platform.notification.NotificationChannel;
 import com.societix.platform.notification.NotificationDeliveryException;
 import com.societix.platform.notification.NotificationService;
+import com.societix.platform.outbox.OutboxDeferral;
 import com.societix.platform.outbox.OutboxEventHandler;
 import com.societix.platform.outbox.OutboxMessage;
+import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 
@@ -22,12 +27,20 @@ public class NotificationRequestedHandler implements OutboxEventHandler {
             List.of(NotificationChannel.IN_APP, NotificationChannel.WHATSAPP, NotificationChannel.SMS);
     private final Map<String, NotificationChannel> channelsByKey;
     private final NotificationDeliveryAttemptStore attempts;
+    private final QuietHours quietHours;
 
+    @Autowired
     NotificationRequestedHandler(
-            List<NotificationChannel> channels, NotificationDeliveryAttemptStore attempts) {
+            List<NotificationChannel> channels, NotificationDeliveryAttemptStore attempts, QuietHours quietHours) {
         this.channelsByKey = channels.stream().collect(Collectors.toUnmodifiableMap(
                 NotificationChannel::channelKey, Function.identity()));
         this.attempts = attempts;
+        this.quietHours = quietHours;
+    }
+
+    /** Without quiet hours: every send goes at once. */
+    NotificationRequestedHandler(List<NotificationChannel> channels, NotificationDeliveryAttemptStore attempts) {
+        this(channels, attempts, null);
     }
 
     @Override
@@ -43,14 +56,15 @@ public class NotificationRequestedHandler implements OutboxEventHandler {
     @Override
     public void handle(OutboxMessage message) {
         String channelKey = message.payload().required("channelKey").stringValue();
-        dispatchStartingAt(message, channelKey);
+        dispatchStartingAt(message, channelKey, true);
     }
 
+    /** The SMS fallback after a failed WhatsApp callback; the caller has already applied quiet hours. */
     void fallbackAfterWhatsAppFailure(OutboxMessage message) {
-        dispatchStartingAt(message, NotificationChannel.SMS);
+        dispatchStartingAt(message, NotificationChannel.SMS, false);
     }
 
-    private void dispatchStartingAt(OutboxMessage message, String channelKey) {
+    private void dispatchStartingAt(OutboxMessage message, String channelKey, boolean fromOutbox) {
         UUID residentId = UUID.fromString(message.payload().required("residentId").stringValue());
         String title = message.payload().required("title").stringValue();
         String body = message.payload().required("body").stringValue();
@@ -59,8 +73,18 @@ public class NotificationRequestedHandler implements OutboxEventHandler {
             throw new IllegalArgumentException("Unknown notification channel in outbox event");
         }
 
+        MessageClass messageClass = message.payload().hasNonNull("messageClass")
+                ? MessageClass.valueOf(message.payload().required("messageClass").stringValue())
+                : MessageClass.TRANSACTIONAL;
         List<String> route = ESCALATION_ORDER.subList(preferredIndex, ESCALATION_ORDER.size());
         for (String nextChannel : route) {
+            if (quietHours != null && fromOutbox) {
+                // Checked again at dispatch: a retry or an escalation must not message a resident at night.
+                Optional<Instant> holdUntil = quietHours.holdUntil(message.societyId(), messageClass, nextChannel);
+                if (holdUntil.isPresent()) {
+                    throw new OutboxDeferral(holdUntil.get());
+                }
+            }
             NotificationDeliveryAttemptStore.Decision decision =
                     attempts.begin(message.societyId(), message.id(), nextChannel);
             if (decision == NotificationDeliveryAttemptStore.Decision.COMPLETE) {
