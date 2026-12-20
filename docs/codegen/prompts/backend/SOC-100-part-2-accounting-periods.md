@@ -30,6 +30,17 @@ rejects an older version arriving after a newer one. Keep the V17 reservation or
 version if the migration sequence changes again.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
+## Review deltas (NoBrokerHood comparison, 2026-12)
+These change or add to the design for this task. Reason and priority for each item: the review register [`docs/reviews/nobrokerhood-comparison-changes.md`](../../../reviews/nobrokerhood-comparison-changes.md). Items: FIN-01.
+
+- Delta 1, sealing (FIN-01): add a BEFORE INSERT rule on ledger_entry that rejects a line for a transaction committed in an earlier database transaction. V11's triggers block UPDATE and DELETE only, so two balanced lines could otherwise be appended to an old journal.
+- Delta 2, read API (FIN-01): GET /api/v1/accounting-periods and /{id} for the treasurer UI and SOC-202 import verification.
+- Delta 3, society history (FIN-01): decided 2026-12-15. SOC-200 imports the full transaction history. Part 2 builds no separate endpoint for loading balances; it only keeps the schema open for SOC-200 to add earlier financial years' periods before the first existing one. See [the import plan](../../../delivery/tasks/SOC-200-history-import.md).
+- Manual vouchers with types and series are SOC-109 (FIN-08), not part 2.
+
+### Do-not-copy rules
+- **DNC-03:** Never delete a posted ledger entry or voucher. Corrections are reversals or adjustments in an open period; closed periods are sealed.
+
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
 (restate → plan files → code → tests → how to verify → self-review).
@@ -55,6 +66,11 @@ AC-1 to AC-14 in the spec. In short:
   approver, and financial-year close locks the year permanently
 - every transition is audited and emits an outbox event in the same transaction
 - an approved SOC-106 payout executes once onboarding periods exist
+- (part 2) a ledger line cannot be appended to a transaction committed earlier (journal sealing)
+- (part 2) GET /api/v1/accounting-periods?status&from&to and GET /api/v1/accounting-periods/{id} work for treasurer, secretary and auditor
+- (part 2) the schema lets SOC-200's import path add earlier financial years' periods before a society's first period, without gaps or overlaps; part 2 builds no separate endpoint for loading balances
+- (part 2) a society's first manual period must start on 1 April of its financial year, or it is refused with 409 (decided 2026-12-16; PR #43)
+- (part 2) a financial year closes only when its periods cover it without a break from 1 April to 31 March (decided 2026-12-16; PR #44)
 
 ## Tests to write
 - The 19 tests in the spec's acceptance-test plan, each named against its AC.

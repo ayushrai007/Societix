@@ -2,6 +2,12 @@
 
 **Document:** SOC-DOC-DD-01 · **Status:** Engineering deep dive · **Supports:** M1 Treasury/ERP, BRD FR-1.4
 
+> **Review note (2026-12).** The posting rules in
+> [billing journals](../../api/billing-journals.md) supersede any example here that conflicts with
+> them (PLT-24). A receipt always credits the member receivable, never income. Journals
+> will be sealed once committed (SOC-100 part 2, PR #43): no line may then be added to a committed
+> journal (FIN-01).
+
 > Prerequisite reading: [Architecture anchor](../01-architecture.md) (event topology, outbox, RLS),
 > [Data model](../03-data-model.md), [Glossary](../glossary.md), and the module spec
 > [M1 — Treasury/ERP](../modules/module-1-treasury-erp.md).

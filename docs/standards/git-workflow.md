@@ -113,8 +113,10 @@ history, no force-push or deletion) in repository settings.
 
 - Migrations are **forward-only, immutable once merged** — never edit a merged `V__` script; add a
   new one (see [`../archive/03-data-model.md`](../archive/03-data-model.md) §6).
-- Name versioned scripts `V<version>__<desc>.sql` and **version by timestamp** (e.g.
-  `V20261027__…`) to avoid collisions between concurrent branches. Repeatable scripts use `R__`.
+- Name versioned scripts `V<version>__<desc>.sql`, where the version is the **next free whole number**.
+  Reserve it in [`../database-migrations.md`](../database-migrations.md) to avoid collisions between
+  concurrent branches. Never use a timestamp: one `V20261027__…` in a database would make Flyway refuse
+  every later `V23`-style migration. Repeatable scripts use `R__`.
 - A PR adding a migration needs **two reviews** and must note rollout/rollback in the description.
   Migrations must be **backward-compatible with the currently deployed app** (expand/contract:
   add-column before use, drop-column a release later).

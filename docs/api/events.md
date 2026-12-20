@@ -4,6 +4,27 @@ The Postgres outbox is the platform's asynchronous event transport. Producers wr
 the same transaction as their business action; registered handlers are at-least-once and must be
 idempotent. This catalogue records the payload shape and handler contract shared between modules.
 
+## Event types and consumers
+
+`OutboxEventProcessor` dispatches each event to the handlers registered for its type. An event type
+with no handler fails dispatch, is retried with backoff, and is parked (`failed_at` set) after 10
+attempts. Every event type a module writes must appear here with its consumer (PLT-08).
+
+| Event type | Producer | Consumer (handler key) | Status |
+|---|---|---|---|
+| `notification.requested` | `platform.notification.NotificationService` | `NotificationRequestedHandler` (`platform-notification-requested-v1`) | Consumed |
+| `platform.membership.claims.sync` | `platform.identity.internal.MembershipService` | `FirebaseClaimsSyncHandler` (`platform.firebase-membership-claims`) | Consumed |
+| `treasury.payout.requested` | `treasury.internal.PayoutService` | No consumer yet | Will be parked after retries |
+| `treasury.payout.approved` | `treasury.internal.PayoutService` | No consumer yet | Will be parked after retries |
+| `treasury.payout.submitted` | `treasury.internal.PayoutService` | No consumer yet (the PA payout adapter, SOC-111) | Will be parked after retries |
+| `treasury.payout.executed` | `treasury.internal.PayoutService` | No consumer yet | Will be parked after retries |
+
+Planned (SOC-24): an event type registry. Each type declares its schema version, owner module and
+consumers, or an explicit `AUDIT_ONLY` marker that the processor acknowledges without a handler. A
+test fails when code writes a type that is not registered, or when the registry and this page
+differ. Until SOC-111 adds consumers, `treasury.payout.requested`, `.approved` and `.executed` get
+`AUDIT_ONLY`. `treasury.payout.submitted` never does: it is the hand-off to the payment aggregator, so acknowledging it without a handler would lose the payout. It keeps retrying, is then parked, and SOC-111 replays parked or `SUBMITTED` payouts when it adds the handler.
+
 ## `notification.requested`
 
 **Producer:** `platform.notification.NotificationService.notifyResident` (SOC-160 meeting notices
@@ -69,11 +90,73 @@ challenge uses a separate configured verify token.
 The provider token, phone number, and message content are not logged. Missing, pending, suspended,
 or non-resident memberships fail closed and remain retryable.
 
+## Message classes and quiet hours (planned, SOC-33)
+
+**Planned (SOC-33), not built.** Today every `notification.requested` event is sent as soon as it is
+processed, and a WhatsApp `read` status is only partly kept: `whatsapp_delivery_attempt` keeps `READ`, but
+`notification_delivery_attempt` records it as `DELIVERED` (PLT-15, GOV-02).
+
+- `notification.requested` gains a `messageClass`:
+  - `EMERGENCY`: safety alerts. Always sent at once.
+  - `ACTION_REQUIRED`: the resident must act, for example approve a visitor. Sent at once.
+  - `TRANSACTIONAL`: receipts, bills and confirmations.
+  - `COMMUNITY`: notices and general updates.
+- **Quiet hours.** Each society has quiet hours, by default 22:00 to 07:00 in the society's
+  timezone (a per-society setting, SOC-53). `TRANSACTIONAL` and `COMMUNITY` messages that fall in
+  quiet hours are held until they end. `EMERGENCY` and `ACTION_REQUIRED` are never held.
+- **Community digest.** `COMMUNITY` messages are batched into one daily digest, unless the member
+  chooses instant delivery.
+- **Delivery states (proposed; GOV-02 is not decided yet).** `READ` would become its own state,
+  separate from `DELIVERED`. A late
+  provider callback never moves a message back to an earlier state. `FAILED` after `SENT` still
+  applies and starts the channel fallback. State precedence is
+  `READ > DELIVERED > FAILED > SENT > ACCEPTED > UNKNOWN`.
+
+## `platform.membership.claims.sync`
+
+**Producer:** `platform.identity.internal.MembershipService`
+
+**Handler key:** `platform.firebase-membership-claims` (`FirebaseClaimsSyncHandler`)
+
+**Purpose:** copy a membership's current status, roles and authorization version into the user's
+Firebase custom claims, so the next refreshed ID token carries them.
+
+Written in the same transaction as each change that increments the membership's
+`authorizationVersion`: approval (including the first-secretary appointment), a role change, a
+suspension change, and the suspension of an occupant when a unit is vacated (SOC-14).
+
+Payload:
+
+```json
+{
+  "membershipId": "uuid"
+}
+```
+
+The outbox row supplies the `societyId`. The handler does not trust the payload for anything else.
+It locks and re-reads the current membership row, so an older event can never restore older
+claims. It then sets these claims on the member's Firebase account:
+
+- `userId`: the Societix identity ID.
+- `roles`: the membership roles if it is `APPROVED`, plus `PLATFORM_ADMIN` for an active platform
+  administrator. Otherwise empty.
+- `tenantId` and `membershipAuthorizationVersion`: only for an `APPROVED` membership.
+- `authorizationVersion`: the platform-administrator version for an active platform
+  administrator, otherwise the membership version.
+
+Finally it records `claims_sync_version` on the membership row, only if the version has not moved
+on. `GET /api/v1/onboarding/status` uses that column to tell a client when to refresh its token
+(see [membership onboarding](membership-onboarding.md)). A missing membership fails the event so it
+is retried and then parked. Membership changes return `503` when Firebase Admin is not configured,
+so no claims-sync event is written that could never be delivered.
+
 ## `treasury.payout.*`
 
 **Producer:** `treasury.internal.PayoutService`
 
-**Handler key:** none registered yet
+**Handler key:** none registered yet. With polling on, these events retry and are then parked.
+Planned (SOC-24): mark `requested`, `approved` and `executed` `AUDIT_ONLY` until SOC-111 adds consumers.
+`treasury.payout.submitted` never does: it is the hand-off to the payment aggregator, so acknowledging it without a handler would lose the payout. It keeps retrying, is then parked, and SOC-111 replays parked or `SUBMITTED` payouts when it adds the handler.
 
 **Purpose:** record each SOC-106 vendor payout state change. See [`payouts.md`](payouts.md).
 
