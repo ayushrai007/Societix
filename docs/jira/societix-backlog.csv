@@ -152,7 +152,7 @@ Story,,Foundations: Platform Services,[SOC-53] Per-society settings registry,"Al
 - a value outside the registry's schema or range is rejected with 400 SOC-400-VALIDATION
 - every change writes an audit entry and increments the version",3,Medium,"phase-1,settings,nbh-review",Platform,Backlog,TBD,To Do
 Story,,Foundations: Platform Services,[SOC-54] Every Location header resolves,"POST /api/v1/societies returns a Location with no matching GET. Add GET /api/v1/societies/{id} (platform admin, or a member of that society) and a MockMvc test that follows every 201 Location header. The payout detail GET is delivered by SOC-111.","- GET /api/v1/societies/{id} works for a platform admin and for a member of that society and returns 404 otherwise
-- a generic test follows the Location of every 201 response and fails when it does not resolve",1,Medium,"phase-1,api,nbh-review",Platform,Backlog,TBD,To Do
+- a generic test follows the Location of every 201 response and fails when it does not resolve",1,Medium,"phase-1,api,nbh-review",Platform,Backlog,TBD,In Progress
 Story,,Foundations: Platform Services,[SOC-55] Committee dashboard summary,"The committee needs one landing summary with an as-of time. Add GET /api/v1/dashboard/summary returning role-filtered counts (pending approvals by kind, open tickets by priority, dues collected this month, arrears, visitors inside now), each with asOf.","- GET /api/v1/dashboard/summary returns only the counts the caller's roles may see
 - every figure carries an asOf timestamp
 - the summary is computed from Societix's own data, with no third-party analytics",2,Medium,"phase-2,reports,nbh-review",Platform,Backlog,TBD,To Do
