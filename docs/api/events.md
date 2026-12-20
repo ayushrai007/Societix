@@ -41,9 +41,15 @@ Payload:
   "residentId": "SOC-11 identity ID / userId claim UUID",
   "channelKey": "in-app | whatsapp | sms",
   "title": "string",
-  "body": "string"
+  "body": "string",
+  "resourceType": "optional, for example invoice",
+  "resourceId": "optional UUID, present exactly when resourceType is"
 }
 ```
+
+`resourceType` and `resourceId` (SOC-32) name the record the notification is about. Modules pass
+them as `NotificationRequest.link`, a `DeepLink`. Only the in-app inbox stores them; see the
+[notification inbox](notifications.md).
 
 The outbox row supplies the `societyId` and stable event ID. `channelKey` is the preferred rung;
 the handler attempts channels in `in-app → whatsapp → sms` order starting from that rung, and stops

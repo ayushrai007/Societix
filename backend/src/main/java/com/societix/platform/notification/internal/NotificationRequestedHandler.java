@@ -1,5 +1,6 @@
 package com.societix.platform.notification.internal;
 
+import com.societix.platform.notification.DeepLink;
 import com.societix.platform.notification.NotificationChannel;
 import com.societix.platform.notification.NotificationDeliveryException;
 import com.societix.platform.notification.NotificationService;
@@ -54,6 +55,11 @@ public class NotificationRequestedHandler implements OutboxEventHandler {
         UUID residentId = UUID.fromString(message.payload().required("residentId").stringValue());
         String title = message.payload().required("title").stringValue();
         String body = message.payload().required("body").stringValue();
+        DeepLink link = message.payload().hasNonNull("resourceType")
+                ? new DeepLink(
+                        message.payload().required("resourceType").stringValue(),
+                        UUID.fromString(message.payload().required("resourceId").stringValue()))
+                : null;
         int preferredIndex = ESCALATION_ORDER.indexOf(channelKey);
         if (preferredIndex < 0 || !channelsByKey.containsKey(channelKey)) {
             throw new IllegalArgumentException("Unknown notification channel in outbox event");
@@ -75,7 +81,12 @@ public class NotificationRequestedHandler implements OutboxEventHandler {
             }
 
             try {
-                channelsByKey.get(nextChannel).send(message.societyId(), residentId, title, body, message.id());
+                NotificationChannel channel = channelsByKey.get(nextChannel);
+                if (link == null) {
+                    channel.send(message.societyId(), residentId, title, body, message.id());
+                } else {
+                    channel.send(message.societyId(), residentId, title, body, message.id(), link);
+                }
             } catch (NotificationDeliveryException failure) {
                 if (failure.outcomeUnknown()) {
                     attempts.markUnknown(message.societyId(), message.id(), nextChannel);
