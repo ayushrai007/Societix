@@ -58,6 +58,13 @@ public class VendorPayoutRepository {
         return one("SELECT " + SELECT_COLUMNS + " FROM vendor_payout WHERE idempotency_key = ?", idempotencyKey);
     }
 
+    /** The payout's vendor, read without a lock so the caller can lock the vendor first. */
+    public Optional<UUID> vendorIdOf(UUID payoutId) {
+        return jdbcTemplate.queryForList("SELECT vendor_id FROM vendor_payout WHERE id = ?", UUID.class, payoutId)
+                .stream()
+                .findFirst();
+    }
+
     public Optional<VendorPayout> findForUpdate(UUID payoutId) {
         return one("SELECT " + SELECT_COLUMNS + " FROM vendor_payout WHERE id = ? FOR UPDATE", payoutId);
     }

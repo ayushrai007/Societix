@@ -251,6 +251,20 @@ class VendorIT {
         mockMvc.perform(get("/api/v1/vendors/{id}/bank-revisions", vendorId)
                         .with(actor(fixture.tenant(), fixture.checker(), "COMMITTEE_MEMBER")))
                 .andExpect(jsonPath("$.items.length()").value(1));
+        // The proposal's Location is a readable revision, for this vendor only.
+        String location = propose(fixture, vendorId, "maker-checker-bank").andReturn().getResponse().getHeader("Location");
+        mockMvc.perform(get(location).with(actor(fixture.tenant(), fixture.checker(), "COMMITTEE_MEMBER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(revision.toString()))
+                .andExpect(jsonPath("$.status").value("APPROVED"))
+                .andExpect(jsonPath("$.accountLast4").value("6789"))
+                .andExpect(jsonPath("$.accountNumber").doesNotExist());
+        UUID otherVendor = createdVendor(fixture, "other-vendor");
+        mockMvc.perform(get("/api/v1/vendors/{id}/bank-revisions/{rid}", otherVendor, revision)
+                        .with(actor(fixture.tenant(), fixture.checker(), "COMMITTEE_MEMBER")))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get(location).with(actor(fixture.tenant(), fixture.checker(), "OWNER")))
+                .andExpect(status().isForbidden());
 
         // The runtime role cannot rewrite proposed bank details, and the database refuses self-approval.
         assertThatThrownBy(() -> inTenant(fixture.tenant(), () -> jdbcTemplate.update(

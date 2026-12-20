@@ -57,6 +57,9 @@ class PayoutIT {
     private final Map<UUID, UUID> vendors = new java.util.concurrent.ConcurrentHashMap<>();
 
     @Autowired
+    private com.societix.treasury.internal.VendorService vendorService;
+
+    @Autowired
     PayoutIT(
             MockMvc mockMvc,
             PayoutService payouts,
@@ -397,6 +400,51 @@ class PayoutIT {
         assertThat(count(societyB.tenant(), "payout_action", "payout_id = '" + payoutB + "'"))
                 .isEqualTo(1);
         assertThat(count(societyA.tenant(), "vendor_payout", "true")).isZero();
+    }
+
+    /**
+     * A payout approval that starts while a bank-account change is approved but not committed waits for
+     * it, then approves against the new account. Without a shared lock order it would commit against the
+     * superseded account, which submission then refuses and approval no longer re-approves.
+     */
+    @Test
+    void payoutApprovalWaitsForAConcurrentBankAccountChange() throws Exception {
+        Fixture fixture = fixture();
+        UUID vendorId = vendors.get(fixture.tenant());
+        UUID payoutId = uuid(request(fixture.tenant(), fixture.maker(), "race").get("id"));
+        UUID revision = vendorService.proposeBankRevision(fixture.tenant(), fixture.maker(), vendorId, "race-bank",
+                        "50100999999999", "HDFC0001234", "Sparkle Housekeeping LLP")
+                .id();
+        java.util.concurrent.CountDownLatch bankApproved = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch commitBank = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Future<?> bankChange = pool.submit(() -> transactions.executeWithoutResult(status -> {
+                vendorService.approveBankRevision(fixture.tenant(), fixture.checker(), vendorId, revision, 0);
+                bankApproved.countDown();
+                try {
+                    commitBank.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+            assertThat(bankApproved.await(30, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+
+            java.util.concurrent.Future<com.societix.treasury.domain.VendorPayout> approval =
+                    pool.submit(() -> payouts.approve(fixture.tenant(), fixture.checker(), payoutId, 0, "race-approve"));
+            Thread.sleep(1_000);
+            assertThat(approval.isDone()).as("payout approval waits for the bank-account change").isFalse();
+
+            commitBank.countDown();
+            bankChange.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            com.societix.treasury.domain.VendorPayout approved =
+                    approval.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(approved.status()).isEqualTo(com.societix.treasury.domain.PayoutStatus.APPROVED);
+            assertThat(approved.vendorBankRevisionId()).isEqualTo(revision);
+        } finally {
+            commitBank.countDown();
+            pool.shutdownNow();
+        }
     }
 
     @Test

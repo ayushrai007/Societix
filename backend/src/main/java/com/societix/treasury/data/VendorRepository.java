@@ -66,6 +66,15 @@ public class VendorRepository {
         return one("SELECT " + SELECT_COLUMNS + " FROM vendor WHERE id = ? FOR UPDATE", id);
     }
 
+    /**
+     * Takes a share lock on the vendor. Payout approval and submission hold it while they read the
+     * vendor's current bank account; bank-account approval holds the vendor's update lock, so the two
+     * never interleave. Lock order everywhere: vendor, then payout.
+     */
+    public boolean lockForPayoutDecision(UUID id) {
+        return !jdbcTemplate.queryForList("SELECT id FROM vendor WHERE id = ? FOR SHARE", UUID.class, id).isEmpty();
+    }
+
     public Optional<Vendor> findByIdempotencyKey(String idempotencyKey) {
         return one("SELECT " + SELECT_COLUMNS + " FROM vendor WHERE idempotency_key = ?", idempotencyKey);
     }

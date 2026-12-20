@@ -19,6 +19,7 @@ revision of another society returns `404`, as for one that does not exist. Error
 | `PATCH` | `/api/v1/vendors/{id}` | `TREASURER` | `200`; needs `expectedVersion` |
 | `POST` | `/api/v1/vendors/{id}/deactivate` | `TREASURER` | `200`; needs `expectedVersion` |
 | `GET` | `/api/v1/vendors/{id}/bank-revisions` | `TREASURER`, `COMMITTEE_MEMBER` or `SECRETARY` | `200`, `{items}`, newest first, at most 100 |
+| `GET` | `/api/v1/vendors/{id}/bank-revisions/{revisionId}` | `TREASURER`, `COMMITTEE_MEMBER` or `SECRETARY` | `200`, one revision (the proposal's `Location`); `404` for another vendor's |
 | `POST` | `/api/v1/vendors/{id}/bank-revisions` | `TREASURER` | `201`, status `PROPOSED`; needs `Idempotency-Key` |
 | `POST` | `/api/v1/vendors/{id}/bank-revisions/{revisionId}/approve` with `If-Match: "<version>"` | `COMMITTEE_MEMBER`, not the proposer | `200`, status `APPROVED` |
 
@@ -106,6 +107,10 @@ otherwise). On approval:
 3. Every `APPROVED` payout of the vendor goes back to `REQUESTED` and must be approved again against
    the new account. The response lists them in `reapprovalRequiredPayoutIds`. Payouts already
    `SUBMITTED` to the payment aggregator are not changed.
+
+Bank-account approval and payout approval or submission take the vendor's lock first and then the
+payout's, so they never interleave: a payout approval that starts during a bank-account change waits
+for it and then approves against the new account.
 
 Approving again as the same approver returns the revision with an empty list. Approval by another
 user of an already approved revision returns `409 SOC-409-INVALID-TRANSITION-VENDOR`. So does
