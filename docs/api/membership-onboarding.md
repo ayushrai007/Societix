@@ -109,8 +109,6 @@ The behaviour above is what is built. These limits are known and planned to chan
   Planned (SOC-142, RES-07): masked by default, with logged, purpose-limited reveals.
 - **No display name.** Neither the identity nor the membership stores a name, so the Secretary sees
   only a phone number. Planned (SOC-16, RES-02): a display name and an optional email.
-- **Bare arrays, no paging.** The list endpoints return plain arrays. Planned (SOC-50): the list
-  shapes in [API conventions](conventions.md).
 
 ## Contact number update
 
