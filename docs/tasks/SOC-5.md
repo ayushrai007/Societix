@@ -2,7 +2,7 @@
 
 Pull request: [#9](https://github.com/ayushrai007/Societix/pull/9)
 
-Merge state: **Open, not merged**. Branch `origin/fm/soc-5-flyway`, head `2f20941`.
+Merge state: **Merged** into `master` by PR #9 on 2026-11-14 (merge commit `0a2630a`). Branch `origin/fm/soc-5-flyway`; the merge took head `221e4b5`, which adds a review fix on top of `2f20941`.
 
 ## What it delivers and why
 
@@ -49,8 +49,8 @@ The application uses standard Spring names: `SPRING_DATASOURCE_URL` and `SPRING_
 
 ## Known limits and follow-ups
 
-The baseline contains no domain tables. `FlywayMigrationTest` currently expects exactly one applied migration and must be relaxed when V2 lands. Because datasource startup now requires PostgreSQL and a password, the unmerged SOC-3 local stack (or another PostgreSQL) is needed for a fresh developer run.
+The V1 baseline contains no domain tables. Later migrations, up to V16, have landed since. `FlywayMigrationTest` no longer expects a single migration: it checks that none is pending and checks several of them by name. Because datasource startup now requires PostgreSQL and a password, the SOC-3 local stack (or another PostgreSQL) is needed for a fresh developer run.
 
 ## Evidence
 
-This note was checked against the exact `origin/fm/soc-5-flyway` files and PR state. The branch's recorded verification includes startup, restart, checksum-tampering, missing-password, and Testcontainers scenarios; the current merge state remains open.
+This note was checked against the exact `origin/fm/soc-5-flyway` files and PR state. The branch's recorded verification includes startup, restart, checksum-tampering, missing-password, and Testcontainers scenarios; the branch was merged by PR #9.

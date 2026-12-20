@@ -6,6 +6,10 @@
 > [Data model](../03-data-model.md) · [API spec](../04-api-specification.md) ·
 > Deep dive: [dd-03 Cryptographic e-Voting](../deep-dives/dd-03-crypto-evoting.md).
 
+> **The active design is elsewhere.** The NoBrokerHood comparison (2026-12) changed parts of this spec.
+> Build from [M2 — Governance design](../../delivery/tasks/M2-governance-design.md): it lists which sections below are
+> superseded, and it wins wherever the two disagree. The text below is the original reference.
+
 ## 1. Purpose & scope
 
 M2 makes a society's statutory governance defensible in court. It issues legally compliant AGM/EGM
@@ -32,6 +36,9 @@ adjudication. M2 produces evidence; it does not render legal judgement.
 Key aggregates: **Meeting** (AGM/EGM with its notice window), **Notice** + **DeliveryReceipt**
 (proof-of-delivery), **Resolution** (motion, with type election/capex/ordinary), **Ballot** (sealed
 cryptographic vote), **AttendeeSession** (live quorum weight), and **HandoverPackage**.
+
+> **Historical.** The class diagram below predates PRs #38 and #39. See GOV-09 in
+> [the M2 design](../../delivery/tasks/M2-governance-design.md#review-deltas-nobrokerhood-comparison-2026-12) for the current names.
 
 ```mermaid
 classDiagram

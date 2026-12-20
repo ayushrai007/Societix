@@ -2,7 +2,7 @@
 
 Pull request: [#6](https://github.com/ayushrai007/Societix/pull/6)
 
-Merge state: **Open, not merged**. Branch `origin/fm/soc-4-minimal-ci`, head `e0bb81b`.
+Merge state: **Merged** into `master` by PR #6 on 2026-11-12 (merge commit `78eab70`). Branch `origin/fm/soc-4-minimal-ci`, head `e0bb81b`.
 
 ## What it delivers and why
 
@@ -38,7 +38,7 @@ The workflow triggers on `pull_request` branches `[master]`, grants read-only re
 
 ## Known limits and follow-ups
 
-The workflow is not merged yet, so `master` does not receive this CI behavior. It does not configure dependency scanning, and the local-development Compose test requires Docker on the runner.
+The workflow is merged, so pull requests to `master` run it. It does not configure dependency scanning, and the local-development Compose test requires Docker on the runner.
 
 ## Evidence
 
