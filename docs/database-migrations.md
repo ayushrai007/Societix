@@ -59,7 +59,7 @@ Recent and reserved versions:
 | V29 | SOC-15 (PR to follow) | Membership in more than one society |
 | V30 | SOC-32 (PR to follow) | Resident notification read state and deep link |
 | V31 | SOC-33 (PR to follow, stacked on SOC-23) | Message classes, quiet hours and the community digest |
-| V32 | SOC-42 (PR to follow, stacked on #50) | `V32__add_audit_log_filters.sql`: `resource_type`, `resource_id` and `actor_membership_id` on `audit_log` (outside the hash chain) with an index for each filter, producing triggers that name the record, an append trigger that records the acting membership, and a back-fill of existing entries |
+| V32 | SOC-42 (PR to follow, stacked on #50) | `V32__add_audit_log_filters.sql`: `resource_type`, `resource_id` and `actor_membership_id` on `audit_log`, covered by a version 2 entry hash for new entries, with an index for each filter, producing triggers that name the record, an append trigger that records the acting membership, and a back-fill of existing entries |
 | V33 | SOC-51 (PR to follow) | Facility-manager and accountant roles |
 | V34 | SOC-144 (PR to follow) | Append-only access log |
 | V35 | SOC-142 (PR to follow, stacked on SOC-144) | Directory consent choices |

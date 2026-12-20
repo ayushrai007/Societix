@@ -81,10 +81,13 @@ trigger looks the membership up; any value sent in the insert is ignored. Backgr
 outbox handler or a scheduled job, has no actor, so `actorMembershipId` is null. Entries written
 before V32 name their record (filled in by V32) but have no actor.
 
-**Hash chain.** `resourceType`, `resourceId` and `actorMembershipId` are search fields outside the
-hash chain; the chain still covers the action, operation ID, position and time, and verification
-is unchanged. They cannot change after the insert, because UPDATE and DELETE on `audit_log` are
-rejected.
+**Hash chain.** Entries written from V32 on (`hash_version` 2) also hash `actorMembershipId`,
+`resourceId` and `resourceType`, so changing who acted or which record was affected breaks the chain
+and verification reports that entry. The version 2 bytes are the version 1 fields, then `0x02`, the
+actor and the record ID (each a presence byte and 16 bytes), the record type's length and UTF-8 bytes,
+and the action. Entries written before V32 keep `hash_version` 1: their hash covers the action,
+operation ID, position and time only, and the record names V32 filled in are search fields.
+Verification checks each entry with its own version, and a changed version also breaks the chain.
 
 A bill's history, joining these entries with ledger reversals and notes, comes with SOC-101.
 

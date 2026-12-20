@@ -17,8 +17,8 @@ Stacked on SOC-50 (#50); migration V32.
   `app.tenant_id`.
 - **API.** `GET /api/v1/audit-log` takes `resourceType`, `resourceId`, `actorMembershipId`, `from` and
   `to`; entries return the three new fields.
-- The new fields are outside the hash chain, so SOC-40's verification is unchanged; they cannot be
-  edited because the table rejects UPDATE and DELETE.
+- New entries hash the three fields too (`hash_version` 2), so verification catches a changed actor or
+  record; entries from before V32 keep their version 1 hash.
 
 ## Acceptance criteria
 

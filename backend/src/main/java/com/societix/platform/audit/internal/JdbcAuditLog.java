@@ -101,7 +101,8 @@ class JdbcAuditLog implements AuditLog {
 
         return jdbc.query(connection -> {
             var statement = connection.prepareStatement("""
-                    SELECT chain_position, action, operation_id, recorded_at, previous_hash, entry_hash
+                    SELECT chain_position, action, operation_id, recorded_at, previous_hash, entry_hash,
+                           hash_version, actor_membership_id, resource_type, resource_id
                     FROM audit_log WHERE tenant_id = ? ORDER BY chain_position
                     """);
             statement.setObject(1, tenantId);
@@ -138,9 +139,17 @@ class JdbcAuditLog implements AuditLog {
     private boolean hashMatches(ResultSet row, AuditEntryHasher hasher, byte[] previous,
                                 UUID tenantId, long position, byte[] stored) throws SQLException {
         try {
-            return Arrays.equals(stored, hasher.hash(previous, tenantId, position,
-                    row.getObject("operation_id", UUID.class),
-                    row.getObject("recorded_at", OffsetDateTime.class).toInstant(), row.getString("action")));
+            UUID operation = row.getObject("operation_id", UUID.class);
+            var recordedAt = row.getObject("recorded_at", OffsetDateTime.class).toInstant();
+            String action = row.getString("action");
+            byte[] expected = switch (row.getInt("hash_version")) {
+                case 1 -> hasher.hash(previous, tenantId, position, operation, recordedAt, action);
+                case 2 -> hasher.hashV2(previous, tenantId, position, operation, recordedAt, action,
+                        row.getObject("actor_membership_id", UUID.class), row.getString("resource_type"),
+                        row.getObject("resource_id", UUID.class));
+                default -> null;
+            };
+            return expected != null && Arrays.equals(stored, expected);
         } catch (ArithmeticException invalidTimestamp) {
             // PostgreSQL supports infinite timestamps, which do not encode as ordinary microseconds.
             return false;

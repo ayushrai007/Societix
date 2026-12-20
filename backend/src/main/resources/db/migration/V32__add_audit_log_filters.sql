@@ -1,11 +1,13 @@
 -- SOC-42: an auditor can ask who changed one record. Each entry names the record it is about and the
--- membership that acted. These columns are search metadata outside the hash chain (SOC-40 hashes the
--- action, operation ID, position and time); they cannot change after the insert, because UPDATE and
--- DELETE on audit_log are rejected.
+-- membership that acted. New entries hash these too (hash_version 2), so changing who acted or which
+-- record was affected breaks the chain. Entries written before this migration keep hash_version 1:
+-- their hash covers only the SOC-40 fields, and the record names backfilled below are search metadata.
 ALTER TABLE audit_log
     ADD COLUMN resource_type text,
     ADD COLUMN resource_id uuid,
     ADD COLUMN actor_membership_id uuid,
+    ADD COLUMN hash_version smallint NOT NULL DEFAULT 1,
+    ADD CONSTRAINT audit_log_hash_version CHECK (hash_version IN (1, 2)),
     ADD CONSTRAINT audit_log_resource_type_format
         CHECK (resource_type IS NULL OR resource_type ~ '^[a-z][a-z0-9_]{0,39}$'),
     ADD CONSTRAINT audit_log_resource_complete CHECK ((resource_type IS NULL) = (resource_id IS NULL));
@@ -17,6 +19,24 @@ CREATE INDEX audit_log_by_time ON audit_log (tenant_id, recorded_at, chain_posit
 -- The producing triggers run as the runtime role, so it may name the record; the actor is never
 -- taken from the insert.
 GRANT INSERT (resource_type, resource_id) ON audit_log TO "${app_runtime_role}";
+
+-- Version 2 of the entry hash: the V15 fields, then a version byte, then the actor, the record ID and the
+-- record type, each with a presence byte or a length so no two entries share an encoding, then the action.
+-- AuditEntryHasher recomputes the same bytes in Java without trusting this function.
+CREATE FUNCTION audit_entry_hash_v2(
+    previous_hash BYTEA, tenant_id UUID, chain_position BIGINT, operation_id UUID, recorded_at TIMESTAMPTZ,
+    action TEXT, actor_membership_id UUID, resource_type TEXT, resource_id UUID
+) RETURNS BYTEA LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
+    SELECT sha256(previous_hash || uuid_send(tenant_id) || int8send(chain_position)
+        || uuid_send(operation_id) || timestamptz_send(recorded_at) || '\x02'::bytea
+        || CASE WHEN actor_membership_id IS NULL THEN '\x00'::bytea || decode(repeat('00', 16), 'hex')
+                ELSE '\x01'::bytea || uuid_send(actor_membership_id) END
+        || CASE WHEN resource_id IS NULL THEN '\x00'::bytea || decode(repeat('00', 16), 'hex')
+                ELSE '\x01'::bytea || uuid_send(resource_id) END
+        || int4send(octet_length(convert_to(coalesce(resource_type, ''), 'UTF8')))
+        || convert_to(coalesce(resource_type, ''), 'UTF8')
+        || convert_to(action, 'UTF8'));
+$$;
 
 -- The actor is the approved membership of the request's verified identity in the entry's society.
 -- RequestTenantTransactionListener sets app.actor_identity_id with app.tenant_id; background work sets
@@ -37,8 +57,6 @@ BEGIN
     NEW.chain_position := coalesce(last_position, 0) + 1;
     NEW.previous_hash := coalesce(last_hash, decode(repeat('00', 32), 'hex'));
     NEW.recorded_at := clock_timestamp();
-    NEW.entry_hash := public.audit_entry_hash(NEW.previous_hash, NEW.tenant_id,
-        NEW.chain_position, NEW.operation_id, NEW.recorded_at, NEW.action);
     NEW.actor_membership_id := NULL;
     IF actor_identity ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
         SELECT sm.id INTO NEW.actor_membership_id
@@ -46,6 +64,10 @@ BEGIN
         WHERE sm.tenant_id = NEW.tenant_id AND sm.identity_id = actor_identity::uuid AND sm.status = 'APPROVED'
         LIMIT 1;
     END IF;
+    NEW.hash_version := 2;
+    NEW.entry_hash := public.audit_entry_hash_v2(NEW.previous_hash, NEW.tenant_id, NEW.chain_position,
+        NEW.operation_id, NEW.recorded_at, NEW.action, NEW.actor_membership_id, NEW.resource_type,
+        NEW.resource_id);
     RETURN NEW;
 END $$;
 

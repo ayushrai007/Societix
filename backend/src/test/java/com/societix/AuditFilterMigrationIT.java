@@ -70,6 +70,16 @@ class AuditFilterMigrationIT {
             assertThat(scalar(s, "select count(*) from audit_log where actor_membership_id is not null")).isEqualTo(0L);
             assertThat(scalar(s, "select bool_and(entry_hash = audit_entry_hash(previous_hash, tenant_id, chain_position, "
                     + "operation_id, recorded_at, action)) from audit_log")).isEqualTo(true);
+            // Entries from before the migration keep the version 1 hash; the next one is version 2 and still chains.
+            assertThat(scalar(s, "select string_agg(hash_version::text, ',' order by chain_position) from audit_log"))
+                    .isEqualTo("1,1,1,1");
+            s.execute("SELECT set_config('app.tenant_id', '" + SOCIETY + "', false)");
+            s.execute("INSERT INTO audit_log (tenant_id, action, operation_id) VALUES ('" + SOCIETY
+                    + "', 'DATA_DELETED', gen_random_uuid())");
+            assertThat(scalar(s, "select hash_version || ':' || (entry_hash = audit_entry_hash_v2(previous_hash, "
+                    + "tenant_id, chain_position, operation_id, recorded_at, action, actor_membership_id, "
+                    + "resource_type, resource_id))::text from audit_log where chain_position = 5"))
+                    .isEqualTo("2:true");
             assertThat(scalar(s, "select tgenabled::text from pg_trigger where tgname = 'audit_log_immutable'")).isEqualTo("O");
             assertThat(scalar(s, "select relforcerowsecurity from pg_class where relname = 'vendor_payout'")).isEqualTo(true);
             assertThat(scalar(s, "select relforcerowsecurity from pg_class where relname = 'audit_log'")).isEqualTo(true);
