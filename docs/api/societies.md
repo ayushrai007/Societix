@@ -5,9 +5,9 @@ token whose Societix `roles` custom claim contains `PLATFORM_ADMIN`. The caller-
 `X-Admin-Role` header is ignored and must never be used as authentication or authorization.
 
 Society creation is off unless `SOCIETIX_SOCIETY_CREATION_ENABLED=true`. When it is off,
-`POST /api/v1/societies` is denied for every caller. The same flag also opens
-`/actuator/metrics/**` to platform administrators; when it is off, metrics are denied too
-(PLT-17 plans to separate the two).
+`POST /api/v1/societies` is denied for every caller. Metrics have their own flag,
+`SOCIETIX_METRICS_ENABLED`, since SOC-43 (see
+[`../standards/configuration.md`](../standards/configuration.md)).
 
 The per-request check that the flag used to wait for is now built (SOC-11):
 `MembershipAuthorizationFilter` checks a platform administrator's current account status and
