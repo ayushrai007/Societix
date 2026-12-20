@@ -220,6 +220,80 @@ class UnitAdministrationIT {
                 .andExpect(jsonPath("$.items").isEmpty());
     }
 
+    /** A proposed unit goes into a block only by its blockId; a wing name is never matched to a block. */
+    @Test
+    void aProposedUnitIsPlacedInABlockOnlyByItsBlockId() throws Exception {
+        UUID societyId = createSociety();
+        String secretaryUid = "proposed-block-secretary-" + UUID.randomUUID();
+        MembershipResponse secretary = requestResident(societyId, secretaryUid, "SECRETARY-FLAT");
+        memberships.approve(societyId, secretary.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        RequestPostProcessor token = secretaryToken(societyId, secretaryUid, secretary.membershipId());
+        UUID towerA = blockId(mockMvc.perform(post("/api/v1/blocks").with(token).contentType("application/json")
+                        .content("{\"name\":\"Tower A\",\"kind\":\"TOWER\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString());
+
+        MembershipResponse inTowerA = propose(societyId, new ProposedUnitDetails("101", "Tower A", "1", null, towerA));
+        memberships.approve(societyId, inTowerA.membershipId(), Set.of(Role.TENANT), secretaryUid);
+        assertThat(blockOf(societyId, "101")).isEqualTo(towerA);
+
+        // A mistyped wing with no blockId is refused instead of creating a unit outside every block.
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> propose(societyId, new ProposedUnitDetails("102", "Towr A", "1", null)))
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                        refused -> assertThat(refused.getStatusCode().value()).isEqualTo(400));
+        // Another society's block is not found here.
+        UUID otherSociety = createSociety();
+        String otherUid = "proposed-block-other-" + UUID.randomUUID();
+        MembershipResponse otherSecretary = requestResident(otherSociety, otherUid, "OTHER-FLAT");
+        memberships.approve(otherSociety, otherSecretary.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        UUID foreignBlock = blockId(mockMvc.perform(post("/api/v1/blocks")
+                        .with(secretaryToken(otherSociety, otherUid, otherSecretary.membershipId()))
+                        .contentType("application/json")
+                        .content("{\"name\":\"Tower A\",\"kind\":\"TOWER\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString());
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> propose(societyId, new ProposedUnitDetails("103", null, "1", null, foreignBlock)))
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                        refused -> assertThat(refused.getStatusCode().value()).isEqualTo(400));
+
+        // With neither a block nor a wing the unit stays outside every block, as a villa would.
+        MembershipResponse villa = propose(societyId, new ProposedUnitDetails("V-1", null, null, null));
+        memberships.approve(societyId, villa.membershipId(), Set.of(Role.TENANT), secretaryUid);
+        assertThat(blockOf(societyId, "V-1")).isNull();
+
+        // An older pending application whose wing matched no block is not approved into a block-less unit.
+        MembershipResponse legacy = propose(societyId, new ProposedUnitDetails("104", null, "1", null));
+        transactions.executeWithoutResult(status -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
+            jdbc.update("UPDATE unit_application SET proposed_wing = 'Tower Q' WHERE membership_id = ?",
+                    legacy.membershipId());
+        });
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> memberships.approve(
+                        societyId, legacy.membershipId(), Set.of(Role.TENANT), secretaryUid))
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                        refused -> assertThat(refused.getStatusCode().value()).isEqualTo(409));
+        assertThat(blockOf(societyId, "104")).as("no unit was created").isNull();
+    }
+
+    private MembershipResponse propose(UUID societyId, ProposedUnitDetails unit) {
+        return memberships.requestMembership(
+                "proposed-block-" + UUID.randomUUID(),
+                "+919876543210",
+                societyId,
+                MembershipType.RESIDENT,
+                new UnitApplicationRequest(null, unit, UnitRelationship.TENANT));
+    }
+
+    private UUID blockOf(UUID societyId, String label) {
+        return transactions.execute(status -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
+            return jdbc.queryForList("SELECT block_id FROM society_unit WHERE unit_label = ?", UUID.class, label)
+                    .stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
+        });
+    }
+
     @Test
     void aRenamedUnitKeepsItsEarlierLabelAndStoresBillingAttributesAndMeters() throws Exception {
         UUID societyId = createSociety();

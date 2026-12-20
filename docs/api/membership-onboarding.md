@@ -16,7 +16,8 @@ Content-Type: application/json
   "membershipType":"RESIDENT",
   "unitApplication": {
     "proposedUnit": {
-      "unitLabel":"B-204", "wing":"East", "floorLabel":"2", "carpetAreaSqft":812.50
+      "unitLabel":"B-204", "blockId":"<block UUID, if the society has blocks>",
+      "floorLabel":"2", "carpetAreaSqft":812.50
     },
     "relationship":"OWNER"
   }
@@ -25,7 +26,8 @@ Content-Type: application/json
 
 `membershipType` is `RESIDENT` or `SECURITY_GUARD`. A resident must provide `unitApplication` with
 exactly one of `unitId` (an existing unit) or `proposedUnit` (new unit details), and a `relationship`
-of `OWNER` or `TENANT`. A `SECURITY_GUARD` request must omit `unitApplication`. The Firebase token
+of `OWNER` or `TENANT`. A proposed unit names its block by `blockId` (see
+[units](units.md#blocks-label-history-and-meters-soc-18)). A `SECURITY_GUARD` request must omit `unitApplication`. The Firebase token
 must contain the verified `phone_number` claim, which is encrypted before being stored as Societix
 contact data. A successful request returns `202 Accepted` and a `PENDING` membership. Only one
 pending, approved or suspended society membership may exist for a Firebase identity. Rejected applications

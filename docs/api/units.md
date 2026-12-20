@@ -89,8 +89,15 @@ changes nothing (SOC-50). Every change, including an approval that activates the
 - `GET /api/v1/units/{unitId}/meters` and `POST` with `{"meterKind":"WATER","meterNumber":"W-88231"}`
   list and add the unit's meters. A meter number is unique per kind in the society (`409`).
 
-V28 turned each wing typed on an existing unit into a `WING` block and linked its units. A proposed
-unit whose wing names a block is put in that block when it is approved.
+V28 turned each wing typed on an existing unit into a `WING` block and linked its units, and gave a
+pending application whose proposed wing named one of those blocks that block.
+
+A proposed unit is placed in a block only by `proposedUnit.blockId`, which must be one of the society's
+blocks (`400` otherwise). Its `wing` is a free-text note and is never matched to a block: in a society
+that has blocks, a proposed unit with a `wing` and no `blockId` is refused with `400`, so a mistyped
+name cannot create a unit outside every block. With neither, the unit has no block, as a villa would.
+An older pending application that names a wing but no block is not approved into a new unit (`409`);
+the secretary creates the unit in its block and approves with that `unitId`.
 
 ## Read occupancy history
 

@@ -33,6 +33,13 @@ ALTER TABLE society_unit ADD COLUMN intercom_extension VARCHAR(16)
 ALTER TABLE society_unit ADD COLUMN billing_address VARCHAR(500)
     CHECK (billing_address IS NULL OR length(btrim(billing_address)) > 0);
 
+-- A proposed unit names its block by ID; free text in proposed_wing never decides a unit's identity.
+ALTER TABLE unit_application ADD COLUMN proposed_block_id UUID;
+ALTER TABLE unit_application ADD CONSTRAINT unit_application_proposed_block_fk
+    FOREIGN KEY (tenant_id, proposed_block_id) REFERENCES society_block(tenant_id, id);
+ALTER TABLE unit_application ADD CONSTRAINT unit_application_proposed_block_only_for_new_unit
+    CHECK (unit_id IS NULL OR proposed_block_id IS NULL);
+
 -- Earlier (block, label) pairs, so bills issued before a rename keep the label they printed.
 CREATE TABLE unit_label_history (
     id UUID PRIMARY KEY,
@@ -69,6 +76,10 @@ FROM (SELECT DISTINCT tenant_id, btrim(wing) AS wing FROM society_unit
 UPDATE society_unit su SET block_id = b.id
 FROM society_block b
 WHERE b.tenant_id = su.tenant_id AND b.name = btrim(su.wing);
+-- A pending application whose proposed wing names one of those blocks keeps that block, once, here.
+UPDATE unit_application ua SET proposed_block_id = b.id
+FROM society_block b
+WHERE ua.unit_id IS NULL AND b.tenant_id = ua.tenant_id AND b.name = btrim(ua.proposed_wing);
 ALTER TABLE society_unit FORCE ROW LEVEL SECURITY;
 
 DO $$

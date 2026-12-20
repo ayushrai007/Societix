@@ -5,6 +5,7 @@ import com.societix.platform.identity.api.ManagedMembershipResponse;
 import com.societix.platform.identity.api.OnboardingStatusResponse;
 import com.societix.platform.identity.api.PendingMembershipResponse;
 import com.societix.platform.identity.api.UnitApplicationDetailsResponse;
+import com.societix.platform.identity.api.ProposedUnitDetails;
 import com.societix.platform.identity.api.UnitApplicationRequest;
 import com.societix.platform.identity.data.UnitApplicationRepository;
 import com.societix.platform.identity.domain.UnitApplicationDetails;
@@ -78,6 +79,9 @@ public class MembershipService {
         tenantSql.setTenant(societyId);
         if (jdbcTemplate.queryForObject("SELECT count(*) FROM society WHERE id = ?", Integer.class, societyId) == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Society was not found");
+        }
+        if (unitApplication != null && unitApplication.proposedUnit() != null) {
+            requireProposedBlock(societyId, unitApplication.proposedUnit());
         }
         if (unitApplication != null && unitApplication.unitId() != null) {
             UnitLifecycleState state = unitApplications.selectableUnitState(societyId, unitApplication.unitId())
@@ -534,6 +538,24 @@ public class MembershipService {
         return memberships.getFirst();
     }
 
+    /**
+     * A proposed unit is placed in a block only by an explicit {@code blockId} of this society. A wing typed
+     * without one, in a society that has blocks, is refused rather than guessed from its name, because the
+     * block is part of the unit's identity (SOC-18).
+     */
+    private void requireProposedBlock(UUID societyId, ProposedUnitDetails proposed) {
+        if (proposed.blockId() != null) {
+            if (!unitApplications.blockExists(societyId, proposed.blockId())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The block was not found in this society");
+            }
+            return;
+        }
+        if (proposed.wing() != null && !proposed.wing().isBlank() && unitApplications.hasBlocks(societyId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "This society has blocks: choose the unit's block by blockId");
+        }
+    }
+
     private void validateUnitApplication(MembershipType membershipType, UnitApplicationRequest application) {
         if (membershipType == MembershipType.RESIDENT) {
             if (application == null || !application.hasExactlyOneUnitSelection() || application.relationship() == null) {
@@ -552,6 +574,12 @@ public class MembershipService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Approval cannot replace the requested unit");
         }
         if (application.unitId() == null && selectedUnitId == null) {
+            if (application.blockId() == null && application.wing() != null && !application.wing().isBlank()
+                    && unitApplications.hasBlocks(societyId)) {
+                // An application from before blocks existed names a wing that matched none of them.
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "The proposed unit names no block; create the unit in its block and approve with its unitId");
+            }
             try {
                 unitId = unitApplications.createProposedUnit(societyId, application);
             } catch (DataIntegrityViolationException exception) {
@@ -589,7 +617,8 @@ public class MembershipService {
                         details.carpetAreaSqft(),
                         details.lifecycleState(),
                         details.relationship(),
-                        details.unitId() == null);
+                        details.unitId() == null,
+                        details.blockId());
         return new PendingMembershipResponse(
                 membershipId,
                 MembershipType.valueOf(rs.getString("membership_type")),
