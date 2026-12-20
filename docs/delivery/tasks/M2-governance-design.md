@@ -99,6 +99,9 @@ them and files a copy in the document repository (GOV-04).
 
 Table names follow PRs #38 and #39. Planned tables are marked.
 
+The committee and handover diagrams, drawn from the shipped tables, are in
+[`docs/api/committee-handover.md`](../../api/committee-handover.md#diagrams) (PR #39).
+
 ```mermaid
 classDiagram
     class governance_meeting {

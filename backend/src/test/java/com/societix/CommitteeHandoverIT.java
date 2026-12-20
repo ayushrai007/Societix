@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.societix.SocietyFixtures.Member;
+import com.societix.platform.outbox.OutboxEventHandler;
 import com.societix.platform.society.internal.SocietyOnboardingService;
 import com.societix.treasury.domain.ProviderPayoutConfirmation;
 import com.societix.treasury.internal.PayoutService;
@@ -749,4 +750,28 @@ class CommitteeHandoverIT {
             Member resident,
             UUID bankAccount,
             UUID handover) {}
+
+    @Autowired
+    List<OutboxEventHandler> outboxHandlers;
+
+    @Test
+    void everyCommitteeTicketAndTreasuryRecordEventHasAHandler() {
+        // Review item PLT-08: an event type without a handler is retried and then parked.
+        assertThat(outboxHandlers.stream().map(OutboxEventHandler::eventType))
+                .contains(
+                        "governance.committee.term.recorded",
+                        "governance.committee.handover.created",
+                        "governance.committee.handover.pack-generated",
+                        "governance.committee.handover.transferred",
+                        "governance.committee.handover.acknowledged",
+                        "governance.committee.handover.cancelled",
+                        "helpdesk.ticket.raised",
+                        "helpdesk.ticket.assigned",
+                        "helpdesk.ticket.status-changed",
+                        "treasury.contract.recorded",
+                        "treasury.contract.terminated",
+                        "treasury.bank-account.recorded",
+                        "treasury.bank-signatories.changed");
+    }
+
 }

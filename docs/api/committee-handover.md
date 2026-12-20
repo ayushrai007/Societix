@@ -11,7 +11,8 @@ All endpoints need a verified Firebase ID token with Societix `tenantId`, `userI
 token's verified society ([request society context](request-tenancy.md), SOC-13); bodies and paths
 cannot choose another one, and a record ID from another society returns `404`. Members are
 identified by membership ID (the `id` from `GET /api/v1/memberships`). Errors use
-`application/problem+json` with codes `SOC-4xx-GOVERNANCE` or `SOC-4xx-TREASURY-RECORD`. Lists take
+`application/problem+json` with codes `SOC-4xx-GOVERNANCE`, `SOC-4xx-TREASURY-RECORD` or, for tickets,
+`SOC-4xx-HELPDESK`. Lists take
 `page` (from 0) and `size` (1 to 100) and return `{items, page, size, hasMore}`.
 
 Committee roles are `SECRETARY`, `TREASURER` and `COMMITTEE_MEMBER` (SOC-12).
@@ -133,6 +134,10 @@ ones; they cannot take effect before the latest change, and each appends a
 
 ## Tickets
 
+Tickets belong to the helpdesk module (`com.societix.helpdesk`, review item HD-01), not to governance:
+complaints are daily resident work. The handover pack reads open tickets through the module's
+`open-tickets` named interface, without their descriptions.
+
 | Method | Path | Role | Result |
 |---|---|---|---|
 | `POST` | `/api/v1/tickets` | `OWNER`, `TENANT`, `GUARD` or committee | `201`, `OPEN` |
@@ -142,6 +147,75 @@ ones; they cannot take effect before the latest change, and each appends a
 | `PUT` | `/api/v1/tickets/{id}/assignee` | committee | assignee must hold a committee role |
 | `PUT` | `/api/v1/tickets/{id}/status` | committee | `{ "status": "RESOLVED", "note": "…" }` |
 
-Category: `MAINTENANCE`, `SECURITY`, `BILLING`, `AMENITIES`, `GOVERNANCE`, `OTHER`. Workflow:
+Category: `MAINTENANCE`, `SECURITY`, `BILLING`, `AMENITIES`, `GOVERNANCE`, `OTHER`. The list lives in the
+application, so adding a category needs no migration (HD-02). Workflow:
 `OPEN` → `IN_PROGRESS` / `RESOLVED` / `CLOSED`; `IN_PROGRESS` → `OPEN` / `RESOLVED` / `CLOSED`;
 `RESOLVED` → `IN_PROGRESS` / `CLOSED`; `CLOSED` is final. Every change is kept in the ticket history.
+
+## Diagrams
+
+These follow the tables in `V20__create_committee_handover.sql` (review item GOV-09). They replace the
+archived governance diagrams for committees and handovers.
+
+```mermaid
+classDiagram
+    class committee_term {
+      +uuid id
+      +text status
+    }
+    class committee_term_seat {
+      +uuid term_id
+      +uuid membership_id
+      +text role
+    }
+    class committee_handover {
+      +uuid id
+      +uuid outgoing_term_id
+      +uuid incoming_term_id
+      +text status
+      +int transferred_pack_version
+    }
+    class committee_handover_pack {
+      +uuid handover_id
+      +int version
+      +text content_sha256
+    }
+    class committee_handover_acknowledgement {
+      +uuid handover_id
+      +uuid membership_id
+      +int pack_version
+    }
+    committee_term "1" --> "*" committee_term_seat
+    committee_handover "*" --> "1" committee_term : outgoing term
+    committee_handover "*" --> "1" committee_term : incoming term
+    committee_handover "1" --> "*" committee_handover_pack
+    committee_handover_pack "1" --> "*" committee_handover_acknowledgement
+```
+
+Every foreign key to `society_membership` includes `tenant_id` (review item PLT-23), so a row can never
+point at a member of another society.
+
+Handover states (`committee_handover.status`):
+
+```mermaid
+stateDiagram-v2
+    [*] --> DRAFT: outgoing secretary starts a handover
+    DRAFT --> TRANSFERRED: outgoing secretary transfers
+    DRAFT --> CANCELLED: outgoing secretary cancels
+    TRANSFERRED --> ACKNOWLEDGED: incoming committee acknowledges
+    ACKNOWLEDGED --> [*]
+    CANCELLED --> [*]
+```
+
+Committee term states (`committee_term.status`):
+
+```mermaid
+stateDiagram-v2
+    [*] --> ACTIVE: sitting committee recorded once
+    [*] --> PROPOSED: incoming committee named in a handover
+    PROPOSED --> ACTIVE: handover transferred
+    PROPOSED --> WITHDRAWN: handover cancelled
+    ACTIVE --> ENDED: handover transferred to the next term
+    ENDED --> [*]
+    WITHDRAWN --> [*]
+```
