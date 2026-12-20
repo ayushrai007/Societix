@@ -6,6 +6,10 @@
 > [Data model](../03-data-model.md) · [API spec](../04-api-specification.md) ·
 > Deep dive: [dd-04 AI Copilot / RAG](../deep-dives/dd-04-ai-copilot-rag.md).
 
+> **The active design is elsewhere.** The NoBrokerHood comparison (2026-12) changed parts of this spec.
+> Build from [M3 — AI copilot design](../../delivery/tasks/M3-ai-copilot-design.md): it lists which sections below are
+> superseded, and it wins wherever the two disagree. The text below is the original reference.
+
 ## 1. Purpose & scope
 
 M3 is a **grounded** retrieval-augmented assistant for committee officers. It answers

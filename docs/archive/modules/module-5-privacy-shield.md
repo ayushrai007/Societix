@@ -6,6 +6,10 @@
 > [Data model](../03-data-model.md) · [API spec](../04-api-specification.md) ·
 > Compliance: [`../05-security-compliance.md`](../05-security-compliance.md).
 
+> **The active design is elsewhere.** The NoBrokerHood comparison (2026-12) changed parts of this spec.
+> Build from [M5 — Privacy design](../../delivery/tasks/M5-privacy-design.md): it lists which sections below are
+> superseded, and it wins wherever the two disagree. The text below is the original reference.
+
 ## 1. Purpose & scope
 
 M5 operationalizes Societix's core promise: **privacy by construction**, compliant with the
