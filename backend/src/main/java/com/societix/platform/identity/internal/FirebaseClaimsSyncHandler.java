@@ -47,6 +47,19 @@ public class FirebaseClaimsSyncHandler implements OutboxEventHandler {
     @Transactional
     public void handle(OutboxMessage message) {
         UUID membershipId = UUID.fromString(message.payload().get("membershipId").asString());
+        // One person's claims are written one at a time: lock the person first, then the membership, the same
+        // order as selecting a society. A sync that reads the selection can then not write its claims after a
+        // later switch has written the newer society's claims.
+        List<UUID> identity = jdbcTemplate.queryForList(
+                "SELECT identity_id FROM society_membership WHERE tenant_id = ? AND id = ?",
+                UUID.class,
+                message.societyId(),
+                membershipId);
+        if (identity.isEmpty()) {
+            throw new IllegalStateException("Membership for claim synchronization was not found");
+        }
+        jdbcTemplate.queryForList(
+                "SELECT id FROM identity_account WHERE id = ? FOR UPDATE", UUID.class, identity.getFirst());
         List<MembershipClaims> current = jdbcTemplate.query(
                 """
                 SELECT sm.identity_id, sm.status, sm.roles::text AS roles, sm.authorization_version,
@@ -84,9 +97,9 @@ public class FirebaseClaimsSyncHandler implements OutboxEventHandler {
         UUID selected = jdbcTemplate.queryForObject(
                 "SELECT selected_society_id FROM identity_account WHERE id = ?", UUID.class, membership.identityId());
         if (selected != null && !selected.equals(message.societyId())) {
-            // The token speaks for the selected society only; this membership's claims are written when
-            // the person selects its society (POST /api/v1/session/society).
-            markSynchronized(message.societyId(), membershipId, membership.authorizationVersion());
+            // The token speaks for the selected society only. This membership's claims are not in it, so it
+            // stays unsynchronized; they are written when the person selects its society
+            // (POST /api/v1/session/society).
             return;
         }
         Map<String, Object> claims = new HashMap<>();

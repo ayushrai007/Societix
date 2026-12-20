@@ -51,7 +51,8 @@ public class MembershipController {
     @GetMapping("/onboarding/status")
     public OnboardingStatusResponse onboardingStatus(
             @AuthenticationPrincipal Jwt jwt, @RequestParam UUID societyId) {
-        return memberships.onboardingStatus(jwt.getSubject(), societyId, authorizationVersion(jwt));
+        return memberships.onboardingStatus(
+                jwt.getSubject(), societyId, authorizationVersion(jwt), jwt.getClaimAsString("tenantId"));
     }
 
     @PutMapping("/me/contact-phone")

@@ -124,7 +124,9 @@ public class MembershipService {
 
     @Transactional(readOnly = true)
     public OnboardingStatusResponse onboardingStatus(
-            String firebaseUid, UUID societyId, Long tokenAuthorizationVersion) {
+            String firebaseUid, UUID societyId, Long tokenAuthorizationVersion, String tokenTenantId) {
+        // A token for another society never speaks for this one, even at the same authorization version.
+        boolean tokenForThisSociety = societyId.toString().equals(tokenTenantId);
         tenantSql.setTenant(societyId);
         List<OnboardingStatusResponse> results = jdbcTemplate.query(
                 """
@@ -139,6 +141,7 @@ public class MembershipService {
                     boolean claimsSyncPending = rs.getLong("claims_sync_version") < authorizationVersion;
                     boolean refreshRequired = (status == MembershipStatus.APPROVED || status == MembershipStatus.SUSPENDED)
                             && (tokenAuthorizationVersion == null
+                                    || !tokenForThisSociety
                                     || tokenAuthorizationVersion.longValue() != authorizationVersion);
                     return new OnboardingStatusResponse(
                             societyId,
@@ -625,6 +628,10 @@ public class MembershipService {
     public SelectedSocietyResponse selectSociety(String firebaseUid, UUID societyId) {
         requireFirebaseClaimsSyncConfigured();
         tenantSql.setTenant(societyId);
+        // Lock the person before the membership, the same order as FirebaseClaimsSyncHandler, so a switch
+        // waits for a claims write already in flight and its own sync comes after it.
+        jdbcTemplate.queryForList("SELECT id FROM identity_account WHERE firebase_uid = ? FOR UPDATE", UUID.class,
+                firebaseUid);
         List<Map.Entry<UUID, Long>> approved = jdbcTemplate.query(
                 """
                 SELECT sm.id, sm.authorization_version FROM society_membership sm
@@ -641,6 +648,12 @@ public class MembershipService {
         jdbcTemplate.update(
                 "UPDATE identity_account SET selected_society_id = ? WHERE firebase_uid = ?", societyId, firebaseUid);
         UUID membershipId = approved.getFirst().getKey();
+        // The token speaks for another society until this sync runs, even if this membership was synchronized
+        // while it was selected before.
+        jdbcTemplate.update(
+                "UPDATE society_membership SET claims_sync_version = 0 WHERE tenant_id = ? AND id = ?",
+                societyId,
+                membershipId);
         appendClaimsSync(societyId, membershipId);
         return new SelectedSocietyResponse(societyId, membershipId, approved.getFirst().getValue(), true);
     }

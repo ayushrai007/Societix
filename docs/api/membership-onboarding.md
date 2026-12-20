@@ -43,8 +43,8 @@ Authorization: Bearer <Firebase ID token>
 ```
 
 The response reports the membership status, whether the Firebase custom-claims update is still
-pending, and whether this token's `authorizationVersion` differs from the current membership
-version. When claims sync is complete and `tokenRefreshRequired` is true, the client must force
+pending, and whether this token needs a refresh: its `tenantId` is not this society, or its
+`authorizationVersion` differs from the current membership version. When claims sync is complete and `tokenRefreshRequired` is true, the client must force
 refresh its Firebase ID token before calling protected society APIs.
 
 ## First secretary bootstrap
@@ -104,7 +104,8 @@ society allows that person one pending, approved or suspended membership at a ti
 request in the same society still returns `409`. Applying to another society works as above.
 
 The person's ID token speaks for one society at a time, the **selected society**. Their first approval
-selects that society automatically. Approval in a further society does not change their token.
+selects that society automatically. Approval in a further society does not change their token, and
+that membership's claims stay pending (not synchronized) until its society is selected.
 
 - `GET /api/v1/me/memberships` lists the caller's pending, approved and suspended memberships in every
   society, each with the society's name, the membership type, status, roles and the labels of the
@@ -116,7 +117,10 @@ selects that society automatically. Approval in a further society does not chang
   is still pending. Selecting the current society again changes nothing.
 
 After selecting, the server rewrites the person's Firebase claims for that society in the
-background. The client polls `GET /api/v1/onboarding/status` until `claimsSynchronized` is true,
+background; selecting marks that membership's claims pending again, even if they were synchronized the
+last time it was selected. Claims writes and selections for one person run one at a time (the
+person's row is locked first), so a slow write for the previous society cannot land after the new
+selection's claims. The client polls `GET /api/v1/onboarding/status` until `claimsSynchronized` is true,
 force-refreshes its ID token, and only then calls the society's APIs. From the moment of selection,
 a token for the previous society is refused with `403`, so the person never acts in two societies
 with one sign-in. Both endpoints work with any verified token of the person, including one that

@@ -113,9 +113,9 @@ class MultiSocietyMembershipIT {
                 societyB, inB.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
         clearInvocations(firebaseClaims);
         syncClaims(societyB, inB.membershipId());
-        // Approval in B leaves the token speaking for A.
+        // Approval in B leaves the token speaking for A, so B's claims are not synchronized yet.
         verify(firebaseClaims, never()).setCustomClaims(any(), any());
-        assertThat(memberships.getMembership(societyB, inB.membershipId()).claimsSynchronized()).isTrue();
+        assertThat(memberships.getMembership(societyB, inB.membershipId()).claimsSynchronized()).isFalse();
         assertThat(selectedSociety(uid)).isEqualTo(societyA);
 
         mockMvc.perform(get("/api/v1/me/memberships").with(phoneToken(uid)))
@@ -154,11 +154,13 @@ class MultiSocietyMembershipIT {
         assertThat(memberships.getMembership(societyB, inB.membershipId()).authorizationVersion())
                 .isEqualTo(approvedB.authorizationVersion());
 
+        assertThat(memberships.getMembership(societyB, inB.membershipId()).claimsSynchronized()).isFalse();
         clearInvocations(firebaseClaims);
         syncClaims(societyB, inB.membershipId());
         verify(firebaseClaims).setCustomClaims(eq(uid), argThat(claims ->
                 societyB.toString().equals(claims.get("tenantId"))
                         && claims.get("roles").equals(List.of(Role.SECRETARY.name()))));
+        assertThat(memberships.getMembership(societyB, inB.membershipId()).claimsSynchronized()).isTrue();
 
         // B's token now works and sees only B's flat; A's token loses access, and A's data is untouched.
         mockMvc.perform(get("/api/v1/units").with(tokenForB))
@@ -170,6 +172,96 @@ class MultiSocietyMembershipIT {
         mockMvc.perform(get("/api/v1/me/memberships").with(phoneToken(uid)))
                 .andExpect(jsonPath("$.items[0].selected").value(false))
                 .andExpect(jsonPath("$.items[1].selected").value(true));
+    }
+
+    /**
+     * A claims write for A that is still in flight holds the person's lock, so a switch to B waits for it.
+     * B's sync then runs after A's write, and the token ends up speaking for B.
+     */
+    @Test
+    void aSwitchWaitsForAClaimsWriteInFlightAndTheLatestSelectionWins() throws Exception {
+        UUID societyA = createSociety("Alpha Heights");
+        UUID societyB = createSociety("Beta Towers");
+        String uid = "overlapping-switch-" + UUID.randomUUID();
+        MembershipResponse inA = memberships.requestMembership(
+                uid, "+919876543230", societyA, MembershipType.RESIDENT, proposedFlat("A-101"));
+        memberships.approve(societyA, inA.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        syncClaims(societyA, inA.membershipId());
+        MembershipResponse inB = memberships.requestMembership(
+                uid, "+919876543230", societyB, MembershipType.RESIDENT, proposedFlat("B-202"));
+        memberships.approve(societyB, inB.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        syncClaims(societyB, inB.membershipId());
+
+        java.util.concurrent.CountDownLatch writingA = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch finishA = new java.util.concurrent.CountDownLatch(1);
+        List<Object> written = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        org.mockito.Mockito.doAnswer(invocation -> {
+                    Map<?, ?> claims = invocation.getArgument(1);
+                    if (societyA.toString().equals(claims.get("tenantId"))) {
+                        writingA.countDown();
+                        finishA.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                    }
+                    written.add(claims.get("tenantId"));
+                    return null;
+                })
+                .when(firebaseClaims).setCustomClaims(eq(uid), any());
+
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            // A's claims are rewritten (for example after a role change) and the Firebase call is slow.
+            java.util.concurrent.Future<?> syncA = pool.submit(() -> syncClaims(societyA, inA.membershipId()));
+            assertThat(writingA.await(30, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            java.util.concurrent.Future<?> switchToB = pool.submit(() -> memberships.selectSociety(uid, societyB));
+            Thread.sleep(1_000);
+            assertThat(switchToB.isDone()).as("the switch waits for A's claims write").isFalse();
+
+            finishA.countDown();
+            syncA.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            switchToB.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            finishA.countDown();
+            pool.shutdownNow();
+        }
+        syncClaims(societyB, inB.membershipId());
+
+        assertThat(selectedSociety(uid)).isEqualTo(societyB);
+        assertThat(written).last().isEqualTo(societyB.toString());
+        assertThat(memberships.getMembership(societyB, inB.membershipId()).claimsSynchronized()).isTrue();
+    }
+
+    /** Synchronization follows the selected society, and a token for another society never counts as current. */
+    @Test
+    void switchingBackResetsSynchronizationAndATokenForAnotherSocietyNeedsARefresh() throws Exception {
+        UUID societyA = createSociety("Alpha Heights");
+        UUID societyB = createSociety("Beta Towers");
+        String uid = "sync-status-" + UUID.randomUUID();
+        MembershipResponse inA = memberships.requestMembership(
+                uid, "+919876543230", societyA, MembershipType.RESIDENT, proposedFlat("A-101"));
+        MembershipResponse approvedA = memberships.approve(
+                societyA, inA.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        syncClaims(societyA, inA.membershipId());
+        MembershipResponse inB = memberships.requestMembership(
+                uid, "+919876543230", societyB, MembershipType.RESIDENT, proposedFlat("B-202"));
+        MembershipResponse approvedB = memberships.approve(
+                societyB, inB.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        syncClaims(societyB, inB.membershipId());
+        assertThat(approvedB.authorizationVersion()).isEqualTo(approvedA.authorizationVersion());
+
+        // A's token, at the same authorization version as B's membership, does not speak for B.
+        var statusInB = memberships.onboardingStatus(uid, societyB, approvedA.authorizationVersion(), societyA.toString());
+        assertThat(statusInB.claimsSyncPending()).isTrue();
+        assertThat(statusInB.tokenRefreshRequired()).isTrue();
+        var statusInA = memberships.onboardingStatus(uid, societyA, approvedA.authorizationVersion(), societyA.toString());
+        assertThat(statusInA.claimsSyncPending()).isFalse();
+        assertThat(statusInA.tokenRefreshRequired()).isFalse();
+
+        memberships.selectSociety(uid, societyB);
+        syncClaims(societyB, inB.membershipId());
+        // Back to A: A was synchronized while it was selected before, but the token now speaks for B.
+        memberships.selectSociety(uid, societyA);
+        assertThat(memberships.getMembership(societyA, inA.membershipId()).claimsSynchronized()).isFalse();
+        syncClaims(societyA, inA.membershipId());
+        assertThat(memberships.getMembership(societyA, inA.membershipId()).claimsSynchronized()).isTrue();
     }
 
     @Test
