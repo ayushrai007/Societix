@@ -57,7 +57,8 @@ class ErdDiagramIT {
                 "resident_notification", "notification_delivery_attempt", "whatsapp_delivery_attempt"));
         modules.put("platform-audit", List.of("audit_log"));
         modules.put("treasury", List.of(
-                "accounting_period", "ledger_account", "ledger_transaction", "ledger_entry",
+                "accounting_financial_year", "accounting_period", "accounting_period_event",
+                "accounting_period_policy", "accounting_period_request", "ledger_account", "ledger_transaction", "ledger_entry",
                 "vendor_payout", "payout_action"));
         return modules;
     }

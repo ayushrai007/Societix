@@ -132,6 +132,35 @@ class SocietyOnboardingIT {
     }
 
     @Test
+    void accountingPeriodModeIsOptionalAndValidated() throws Exception {
+        String request = "{\"name\":\"Period Mode Society\",\"address\":\"1 Test Road\",\"state\":\"MH\"%s}";
+        for (String[] choice : new String[][] {
+            {"", "MONTHLY"}, {",\"accountingPeriodMode\":null", "MONTHLY"}, {",\"accountingPeriodMode\":\"ANNUAL\"", "ANNUAL"}
+        }) {
+            String response = mockMvc.perform(post("/api/v1/societies")
+                            .with(platformAdminToken())
+                            .contentType("application/json")
+                            .content(request.formatted(choice[0])))
+                    .andExpect(status().isCreated())
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString();
+            assertThat(countAsTenant(
+                            responseId(response),
+                            "select count(*) from accounting_period_policy where mode = '" + choice[1] + "'"))
+                    .isEqualTo(1);
+        }
+
+        mockMvc.perform(post("/api/v1/societies")
+                        .with(platformAdminToken())
+                        .contentType("application/json")
+                        .content(request.formatted(",\"accountingPeriodMode\":\"WEEKLY\"")))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
+    }
+
+    @Test
     void callerControlledAdminRoleHeaderDoesNotAuthorizeSocietyCreation() throws Exception {
         mockMvc.perform(post("/api/v1/societies")
                         .header("X-Admin-Role", "PLATFORM_ADMIN")

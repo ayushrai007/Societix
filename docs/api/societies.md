@@ -21,8 +21,12 @@ POST /api/v1/societies
 Authorization: Bearer <Firebase ID token>
 Content-Type: application/json
 
-{"name":"Maple Residency","address":"12 MG Road, Pune","state":"MH"}
+{"name":"Maple Residency","address":"12 MG Road, Pune","state":"MH","accountingPeriodMode":"MONTHLY"}
 ```
+
+`accountingPeriodMode` is optional: `MONTHLY` (the default), `ANNUAL` or `MANUAL`. The same transaction
+creates the current financial year's accounting periods in that mode; `MANUAL` creates none. The choice
+can be changed later for future financial years only. See [accounting periods](accounting-periods.md).
 
 Societix validates the Firebase token signature, issuer, audience, and expiry. The Firebase `sub`
 remains the Firebase UID; Societix custom claims use `userId`, `tenantId`, `roles`, and

@@ -5,10 +5,14 @@ import com.societix.platform.outbox.OutboxEvent;
 import com.societix.platform.outbox.OutboxWriter;
 import com.societix.treasury.data.PayoutLedgerRepository;
 import com.societix.treasury.data.VendorPayoutRepository;
+import com.societix.treasury.domain.AccountingPeriodConflictException;
+import com.societix.treasury.domain.EntryKind;
 import com.societix.treasury.domain.PayoutConflictException;
 import com.societix.treasury.domain.PayoutNotFoundException;
 import com.societix.treasury.domain.PayoutRequestException;
 import com.societix.treasury.domain.PayoutStatus;
+import com.societix.treasury.domain.PostingPeriod;
+import com.societix.treasury.domain.PostingSource;
 import com.societix.treasury.domain.ProviderPayoutConfirmation;
 import com.societix.treasury.domain.VendorPayout;
 import java.time.Instant;
@@ -38,6 +42,7 @@ public class PayoutService {
     private final TenantSql tenantSql;
     private final VendorPayoutRepository payouts;
     private final PayoutLedgerRepository ledger;
+    private final AccountingPeriodService accountingPeriods;
     private final OutboxWriter outbox;
     private final JsonMapper jsonMapper;
 
@@ -45,11 +50,13 @@ public class PayoutService {
             TenantSql tenantSql,
             VendorPayoutRepository payouts,
             PayoutLedgerRepository ledger,
+            AccountingPeriodService accountingPeriods,
             OutboxWriter outbox,
             JsonMapper jsonMapper) {
         this.tenantSql = tenantSql;
         this.payouts = payouts;
         this.ledger = ledger;
+        this.accountingPeriods = accountingPeriods;
         this.outbox = outbox;
         this.jsonMapper = jsonMapper;
     }
@@ -155,7 +162,8 @@ public class PayoutService {
             throw new PayoutConflictException("An unapproved payout cannot execute");
         }
 
-        ledger.requirePostable(current);
+        resolvePostingPeriod(current);
+        ledger.requireAccountsAvailable();
         Instant now = Instant.now();
         VendorPayout submitted = current.submit(now);
         payouts.saveSubmission(submitted);
@@ -191,7 +199,9 @@ public class PayoutService {
         }
         UUID transactionId;
         try {
-            transactionId = ledger.post(current, "payment-aggregator:" + confirmation.providerEventId());
+            PostingPeriod period = resolvePostingPeriod(current);
+            transactionId = ledger.post(
+                    current, period, "payment-aggregator:" + confirmation.providerEventId());
         } catch (PayoutConflictException exception) {
             logger.warn(
                     "Provider-confirmed payout could not be booked for tenant {} payout {}: {}",
@@ -206,6 +216,15 @@ public class PayoutService {
         payouts.appendAction(executed, "EXECUTED", null, confirmation.providerEventId(), now);
         outbox.append(new OutboxEvent(tenantId, TreasuryEventTypes.PAYOUT_EXECUTED, event(executed)));
         return executed;
+    }
+
+    private PostingPeriod resolvePostingPeriod(VendorPayout payout) {
+        try {
+            return accountingPeriods.resolveForPosting(
+                    payout.tenantId(), payout.payoutDate(), EntryKind.ORDINARY, PostingSource.USER);
+        } catch (AccountingPeriodConflictException exception) {
+            throw new PayoutConflictException("No open accounting period contains the payout date");
+        }
     }
 
     private VendorPayout matchingRequest(

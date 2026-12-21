@@ -17,6 +17,8 @@ class TreasuryEventTypes implements EventTypeDeclarations {
     static final String PAYOUT_APPROVED = "treasury.payout.approved";
     static final String PAYOUT_SUBMITTED = "treasury.payout.submitted";
     static final String PAYOUT_EXECUTED = "treasury.payout.executed";
+    /** Acknowledged by {@link AccountingPeriodEventHandlers}; the history row is the lasting record. */
+    static final String PERIOD_HISTORY_CONSUMER = "treasury-period-history-v1";
 
     @Override
     public List<EventTypeDeclaration> eventTypes() {
@@ -24,6 +26,11 @@ class TreasuryEventTypes implements EventTypeDeclarations {
                 EventTypeDeclaration.auditOnly(PAYOUT_REQUESTED, 1, "treasury"),
                 EventTypeDeclaration.auditOnly(PAYOUT_APPROVED, 1, "treasury"),
                 EventTypeDeclaration.awaitingConsumer(PAYOUT_SUBMITTED, 1, "treasury"),
-                EventTypeDeclaration.auditOnly(PAYOUT_EXECUTED, 1, "treasury"));
+                EventTypeDeclaration.auditOnly(PAYOUT_EXECUTED, 1, "treasury"),
+                EventTypeDeclaration.consumed("treasury.period.created", 1, "treasury", PERIOD_HISTORY_CONSUMER),
+                EventTypeDeclaration.consumed("treasury.period.request-raised", 1, "treasury", PERIOD_HISTORY_CONSUMER),
+                EventTypeDeclaration.consumed("treasury.period.request-decided", 1, "treasury", PERIOD_HISTORY_CONSUMER),
+                EventTypeDeclaration.consumed("treasury.period.mode-changed", 1, "treasury", PERIOD_HISTORY_CONSUMER),
+                EventTypeDeclaration.consumed("treasury.period.coverage-low", 1, "treasury", PERIOD_HISTORY_CONSUMER));
     }
 }

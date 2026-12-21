@@ -13,5 +13,6 @@ erDiagram
         varchar address
         varchar state
         timestamptz initial_secretary_assigned_at
+        text onboarding_period_mode
     }
 ```

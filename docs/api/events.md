@@ -28,6 +28,11 @@ collects them, and:
 |---|---|---|---|---|---|
 | `notification.requested` | 1 | `platform.notification` | `NotificationService` | `NotificationRequestedHandler` (`platform-notification-requested-v1`) | `CONSUMED` |
 | `platform.membership.claims.sync` | 1 | `platform.identity` | `MembershipService` | `FirebaseClaimsSyncHandler` (`platform.firebase-membership-claims`) | `CONSUMED` |
+| `treasury.period.coverage-low` | 1 | `treasury` | `AccountingPeriodJob` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only (SOC-30 will add a consumer) | `CONSUMED` |
+| `treasury.period.created` | 1 | `treasury` | V17's `ensure_accounting_periods` (onboarding, the daily `AccountingPeriodJob` and the backfill) and `AccountingPeriodRequestService` for an approved manual period | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only; the lasting record is `accounting_period_event` | `CONSUMED` |
+| `treasury.period.mode-changed` | 1 | `treasury` | `AccountingPeriodRequestService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.period.request-decided` | 1 | `treasury` | `AccountingPeriodRequestService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.period.request-raised` | 1 | `treasury` | `AccountingPeriodRequestService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
 | `treasury.payout.approved` | 1 | `treasury` | `PayoutService` | None until SOC-111 | `AUDIT_ONLY` |
 | `treasury.payout.executed` | 1 | `treasury` | `PayoutService` | None until SOC-111 | `AUDIT_ONLY` |
 | `treasury.payout.requested` | 1 | `treasury` | `PayoutService` | None until SOC-111 | `AUDIT_ONLY` |
@@ -183,6 +188,11 @@ parked or `SUBMITTED` payouts when it adds the handler.
 | `treasury.payout.submitted` | A treasurer submits the approved payout for PA execution. No money has moved yet. |
 | `treasury.payout.executed` | The PA confirmed the transfer and the ledger journal was posted. |
 
+Until a handler exists, the outbox retries each of these events ten times and then parks it
+(`failed_at` is set). Parked events are not delivered when a handler is added, and there is no replay
+yet. The PA adapter task must add one for `treasury.payout.submitted`, or start from payouts in status
+`SUBMITTED`.
+
 Payload:
 
 ```json
@@ -208,3 +218,49 @@ it as money having reached the vendor. No PA adapter is wired yet.
 If mutable ledger prerequisites become unavailable after submission, confirmation remains visibly
 failed and emits no `treasury.payout.executed` event; the payout remains `SUBMITTED` for operator
 reconciliation.
+
+## `treasury.period.*`
+
+**Producers:** `treasury.internal.AccountingPeriodRequestService`, `AccountingPeriodJob`, and the
+database function `ensure_accounting_periods` (onboarding, the daily job and the V17 backfill)
+
+**Handler key:** `treasury-period-history-v1`, which acknowledges each event and does nothing else
+
+**Purpose:** record each SOC-100 accounting-period change. See
+[`accounting-periods.md`](accounting-periods.md). Each event is written in the same transaction as the
+change and its append-only `accounting_period_event` row.
+
+| Event type | Written when | Payload |
+|---|---|---|
+| `treasury.period.created` | Periods are created: once per generated financial year, or once per approved manual period | `financialYearStart`, `origin` (`GENERATED` or `MANUAL`), `periods` (array of `periodId`, `startsOn`, `endsOn`), and `requestId` for manual periods |
+| `treasury.period.request-raised` | A treasurer raises a request | `requestId`, `kind`, `status`, `makerId`, then `mode` and `effectiveFrom`, or `periodId`, `startsOn`, `endsOn`, as the kind uses them |
+| `treasury.period.request-decided` | A different secretary approves or rejects it | As above, plus `checkerId`. An edit is announced by this event; it has no separate one. |
+| `treasury.period.mode-changed` | A mode change is approved | `requestId`, `fromMode`, `toMode`, `effectiveFrom` |
+| `treasury.period.coverage-low` | A manually managed society's last period ends within 15 days; once per end date | `periodId`, `coveredUntil` |
+
+Dates are `YYYY-MM-DD`. Payloads hold IDs and dates only; free-text reasons stay in the database.
+
+No feature acts on these events yet. `AccountingPeriodEventHandlers` registers one acknowledging
+handler for each type above, so the outbox marks the event processed on its first delivery instead of
+retrying and parking it. This covers the events of onboarding and of the V17 backfill too.
+
+**Where the history lives.** `accounting_period_event` is the lasting record. Its row is written in the
+same transaction as the event and is append-only. The processed outbox row also stays, because nothing
+deletes outbox rows today, but do not rely on that.
+
+**Adding a consumer later** (SOC-30 for `coverage-low`, SOC-40 for its audit chain):
+
+1. Add an `OutboxEventHandler` for the type with its own handler key. It runs beside the acknowledging
+   one, which can stay.
+2. It receives only events that are dispatched after it is deployed. The outbox does not deliver
+   processed events again. Read earlier changes from `accounting_period_event`. For example, a low-coverage
+   warning is written once for each end date, so SOC-30 must also look for existing `COVERAGE_LOW` rows
+   whose `covered_until` is not past.
+
+**Adding an event type** (part 2B's close, reopen and financial-year events): add a bean to
+`AccountingPeriodEventHandlers`, or a real handler, in the same change. Without one the event is parked.
+`AccountingPeriodOutboxIT.everyPeriodEventTypeIsProcessedAndNotParked` is the place to prove it.
+
+`treasury.payout.*` events are not covered and still park after ten attempts. They must not be
+acknowledged this way: `treasury.payout.submitted` is the hand-off to the payment aggregator, and
+acknowledging it would lose the payout.
