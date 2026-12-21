@@ -36,6 +36,8 @@ Core principles:
 
 ## 1. Architecture
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 flowchart TB
     subgraph Ingest["Ingestion (async, off the hot path)"]
@@ -133,6 +135,8 @@ as the citation so a treasurer can audit how a number was derived.
 ---
 
 ## 4. Auto-MoM (voice/notes → structured minutes)
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 flowchart LR

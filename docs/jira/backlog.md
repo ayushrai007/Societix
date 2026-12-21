@@ -91,7 +91,7 @@ _Repo, build, local infra, CI skeleton, walking skeleton._
 
 ### SOC-8 — Current diagrams and a Flyway-generated ERD
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,docs,diagrams,nbh-review`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,docs,diagrams,nbh-review`
 
 **Description:** Create an active docs/diagrams/ set: a context and container view (no broker, Firebase), an ERD generated from the Flyway migrations by a script and split per module, and sequences for onboarding/approval/claims sync, payout maker-checker-execute, outbox dispatch and retry, and audit verification. Commit the HTML source of the rendered PDFs or drop the PDFs. Why: the only ERD shows tables that do not exist. (Review items: PLT-12.)
 

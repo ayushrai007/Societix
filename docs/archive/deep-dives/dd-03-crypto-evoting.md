@@ -67,6 +67,8 @@ Rules enforced:
 - **Live recompute:** `agm.vote.cast` and attendance events drive a recompute; the quorum bar is shown
   live in the e-AGM console.
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 stateDiagram-v2
     [*] --> ATTENDANCE_OPEN
@@ -135,6 +137,8 @@ for each resolution:
     tally[choice] += ballot.weight     for every verified ballot
 result = argmax / threshold rule per resolution type
 ```
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 sequenceDiagram
