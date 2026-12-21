@@ -111,7 +111,7 @@ public class PayoutService {
                     tdsWithheldMinor);
         }
         payouts.appendAction(payout, "REQUESTED", makerId, key, now);
-        outbox.append(new OutboxEvent(tenantId, "treasury.payout.requested", event(payout)));
+        outbox.append(new OutboxEvent(tenantId, TreasuryEventTypes.PAYOUT_REQUESTED, event(payout)));
         return payout;
     }
 
@@ -131,7 +131,7 @@ public class PayoutService {
         VendorPayout approved = current.approve(checkerId, now);
         payouts.saveApproval(approved);
         payouts.appendAction(approved, "APPROVED", checkerId, key, now);
-        outbox.append(new OutboxEvent(tenantId, "treasury.payout.approved", event(approved)));
+        outbox.append(new OutboxEvent(tenantId, TreasuryEventTypes.PAYOUT_APPROVED, event(approved)));
         return approved;
     }
 
@@ -160,7 +160,7 @@ public class PayoutService {
         VendorPayout submitted = current.submit(now);
         payouts.saveSubmission(submitted);
         payouts.appendAction(submitted, "SUBMITTED", actorId, key, now);
-        outbox.append(new OutboxEvent(tenantId, "treasury.payout.submitted", event(submitted)));
+        outbox.append(new OutboxEvent(tenantId, TreasuryEventTypes.PAYOUT_SUBMITTED, event(submitted)));
         return submitted;
     }
 
@@ -204,7 +204,7 @@ public class PayoutService {
         VendorPayout executed = current.execute(transactionId, confirmation.providerReference(), now);
         payouts.saveExecution(executed);
         payouts.appendAction(executed, "EXECUTED", null, confirmation.providerEventId(), now);
-        outbox.append(new OutboxEvent(tenantId, "treasury.payout.executed", event(executed)));
+        outbox.append(new OutboxEvent(tenantId, TreasuryEventTypes.PAYOUT_EXECUTED, event(executed)));
         return executed;
     }
 

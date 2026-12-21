@@ -290,7 +290,7 @@ _The outbox table + background jobs that power automatic behaviour._
 
 ### SOC-24 — Event type registry: no event without a consumer
 
-- **Points:** 2  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,events,nbh-review`
+- **Points:** 2  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Ayush  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,events,nbh-review`
 
 **Description:** OutboxEventProcessor throws for an event type with no handler, so treasury.payout.* events on master (and 13 new types in PR #39) retry until parked. Add an EventTypeRegistry where each type declares schema version, owner module and consumers, or an explicit AUDIT_ONLY marker the processor acknowledges. Follow-up of SOC-20/21. (Review items: PLT-08.)
 
