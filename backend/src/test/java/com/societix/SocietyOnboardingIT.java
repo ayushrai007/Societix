@@ -2,6 +2,7 @@ package com.societix;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -250,6 +251,90 @@ class SocietyOnboardingIT {
 
     private UUID responseId(String response) {
         return UUID.fromString(response.replaceFirst(".*\\\"id\\\":\\\"([^\\\"]+)\\\".*", "$1"));
+    }
+
+    // ---- SOC-54: GET /api/v1/societies/{id} --------------------------------------------------------
+
+    @Test
+    void platformAdminCanReadAnySociety() throws Exception {
+        UUID id = createdSociety("Admin Read");
+        mockMvc.perform(get("/api/v1/societies/" + id).with(platformAdminToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id.toString()))
+                .andExpect(jsonPath("$.name").value(org.hamcrest.Matchers.startsWith("Admin Read")))
+                .andExpect(jsonPath("$.state").value("MH"));
+    }
+
+    @Test
+    void memberCanReadOwnSocietyOnly() throws Exception {
+        UUID own = createdSociety("Member Own");
+        UUID other = createdSociety("Member Other");
+        UUID identity = approvedMember(own);
+
+        mockMvc.perform(get("/api/v1/societies/" + own).with(memberToken(identity, own)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(own.toString()));
+        // Another society that exists answers exactly like one that does not.
+        mockMvc.perform(get("/api/v1/societies/" + other).with(memberToken(identity, own)))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentType("application/problem+json"));
+        mockMvc.perform(get("/api/v1/societies/" + UUID.randomUUID()).with(memberToken(identity, own)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void unknownSocietyIsNotFoundForPlatformAdmin() throws Exception {
+        mockMvc.perform(get("/api/v1/societies/" + UUID.randomUUID()).with(platformAdminToken()))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void anonymousCallerCannotReadASociety() throws Exception {
+        mockMvc.perform(get("/api/v1/societies/" + UUID.randomUUID())).andExpect(status().isUnauthorized());
+    }
+
+    private UUID createdSociety(String name) throws Exception {
+        // The Location of this 201 is followed by LocationFollower for every test that creates one.
+        String response = mockMvc.perform(post("/api/v1/societies")
+                        .with(platformAdminToken())
+                        .contentType("application/json")
+                        .content("{\"name\":\"" + name + " " + UUID.randomUUID() + "\",\"address\":\"1 Test Road\","
+                                + "\"state\":\"MH\"}"))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        return responseId(response);
+    }
+
+    /** An approved resident of {@code societyId}; returns the identity id the token carries. */
+    private UUID approvedMember(UUID societyId) throws Exception {
+        UUID identity = UUID.randomUUID();
+        jdbcTemplate.update(
+                "INSERT INTO identity_account (id, firebase_uid, phone_number_cipher) VALUES (?, ?, decode('00', 'hex'))",
+                identity,
+                "soc54-" + identity);
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            setTenant(statement, societyId);
+            statement.execute("INSERT INTO society_membership (id, tenant_id, identity_id, membership_type, status, "
+                    + "roles, authorization_version) VALUES ('" + UUID.randomUUID() + "', '" + societyId + "', '"
+                    + identity + "', 'RESIDENT', 'APPROVED', '[\"OWNER\"]'::jsonb, 1)");
+            connection.commit();
+        }
+        return identity;
+    }
+
+    private static org.springframework.test.web.servlet.request.RequestPostProcessor memberToken(
+            UUID identity, UUID societyId) {
+        return jwt().jwt(token -> token
+                        .subject("soc54-" + identity)
+                        .claim("userId", identity.toString())
+                        .claim("tenantId", societyId.toString())
+                        .claim("authorizationVersion", 1L)
+                        .claim("membershipAuthorizationVersion", 1L)
+                        .claim("roles", java.util.List.of("OWNER")))
+                .authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_OWNER"));
     }
 
     private org.springframework.test.web.servlet.request.RequestPostProcessor platformAdminToken() {

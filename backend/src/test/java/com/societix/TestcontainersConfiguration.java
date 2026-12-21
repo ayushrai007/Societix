@@ -1,9 +1,12 @@
 package com.societix;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.DynamicPropertyRegistrar;
+import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
@@ -35,6 +38,12 @@ public class TestcontainersConfiguration {
     private static final String APP_RUNTIME_PASSWORD = "societix_app";
 
     private static final String INIT_SCRIPT = "../infra/postgres/initdb/10-create-app-runtime-role.sh";
+
+    /** SOC-54: every MockMvc follows the Location of each 201 response it sees. */
+    @Bean
+    MockMvcBuilderCustomizer followCreatedLocations(ObjectProvider<MockMvc> mockMvc) {
+        return builder -> builder.alwaysDo(result -> LocationFollower.follow(result, mockMvc));
+    }
 
     @Bean
     PostgreSQLContainer postgresContainer() {

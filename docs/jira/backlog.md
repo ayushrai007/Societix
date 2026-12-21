@@ -484,7 +484,7 @@ _Shared API conventions, object authorization helpers, files, settings and dashb
 
 ### SOC-54 — Every Location header resolves
 
-- **Points:** 1  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,api,nbh-review`
+- **Points:** 1  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,api,nbh-review`
 
 **Description:** POST /api/v1/societies returns a Location with no matching GET. Add GET /api/v1/societies/{id} (platform admin, or a member of that society) and a MockMvc test that follows every 201 Location header. The payout detail GET is delivered by SOC-111. (Review items: PLT-09.)
 

@@ -35,8 +35,13 @@ remains the Firebase UID; Societix custom claims use `userId`, `tenantId`, `role
 The first platform administrator must be provisioned through a restricted operator process. There
 is no public endpoint or request header that can grant the platform administrator role.
 
-## Known gaps (planned)
+## Reading a society
 
-- There is no `GET /api/v1/societies/{id}` yet, although the `Location` header of a successful
-  create points to it. Planned (SOC-54, PLT-09): add the read endpoint and a test that follows
-  every `201` `Location` header.
+`GET /api/v1/societies/{id}` returns the same `id`, `name`, `address` and `state` (SOC-54). A
+platform administrator may read any society. Any other caller may read only the society of their
+verified token; every other id, existing or not, returns `404 application/problem+json`, so an id
+reveals nothing. Missing or invalid credentials return `401`.
+
+The `Location` header of a successful create points here. Every MockMvc integration test follows the
+`Location` of each `201` it receives, as the same caller, and fails if it does not return `200`
+(`LocationFollower`). `POST /api/v1/payouts` is excepted until SOC-111 adds its read endpoint.
