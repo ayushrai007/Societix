@@ -83,8 +83,13 @@ may have co-owners, and a member may live in or look after more than one unit.
   `{"effectiveFrom":"2026-12-21","shares":[{"membershipId","shareBasisPoints"}]}` is the Secretary's
   explicit allocation. It names every current owner once (otherwise `409`), each share is 1 to 10000
   and together they add up to at most 10000 (otherwise `400`). The current rows end on `effectiveFrom`
-  and new rows start that day, so earlier shares, known or unknown, stay as history. `effectiveFrom`
-  cannot be before the latest current row's `startsOn` (`409`).
+  and new rows start that day, so earlier shares, known or unknown, stay as history. Sending the shares
+  already in force (a retry) changes nothing and adds no history. `effectiveFrom` may be in the future;
+  until then the earlier shares stay in force, and `GET /owners` shows the latest allocation.
+- An ownership change (`PUT /owners/shares`, or `POST /owners`'s `startsOn`) cannot start before the
+  unit's latest ownership row (`409`), so it never slips under an allocation recorded or scheduled for
+  a later day. The database also refuses any row that would take the known shares in effect on any day
+  above 10000.
 - `POST /api/v1/units/{unitId}/household-members` with `{"membershipId","relationship","movedInOn","roles"}`
   adds a member as `FAMILY` or `CARETAKER`. `movedInOn` defaults to today; a vacant unit becomes active.
   - An approved resident member joins the household; `roles` must be left out (`400`).

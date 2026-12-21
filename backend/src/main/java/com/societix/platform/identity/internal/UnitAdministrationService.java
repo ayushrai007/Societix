@@ -122,8 +122,10 @@ public class UnitAdministrationService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "A current owner's share is unknown; record the shares with PUT /owners/shares first");
         }
+        java.time.LocalDate startsOn = request.startsOn() == null ? today() : request.startsOn();
+        requireNotBeforeLatestOwnership(tenantId, unitId, startsOn);
         try {
-            units.insertOwnership(tenantId, unitId, request.membershipId(), request.shareBasisPoints(), request.startsOn());
+            units.insertOwnership(tenantId, unitId, request.membershipId(), request.shareBasisPoints(), startsOn);
         } catch (DataIntegrityViolationException exception) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT, "The member already owns this unit, or the shares would exceed 10000", exception);
@@ -157,15 +159,40 @@ public class UnitAdministrationService {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT, "The shares must name exactly the unit's current owners");
         }
-        java.time.LocalDate latestStart = units.latestActiveOwnershipStart(tenantId, unitId);
-        if (request.effectiveFrom().isBefore(latestStart)) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT, "The shares cannot take effect before the current ownership started on " + latestStart);
+        List<UnitOwnerResponse> owners = units.findActiveOwners(tenantId, unitId);
+        boolean unchanged = owners.stream()
+                .allMatch(owner -> java.util.Objects.equals(owner.shareBasisPoints(), shares.get(owner.membershipId())));
+        if (unchanged) {
+            // A retry, or the shares already in force: nothing changes and no history is added.
+            return owners;
         }
+        requireNotBeforeLatestOwnership(tenantId, unitId, request.effectiveFrom());
         units.endActiveOwnerships(tenantId, unitId, request.effectiveFrom());
-        shares.forEach((membershipId, share) ->
-                units.insertOwnership(tenantId, unitId, membershipId, share, request.effectiveFrom()));
+        try {
+            shares.forEach((membershipId, share) ->
+                    units.insertOwnership(tenantId, unitId, membershipId, share, request.effectiveFrom()));
+        } catch (DataIntegrityViolationException exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "The shares would take the unit above 10000 on some day", exception);
+        }
         return units.findActiveOwners(tenantId, unitId);
+    }
+
+    /**
+     * An ownership change starts no earlier than the unit's latest ownership row, so it never reaches
+     * back under an allocation recorded later, or one scheduled for a later day.
+     */
+    private void requireNotBeforeLatestOwnership(UUID tenantId, UUID unitId, java.time.LocalDate startsOn) {
+        java.time.LocalDate latestStart = units.latestOwnershipStart(tenantId, unitId);
+        if (latestStart != null && startsOn.isBefore(latestStart)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "The ownership change cannot start before the unit's latest ownership change on " + latestStart);
+        }
+    }
+
+    /** Today in the society's calendar. Every society so far is in Asia/Kolkata (SOC-23 adds its own). */
+    private static java.time.LocalDate today() {
+        return java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
     }
 
     /**

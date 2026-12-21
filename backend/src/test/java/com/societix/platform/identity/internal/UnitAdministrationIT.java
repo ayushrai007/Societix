@@ -324,6 +324,56 @@ class UnitAdministrationIT {
                         org.assertj.core.groups.Tuple.tuple(coOwner.membershipId(), 3000),
                         org.assertj.core.groups.Tuple.tuple(thirdOwner.membershipId(), 2000));
         assertThat(endedOwnerships(societyId, secondUnit)).isEqualTo(5);
+
+        // A retry of the same allocation changes nothing and adds no history.
+        Integer rowsBeforeRetry = ownershipRows(societyId, secondUnit);
+        mockMvc.perform(put("/api/v1/units/{unitId}/owners/shares", secondUnit)
+                        .with(token)
+                        .contentType("application/json")
+                        .content(shares(today, owner.membershipId(), 5000, coOwner.membershipId(), 3000,
+                                thirdOwner.membershipId(), 2000)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(3));
+        assertThat(ownershipRows(societyId, secondUnit)).isEqualTo(rowsBeforeRetry);
+
+        // A later allocation of half the unit leaves today's 10000 in force until it starts. Nothing may
+        // start under it, and from its date the other half is free.
+        String later = java.time.LocalDate.parse(today).plusDays(30).toString();
+        mockMvc.perform(put("/api/v1/units/{unitId}/owners/shares", secondUnit)
+                        .with(token)
+                        .contentType("application/json")
+                        .content(shares(later, owner.membershipId(), 2500, coOwner.membershipId(), 1500,
+                                thirdOwner.membershipId(), 1000)))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/units/{unitId}/owners", secondUnit)
+                        .with(token)
+                        .contentType("application/json")
+                        .content("{\"membershipId\":\"" + other.membershipId() + "\",\"shareBasisPoints\":5000}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(
+                        "The ownership change cannot start before the unit's latest ownership change on " + later));
+        mockMvc.perform(post("/api/v1/units/{unitId}/owners", secondUnit)
+                        .with(token)
+                        .contentType("application/json")
+                        .content("{\"membershipId\":\"" + other.membershipId() + "\",\"shareBasisPoints\":5000,"
+                                + "\"startsOn\":\"" + later + "\"}"))
+                .andExpect(status().isOk());
+        // The database holds the same rule for any row and date range, whatever writes it.
+        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
+                    jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
+                    jdbc.update("INSERT INTO unit_ownership (id, tenant_id, unit_id, membership_id, share_basis_points, "
+                                    + "starts_on, ends_on) VALUES (gen_random_uuid(), ?, ?, ?, 1000, ?::date, ?::date)",
+                            societyId, secondUnit, secretary.membershipId(), today,
+                            java.time.LocalDate.parse(today).plusDays(10).toString());
+                }))
+                .hasMessageContaining("above 10000");
+    }
+
+    private Integer ownershipRows(UUID societyId, UUID unitId) {
+        return transactions.execute(status -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
+            return jdbc.queryForObject("SELECT count(*) FROM unit_ownership WHERE unit_id = ?", Integer.class, unitId);
+        });
     }
 
     private Integer endedOwnerships(UUID societyId, UUID unitId) {

@@ -150,11 +150,10 @@ public class UnitAdministrationRepository {
         return Boolean.TRUE.equals(any);
     }
 
-    /** The latest start among the unit's active ownership rows, or {@code null} when it has none. */
-    public java.time.LocalDate latestActiveOwnershipStart(UUID tenantId, UUID unitId) {
+    /** The latest start among all the unit's ownership rows, or {@code null} when it has none. */
+    public java.time.LocalDate latestOwnershipStart(UUID tenantId, UUID unitId) {
         return jdbc.queryForObject(
-                "SELECT max(starts_on) FROM unit_ownership WHERE tenant_id = :tenantId AND unit_id = :unitId "
-                        + "AND ends_on IS NULL",
+                "SELECT max(starts_on) FROM unit_ownership WHERE tenant_id = :tenantId AND unit_id = :unitId",
                 Map.of("tenantId", tenantId, "unitId", unitId),
                 java.time.LocalDate.class);
     }

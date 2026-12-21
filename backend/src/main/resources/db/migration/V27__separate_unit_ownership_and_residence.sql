@@ -24,15 +24,30 @@ CREATE UNIQUE INDEX unit_ownership_one_active_per_owner
 CREATE INDEX unit_ownership_active_by_member
     ON unit_ownership (tenant_id, membership_id) WHERE ends_on IS NULL;
 
+-- The known shares of a unit's rows in effect on any one day add up to at most 10000. A row is in effect
+-- on [starts_on, ends_on). Within the changed row's dates the total only rises where a row starts, so the
+-- check looks at the row's own start and every later start inside its dates.
 CREATE FUNCTION unit_ownership_shares_within_whole() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
-DECLARE total BIGINT;
+DECLARE over_on DATE; total BIGINT;
 BEGIN
-    SELECT COALESCE(sum(share_basis_points), 0) INTO total
-    FROM unit_ownership
-    WHERE tenant_id = NEW.tenant_id AND unit_id = NEW.unit_id AND ends_on IS NULL;
-    IF total > 10000 THEN
-        RAISE EXCEPTION 'active ownership shares of unit % add up to % basis points, above 10000', NEW.unit_id, total
+    SELECT day, day_total INTO over_on, total
+    FROM (
+        SELECT boundary.day,
+               (SELECT COALESCE(sum(o.share_basis_points), 0) FROM unit_ownership o
+                WHERE o.tenant_id = NEW.tenant_id AND o.unit_id = NEW.unit_id
+                  AND o.starts_on <= boundary.day AND (o.ends_on IS NULL OR o.ends_on > boundary.day)) AS day_total
+        FROM (SELECT NEW.starts_on AS day
+              UNION
+              SELECT o.starts_on FROM unit_ownership o
+              WHERE o.tenant_id = NEW.tenant_id AND o.unit_id = NEW.unit_id
+                AND o.starts_on > NEW.starts_on AND (NEW.ends_on IS NULL OR o.starts_on < NEW.ends_on)) boundary
+    ) totals
+    WHERE day_total > 10000
+    ORDER BY day
+    LIMIT 1;
+    IF over_on IS NOT NULL THEN
+        RAISE EXCEPTION 'ownership shares of unit % add up to % basis points on %, above 10000', NEW.unit_id, total, over_on
             USING ERRCODE = 'check_violation';
     END IF;
     RETURN NULL;
