@@ -291,9 +291,11 @@ class ApiConventionsIT {
         Society society = onboarding.onboard(new CreateSocietyRequest(
                 "Conventions Test Society " + UUID.randomUUID(), "1 Test Road, Pune", "MH"));
         UUID tenant = society.getId();
+        // Onboarding generates the society's accounting periods (SOC-100); add one only if it made none.
         inTenant(tenant, () -> jdbcTemplate.update(
-                "insert into accounting_period(tenant_id, starts_on, ends_on) values (?, '2026-04-01', '2027-03-31')",
-                tenant));
+                "insert into accounting_period(tenant_id, starts_on, ends_on) select ?, '2026-04-01', '2027-03-31' "
+                        + "where not exists (select 1 from accounting_period where tenant_id = ?)",
+                tenant, tenant));
         UUID vendor = inTenant(tenant, () -> VendorTestData.vendorWithBankAccount(jdbcTemplate, tenant, "Sparkle"));
         UUID maker = UUID.randomUUID();
         UUID checker = UUID.randomUUID();

@@ -91,7 +91,7 @@ _Repo, build, local infra, CI skeleton, walking skeleton._
 
 ### SOC-8 — Current diagrams and a Flyway-generated ERD
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,docs,diagrams,nbh-review`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,docs,diagrams,nbh-review`
 
 **Description:** Create an active docs/diagrams/ set: a context and container view (no broker, Firebase), an ERD generated from the Flyway migrations by a script and split per module, and sequences for onboarding/approval/claims sync, payout maker-checker-execute, outbox dispatch and retry, and audit verification. Commit the HTML source of the rendered PDFs or drop the PDFs. Why: the only ERD shows tables that do not exist. (Review items: PLT-12.)
 
@@ -290,7 +290,7 @@ _The outbox table + background jobs that power automatic behaviour._
 
 ### SOC-24 — Event type registry: no event without a consumer
 
-- **Points:** 2  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,events,nbh-review`
+- **Points:** 2  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Ayush  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,events,nbh-review`
 
 **Description:** OutboxEventProcessor throws for an event type with no handler, so treasury.payout.* events on master (and 13 new types in PR #39) retry until parked. Add an EventTypeRegistry where each type declares schema version, owner module and consumers, or an explicit AUDIT_ONLY marker the processor acknowledges. Follow-up of SOC-20/21. (Review items: PLT-08.)
 
@@ -408,7 +408,7 @@ _Tamper-proof audit log + basic health/metrics._
 
 ### SOC-43 — Readiness probe and configuration contract
 
-- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,observability,nbh-review`
+- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,observability,nbh-review`
 
 **Description:** /health and /actuator/health report overall health only. There is no readiness group, and Firebase, notification providers and outbox lag are not covered. The metrics access rule shares the society-creation switch. Add a readiness group (migrations applied, Redis, Firebase Admin, notification providers with a visible UNAVAILABLE state, outbox lag), separate the metrics flag, and document every flag in docs/standards/configuration.md. Follow-up of SOC-41. (Review items: PLT-17.)
 
@@ -419,7 +419,7 @@ _Tamper-proof audit log + basic health/metrics._
 
 ### SOC-44 — Tenant-qualified foreign-key check
 
-- **Points:** 1  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,db,nbh-review`
+- **Points:** 1  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,db,nbh-review`
 
 **Description:** A single-column foreign key between two tenant tables lets a bug link tenant A's row to tenant B's row without error; RLS stops reads, not that link. Add a test that queries pg_constraint and fails on single-column foreign keys between RLS tables, with an allow-list for global tables (identity_account, society). The rule is documented in docs/database-migrations.md. Follow-up of SOC-13. (Review items: PLT-23.)
 
@@ -484,7 +484,7 @@ _Shared API conventions, object authorization helpers, files, settings and dashb
 
 ### SOC-54 — Every Location header resolves
 
-- **Points:** 1  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,api,nbh-review`
+- **Points:** 1  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,api,nbh-review`
 
 **Description:** POST /api/v1/societies returns a Location with no matching GET. Add GET /api/v1/societies/{id} (platform admin, or a member of that society) and a MockMvc test that follows every 201 Location header. The payout detail GET is delivered by SOC-111. (Review items: PLT-09.)
 

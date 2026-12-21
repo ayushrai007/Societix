@@ -7,7 +7,8 @@
 > `VEHICLE_LOG`). It lacks tables that have shipped, such as `society_unit`, `unit_occupancy`,
 > `society_membership`, `identity_account`, `outbox`, `audit_log`, `vendor_payout` and the ledger
 > tables. The current schema is the Flyway migrations in `backend/src/main/resources/db/migration/`
-> (see [`../database-migrations.md`](../database-migrations.md)). A generated ERD is Planned (SOC-8).
+> (see [`../database-migrations.md`](../database-migrations.md)). The generated ERD is in
+> [`../diagrams/erd/`](../diagrams/README.md#entity-relationship-diagrams) (SOC-8).
 > The pgvector dimension in §6 is open and is decided in SOC-180; see the [archive README](README.md). Register:
 > [`../reviews/nobrokerhood-comparison-changes.md`](../reviews/nobrokerhood-comparison-changes.md).
 
@@ -20,6 +21,8 @@ and the cross-cutting authZ in [system design](02-system-design.md). Terms: [glo
 ---
 
 ## 1. Entity-Relationship Diagram (core)
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../diagrams/README.md).
 
 ```mermaid
 erDiagram

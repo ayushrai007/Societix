@@ -27,6 +27,8 @@ multi-tenancy model, and how the BRD non-functional requirements map to design d
 
 ## 2. C4 — Level 1: System Context
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../diagrams/README.md).
+
 ```mermaid
 graph TB
     subgraph Users
@@ -55,6 +57,8 @@ graph TB
 ```
 
 ## 3. C4 — Level 2: Containers
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../diagrams/README.md).
 
 ```mermaid
 graph TB
@@ -103,6 +107,8 @@ graph TB
 > infrastructure (and its cost/ops) while keeping the event-driven design intact.
 
 ## 4. C4 — Level 3: Component (illustrative — M1 Treasury)
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../diagrams/README.md).
 
 ```mermaid
 graph LR
@@ -168,6 +174,8 @@ in [ADR-0004](adr/0004-kafka-event-driven-cadence.md).
 - **Noisy-neighbor:** per-tenant rate limits (Redis) at the gateway; the outbox poller processes in
   tenant-fair batches. *(At scale, a broker with per-tenant partitions is the upgrade path — [ADR-0004](adr/0004-kafka-event-driven-cadence.md).)*
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../diagrams/README.md).
+
 ```mermaid
 sequenceDiagram
     participant C as Client
@@ -205,6 +213,8 @@ WhatsApp → SMS → IVR), and observability.
 **managed PostgreSQL** (automated backups + point-in-time recovery) and **managed Redis**. No
 message broker, no second region — this minimizes both monthly spend and the ops burden on a small
 team.
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../diagrams/README.md).
 
 ```mermaid
 graph TB
