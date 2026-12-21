@@ -287,3 +287,19 @@ test('a rejected check-in automatically queues one redacted replacement on expir
     await store.close();
   }
 });
+
+test('shortening retention also expires a cached visit pulled from another gate', async () => {
+  const now = Date.now();
+  const day = 24 * 60 * 60 * 1000;
+  const store = await initializeGateStore(open(':memory:'), randomUUID, () => now);
+  try {
+    await store.merge([{ operationId: randomUUID(), visitId: randomUUID(), unitId: randomUUID(), cursor: '1',
+      kind: 'CHECK_IN', visitorName: 'Remote visitor', hlc: `${now - 3 * day}:000000000000`,
+      redactAt: new Date(now + 27 * day).toISOString(), retentionDays: 30 }]);
+    assert.equal((await store.visits())[0].visitorName, 'Remote visitor');
+    await store.setRetentionDays(2);
+    assert.equal((await store.visits())[0].visitorName, null);
+  } finally {
+    await store.close();
+  }
+});

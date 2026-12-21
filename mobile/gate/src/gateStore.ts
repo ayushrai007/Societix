@@ -56,6 +56,9 @@ export async function initializeGateStore(db: GateDatabase, createId: () => stri
     if (!existing.some(column => column.name === 'redact_at')) {
       await db.execAsync('ALTER TABLE gate_operation ADD COLUMN redact_at INTEGER');
     }
+    if (!existing.some(column => column.name === 'redact_window')) {
+      await db.execAsync('ALTER TABLE gate_operation ADD COLUMN redact_window INTEGER');
+    }
     await db.runAsync('INSERT OR IGNORE INTO sync_state VALUES (1, ?, 0, ?, NULL)', createId(), '0');
   });
   const store = new GateStore(db, createId, now);
@@ -148,7 +151,11 @@ class GateStore implements SyncStore {
 
       const replacement = await this.queueCheckIn(tx, original.visitId, original.unitId,
         confirmedVersion, original.visitorName, original.capturedBy, operationId, original.category ?? 'GUEST');
-      await tx.runAsync('UPDATE gate_operation SET redact_at = (SELECT redact_at FROM gate_operation WHERE operation_id = ?) WHERE operation_id = ?', operationId, replacement);
+      await tx.runAsync(`
+        UPDATE gate_operation SET (redact_at, redact_window) = (
+          SELECT redact_at, redact_window FROM gate_operation WHERE operation_id = ?
+        ) WHERE operation_id = ?
+      `, operationId, replacement);
       await tx.runAsync('UPDATE gate_operation SET superseded_by = ? WHERE operation_id = ?',
         replacement, operationId);
     });
@@ -189,8 +196,22 @@ class GateStore implements SyncStore {
 
   async setShift(shift: LocalShift | null) {
     await this.transaction(async tx => {
-      await tx.runAsync('UPDATE gate_local_settings SET settings = ?, retention_days = min(retention_days, ?)',
-        shift ? JSON.stringify(shift) : null, shift?.retentionDays ?? 30);
+      await tx.runAsync('UPDATE gate_local_settings SET settings = ?', shift ? JSON.stringify(shift) : null);
+    });
+    if (shift) await this.setRetentionDays(shift.retentionDays);
+  }
+
+  async setRetentionDays(days: number) {
+    if (!Number.isInteger(days) || days < 1 || days > 30) throw new Error('Invalid gate retention window');
+    await this.transaction(async tx => {
+      const settings = await tx.getFirstAsync<{ retention_days: number }>('SELECT retention_days FROM gate_local_settings');
+      if (settings && days < settings.retention_days) {
+        await tx.runAsync(`
+          UPDATE gate_operation SET redact_at = redact_at - (coalesce(redact_window, ?) - ?) * ?, redact_window = ?
+          WHERE redact_at IS NOT NULL AND coalesce(redact_window, ?) > ?
+        `, settings.retention_days, days, DAY_MS, days, settings.retention_days, days);
+        await tx.runAsync('UPDATE gate_local_settings SET retention_days = ?', days);
+      }
     });
     await this.expirePersonalData();
   }
@@ -251,17 +272,22 @@ class GateStore implements SyncStore {
     const last = rows.at(-1);
     if (!last) return;
     await this.transaction(async tx => {
+      const settings = await tx.getFirstAsync<{ retention_days: number }>('SELECT retention_days FROM gate_local_settings');
       for (const op of rows) {
+        const serverDays = op.retentionDays ?? 30;
+        const appliedDays = Math.min(serverDays, settings?.retention_days ?? 30);
+        const deadline = op.redactAt ? Date.parse(op.redactAt) - (serverDays - appliedDays) * DAY_MS : null;
         await tx.runAsync(`
-          INSERT INTO gate_operation (operation_id, visit_id, unit_id, kind, visitor_name, hlc, sync_status, category, redact_at)
-          VALUES (?, ?, ?, ?, ?, ?, 'SYNCED', ?, ?)
+          INSERT INTO gate_operation (operation_id, visit_id, unit_id, kind, visitor_name, hlc, sync_status, category, redact_at, redact_window)
+          VALUES (?, ?, ?, ?, ?, ?, 'SYNCED', ?, ?, ?)
           ON CONFLICT (operation_id) DO UPDATE SET
             visitor_name = CASE WHEN excluded.visitor_name IS NULL THEN NULL ELSE gate_operation.visitor_name END,
-            redact_at = excluded.redact_at
+            redact_at = excluded.redact_at, redact_window = excluded.redact_window
         `, op.operationId, op.visitId, op.unitId, op.kind, op.visitorName, op.hlc, op.category ?? 'GUEST',
-          op.redactAt ? Date.parse(op.redactAt) : null);
-        if (op.redactAt) {
-          await tx.runAsync('UPDATE gate_operation SET redact_at = ? WHERE visit_id = ?', Date.parse(op.redactAt), op.visitId);
+          deadline, deadline === null ? null : appliedDays);
+        if (deadline !== null) {
+          await tx.runAsync('UPDATE gate_operation SET redact_at = ?, redact_window = ? WHERE visit_id = ?',
+            deadline, appliedDays, op.visitId);
         }
         if (op.hlc && isAcceptableHlc(op.hlc, this.now())) {
           await tx.runAsync('UPDATE sync_state SET hlc = max(coalesce(hlc, ?), ?) WHERE id = 1', op.hlc, op.hlc);

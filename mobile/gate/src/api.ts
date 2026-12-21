@@ -44,6 +44,7 @@ export function gateApi(user: User, device?: { tenantId: string; id: string; sec
     pull: (after: string) => request<Operation[]>('/gate/sync?after=' + encodeURIComponent(after)),
     pending: async () => (await request<{ items: PendingVisit[] }>('/me/visits?state=AWAITING_HOST')).items,
     entryPoints: () => request<EntryPoint[]>('/gate/entry-points'),
+    retention: () => request<{ retentionDays: number }>('/gate/retention'),
     startShift: (entryPointId?: string) => {
       if (!device) throw new Error('Gate device registration required');
       return request<Shift>('/gate/shifts', { deviceId: device.id, deviceKey: device.secret, entryPointId });

@@ -18,6 +18,7 @@ eligible decision wins. A locally saved check-in never grants entry while the de
 | GET `/api/v1/gate/visits?unitId&state&from&to&cursor&overstaying` | Secretary, Treasurer, committee or Auditor | `{items, nextCursor}` for the verified society. Date filters are UTC instants with an inclusive lower and exclusive upper bound. |
 | PUT `/api/v1/gate/visits/{id}/decision` | Addressed resident | `{"decision":"APPROVED"}` or `{"decision":"DENIED"}`. A matching replay returns the existing decision. |
 | POST `/api/v1/gate/visits/{id}/exit` | Guard | Records exit for an admitted visit, or returns its existing exit on replay. |
+| GET `/api/v1/gate/retention` | Guard | Fetch the latest retention window before uploading queued check-ins. |
 | PUT `/api/v1/gate/policy` | Secretary | Set a timeout in seconds, timeout action, duty member if needed, delivery default, time zone, optional quiet window and retention days. |
 | PUT `/api/v1/gate/visits/{id}/fallback` | Guard or the designated committee member | Decide a timed-out visit when the configured policy permits it. Supply `decision` and a `reasonCode`. |
 | PUT `/api/v1/me/delivery-preference` | Occupant of the unit | Set `unitId`, `mode` (`ASK`, `LEAVE_AT_GATE`, `ALLOW_TO_DOOR`) and optional `validUntil`. |

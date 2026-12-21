@@ -24,6 +24,7 @@ export type Operation = {
   hlc: string | null;
   category?: Category;
   redactAt?: string;
+  retentionDays?: number;
 };
 
 export type Unit = {

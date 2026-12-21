@@ -180,6 +180,7 @@ function GuardDesk({ user, store, guardId, device }: {
       if (syncing || !active) return;
       syncing = true;
       try {
+        await store.setRetentionDays((await api.retention()).retentionDays);
         await synchronize(store, api);
         await refreshUnits(store, api.units);
         if (active) setDirectoryRevision(revision => revision + 1);

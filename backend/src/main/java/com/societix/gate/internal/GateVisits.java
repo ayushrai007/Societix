@@ -177,7 +177,8 @@ public class GateVisits {
                 rs.getString("time_zone"), rs.getInt("retention_days")), tenant).stream().findFirst().orElse(null);
     }
 
-    int retentionDays(UUID tenant) {
+    @Transactional(readOnly = true)
+    public int retentionDays(UUID tenant) {
         Policy policy = policy(tenant);
         return policy == null ? DEFAULT_RETENTION_DAYS : policy.retentionDays();
     }

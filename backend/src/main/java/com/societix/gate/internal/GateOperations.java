@@ -37,7 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class GateOperations {
     private static final String OPERATIONS = """
             SELECT operation.cursor, operation.operation_id, operation.visit_id, operation.unit_id, operation.kind,
-                operation.hlc, visit.category, %1$s AS redact_at,
+                operation.hlc, visit.category, %1$s AS redact_at, coalesce(policy.retention_days, 30) AS retention_days,
                 CASE WHEN (%1$s) > clock_timestamp() THEN operation.visitor_name END AS visitor_name
             FROM gate_operation operation JOIN gate_visit visit
                 ON visit.tenant_id = operation.tenant_id AND visit.id = operation.visit_id
@@ -46,7 +46,8 @@ public class GateOperations {
     private static final RowMapper<Operation> MAP = (row, index) -> new Operation(
             row.getString("cursor"), row.getString("operation_id"), row.getObject("visit_id", UUID.class),
             row.getObject("unit_id", UUID.class), row.getString("kind"), row.getString("visitor_name"),
-            row.getString("hlc"), Category.valueOf(row.getString("category")), GateVisits.time(row, "redact_at"));
+            row.getString("hlc"), Category.valueOf(row.getString("category")), GateVisits.time(row, "redact_at"),
+            row.getInt("retention_days"));
     private final JdbcTemplate jdbc;
     private final OutboxWriter outbox;
     private final JsonMapper json;

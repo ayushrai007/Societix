@@ -386,9 +386,11 @@ class GateOperationsIT {
         var local = java.time.LocalTime.now(java.time.ZoneOffset.UTC);
         String policy = json.writeValueAsString(new com.societix.gate.api.GateController.Policy(60,
                 com.societix.gate.api.GateController.TimeoutAction.DENY, null,
-                com.societix.gate.api.GateController.DeliveryMode.ASK, local.minusHours(1), local.plusHours(1), "UTC", 30));
+                com.societix.gate.api.GateController.DeliveryMode.ASK, local.minusHours(1), local.plusHours(1), "UTC", 14));
         mvc.perform(put("/api/v1/gate/policy").with(token(tenant, secretary, "SECRETARY"))
                         .contentType("application/json").content(policy)).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/gate/retention").with(token(tenant, guard, "GUARD")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.retentionDays").value(14));
         var quiet = checkIn(flat, guard, UUID.randomUUID(), "Quiet visitor", captured + ":000000000001");
         assertThat(inTenant(tenant, () -> gate.push(tenant, guard, push(quiet))).accepted()).containsExactly(quiet.operationId());
         assertThat(inTenant(tenant, () -> gate.pending(tenant, resident))).isEmpty();

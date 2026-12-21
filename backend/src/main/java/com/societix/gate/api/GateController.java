@@ -95,6 +95,12 @@ public class GateController {
         return visits.createEntryPoint(RequestTenantContext.require(), request);
     }
 
+    @GetMapping("/gate/retention")
+    @PreAuthorize("hasRole('GUARD')")
+    public Retention retention() {
+        return new Retention(visits.retentionDays(RequestTenantContext.require()));
+    }
+
     @PutMapping("/gate/policy")
     @PreAuthorize("hasRole('SECRETARY')")
     public Policy updatePolicy(@Valid @RequestBody Policy policy) {
@@ -211,6 +217,7 @@ public class GateController {
     }
     public record EntryPoint(UUID id, String name, EntryKind kind) {}
     public record NewEntryPoint(@NotBlank @Size(max = 80) String name, @NotNull EntryKind kind) {}
+    public record Retention(int retentionDays) {}
     public record Shift(UUID id, UUID entryPointId, Instant startedAt, Instant endedAt, int retentionDays) {}
     public record Policy(@Min(1) @Max(86400) int approvalTimeoutSeconds, @NotNull TimeoutAction onTimeout,
             UUID dutyMembershipId, @NotNull DeliveryMode deliveryDefault, LocalTime quietStart, LocalTime quietEnd,
@@ -233,5 +240,5 @@ public class GateController {
     public record PushResult(List<String> accepted, List<String> rejected) {}
 
     public record Operation(String cursor, String operationId, UUID visitId, UUID unitId,
-                            String kind, String visitorName, String hlc, Category category, Instant redactAt) {}
+                            String kind, String visitorName, String hlc, Category category, Instant redactAt, int retentionDays) {}
 }
