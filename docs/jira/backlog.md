@@ -419,7 +419,7 @@ _Tamper-proof audit log + basic health/metrics._
 
 ### SOC-44 — Tenant-qualified foreign-key check
 
-- **Points:** 1  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,db,nbh-review`
+- **Points:** 1  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,db,nbh-review`
 
 **Description:** A single-column foreign key between two tenant tables lets a bug link tenant A's row to tenant B's row without error; RLS stops reads, not that link. Add a test that queries pg_constraint and fails on single-column foreign keys between RLS tables, with an allow-list for global tables (identity_account, society). The rule is documented in docs/database-migrations.md. Follow-up of SOC-13. (Review items: PLT-23.)
 
