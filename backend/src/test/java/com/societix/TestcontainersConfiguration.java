@@ -59,6 +59,7 @@ public class TestcontainersConfiguration {
             registry.add("societix.security.firebase.project-id", () -> "societix-test");
             registry.add("societix.security.firebase.auth-emulator-host", () -> "");
             registry.add("societix.security.firebase.admin.enabled", () -> false);
+            registry.add("societix.security.metrics-enabled", () -> true);
             registry.add("spring.datasource.url", postgres::getJdbcUrl);
             registry.add("spring.datasource.username", () -> APP_RUNTIME_ROLE);
             registry.add("spring.datasource.password", () -> APP_RUNTIME_PASSWORD);

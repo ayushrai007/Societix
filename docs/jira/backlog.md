@@ -408,7 +408,7 @@ _Tamper-proof audit log + basic health/metrics._
 
 ### SOC-43 — Readiness probe and configuration contract
 
-- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,observability,nbh-review`
+- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,observability,nbh-review`
 
 **Description:** /health and /actuator/health report overall health only. There is no readiness group, and Firebase, notification providers and outbox lag are not covered. The metrics access rule shares the society-creation switch. Add a readiness group (migrations applied, Redis, Firebase Admin, notification providers with a visible UNAVAILABLE state, outbox lag), separate the metrics flag, and document every flag in docs/standards/configuration.md. Follow-up of SOC-41. (Review items: PLT-17.)
 

@@ -74,7 +74,10 @@ change.
 
 - Metrics currently provide basic in-process diagnostics, not dashboards, alerting, or long-term
   storage.
-s- SOC-11/12 now require `PLATFORM_ADMIN` for `/actuator/metrics/**`; health remains public and
+- SOC-11/12 now require `PLATFORM_ADMIN` for `/actuator/metrics/**`; health remains public and
   detailed health data stays hidden. Deployed access should still use trusted network controls.
+- SOC-43 added liveness and readiness groups and gave metrics their own flag,
+  `SOCIETIX_METRICS_ENABLED`. See [`SOC-43.md`](SOC-43.md) and
+  [`../standards/configuration.md`](../standards/configuration.md).
 - Run the automated suite on Java 25 with Docker available to verify the testcontainers-backed
   project test setup as well as these SOC-41 tests.
