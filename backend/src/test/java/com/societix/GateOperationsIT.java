@@ -17,6 +17,7 @@ import com.societix.gate.api.GateController.Operation;
 import com.societix.gate.api.GateController.Push;
 import com.societix.gate.internal.GateOperations;
 import com.societix.platform.identity.resident.ResidentDirectory.Unit;
+import com.societix.platform.jobs.DueWorkJob;
 import com.societix.platform.outbox.internal.OutboxEventProcessor;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -49,6 +50,8 @@ class GateOperationsIT {
     @Autowired JdbcTemplate jdbc;
     @Autowired TransactionTemplate transactions;
     @Autowired GateOperations gate;
+    @Autowired org.flywaydb.core.Flyway flyway;
+    @Autowired @org.springframework.beans.factory.annotation.Qualifier("gateMaintenance") DueWorkJob maintenance;
     @Autowired OutboxEventProcessor processor;
     @Autowired MockMvc mvc;
     @Autowired JsonMapper json;
@@ -414,6 +417,37 @@ class GateOperationsIT {
         assertThat(handover.entryPointId()).isEqualTo(started.entryPointId());
         assertThat(inTenant(tenant, () -> jdbc.queryForObject(
                 "SELECT count(*) FROM gate_guard_shift WHERE ended_at IS NULL", Long.class))).isEqualTo(1);
+    }
+
+    @Test
+    void scheduledMaintenanceClosesOldVisitsAndRedactsOnlyExpiredNames() {
+        UUID tenant = society();
+        UUID resident = resident(tenant);
+        UUID guard = member(tenant, "SECURITY_GUARD", "GUARD");
+        Unit flat = flat(tenant, resident);
+        var expired = checkIn(flat, guard, UUID.randomUUID(), "Expired visitor", captured + ":000000000000");
+        var current = checkIn(flat, guard, UUID.randomUUID(), "Current visitor", captured + ":000000000001");
+        inTenant(tenant, () -> gate.push(tenant, guard, push(expired, current)));
+        var owner = new JdbcTemplate(flyway.getConfiguration().getDataSource());
+        owner.update("""
+                UPDATE gate_visit SET arrived_at = clock_timestamp() - interval '31 days'
+                WHERE tenant_id = ? AND id = ?
+                """, tenant, expired.visitId());
+
+        maintenance.runDueWork();
+        maintenance.runDueWork();
+
+        assertThat(inTenant(tenant, () -> jdbc.queryForObject("""
+                SELECT visitor_name IS NULL AND personal_data_expired_at IS NOT NULL
+                FROM gate_operation WHERE operation_id = ?
+                """, Boolean.class, expired.operationId()))).isTrue();
+        assertThat(inTenant(tenant, () -> jdbc.queryForObject("""
+                SELECT visitor_name FROM gate_operation WHERE operation_id = ?
+                """, String.class, current.operationId()))).isEqualTo("Current visitor");
+        assertThat(inTenant(tenant, () -> jdbc.queryForObject(
+                "SELECT state FROM gate_visit WHERE id = ?", String.class, expired.visitId()))).isEqualTo("EXPIRED");
+        assertThat(inTenant(tenant, () -> jdbc.queryForObject(
+                "SELECT count(*) FROM audit_log WHERE action = 'DATA_DELETED'", Long.class))).isEqualTo(1L);
     }
 
     private void assertRlsDenied(Runnable attempt) {
