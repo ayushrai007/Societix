@@ -20,7 +20,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** Retry exhaustion behavior against the PostgreSQL Testcontainer. */
 @SpringBootTest(properties = "societix.outbox.poller.enabled=false")
-@Import(TestcontainersConfiguration.class)
+@Import({TestcontainersConfiguration.class, OutboxTestEventTypes.class})
 class OutboxFailureRecorderIT {
 
     private final OutboxWriter writer;

@@ -59,6 +59,14 @@ public class AccountingPeriodRequestService {
         this.jsonMapper = jsonMapper;
     }
 
+    /** One request of the society, whatever its status. */
+    @Transactional(readOnly = true)
+    public AccountingPeriodRequest get(UUID tenantId, UUID requestId) {
+        tenantSql.setTenant(tenantId);
+        return requests.findById(requestId)
+                .orElseThrow(() -> new AccountingPeriodNotFoundException("Accounting period request was not found"));
+    }
+
     @Transactional
     public AccountingPeriodRequest raise(
             UUID tenantId, UUID makerId, PeriodChange change, String reason, String idempotencyKey) {
@@ -84,7 +92,7 @@ public class AccountingPeriodRequestService {
         }
         periods.appendEvent(tenantId, new Event("REQUEST_RAISED", makerId, request.periodId(), request.id(),
                 effectiveFrom, null, "PENDING", trimmedReason));
-        publish(tenantId, "treasury.period.request-raised", payload(request));
+        outbox.append(new OutboxEvent(tenantId, "treasury.period.request-raised", payload(request)));
         return request;
     }
 
@@ -146,7 +154,7 @@ public class AccountingPeriodRequestService {
         requests.saveDecision(decided);
         periods.appendEvent(tenantId, new Event("REQUEST_" + decision.name(), checkerId, periodId, current.id(),
                 effectiveFrom, "PENDING", decision.name(), decisionReason));
-        publish(tenantId, "treasury.period.request-decided", payload(decided));
+        outbox.append(new OutboxEvent(tenantId, "treasury.period.request-decided", payload(decided)));
         if (decision == PeriodRequestStatus.APPROVED && current.change().kind() == PeriodRequestKind.MODE_CHANGE) {
             applyModeChange(tenantId, checkerId, decided);
         }
@@ -173,11 +181,11 @@ public class AccountingPeriodRequestService {
         periods.insertPolicy(tenantId, effectiveFrom, mode, request.id());
         periods.appendEvent(tenantId, new Event("MODE_CHANGED", checkerId, null, request.id(), effectiveFrom,
                 previous.name(), mode.name(), request.reason()));
-        publish(tenantId, "treasury.period.mode-changed", jsonMapper.createObjectNode()
+        outbox.append(new OutboxEvent(tenantId, "treasury.period.mode-changed", jsonMapper.createObjectNode()
                 .put("requestId", request.id().toString())
                 .put("fromMode", previous.name())
                 .put("toMode", mode.name())
-                .put("effectiveFrom", effectiveFrom.toString()));
+                .put("effectiveFrom", effectiveFrom.toString())));
         // A society leaving MANUAL may already need periods for the current year; otherwise this creates
         // nothing. As at onboarding, the daily job adds the next year from 1 March.
         periods.ensurePeriods(tenantId, AccountingCalendar.financialYearStart(AccountingCalendar.today(clock)));
@@ -224,7 +232,7 @@ public class AccountingPeriodRequestService {
                 .put("periodId", periodId)
                 .put("startsOn", change.startsOn().toString())
                 .put("endsOn", change.endsOn().toString());
-        publish(tenantId, "treasury.period.created", payload);
+        outbox.append(new OutboxEvent(tenantId, "treasury.period.created", payload));
         return periodId;
     }
 
@@ -316,9 +324,6 @@ public class AccountingPeriodRequestService {
         return value.trim();
     }
 
-    private void publish(UUID tenantId, String eventType, ObjectNode payload) {
-        outbox.append(new OutboxEvent(tenantId, eventType, payload));
-    }
 
     /** Ids and dates only: the free-text reasons stay in the database. */
     private ObjectNode payload(AccountingPeriodRequest request) {
