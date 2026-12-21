@@ -816,9 +816,12 @@ class CommitteeHandoverIT {
     }
 
     private void executedPayout(Scenario scenario, String vendorReference, String key) {
+        // Onboarding generates the society's accounting periods (SOC-100); add one only where none covers the date.
         fixtures.inTenant(scenario.tenant(), () -> jdbcTemplate.update(
-                "insert into accounting_period(tenant_id, starts_on, ends_on) values (?, '2026-04-01', '2027-03-31')",
-                scenario.tenant()));
+                "insert into accounting_period(tenant_id, starts_on, ends_on) select ?, '2026-04-01', '2027-03-31' "
+                        + "where not exists (select 1 from accounting_period where tenant_id = ? "
+                        + "and date '2026-11-23' between starts_on and ends_on)",
+                scenario.tenant(), scenario.tenant()));
         UUID payout = payouts.request(scenario.tenant(), scenario.treasurer().userId(), vendorReference,
                         LocalDate.parse("2026-11-23"), 100_000, 18_000, 2_000, key)
                 .id();

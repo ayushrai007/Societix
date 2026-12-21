@@ -17,6 +17,8 @@ platform team owns the paved road, and enabling specialists are embedded as need
 interact with the platform team via **X-as-a-Service**; the security/compliance function is an
 embedded **enabling** capability, not an afterthought.
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 flowchart TB
     subgraph Platform["Platform team (X-as-a-Service)"]

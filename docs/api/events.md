@@ -6,37 +6,68 @@ idempotent. This catalogue records the payload shape and handler contract shared
 
 ## Event types and consumers
 
-`OutboxEventProcessor` dispatches each event to the handlers registered for its type. An event type
-with no handler fails dispatch, is retried with backoff, and is parked (`failed_at` set) after 10
-attempts. Every event type a module writes must appear here with its consumer (PLT-08).
+Every event type is registered before code can write it (SOC-24, PLT-08). Each module that writes
+events provides an `EventTypeDeclarations` bean in its `internal` package
+(`NotificationEventTypes`, `IdentityEventTypes`, `TreasuryEventTypes`, `GovernanceEventTypes`,
+`HelpdeskEventTypes`). `EventTypeRegistry`
+collects them, and:
 
-| Event type | Producer | Consumer (handler key) | Status |
-|---|---|---|---|
-| `notification.requested` | `platform.notification.NotificationService` | `NotificationRequestedHandler` (`platform-notification-requested-v1`) | Consumed |
-| `platform.membership.claims.sync` | `platform.identity.internal.MembershipService` | `FirebaseClaimsSyncHandler` (`platform.firebase-membership-claims`) | Consumed |
-| `governance.committee.term.recorded` | `governance.internal.CommitteeTermService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | Processed |
-| `governance.committee.handover.created` | `governance.internal.CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | Processed |
-| `governance.committee.handover.pack-generated` | `governance.internal.CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | Processed |
-| `governance.committee.handover.transferred` | `governance.internal.CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | Processed |
-| `governance.committee.handover.acknowledged` | `governance.internal.CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | Processed |
-| `governance.committee.handover.cancelled` | `governance.internal.CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | Processed |
-| `helpdesk.ticket.raised` | `helpdesk.internal.TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | Processed |
-| `helpdesk.ticket.assigned` | `helpdesk.internal.TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | Processed |
-| `helpdesk.ticket.status-changed` | `helpdesk.internal.TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | Processed |
-| `treasury.contract.recorded` | `treasury.internal.VendorContractService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | Processed |
-| `treasury.contract.terminated` | `treasury.internal.VendorContractService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | Processed |
-| `treasury.bank-account.recorded` | `treasury.internal.BankAccountService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | Processed |
-| `treasury.bank-signatories.changed` | `treasury.internal.BankAccountService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | Processed |
-| `treasury.payout.requested` | `treasury.internal.PayoutService` | No consumer yet | Will be parked after retries |
-| `treasury.payout.approved` | `treasury.internal.PayoutService` | No consumer yet | Will be parked after retries |
-| `treasury.payout.submitted` | `treasury.internal.PayoutService` | No consumer yet (the PA payout adapter, SOC-111) | Will be parked after retries |
-| `treasury.payout.executed` | `treasury.internal.PayoutService` | No consumer yet | Will be parked after retries |
+- `OutboxWriter.append` refuses a type that no module registers, so an unregistered event is never
+  written.
+- at startup, `OutboxEventProcessor` refuses a handler for an unregistered type, or a handler whose
+  key is not a declared consumer of its type.
+- the processor acknowledges an `AUDIT_ONLY` event without a handler: it sets `processed_at` and
+  writes no receipt. A `CONSUMED` or `AWAITING_CONSUMER` event with no handler still fails dispatch,
+  is retried with backoff and is parked (`failed_at` set) after 10 attempts, so it can be replayed
+  once its handler exists. A `CONSUMED` event fails the same way while any of its declared consumers
+  is not installed, before any handler runs, so a partly configured deployment never acknowledges
+  it and skips the missing consumer.
+- `EventTypeRegistryTest` fails when code writes a type that is not registered, or when the
+  registry and the table below differ in any column but Producer.
 
-Planned (SOC-24): an event type registry. Each type declares its schema version, owner module and
-consumers, or an explicit `AUDIT_ONLY` marker that the processor acknowledges without a handler. A
-test fails when code writes a type that is not registered, or when the registry and this page
-differ. Until SOC-111 adds consumers, `treasury.payout.requested`, `.approved` and `.executed` get
-`AUDIT_ONLY`. `treasury.payout.submitted` never does: it is the hand-off to the payment aggregator, so acknowledging it without a handler would lose the payout. It keeps retrying, is then parked, and SOC-111 replays parked or `SUBMITTED` payouts when it adds the handler.
+| Event type | Schema version | Owner module | Producer | Consumers (handler key) | Delivery |
+|---|---|---|---|---|---|
+| `governance.committee.handover.acknowledged` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `governance.committee.handover.cancelled` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `governance.committee.handover.created` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `governance.committee.handover.pack-generated` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `governance.committee.handover.transferred` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `governance.committee.term.recorded` | 1 | `governance` | `CommitteeTermService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `helpdesk.ticket.assigned` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
+| `helpdesk.ticket.raised` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
+| `helpdesk.ticket.status-changed` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
+| `notification.requested` | 1 | `platform.notification` | `NotificationService` | `NotificationRequestedHandler` (`platform-notification-requested-v1`) | `CONSUMED` |
+| `platform.membership.claims.sync` | 1 | `platform.identity` | `MembershipService` | `FirebaseClaimsSyncHandler` (`platform.firebase-membership-claims`) | `CONSUMED` |
+| `treasury.bank-account.recorded` | 1 | `treasury` | `BankAccountService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.bank-signatories.changed` | 1 | `treasury` | `BankAccountService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.contract.recorded` | 1 | `treasury` | `VendorContractService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.contract.terminated` | 1 | `treasury` | `VendorContractService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.period.coverage-low` | 1 | `treasury` | `AccountingPeriodJob` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only (SOC-30 will add a consumer) | `CONSUMED` |
+| `treasury.period.created` | 1 | `treasury` | V17's `ensure_accounting_periods` (onboarding, the daily `AccountingPeriodJob` and the backfill) and `AccountingPeriodRequestService` for an approved manual period | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only; the lasting record is `accounting_period_event` | `CONSUMED` |
+| `treasury.period.mode-changed` | 1 | `treasury` | `AccountingPeriodRequestService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.period.request-decided` | 1 | `treasury` | `AccountingPeriodRequestService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.period.request-raised` | 1 | `treasury` | `AccountingPeriodRequestService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.payout.approved` | 1 | `treasury` | `PayoutService` | None until SOC-111 | `AUDIT_ONLY` |
+| `treasury.payout.executed` | 1 | `treasury` | `PayoutService` | None until SOC-111 | `AUDIT_ONLY` |
+| `treasury.payout.requested` | 1 | `treasury` | `PayoutService` | None until SOC-111 | `AUDIT_ONLY` |
+| `treasury.payout.submitted` | 1 | `treasury` | `PayoutService` | The payment aggregator payout adapter (SOC-111) | `AWAITING_CONSUMER` |
+
+What each delivery means:
+
+| Delivery | Handler needed | With no handler |
+|---|---|---|
+| `CONSUMED` | Every listed handler key | Retried, then parked, also when only some are installed |
+| `AUDIT_ONLY` | None; the row is the record | Acknowledged at once |
+| `AWAITING_CONSUMER` | One, not built yet | Retried, then parked for replay |
+
+`treasury.payout.submitted` is never `AUDIT_ONLY`: it is the hand-off to the payment aggregator, so
+acknowledging it without a handler would lose the payout. It keeps retrying, is then parked, and
+SOC-111 replays parked or `SUBMITTED` payouts when it adds the handler. When SOC-111 adds consumers
+for the other payout events, their delivery changes to `CONSUMED` in `TreasuryEventTypes` and here.
+
+**Adding an event type:** declare it in the owner module's `EventTypeDeclarations` with schema
+version 1, add a row here in the same change, and give it a section below with its payload. Bump the
+schema version when a payload field changes meaning.
 
 ## `notification.requested`
 
@@ -157,9 +188,10 @@ so no claims-sync event is written that could never be delivered.
 
 **Producer:** `treasury.internal.PayoutService`
 
-**Handler key:** none registered yet. With polling on, these events retry and are then parked.
-Planned (SOC-24): mark `requested`, `approved` and `executed` `AUDIT_ONLY` until SOC-111 adds consumers.
-`treasury.payout.submitted` never does: it is the hand-off to the payment aggregator, so acknowledging it without a handler would lose the payout. It keeps retrying, is then parked, and SOC-111 replays parked or `SUBMITTED` payouts when it adds the handler.
+**Handler key:** none yet. `requested`, `approved` and `executed` are `AUDIT_ONLY` until SOC-111
+adds consumers, so the processor acknowledges them at once. `submitted` is `AWAITING_CONSUMER`: it is
+the hand-off to the payment aggregator, so it keeps retrying, is then parked, and SOC-111 replays
+parked or `SUBMITTED` payouts when it adds the handler.
 
 **Purpose:** record each SOC-106 vendor payout state change. See [`payouts.md`](payouts.md).
 
@@ -169,6 +201,11 @@ Planned (SOC-24): mark `requested`, `approved` and `executed` `AUDIT_ONLY` until
 | `treasury.payout.approved` | A different committee member approves it. |
 | `treasury.payout.submitted` | A treasurer submits the approved payout for PA execution. No money has moved yet. |
 | `treasury.payout.executed` | The PA confirmed the transfer and the ledger journal was posted. |
+
+Until a handler exists, the outbox retries each of these events ten times and then parks it
+(`failed_at` is set). Parked events are not delivered when a handler is added, and there is no replay
+yet. The PA adapter task must add one for `treasury.payout.submitted`, or start from payouts in status
+`SUBMITTED`.
 
 Payload:
 
@@ -238,3 +275,49 @@ changed, so Firebase claims follow the new committee. Ticket titles, description
 appear in events. No feature consumes these events yet. `GovernanceEventHandlers` and
 `HelpdeskEventHandlers` acknowledge each type on its first delivery so it is not parked (PLT-08); a
 feature that starts consuming one adds its own idempotent handler.
+
+## `treasury.period.*`
+
+**Producers:** `treasury.internal.AccountingPeriodRequestService`, `AccountingPeriodJob`, and the
+database function `ensure_accounting_periods` (onboarding, the daily job and the V17 backfill)
+
+**Handler key:** `treasury-period-history-v1`, which acknowledges each event and does nothing else
+
+**Purpose:** record each SOC-100 accounting-period change. See
+[`accounting-periods.md`](accounting-periods.md). Each event is written in the same transaction as the
+change and its append-only `accounting_period_event` row.
+
+| Event type | Written when | Payload |
+|---|---|---|
+| `treasury.period.created` | Periods are created: once per generated financial year, or once per approved manual period | `financialYearStart`, `origin` (`GENERATED` or `MANUAL`), `periods` (array of `periodId`, `startsOn`, `endsOn`), and `requestId` for manual periods |
+| `treasury.period.request-raised` | A treasurer raises a request | `requestId`, `kind`, `status`, `makerId`, then `mode` and `effectiveFrom`, or `periodId`, `startsOn`, `endsOn`, as the kind uses them |
+| `treasury.period.request-decided` | A different secretary approves or rejects it | As above, plus `checkerId`. An edit is announced by this event; it has no separate one. |
+| `treasury.period.mode-changed` | A mode change is approved | `requestId`, `fromMode`, `toMode`, `effectiveFrom` |
+| `treasury.period.coverage-low` | A manually managed society's last period ends within 15 days; once per end date | `periodId`, `coveredUntil` |
+
+Dates are `YYYY-MM-DD`. Payloads hold IDs and dates only; free-text reasons stay in the database.
+
+No feature acts on these events yet. `AccountingPeriodEventHandlers` registers one acknowledging
+handler for each type above, so the outbox marks the event processed on its first delivery instead of
+retrying and parking it. This covers the events of onboarding and of the V17 backfill too.
+
+**Where the history lives.** `accounting_period_event` is the lasting record. Its row is written in the
+same transaction as the event and is append-only. The processed outbox row also stays, because nothing
+deletes outbox rows today, but do not rely on that.
+
+**Adding a consumer later** (SOC-30 for `coverage-low`, SOC-40 for its audit chain):
+
+1. Add an `OutboxEventHandler` for the type with its own handler key. It runs beside the acknowledging
+   one, which can stay.
+2. It receives only events that are dispatched after it is deployed. The outbox does not deliver
+   processed events again. Read earlier changes from `accounting_period_event`. For example, a low-coverage
+   warning is written once for each end date, so SOC-30 must also look for existing `COVERAGE_LOW` rows
+   whose `covered_until` is not past.
+
+**Adding an event type** (part 2B's close, reopen and financial-year events): add a bean to
+`AccountingPeriodEventHandlers`, or a real handler, in the same change. Without one the event is parked.
+`AccountingPeriodOutboxIT.everyPeriodEventTypeIsProcessedAndNotParked` is the place to prove it.
+
+`treasury.payout.*` events are not covered and still park after ten attempts. They must not be
+acknowledged this way: `treasury.payout.submitted` is the hand-off to the payment aggregator, and
+acknowledging it would lose the payout.

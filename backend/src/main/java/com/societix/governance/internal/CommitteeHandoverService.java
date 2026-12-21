@@ -141,7 +141,7 @@ public class CommitteeHandoverService {
         if (!handovers.insert(societyId, handover)) {
             throw GovernanceException.conflict("The society already has a handover in progress");
         }
-        event(societyId, "governance.committee.handover.created", handover.id(), HandoverStatus.DRAFT);
+        outbox.append(new OutboxEvent(societyId, "governance.committee.handover.created", payload(handover.id(), HandoverStatus.DRAFT)));
         return view(societyId, handover.id());
     }
 
@@ -333,7 +333,7 @@ public class CommitteeHandoverService {
         if (handovers.markCancelled(handoverId, canceller, now) != 1 || terms.withdraw(handover.incomingTermId()) != 1) {
             throw GovernanceException.conflict("The handover changed during cancellation");
         }
-        event(societyId, "governance.committee.handover.cancelled", handoverId, HandoverStatus.CANCELLED);
+        outbox.append(new OutboxEvent(societyId, "governance.committee.handover.cancelled", payload(handoverId, HandoverStatus.CANCELLED)));
         return view(societyId, handoverId);
     }
 
@@ -446,10 +446,6 @@ public class CommitteeHandoverService {
 
     private CommitteeTerm term(UUID termId) {
         return terms.find(termId).orElseThrow(() -> new IllegalStateException("Handover committee term is missing"));
-    }
-
-    private void event(UUID societyId, String type, UUID handoverId, HandoverStatus status) {
-        outbox.append(new OutboxEvent(societyId, type, payload(handoverId, status)));
     }
 
     private ObjectNode payload(UUID handoverId, HandoverStatus status) {

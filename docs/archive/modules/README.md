@@ -29,6 +29,8 @@ below assumes. Domain terms are in the
 Solid arrows are **runtime** dependencies (A calls/consumes from B); dashed arrows are
 **build/bootstrap** dependencies (A needs B's data or schema to exist first).
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 graph TD
     subgraph Foundations["Shared foundations (day 1)"]

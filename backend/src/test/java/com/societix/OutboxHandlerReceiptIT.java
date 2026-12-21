@@ -22,7 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** RLS isolation tests for handler receipts against the PostgreSQL Testcontainer. */
 @SpringBootTest(properties = "societix.outbox.poller.enabled=false")
-@Import(TestcontainersConfiguration.class)
+@Import({TestcontainersConfiguration.class, OutboxTestEventTypes.class})
 class OutboxHandlerReceiptIT {
 
     private final OutboxWriter writer;

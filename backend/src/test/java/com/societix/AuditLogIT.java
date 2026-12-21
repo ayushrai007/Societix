@@ -54,13 +54,17 @@ class AuditLogIT {
 
     @Test
     void committedLedgerPostingAndPayoutChangesCreateAuditRows() {
-        UUID tenant = society();
+        UUID tenant = UUID.randomUUID();
+        inTenant(tenant, () -> jdbc.update("""
+                INSERT INTO society (id, tenant_id, name, address, state, onboarding_period_mode)
+                VALUES (?, ?, 'Audit Society', 'Test address', 'MH', 'MANUAL')
+                """, tenant, tenant));
         UUID payout = UUID.randomUUID();
         UUID journal = UUID.randomUUID();
         inTenant(tenant, () -> {
             long period = jdbc.queryForObject("""
                     INSERT INTO accounting_period (tenant_id, starts_on, ends_on)
-                    VALUES (?, '2026-01-01', '2026-12-31') RETURNING id
+                    VALUES (?, '2026-04-01', '2027-03-31') RETURNING id
                     """, Long.class, tenant);
             jdbc.update("""
                     INSERT INTO ledger_transaction
