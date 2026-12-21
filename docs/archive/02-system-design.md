@@ -19,6 +19,8 @@ OIDC provider (Keycloak-compatible) issuing short-lived access tokens (JWT, 15 m
 refresh tokens (rotating). Residents additionally support OTP-first onboarding (phone number),
 after which an OIDC identity is bound.
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../diagrams/README.md).
+
 ```mermaid
 sequenceDiagram
     participant U as User (Web/Mobile)
@@ -182,6 +184,8 @@ Notifications are event-driven (via the Postgres outbox — see
 preference and locale, then walks the ladder **in-app → WhatsApp → SMS → IVR**, stopping at the
 first channel with proof-of-delivery (POD). Each attempt and its POD are recorded and are
 audit-visible.
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../diagrams/README.md).
 
 ```mermaid
 sequenceDiagram

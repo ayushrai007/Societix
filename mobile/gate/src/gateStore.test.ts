@@ -8,6 +8,8 @@ import { test } from 'node:test';
 import { initializeGateStore, type GateDatabase } from './gateStore.ts';
 import { refreshUnits, synchronize } from './protocol.ts';
 
+const recent = Date.now() - 60000;
+
 function open(file: string): GateDatabase {
   const db = new DatabaseSync(file);
   type Value = string | number | null;
@@ -80,9 +82,9 @@ test('SQLite projects the same visit for different delivery orders and replays',
   const visitId = randomUUID();
   const base = { unitId, visitId, kind: 'CHECK_IN' as const };
   const earlier = { ...base, cursor: '1', operationId: randomUUID(), visitorName: 'Earlier',
-    hlc: '1770000000000:000000000001' };
+    hlc: `${recent}:000000000001` };
   const later = { ...base, cursor: '2', operationId: randomUUID(), visitorName: 'Later',
-    hlc: '1770000000000:000000000002' };
+    hlc: `${recent}:000000000002` };
   const decision = { ...base, cursor: '3', operationId: 'decision:' + visitId,
     kind: 'APPROVED' as const, visitorName: null, hlc: null };
   for (const operations of [[earlier, later, decision], [later, earlier, decision]]) {
@@ -160,11 +162,11 @@ test('upgrading the previous flat store preserves waiting and rejected check-ins
     );
   `);
   await db.runAsync('INSERT INTO sync_state VALUES (1, ?, 2, ?, ?)',
-    deviceId, '42', '1770000000000:000000000002');
+    deviceId, '42', `${recent}:000000000002`);
   await db.runAsync(`
     INSERT INTO gate_operation VALUES
-      (?, ?, ?, ?, 'CHECK_IN', 'Waiting visitor', '1770000000000:000000000001', ?, 'WAITING'),
-      (?, ?, ?, ?, 'CHECK_IN', 'Rejected visitor', '1770000000000:000000000002', ?, 'REJECTED')
+      (?, ?, ?, ?, 'CHECK_IN', 'Waiting visitor', '${recent}:000000000001', ?, 'WAITING'),
+      (?, ?, ?, ?, 'CHECK_IN', 'Rejected visitor', '${recent}:000000000002', ?, 'REJECTED')
   `, waitingId, waitingVisit, unitId, routingVersion, guardId,
     rejectedId, rejectedVisit, unitId, routingVersion, guardId);
 
@@ -224,6 +226,63 @@ test('a rejected check-in retries with the confirmed directory and keeps the sav
       pull: async () => [],
     });
     assert.deepEqual(await store.pending(), []);
+  } finally {
+    await store.close();
+  }
+});
+
+test('an offline name expires without losing its operation, and a pull cannot restore it', async () => {
+  let now = Date.now();
+  const store = await initializeGateStore(open(':memory:'), randomUUID, () => now);
+  try {
+    const unitId = randomUUID();
+    const guard = randomUUID();
+    await store.replaceUnits([{ unitId, label: '301', wing: null, floor: null, routingVersion: 'a'.repeat(64) }]);
+    await store.checkIn(unitId, 'First visitor', guard, 'SERVICE_PROVIDER');
+    const [first] = await store.pending();
+    now += 31 * 24 * 60 * 60 * 1000;
+    await store.checkIn(unitId, 'Second visitor', guard);
+    const [expired, fresh] = await store.pending();
+    assert.equal(expired.operationId, first.operationId);
+    assert.equal(expired.visitorName, null);
+    assert.equal(expired.personalDataExpired, true);
+    assert.equal(expired.category, 'SERVICE_PROVIDER');
+    assert.equal(fresh.visitorName, 'Second visitor');
+    const latePull = { cursor: '1', operationId: first.operationId, visitId: first.visitId, unitId, kind: 'CHECK_IN' as const,
+      visitorName: 'First visitor', hlc: first.hlc };
+    await synchronize(store, {
+      async push(rows) {
+        assert.deepEqual(rows, [expired, fresh]);
+        return { accepted: rows.map(row => row.operationId), rejected: [] };
+      },
+      async pull(cursor) {
+        return cursor === '0' ? [latePull] : [];
+      },
+    });
+    assert.equal((await store.visits()).find(row => row.visitId === first.visitId)?.visitorName, null);
+    assert.equal((await store.visits()).find(row => row.visitId === fresh.visitId)?.visitorName, 'Second visitor');
+    assert.deepEqual(await store.pending(), []);
+  } finally {
+    await store.close();
+  }
+});
+
+test('a rejected check-in automatically queues one redacted replacement on expiry', async () => {
+  let now = Date.now();
+  const store = await initializeGateStore(open(':memory:'), randomUUID, () => now);
+  try {
+    const unitId = randomUUID();
+    await store.replaceUnits([{ unitId, label: '101', wing: null, floor: null, routingVersion: 'a'.repeat(64) }]);
+    await store.checkIn(unitId, 'Rejected visitor', randomUUID());
+    const [first] = await store.pending();
+    await store.acknowledge({ accepted: [], rejected: [first.operationId] });
+    now += 31 * 24 * 60 * 60 * 1000;
+    const [replacement] = await store.pending();
+    assert.notEqual(replacement.operationId, first.operationId);
+    assert.equal(replacement.retryOf, first.operationId);
+    assert.equal(replacement.visitId, first.visitId);
+    assert.equal(replacement.visitorName, null);
+    assert.deepEqual(await store.pending(), [replacement]);
   } finally {
     await store.close();
   }

@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.societix.gate.api.GateController.Category;
 import com.societix.gate.api.GateController.CheckIn;
 import com.societix.gate.api.GateController.Decision;
 import com.societix.gate.api.GateController.Operation;
@@ -19,6 +20,7 @@ import com.societix.platform.identity.resident.ResidentDirectory.Unit;
 import com.societix.platform.outbox.internal.OutboxEventProcessor;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -40,6 +42,7 @@ import tools.jackson.databind.json.JsonMapper;
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class GateOperationsIT {
+    private final String captured = Long.toString(Instant.now().minusSeconds(60).toEpochMilli());
     private final UUID device = UUID.randomUUID();
     private final AtomicInteger counter = new AtomicInteger();
     private final String deviceKey = "ab".repeat(32);
@@ -57,8 +60,8 @@ class GateOperationsIT {
         UUID coResident = member(tenant, "RESIDENT", "TENANT");
         Unit flat = flat(tenant, resident, coResident);
         UUID visit = UUID.randomUUID();
-        CheckIn newer = checkIn(flat, resident, visit, "Newer", "1770000000000:000000000001");
-        CheckIn older = checkIn(flat, resident, visit, "Older", "1770000000000:000000000000");
+        CheckIn newer = checkIn(flat, resident, visit, "Newer", captured + ":000000000001");
+        CheckIn older = checkIn(flat, resident, visit, "Older", captured + ":000000000000");
         inTenant(tenant, () -> gate.push(tenant, resident, push(newer, older)));
         var replay = inTenant(tenant, () -> gate.push(tenant, resident, push(older, newer)));
         assertThat(replay.accepted()).containsExactly(older.operationId(), newer.operationId());
@@ -91,12 +94,17 @@ class GateOperationsIT {
         UUID tenant = society();
         UUID resident = resident(tenant);
         UUID other = society();
-        CheckIn operation = checkIn(flat(tenant, resident), resident, UUID.randomUUID(), "Visitor", "1770000000000:000000000000");
+        CheckIn operation = checkIn(flat(tenant, resident), resident, UUID.randomUUID(), "Visitor", captured + ":000000000000");
         inTenant(tenant, () -> gate.push(tenant, resident, push(operation)));
         assertThat(inTenant(other, () -> gate.pull(tenant, 0))).isEmpty();
         assertThat(inTenant(other, () -> gate.units(tenant, null))).isEmpty();
-        var rejected = inTenant(other, () -> gate.push(other, resident, push(operation)));
-        assertThat(rejected.rejected()).containsExactly(operation.operationId());
+        assertThatThrownBy(() -> inTenant(other, () -> gate.push(other, resident, push(operation))))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        UUID otherDevice = UUID.randomUUID();
+        var foreignUnit = new CheckIn(operation.visitId(), operation.unitId(), operation.routingVersion(), resident,
+                operation.visitorName(), otherDevice + ":000000000001", operation.hlc());
+        assertThat(inTenant(other, () -> gate.push(other, resident,
+                new Push(otherDevice, deviceKey, List.of(foreignUnit)))).rejected()).containsExactly(foreignUnit.operationId());
         assertThat(inTenant(other, () -> gate.pull(other, 0))).isEmpty();
         assertThat(jdbc.queryForList("SELECT * FROM gate_operation")).isEmpty();
         assertThatThrownBy(() -> inTenant(other, () -> jdbc.update("""
@@ -114,7 +122,7 @@ class GateOperationsIT {
         UUID neighbour = resident(tenant);
         UUID visit = UUID.randomUUID();
         Unit flat = flat(tenant, recipient);
-        var operation = checkIn(flat, guard, visit, "Visitor", "1770000000000:000000000000");
+        var operation = checkIn(flat, guard, visit, "Visitor", captured + ":000000000000");
         String push = json.writeValueAsString(push(operation));
 
         mvc.perform(get("/api/v1/gate/units").with(token(tenant, guard, "GUARD")))
@@ -134,11 +142,13 @@ class GateOperationsIT {
                 .andExpect(jsonPath("$.accepted[0]").value(operation.operationId()));
 
         mvc.perform(get("/api/v1/gate/visits").with(token(tenant, recipient, "OWNER")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/me/visits").with(token(tenant, recipient, "OWNER")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].visitId").value(visit.toString()));
-        mvc.perform(get("/api/v1/gate/visits").with(token(tenant, neighbour, "OWNER")))
+                .andExpect(jsonPath("$.items[0].visitId").value(visit.toString()));
+        mvc.perform(get("/api/v1/me/visits").with(token(tenant, neighbour, "OWNER")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(0));
+                .andExpect(jsonPath("$.items.length()").value(0));
 
         String decision = "{\"decision\":\"DENIED\"}";
         mvc.perform(put("/api/v1/gate/visits/{id}/decision", visit).with(token(tenant, neighbour, "OWNER"))
@@ -168,7 +178,7 @@ class GateOperationsIT {
         UUID guardB = member(tenant, "SECURITY_GUARD", "GUARD");
         Unit flat = flat(tenant, recipient);
         var original = new CheckIn(UUID.randomUUID(), flat.unitId(), flat.routingVersion(), guardA, "Visitor",
-                device + ":000000000001", "1770000000000:000000000000");
+                device + ":000000000001", captured + ":000000000000");
         var future = new CheckIn(UUID.randomUUID(), flat.unitId(), flat.routingVersion(), guardB, "Visitor",
                 device + ":000000000002", Instant.now().plusSeconds(600).toEpochMilli() + ":000000000000");
         mvc.perform(post("/api/v1/gate/sync").with(token(tenant, guardB, "GUARD"))
@@ -196,7 +206,8 @@ class GateOperationsIT {
 
     private RequestPostProcessor token(UUID tenant, UUID identity, String role) {
         return jwt().jwt(token -> token.subject("gate-test-" + identity)
-                        .claim("tenantId", tenant.toString()).claim("userId", identity.toString())
+                        .claim("tenantId", tenant.toString()).claim("auth_time", Instant.now())
+                .claim("userId", identity.toString())
                         .claim("authorizationVersion", 1).claim("roles", List.of(role)))
                 .authorities(new SimpleGrantedAuthority("ROLE_" + role));
     }
@@ -212,14 +223,14 @@ class GateOperationsIT {
         UUID former = resident(tenant);
         UUID incoming = resident(tenant);
         Unit stale = flat(tenant, former);
-        var original = checkIn(stale, former, UUID.randomUUID(), "Before move", "1770000000000:000000000000");
+        var original = checkIn(stale, former, UUID.randomUUID(), "Before move", captured + ":000000000000");
         assertThat(inTenant(tenant, () -> gate.push(tenant, former, push(original))).accepted())
                 .containsExactly(original.operationId());
         inTenant(tenant, () -> {
             jdbc.update("UPDATE unit_occupancy SET ended_at = now() WHERE unit_id = ?", stale.unitId());
             return occupy(tenant, stale.unitId(), incoming);
         });
-        var offline = checkIn(stale, former, UUID.randomUUID(), "Offline arrival", "1770000000000:000000000001");
+        var offline = checkIn(stale, former, UUID.randomUUID(), "Offline arrival", captured + ":000000000001");
         assertThat(inTenant(tenant, () -> gate.push(tenant, former, push(offline))).rejected())
                 .containsExactly(offline.operationId());
         assertThat(inTenant(tenant, () -> gate.push(tenant, former, push(original))).accepted())
@@ -239,7 +250,7 @@ class GateOperationsIT {
         UUID originalOccupant = resident(tenant);
         UUID newOccupant = resident(tenant);
         Unit stale = flat(tenant, originalOccupant);
-        var offline = checkIn(stale, guard, UUID.randomUUID(), "Saved visitor", "1770000000000:000000000000");
+        var offline = checkIn(stale, guard, UUID.randomUUID(), "Saved visitor", captured + ":000000000000");
         inTenant(tenant, () -> occupy(tenant, stale.unitId(), newOccupant));
         assertThat(inTenant(tenant, () -> gate.push(tenant, guard, push(offline))).rejected())
                 .containsExactly(offline.operationId());
@@ -248,7 +259,7 @@ class GateOperationsIT {
         Unit current = inTenant(tenant, () -> gate.units(tenant, null)).getFirst();
         var retry = new CheckIn(offline.visitId(), current.unitId(), current.routingVersion(),
                 offline.capturedBy(), offline.visitorName(), device + ":000000000002",
-                "1770000000000:000000000001", offline.operationId());
+                captured + ":000000000001", offline.operationId());
         assertThat(inTenant(tenant, () -> gate.push(tenant, guard, push(retry))).accepted())
                 .containsExactly(retry.operationId());
         assertThat(inTenant(tenant, () -> gate.push(tenant, guard, push(retry))).accepted())
@@ -275,7 +286,7 @@ class GateOperationsIT {
         UUID resident = resident(tenantA);
         UUID guard = member(tenantA, "SECURITY_GUARD", "GUARD");
         Unit flat = flat(tenantA, resident);
-        var operation = checkIn(flat, guard, UUID.randomUUID(), "Saved visitor", "1770000000000:000000000000");
+        var operation = checkIn(flat, guard, UUID.randomUUID(), "Saved visitor", captured + ":000000000000");
         inTenant(tenantA, () -> gate.push(tenantA, guard, push(operation)));
 
         assertThat(inTenant(tenantA, () -> jdbc.queryForList("SELECT device_id FROM gate_device", UUID.class)))
@@ -289,8 +300,15 @@ class GateOperationsIT {
 
         var occupancy = inTenant(tenantA, () -> jdbc.queryForObject(
                 "SELECT occupancy_id FROM gate_visit_recipient", UUID.class));
+        var entryPoint = inTenant(tenantA, () -> jdbc.queryForObject("SELECT id FROM gate_entry_point", UUID.class));
         assertRlsDenied(() -> inTenant(tenantB, () -> jdbc.update(
-                "INSERT INTO gate_device VALUES (?, ?, decode(repeat('00', 32), 'hex'))", tenantA, UUID.randomUUID())));
+                "INSERT INTO gate_device VALUES (?, ?, ?, decode(repeat('00', 32), 'hex'))",
+                tenantA, UUID.randomUUID(), entryPoint)));
+        for (String table : List.of("gate_entry_point", "gate_visit", "gate_guard_shift", "gate_policy",
+                "gate_delivery_preference", "gate_parcel")) {
+            assertThat(inTenant(tenantB, () -> jdbc.queryForList("SELECT * FROM " + table + " WHERE tenant_id = ?", tenantA)))
+                    .isEmpty();
+        }
         assertRlsDenied(() -> inTenant(tenantB, () -> jdbc.update(
                 "INSERT INTO gate_visit_recipient VALUES (?, ?, ?, ?)", tenantA, UUID.randomUUID(), occupancy, resident)));
     }
@@ -306,7 +324,7 @@ class GateOperationsIT {
         Unit current = inTenant(tenant, () -> gate.units(tenant, null)).getFirst();
         assertThat(current.routingVersion()).isNotEqualTo(shared.routingVersion());
 
-        var operation = checkIn(current, approved, UUID.randomUUID(), "Visitor", "1770000000000:000000000000");
+        var operation = checkIn(current, approved, UUID.randomUUID(), "Visitor", captured + ":000000000000");
         assertThat(inTenant(tenant, () -> gate.push(tenant, approved, push(operation))).accepted())
                 .containsExactly(operation.operationId());
         assertThat(inTenant(tenant, () -> gate.notificationRecipients(tenant, shared.unitId(), operation.visitId())))
@@ -314,6 +332,86 @@ class GateOperationsIT {
         assertThat(inTenant(tenant, () -> gate.pending(tenant, suspended))).isEmpty();
         assertThatThrownBy(() -> inTenant(tenant, () -> gate.decide(tenant, suspended, operation.visitId(), Decision.DENIED)))
                 .isInstanceOf(com.societix.gate.internal.GateDecisionException.class);
+    }
+
+    @Test
+    void expiredOfflineChecksSyncWithoutNamesOrApprovalAndCanBeReplayed() {
+        UUID tenant = society();
+        UUID resident = resident(tenant);
+        UUID guard = member(tenant, "SECURITY_GUARD", "GUARD");
+        Unit flat = flat(tenant, resident);
+        var current = checkIn(flat, guard, UUID.randomUUID(), "Fresh visitor", captured + ":000000000000");
+        String oldHlc = Instant.now().minus(31, ChronoUnit.DAYS).toEpochMilli() + ":000000000000";
+        var old = new CheckIn(UUID.randomUUID(), flat.unitId(), "0".repeat(64), guard, null,
+                device + ":000000000002", oldHlc, null, Category.DELIVERY, true);
+        var batch = push(old, current);
+        assertThat(inTenant(tenant, () -> gate.push(tenant, guard, batch)).accepted())
+                .containsExactly(old.operationId(), current.operationId());
+        assertThat(inTenant(tenant, () -> gate.push(tenant, guard, batch)).accepted())
+                .containsExactly(old.operationId(), current.operationId());
+        assertThat(events(tenant, "gate.visit.logged")).hasSize(1);
+        assertThat(inTenant(tenant, () -> gate.pending(tenant, resident))).extracting(Operation::visitorName)
+                .containsExactly("Fresh visitor");
+
+        var redactedReplay = new CheckIn(current.visitId(), current.unitId(), current.routingVersion(), current.capturedBy(),
+                null, current.operationId(), current.hlc(), null, current.category(), true);
+        assertThat(inTenant(tenant, () -> gate.push(tenant, guard, push(redactedReplay))).accepted())
+                .containsExactly(current.operationId());
+        assertThat(inTenant(tenant, () -> gate.push(tenant, guard, push(current))).accepted())
+                .containsExactly(current.operationId());
+        assertThat(inTenant(tenant, () -> gate.pull(tenant, 0)).stream().filter(row -> row.kind().equals("CHECK_IN")))
+                .hasSize(2).allMatch(row -> row.visitorName() == null);
+    }
+
+    @Test
+    void quietHoursDenyWithoutPromptAndExitOnlyRecordsOnce() throws Exception {
+        UUID tenant = society();
+        UUID resident = resident(tenant);
+        UUID guard = member(tenant, "SECURITY_GUARD", "GUARD");
+        UUID secretary = member(tenant, "RESIDENT", "SECRETARY");
+        Unit flat = flat(tenant, resident);
+        var walkIn = checkIn(flat, guard, UUID.randomUUID(), "Visitor", captured + ":000000000000");
+        inTenant(tenant, () -> gate.push(tenant, guard, push(walkIn)));
+        inTenant(tenant, () -> gate.decide(tenant, resident, walkIn.visitId(), Decision.APPROVED));
+        for (int repeat = 0; repeat < 2; repeat++) {
+            mvc.perform(post("/api/v1/gate/visits/{visitId}/exit", walkIn.visitId()).with(token(tenant, guard, "GUARD")))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.kind").value("EXITED"));
+        }
+        mvc.perform(get("/api/v1/gate/visits").param("state", "EXITED").param("unitId", flat.unitId().toString())
+                        .with(token(tenant, secretary, "SECRETARY")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].state").value("EXITED"))
+                .andExpect(jsonPath("$.items[0].exitedAt").exists());
+        assertThat(inTenant(tenant, () -> gate.pull(tenant, 0))).filteredOn(row -> row.kind().equals("EXITED")).hasSize(1);
+
+        var local = java.time.LocalTime.now(java.time.ZoneOffset.UTC);
+        String policy = json.writeValueAsString(new com.societix.gate.api.GateController.Policy(60,
+                com.societix.gate.api.GateController.TimeoutAction.DENY, null,
+                com.societix.gate.api.GateController.DeliveryMode.ASK, local.minusHours(1), local.plusHours(1), "UTC", 30));
+        mvc.perform(put("/api/v1/gate/policy").with(token(tenant, secretary, "SECRETARY"))
+                        .contentType("application/json").content(policy)).andExpect(status().isOk());
+        var quiet = checkIn(flat, guard, UUID.randomUUID(), "Quiet visitor", captured + ":000000000001");
+        assertThat(inTenant(tenant, () -> gate.push(tenant, guard, push(quiet))).accepted()).containsExactly(quiet.operationId());
+        assertThat(inTenant(tenant, () -> gate.pending(tenant, resident))).isEmpty();
+        assertThat(inTenant(tenant, () -> gate.notificationRecipients(tenant, flat.unitId(), quiet.visitId()))).isEmpty();
+        assertThat(inTenant(tenant, () -> gate.pull(tenant, 0))).filteredOn(row -> row.visitId().equals(quiet.visitId()))
+                .extracting(Operation::kind).containsExactly("CHECK_IN", "TIMED_OUT", "DENIED");
+    }
+
+    @Test
+    void guardHandoverRequiresFreshAuthenticationAndKeepsTheEntrance() {
+        UUID tenant = society();
+        UUID first = member(tenant, "SECURITY_GUARD", "GUARD");
+        UUID next = member(tenant, "SECURITY_GUARD", "GUARD");
+        var login = new com.societix.gate.api.GateController.Device(device, deviceKey, null);
+        Instant now = Instant.now();
+        var started = inTenant(tenant, () -> gate.startShift(tenant, first, now, login));
+        assertThatThrownBy(() -> inTenant(tenant, () -> gate.startShift(tenant, next, now.minusSeconds(900), login)))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        var handover = inTenant(tenant, () -> gate.startShift(tenant, next, now, login));
+        assertThat(handover.id()).isNotEqualTo(started.id());
+        assertThat(handover.entryPointId()).isEqualTo(started.entryPointId());
+        assertThat(inTenant(tenant, () -> jdbc.queryForObject(
+                "SELECT count(*) FROM gate_guard_shift WHERE ended_at IS NULL", Long.class))).isEqualTo(1);
     }
 
     private void assertRlsDenied(Runnable attempt) {

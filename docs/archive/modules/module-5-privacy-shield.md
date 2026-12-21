@@ -6,6 +6,10 @@
 > [Data model](../03-data-model.md) · [API spec](../04-api-specification.md) ·
 > Compliance: [`../05-security-compliance.md`](../05-security-compliance.md).
 
+> **The active design is elsewhere.** The NoBrokerHood comparison (2026-12) changed parts of this spec.
+> Build from [M5 — Privacy design](../../delivery/tasks/M5-privacy-design.md): it lists which sections below are
+> superseded, and it wins wherever the two disagree. The text below is the original reference.
+
 ## 1. Purpose & scope
 
 M5 operationalizes Societix's core promise: **privacy by construction**, compliant with the
@@ -36,6 +40,8 @@ Key entities: **ConsentRecord** (per resident, per purpose, versioned), **Maskin
 hidden from whom), **PurgeSchedule** (TTL-driven deletion of PII), and **PurgeAudit** (proof of
 deletion). Encryption of PII columns uses per-tenant envelope keys (see
 [Architecture §6](../01-architecture.md#6-multi-tenancy-model)).
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 classDiagram
@@ -73,6 +79,8 @@ Full schema + key management in [`../03-data-model.md`](../03-data-model.md) and
 
 ### 4.1 30-day purge scheduler (FR-5.2)
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 sequenceDiagram
     participant M4 as Gate (M4)
@@ -95,6 +103,8 @@ The purge is a **hard delete** of the PII columns (not a flag); visit *metadata*
 (timestamps, allow/deny) may be retained in de-identified form per the society's policy.
 
 ### 4.2 Consent / directory masking (FR-5.3)
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 stateDiagram-v2

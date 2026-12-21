@@ -30,7 +30,7 @@ docs and code. When you hit a word you don't know, it's here.
 | **Maintenance** | The recurring fee every flat pays to run the society. |
 | **Sinking fund / Repair fund / Reserve fund** | Savings pots for big future expenses (major repairs, etc.). Some are legally required. |
 | **Defaulter** | A flat that hasn't paid its dues on time. |
-| **Cadence** | Our automatic reminder sequence for defaulters: gentle nudge on day 1, firmer on day 10, late fee at day 15, formal notice at day 30. |
+| **Cadence** | Our automatic reminder sequence for defaulters: gentle nudge on day 1, firmer on day 10 and day 15, formal notice at day 30. It sends messages only: a late fee or interest is a separate, dated rule from the society's bylaws. |
 | **Double-entry ledger** | The standard, correct way to keep accounts: every transaction is recorded twice (a debit and a credit) so the books always balance. |
 | **Financial year (FY)** | India's accounting year, 1 April to 31 March. "FY 2026-27" runs from 1 Apr 2026 to 31 Mar 2027. |
 | **Accounting period** | A date range that ledger postings belong to. Monthly by default; a society can choose one period per financial year (annual) or set its own ranges (manual). Periods never overlap. |

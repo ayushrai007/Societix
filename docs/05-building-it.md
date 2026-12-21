@@ -17,19 +17,19 @@ each engineer owns an explicit primary area for delivery and review depth.
 
 | Engineer | Primary Ownership | Also Reviews / Helps With |
 |---|---|---|
-| **Aditya** (`Adityarajkishan`, Dev A) | Project setup, Flyway migrations, Docker Compose dev environment, CI pipeline, Tenancy RLS (SOC-13), Chart of accounts & Ledger (SOC-100), Accounting periods & period close (SOC-100 part 2), Financial Statements (SOC-105), Maker-Checker payouts (SOC-106), AGM notices & Quorum engine (SOC-160, SOC-161), Secret verifiable e-voting (SOC-162), Capex voting (SOC-163), Handover pack (SOC-164), Smart-Switch Migration (SOC-200, SOC-202, SOC-203), and Pair tasks. | Security, database migrations & privacy checks |
+| **Aditya** (`Adityarajkishan`, Dev A) | Project setup, Flyway migrations, Docker Compose dev environment, CI pipeline, Tenant onboarding entity (SOC-10), Tenancy RLS (SOC-13), Chart of accounts & Ledger (SOC-100), Accounting periods & period close (SOC-100 part 2), Financial Statements (SOC-105), Maker-Checker payouts (SOC-106), AGM notices & Quorum engine (SOC-160, SOC-161), Secret verifiable e-voting (SOC-162), Capex voting (SOC-163), Handover pack (SOC-164), pgvector & AI copilot (SOC-180, SOC-181, SOC-182, SOC-183), Smart-Switch Migration (SOC-200, SOC-202, SOC-203), and Pair tasks. | Security, database migrations & privacy checks |
 | **Shree** (`ssharan100`, Dev B) | Modular monolith backend scaffold (SOC-2), Walking skeleton (SOC-6), Auth & Login (SOC-11, SOC-12), Flat & Member master records (SOC-14), Health/metrics (SOC-41), Tracker CI gate (SOC-140), Billing engine & VANs (SOC-101, SOC-102), Defaulter cadence (SOC-104), and Pair tasks. | API consistency & financial logic |
-| **Ayush** (`ayushrai007`, Dev C, Repo Owner) | Tenant onboarding entity (SOC-10), Outbox table & background poller (SOC-20, SOC-21, SOC-22), Notifications (SOC-30, SOC-31), Audit log (SOC-40), Gate visitor backend (SOC-122 backend half), Privacy auto-delete & consent (SOC-141, SOC-142), pgvector & AI copilot (SOC-180, SOC-181, SOC-182, SOC-183), and MyGate import (SOC-201). | Edge sync & front-end architecture |
+| **Ayush** (`ayushrai007`, Dev C, Repo Owner) | Outbox table & background poller (SOC-20, SOC-21, SOC-22), Notifications (SOC-30, SOC-31), Audit log (SOC-40), Gate app (SOC-120, SOC-121, SOC-123, SOC-124), Gate visitor backend (SOC-122 backend half), Privacy auto-delete & consent (SOC-141, SOC-142), and MyGate import (SOC-201). | Edge sync & front-end architecture |
 
 ### Starting assignments
 - **Shree:** SOC-2 (Scaffold backend — counted as Done), SOC-6 (Walking skeleton end-to-end check).
-- **Aditya:** SOC-1 (Repository setup — counted as Done, taken over from Ayush), SOC-3 (Docker Compose dev environment), SOC-4 (CI pipeline), SOC-5 (Database migrations with Flyway).
-- **Ayush:** SOC-10 (Society tenant entity and onboarding).
+- **Aditya:** SOC-1 (Repository setup — counted as Done, taken over from Ayush), SOC-3 (Docker Compose dev environment), SOC-4 (CI pipeline), SOC-5 (Database migrations with Flyway), SOC-10 (Society tenant entity and onboarding, built in PR #13).
+- **Ayush:** SOC-20 (Outbox table).
 
 ### Two Pair Tasks
 Two tasks are designated as **PAIR TASKS** because they carry the highest algorithmic and financial risk:
 1. **SOC-103 Zero-touch payment matching:** Aditya + Shree.
-2. **SOC-162 Secret verifiable e-voting:** Aditya.
+2. **SOC-162 Secret verifiable e-voting:** Aditya + Shree (Aditya owns the ticket).
 
 Both pair tasks carry an explicit **5-day dedicated buffer** immediately following implementation.
 
@@ -41,7 +41,7 @@ The active backlog defines **46 tasks across 11 epics, totaling 135 story points
 By contrast, the historical archived plan ([`archive/delivery/execution-plan-3-devs.md`](archive/delivery/execution-plan-3-devs.md) §2)
 estimated **55–65 story-weeks (~275–325 dev-days)** across 12–14 two-week sprints (~6–7 months) to deliver full scope.
 
-The 132-point backlog is an aggressive, tightly scoped estimate based on strict vertical slices and
+The 135-point backlog is an aggressive, tightly scoped estimate based on strict vertical slices and
 modular monolith boundaries. When re-checking effort against production reality, the following tasks
 are most likely to be underestimated:
 
@@ -59,8 +59,8 @@ To absorb these risks without breaking the delivery commitment, we carry **expli
 - **SOC-103:** +5 days carried buffer for Shree and +2 days for Aditya, who spends 3 buffer days on
   SOC-100 part 2A (accounting periods), which SOC-103's ledger posting needs
 - **SOC-162:** +5 days carried buffer (Aditya)
-- **SOC-181:** +3 days carried buffer (Ayush)
-- **SOC-182:** +2 days carried buffer (Ayush)
+- **SOC-181:** +3 days carried buffer (Aditya)
+- **SOC-182:** +2 days carried buffer (Aditya)
 - **SOC-121:** +5 days carried buffer allocated in the post-1-Jan mobile track.
 - **Week 8 (Final week):** Contains only Low-priority tasks (SOC-183, SOC-164, SOC-203), leaving
   **3–4 free buffer days** per engineer before 1 Jan 2027.
@@ -261,6 +261,29 @@ A task is not complete when code is written on a local machine — it is done on
   unchanged.
 
 ---
+
+## Review Follow-ups (Unscheduled)
+
+The NoBrokerHood comparison review (December 2026) added **52 follow-up tasks (176 points)** to the
+backlog with Sprint `Backlog`; the reasons are in
+[`reviews/nobrokerhood-comparison-changes.md`](reviews/nobrokerhood-comparison-changes.md). They do
+not change the W1–W8 schedule above, and scheduling them is a team decision. Several are
+preconditions of scheduled tasks: SOC-17 (ownership), SOC-18 (unit attributes), SOC-19 (unit-scoped
+access), SOC-23 (business date) and SOC-52 (private files) come before SOC-101 billing, SOC-107 (general
+receipts) before SOC-103, SOC-24 (event registry) before PR #39 merges, SOC-126 (vehicle register) before
+SOC-124 and SOC-201, SOC-165 (document repository) before SOC-180 indexes bylaws, and SOC-17 before SOC-161/162.
+SOC-101 also needs re-estimating before it starts: the review sizes its scope well above 3 points.
+So does SOC-200. On 2026-12-15 it was decided to import the full transaction history and keep unused
+source data ([plan](delivery/tasks/SOC-200-history-import.md)), and its 3 points predate that. SOC-200
+waits for SOC-100 part 2, and now also needs SOC-52 (private files) and SOC-144 (access log).
+Other preconditions the prompts name: SOC-23 and SOC-53 before SOC-104; SOC-16 and SOC-144 before
+SOC-142; SOC-19 and SOC-144 before SOC-181; SOC-168 and SOC-115 before SOC-180 (MOM and QUOTE kinds)
+and SOC-183; SOC-18 before SOC-200 and SOC-166.
+
+Owner note: the team table above and the backlog agree. The day-by-day grid is older: it still shows
+SOC-10 and SOC-180..183 in Ayush's column, SOC-160/161/164 in Shree's and SOC-163 in Ayush's. All of
+them are Aditya's now (SOC-10 in PR #13, SOC-160..164 in PR #28, SOC-180..183 in PR #40). The grid was not
+redrawn, because re-planning Aditya's days is a team decision.
 
 ## Where to Go Next
 

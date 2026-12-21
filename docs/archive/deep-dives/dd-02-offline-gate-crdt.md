@@ -2,6 +2,14 @@
 
 **Document:** SOC-DOC-DD-02 · **Status:** Engineering deep dive · **Supports:** M4 Gate Infrastructure, BRD FR-4.1
 
+> **Review delta (NoBrokerHood comparison, 2026-12).** Parts of this design are superseded. Resident
+> approval needs the network; the tablet decides locally only for pre-approved passes and staff
+> passcodes, and "no response" never becomes permission (GATE-03). PR #32 syncs an append-only
+> operation log (operation IDs, HLC, cursor paging), not CRDT SyncOps; its protocol and a two-gate
+> conflict are drawn in GATE-14. Entry points and guard shifts are in GATE-07. See the
+> [active M4 design](../../delivery/tasks/M4-gate-design.md#review-deltas-nobrokerhood-comparison-2026-12)
+> and the register in [`../../reviews/nobrokerhood-comparison-changes.md`](../../reviews/nobrokerhood-comparison-changes.md).
+
 > Prerequisite reading: [Architecture anchor](../01-architecture.md) (NFR mapping, `gate.visit.logged`
 > topic), [Data model](../03-data-model.md), [Glossary](../glossary.md), and the module spec
 > [M4 — Gate Infra](../modules/module-4-gate-infra.md). Scheme decision:
@@ -29,6 +37,8 @@ A read-through cache that falls back to cloud still blocks on the network when t
 Instead the tablet holds a full working set — the resident directory, active pre-authorised passes,
 the vehicle allow-list — refreshed opportunistically when online. Writes (check-ins) are recorded
 **locally first, unconditionally**, then replicated. The gate is a *replica*, not a terminal.
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 flowchart LR
@@ -166,6 +176,8 @@ order, so **every replica folds to the identical visit state** regardless of arr
 When connectivity returns, the tablet runs a bounded push/pull/merge cycle. It is **idempotent and
 resumable** — a mid-sync disconnect just reruns.
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -233,6 +245,8 @@ batch never double-fires downstream notifications or double-schedules a purge. T
 ---
 
 ## 8. Visit lifecycle
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 stateDiagram-v2

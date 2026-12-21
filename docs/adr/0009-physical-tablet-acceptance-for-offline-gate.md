@@ -22,7 +22,7 @@ under review. Keep B2 pending until the results are recorded and reviewed.
 | --- | --- |
 | [SOC-120](../tasks/SOC-120.md) | Tablet model, Android version, app build, successful Firebase sign-in, a check-in saved in airplane mode, and offline force-stop and relaunch with the cached flat searchable and the queued visit visible. |
 | [SOC-121](../tasks/SOC-121.md) | Outage duration, number of check-ins queued, confirmation that each synced once after reconnection, and a stale-routing **Review and retry** round trip that preserves the saved visit. |
-| [SOC-122](../tasks/SOC-122.md) | Number of timed check-ins and median and slowest times from **Save check-in** to the saved confirmation, assessed against the under-1.5-second target. |
+| [SOC-122](../tasks/SOC-122.md) | Device and build, database size, cached pass count, sample count and p95 from **Save check-in** to the saved confirmation, assessed against the 1.5-second target. Repeat from scan to local decision once SOC-123 adds passes. |
 
 Track the run in the three existing tasks. Each already owns its acceptance criteria.
 

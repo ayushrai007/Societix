@@ -52,3 +52,18 @@ check-in after verifying the visitor is still expected by the current occupants.
 time is wrong, correct it first. The retry keeps the original visit and links to the rejected
 operation. If the flat is unavailable, the original remains visible. Scheduled visitor-data
 redaction and purging are tracked in SOC-141 and are required before production rollout.
+
+## M4 review changes and pilot timing
+
+Choose the tablet's entry point when starting its first shift. A new guard signs in online before a
+handover. Once a shift is established, a guard can restart and record check-ins offline. The resident
+approval and fallback decisions need the network. The tablet keeps expired pending check-ins without
+their names so a reconnect can still deliver the visit history. It clears expired names while
+offline and rejects a pull that would restore a name it has already cleared.
+
+Use a Google Pixel Tablet as the reference device for the pilot. This build has **0 cached passes**.
+Measure at least 100 local walk-in saves in airplane mode, from pressing **Save check-in** to the
+on-screen saved acknowledgement, and report the p95 against 1.5 seconds. SOC-123 adds the scan-to-local
+decision path; repeat the benchmark with the pilot's actual pass cache once that path exists.
+Record the device build, database size and sample count alongside the result in ADR-0009. Include
+interrupted push, duplicate operations, guard handover, clock skew and host quiet hours in the pilot.

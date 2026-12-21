@@ -1,4 +1,4 @@
-import { isAcceptableHlc, nextHlc, type CheckIn, type Operation, type PushResult, type SyncStore, type Unit, type Visit } from './protocol.ts';
+import { isAcceptableHlc, nextHlc, type Category, type CheckIn, type Operation, type PushResult, type SyncStore, type Unit, type Visit } from './protocol.ts';
 
 type BoundValue = string | number | null;
 
@@ -11,12 +11,16 @@ export interface GateDatabase {
   closeAsync(): Promise<void>;
 }
 
-const columns = 'operation_id AS operationId, visit_id AS visitId, unit_id AS unitId, routing_version AS routingVersion, captured_by AS capturedBy, visitor_name AS visitorName, hlc, retry_of AS retryOf';
+const DAY_MS = 24 * 60 * 60 * 1000;
+const columns = 'operation_id AS operationId, visit_id AS visitId, unit_id AS unitId, routing_version AS routingVersion, captured_by AS capturedBy, visitor_name AS visitorName, hlc, retry_of AS retryOf, category';
+export type LocalShift = { id: string; entryPointId: string; retentionDays: number; guardId: string };
 
-export async function initializeGateStore(db: GateDatabase, createId: () => string) {
+
+export async function initializeGateStore(db: GateDatabase, createId: () => string, now: () => number = Date.now) {
   await db.execAsync(`
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = FULL;
+      PRAGMA secure_delete = ON;
       CREATE TABLE IF NOT EXISTS sync_state (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         device_id TEXT NOT NULL, counter INTEGER NOT NULL, cursor TEXT NOT NULL, hlc TEXT
@@ -26,6 +30,11 @@ export async function initializeGateStore(db: GateDatabase, createId: () => stri
         kind TEXT NOT NULL, visitor_name TEXT, hlc TEXT, captured_by TEXT,
         sync_status TEXT NOT NULL CHECK (sync_status IN ('WAITING', 'SYNCED', 'REJECTED'))
       );
+      CREATE TABLE IF NOT EXISTS gate_local_settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1), settings TEXT, safe_time INTEGER NOT NULL DEFAULT 0,
+        retention_days INTEGER NOT NULL DEFAULT 30
+      );
+      INSERT OR IGNORE INTO gate_local_settings (id) VALUES (1);
       CREATE TABLE IF NOT EXISTS unit_directory (
         unit_id TEXT PRIMARY KEY, label TEXT NOT NULL, wing TEXT, floor TEXT, routing_version TEXT NOT NULL
       );
@@ -41,9 +50,17 @@ export async function initializeGateStore(db: GateDatabase, createId: () => stri
     if (!existing.some(column => column.name === 'superseded_by')) {
       await db.execAsync('ALTER TABLE gate_operation ADD COLUMN superseded_by TEXT');
     }
+    if (!existing.some(column => column.name === 'category')) {
+      await db.execAsync("ALTER TABLE gate_operation ADD COLUMN category TEXT NOT NULL DEFAULT 'GUEST'");
+    }
+    if (!existing.some(column => column.name === 'redact_at')) {
+      await db.execAsync('ALTER TABLE gate_operation ADD COLUMN redact_at INTEGER');
+    }
     await db.runAsync('INSERT OR IGNORE INTO sync_state VALUES (1, ?, 0, ?, NULL)', createId(), '0');
   });
-  return new GateStore(db, createId);
+  const store = new GateStore(db, createId, now);
+  await store.expirePersonalData();
+  return store;
 }
 
 class GateStore implements SyncStore {
@@ -61,10 +78,12 @@ class GateStore implements SyncStore {
 
   private readonly db: GateDatabase;
   private readonly createId: () => string;
+  private readonly now: () => number;
 
-  constructor(db: GateDatabase, createId: () => string) {
+  constructor(db: GateDatabase, createId: () => string, now: () => number) {
     this.db = db;
     this.createId = createId;
+    this.now = now;
   }
 
   close() {
@@ -99,12 +118,12 @@ class GateStore implements SyncStore {
     `, search.trim()));
   }
 
-  checkIn(unitId: string, visitorName: string, guardId: string) {
+  checkIn(unitId: string, visitorName: string, guardId: string, category: Category = 'GUEST') {
     return this.transaction(async tx => {
       const unit = await tx.getFirstAsync<{ routing_version: string }>(
         'SELECT routing_version FROM unit_directory WHERE unit_id = ?', unitId);
       if (!unit) throw new Error('Select a flat from the cached directory');
-      await this.queueCheckIn(tx, this.createId(), unitId, unit.routing_version, visitorName, guardId, null);
+      await this.queueCheckIn(tx, this.createId(), unitId, unit.routing_version, visitorName, guardId, null, category);
     });
   }
 
@@ -122,40 +141,95 @@ class GateStore implements SyncStore {
         SELECT ${columns} FROM gate_operation
         WHERE operation_id = ? AND sync_status = 'REJECTED' AND superseded_by IS NULL
       `, operationId);
-      if (!original) throw new Error('Check-in is no longer waiting for retry');
+      if (!original || original.visitorName === null) throw new Error('Check-in is no longer waiting for retry');
       const unit = await tx.getFirstAsync<{ routing_version: string }>(
         'SELECT routing_version FROM unit_directory WHERE unit_id = ?', original.unitId);
       if (unit?.routing_version !== confirmedVersion) throw new Error('Confirm the current flat again');
 
       const replacement = await this.queueCheckIn(tx, original.visitId, original.unitId,
-        confirmedVersion, original.visitorName, original.capturedBy, operationId);
+        confirmedVersion, original.visitorName, original.capturedBy, operationId, original.category ?? 'GUEST');
+      await tx.runAsync('UPDATE gate_operation SET redact_at = (SELECT redact_at FROM gate_operation WHERE operation_id = ?) WHERE operation_id = ?', operationId, replacement);
       await tx.runAsync('UPDATE gate_operation SET superseded_by = ? WHERE operation_id = ?',
         replacement, operationId);
     });
   }
 
   private async queueCheckIn(tx: GateDatabase, visitId: string, unitId: string, routingVersion: string,
-    visitorName: string, guardId: string, retryOf: string | null) {
+    visitorName: string | null, guardId: string, retryOf: string | null, category: Category, originalHlc?: string) {
     const state = await tx.getFirstAsync<{ device_id: string; counter: number; hlc: string | null }>(
       'SELECT device_id, counter, hlc FROM sync_state WHERE id = 1');
     if (!state) throw new Error('Missing sync state');
     const counter = state.counter + 1;
-    const now = Date.now();
+    const now = this.now();
     const previous = state.hlc && isAcceptableHlc(state.hlc, now) ? state.hlc : null;
-    const hlc = nextHlc(previous, now);
+    const hlc = originalHlc ?? nextHlc(previous, now);
     const operationId = state.device_id + ':' + counter.toString().padStart(12, '0');
     await tx.runAsync(`
       INSERT INTO gate_operation (operation_id, visit_id, unit_id, routing_version, kind,
-        visitor_name, hlc, captured_by, sync_status, retry_of)
-      VALUES (?, ?, ?, ?, 'CHECK_IN', ?, ?, ?, 'WAITING', ?)
-    `, operationId, visitId, unitId, routingVersion, visitorName, hlc, guardId, retryOf);
-    await tx.runAsync('UPDATE sync_state SET counter = ?, hlc = ? WHERE id = 1', counter, hlc);
+        visitor_name, hlc, captured_by, sync_status, retry_of, category)
+      VALUES (?, ?, ?, ?, 'CHECK_IN', ?, ?, ?, 'WAITING', ?, ?)
+    `, operationId, visitId, unitId, routingVersion, visitorName, hlc, guardId, retryOf, category);
+    await tx.runAsync('UPDATE sync_state SET counter = ?, hlc = ? WHERE id = 1', counter, originalHlc ? state.hlc : hlc);
     return operationId;
   }
 
-  pending() {
-    return this.run(() => this.db.getAllAsync<CheckIn>(
-      `SELECT ${columns} FROM gate_operation WHERE sync_status = 'WAITING' ORDER BY hlc LIMIT 100`));
+  async pending() {
+    await this.expirePersonalData();
+    const rows = await this.run(() => this.db.getAllAsync<CheckIn>(
+      `SELECT ${columns} FROM gate_operation WHERE sync_status = 'WAITING' ORDER BY hlc, operation_id LIMIT 100`));
+    return rows.map(row => row.visitorName === null ? { ...row, personalDataExpired: true } : row);
+  }
+
+  shift() {
+    return this.run(async () => {
+      const row = await this.db.getFirstAsync<{settings: string | null}>('SELECT settings FROM gate_local_settings');
+      return row?.settings ? JSON.parse(row.settings) as LocalShift : null;
+    });
+  }
+
+  async setShift(shift: LocalShift | null) {
+    await this.transaction(async tx => {
+      await tx.runAsync('UPDATE gate_local_settings SET settings = ?, retention_days = min(retention_days, ?)',
+        shift ? JSON.stringify(shift) : null, shift?.retentionDays ?? 30);
+    });
+    await this.expirePersonalData();
+  }
+
+  expirePersonalData(observedServerTime = 0) {
+    return this.run(async () => {
+      let cleared = false;
+      await this.db.withTransactionAsync(async () => {
+        const now = this.now();
+        await this.db.runAsync('UPDATE gate_local_settings SET safe_time = max(safe_time, ?, ?)',
+          now, observedServerTime);
+        const settings = await this.db.getFirstAsync<{ safe_time: number; retention_days: number }>(
+          'SELECT safe_time, retention_days FROM gate_local_settings');
+        if (!settings) throw new Error('Missing gate retention settings');
+        const window = settings.retention_days * DAY_MS;
+        const due = await this.db.getFirstAsync<{ found: number }>(`
+          SELECT EXISTS (SELECT 1 FROM gate_operation WHERE kind = 'CHECK_IN' AND visitor_name IS NOT NULL
+            AND coalesce(redact_at, cast(substr(hlc, 1, 13) AS integer) + ?) <= ?) AS found
+        `, window, settings.safe_time);
+        if (!due?.found) return;
+        const rejected = await this.db.getAllAsync<CheckIn>(`
+          SELECT ${columns} FROM gate_operation WHERE kind = 'CHECK_IN' AND sync_status = 'REJECTED'
+            AND visitor_name IS NOT NULL AND superseded_by IS NULL
+            AND coalesce(redact_at, cast(substr(hlc, 1, 13) AS integer) + ?) <= ?
+        `, window, settings.safe_time);
+        await this.db.runAsync(`
+          UPDATE gate_operation SET visitor_name = NULL WHERE kind = 'CHECK_IN' AND visitor_name IS NOT NULL
+            AND coalesce(redact_at, cast(substr(hlc, 1, 13) AS integer) + ?) <= ?
+        `, window, settings.safe_time);
+        for (const row of rejected) {
+          const replacement = await this.queueCheckIn(this.db, row.visitId, row.unitId, row.routingVersion,
+            null, row.capturedBy, row.operationId, row.category ?? 'GUEST', row.hlc);
+          await this.db.runAsync('UPDATE gate_operation SET superseded_by = ? WHERE operation_id = ?',
+            replacement, row.operationId);
+        }
+        cleared = true;
+      });
+      if (cleared) await this.db.execAsync('PRAGMA wal_checkpoint(TRUNCATE)');
+    });
   }
 
   async acknowledge(result: PushResult) {
@@ -173,29 +247,39 @@ class GateStore implements SyncStore {
       'SELECT cursor FROM sync_state WHERE id = 1'))?.cursor ?? '0');
   }
 
-  async merge(rows: Operation[]) {
+  async merge(rows: Operation[], advanceCursor = true) {
     const last = rows.at(-1);
     if (!last) return;
     await this.transaction(async tx => {
       for (const op of rows) {
         await tx.runAsync(`
-          INSERT INTO gate_operation (operation_id, visit_id, unit_id, kind, visitor_name, hlc, sync_status)
-          VALUES (?, ?, ?, ?, ?, ?, 'SYNCED')
-          ON CONFLICT (operation_id) DO NOTHING
-        `, op.operationId, op.visitId, op.unitId, op.kind, op.visitorName, op.hlc);
-        if (op.hlc && isAcceptableHlc(op.hlc, Date.now())) {
+          INSERT INTO gate_operation (operation_id, visit_id, unit_id, kind, visitor_name, hlc, sync_status, category, redact_at)
+          VALUES (?, ?, ?, ?, ?, ?, 'SYNCED', ?, ?)
+          ON CONFLICT (operation_id) DO UPDATE SET
+            visitor_name = CASE WHEN excluded.visitor_name IS NULL THEN NULL ELSE gate_operation.visitor_name END,
+            redact_at = excluded.redact_at
+        `, op.operationId, op.visitId, op.unitId, op.kind, op.visitorName, op.hlc, op.category ?? 'GUEST',
+          op.redactAt ? Date.parse(op.redactAt) : null);
+        if (op.redactAt) {
+          await tx.runAsync('UPDATE gate_operation SET redact_at = ? WHERE visit_id = ?', Date.parse(op.redactAt), op.visitId);
+        }
+        if (op.hlc && isAcceptableHlc(op.hlc, this.now())) {
           await tx.runAsync('UPDATE sync_state SET hlc = max(coalesce(hlc, ?), ?) WHERE id = 1', op.hlc, op.hlc);
         }
       }
-      await tx.runAsync('UPDATE sync_state SET cursor = ? WHERE id = 1', last.cursor);
+      if (advanceCursor) await tx.runAsync('UPDATE sync_state SET cursor = ? WHERE id = 1', last.cursor);
     });
+    await this.expirePersonalData();
   }
 
-  visits() {
+  async visits() {
+    await this.expirePersonalData();
     return this.run(() => this.db.getAllAsync<Visit>(`
       SELECT ${columns}, (sync_status = 'REJECTED') AS rejected,
         coalesce((SELECT kind FROM gate_operation decision
-          WHERE decision.visit_id = ranked.visit_id AND decision.kind <> 'CHECK_IN'), 'WAITING') AS decision
+          WHERE decision.visit_id = ranked.visit_id AND decision.kind <> 'CHECK_IN'
+          ORDER BY CASE decision.kind WHEN 'EXITED' THEN 3 WHEN 'EXPIRED' THEN 3
+            WHEN 'APPROVED' THEN 2 WHEN 'DENIED' THEN 2 ELSE 1 END DESC LIMIT 1), 'WAITING') AS decision
       FROM (
         SELECT gate_operation.*, row_number() OVER (
           PARTITION BY visit_id ORDER BY hlc DESC, operation_id DESC

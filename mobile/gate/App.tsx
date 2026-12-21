@@ -3,9 +3,9 @@ import {
 } from '@react-native-firebase/auth';
 import NetInfo from '@react-native-community/netinfo';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, FlatList, SafeAreaView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { gateApi } from './src/api';
-import { refreshUnits, synchronize, type Operation, type Unit, type Visit } from './src/protocol';
+import { Alert, AppState, Button, FlatList, SafeAreaView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { gateApi, type EntryPoint } from './src/api';
+import { categories, refreshUnits, synchronize, type Category, type Unit, type Visit } from './src/protocol';
 import { deviceSecret, gateSession } from './src/session';
 import { openGateStore } from './src/store';
 
@@ -52,6 +52,8 @@ function SignIn() {
 
 function Workspace({ user }: { user: User }) {
   const [store, setStore] = useState<{ store: Store; guardId: string; device: { tenantId: string; id: string; secret: string } }>();
+  const [shiftId, setShiftId] = useState<string>();
+  const [entryPoints, setEntryPoints] = useState<EntryPoint[]>();
   const [resident, setResident] = useState<string>();
   const [error, setError] = useState('');
   useEffect(() => {
@@ -66,8 +68,25 @@ function Workspace({ user }: { user: User }) {
       opened = await openGateStore(session.partition, await deviceSecret(session.partition, 'database'));
       const device = { tenantId: session.tenantId, id: await opened.deviceId(),
         secret: await deviceSecret(session.partition, 'sync') };
-      if (active) setStore({ store: opened, guardId: session.guardId, device });
-      else await opened.close();
+      const saved = await opened.shift();
+      if (!active) {
+        await opened.close();
+        return;
+      }
+      setStore({ store: opened, guardId: session.guardId, device });
+      if (saved?.guardId === session.guardId) setShiftId(saved.id);
+      const network = await NetInfo.fetch();
+      if (network.isConnected && network.isInternetReachable !== false) {
+        const api = gateApi(user, device);
+        if (saved) {
+          const shift = await api.startShift(saved.entryPointId);
+          await opened.setShift({ ...shift, guardId: session.guardId });
+          if (active) setShiftId(shift.id);
+        } else {
+          const entrances = await api.entryPoints();
+          if (active) setEntryPoints(entrances);
+        }
+      }
     })().catch(() => {
       if (active) setError('Gate setup failed. Connect and check that your account is approved.');
     });
@@ -76,6 +95,26 @@ function Workspace({ user }: { user: User }) {
       void opened?.close();
     };
   }, [user]);
+  async function beginShift(entryPointId?: string) {
+    if (!store) return;
+    try {
+      const shift = await gateApi(user, store.device).startShift(entryPointId);
+      await store.store.setShift({ ...shift, guardId: store.guardId });
+      setShiftId(shift.id);
+      setError('');
+    } catch {
+      setError('Could not start the shift. Check your connection and sign in again if needed.');
+    }
+  }
+
+  async function signOutOfShift() {
+    if (store && shiftId) {
+      await gateApi(user, store.device).endShift(shiftId);
+      // Keep the tablet entrance for the next guard. No user stays signed in on this tablet.
+    }
+    await signOut(getAuth());
+  }
+
   async function endShift() {
     try {
       if (store) {
@@ -87,12 +126,12 @@ function Workspace({ user }: { user: User }) {
         if ((await store.store.pending()).length > 0) {
           Alert.alert('Check-ins waiting to sync', 'The next guard for this society can sync them on this tablet.', [
             { text: 'Stay signed in', style: 'cancel' },
-            { text: 'Sign out', onPress: () => { void signOut(getAuth()).catch(() => setError('Could not sign out.')); } },
+            { text: 'Sign out', onPress: () => { void signOutOfShift().catch(() => setError('Could not sign out.')); } },
           ]);
           return;
         }
       }
-      await signOut(getAuth());
+      await signOutOfShift();
     } catch {
       setError('Could not sign out.');
     }
@@ -101,7 +140,12 @@ function Workspace({ user }: { user: User }) {
   return <>
     <Button title="Sign out" onPress={() => void endShift()} disabled={!store && !resident && !error} />
     {error && <Text accessibilityLiveRegion="polite">{error}</Text>}
-    {store ? <GuardDesk user={user} store={store.store} guardId={store.guardId} device={store.device} /> : resident ? <ResidentDesk user={user} /> :
+    {store && shiftId ? <GuardDesk user={user} store={store.store} guardId={store.guardId} device={store.device} /> :
+      store ? <View>
+        <Text style={styles.heading}>Start a guard shift</Text>
+        {entryPoints?.map(entry => <Button key={entry.id} title={entry.name} onPress={() => void beginShift(entry.id)} />)}
+        {(!entryPoints || !entryPoints.length) && <Button title="Start shift" onPress={() => void beginShift()} />}
+      </View> : resident ? <ResidentDesk user={user} /> :
       <Text accessibilityLiveRegion="polite">{!error && 'Loading your society…'}</Text>}
   </>;
 }
@@ -109,12 +153,15 @@ function Workspace({ user }: { user: User }) {
 function GuardDesk({ user, store, guardId, device }: {
   user: User; store: Store; guardId: string; device: { tenantId: string; id: string; secret: string };
 }) {
-  const api = useMemo(() => gateApi(user, device), [user, device]);
+  const api = useMemo(() => gateApi(user, device, time => store.expirePersonalData(time)), [user, device, store]);
   const [search, setSearch] = useState('');
   const [units, setUnits] = useState<Unit[]>([]);
   const [unit, setUnit] = useState<Unit>();
   const [directoryRevision, setDirectoryRevision] = useState(0);
   const [name, setName] = useState('');
+  const [category, setCategory] = useState<Category>('GUEST');
+  const [overrideVisit, setOverrideVisit] = useState<string>();
+  const [reason, setReason] = useState('');
   const [status, setStatus] = useState('');
   const [syncStatus, setSyncStatus] = useState('Waiting to sync');
   const [visits, setVisits] = useState<Visit[]>([]);
@@ -144,6 +191,7 @@ function GuardDesk({ user, store, guardId, device }: {
       } catch {
         if (active) setSyncStatus('Sync paused. Local check-in is available.');
       } finally {
+        void store.visits().then(rows => { if (active) setVisits(rows); }).catch(() => {});
         syncing = false;
       }
     }
@@ -153,9 +201,14 @@ function GuardDesk({ user, store, guardId, device }: {
       else setSyncStatus('Offline. Local check-in is available.');
     });
     const timer = setInterval(() => void sync(), 15000);
+    const foreground = AppState.addEventListener('change', state => {
+      if (state === 'active') void sync();
+      else setVisits([]);
+    });
     return () => {
       active = false;
       unsubscribe();
+      foreground.remove();
       clearInterval(timer);
     };
   }, [api, store]);
@@ -168,7 +221,7 @@ function GuardDesk({ user, store, guardId, device }: {
     }
     saving.current = true;
     try {
-      await store.checkIn(unit.unitId, name.trim(), guardId);
+      await store.checkIn(unit.unitId, name.trim(), guardId, category);
       setName('');
       setStatus('Check-in saved on this tablet.');
       void store.visits().then(setVisits).catch(() => {});
@@ -204,6 +257,22 @@ function GuardDesk({ user, store, guardId, device }: {
     }
   }
 
+  async function fallback(visitId: string, decision: 'APPROVED' | 'DENIED') {
+    const code = reason.trim().toUpperCase();
+    if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(code)) {
+      setStatus('Enter a reason code using letters, numbers, or underscores.');
+      return;
+    }
+    try {
+      await store.merge([await api.fallback(visitId, decision, code)], false);
+      setVisits(await store.visits());
+      setOverrideVisit(undefined);
+      setReason('');
+    } catch {
+      setStatus('Could not record the decision. Connect and check the society’s fallback policy.');
+    }
+  }
+
   return <>
     <Text style={styles.heading}>Visitor check-in</Text>
     <TextInput style={styles.input} value={search} onChangeText={value => { setSearch(value); setUnit(undefined); }}
@@ -218,20 +287,35 @@ function GuardDesk({ user, store, guardId, device }: {
     {unit && <Button title="Change flat" onPress={() => setUnit(undefined)} />}
     <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="Visitor name"
       maxLength={120} accessibilityLabel="Visitor name" />
+    <Text>Visitor category: {category.replaceAll('_', ' ')}</Text>
+    <View style={styles.categories}>
+      {categories.map(item => <Button key={item} title={item.replaceAll('_', ' ')}
+        disabled={item === category} onPress={() => setCategory(item)} />)}
+    </View>
     <Button title="Save check-in" onPress={save} />
     <Text accessibilityLiveRegion="polite">{status}</Text>
     <Text accessibilityLiveRegion="polite">{syncStatus}</Text>
     <FlatList data={visits} keyExtractor={visit => visit.visitId} renderItem={({ item }) =>
       <View style={styles.row}>
-        <Text>{item.visitorName} · {item.rejected ? 'Needs review' : item.decision}</Text>
-        {item.rejected && <Button title="Review and retry" onPress={() => void confirmRetry(item)} />}
+        <Text>{item.visitorName ?? 'Visitor details expired'} · {item.rejected ? 'Needs review' : item.decision}</Text>
+        {item.rejected && item.visitorName !== null && <Button title="Review and retry" onPress={() => void confirmRetry(item)} />}
+        {item.decision === 'APPROVED' && <Button title="Record exit" onPress={() => {
+          void api.exit(item.visitId).then(row => store.merge([row], false)).then(() => store.visits()).then(setVisits)
+            .catch(() => setStatus('Connect to record the exit.'));
+        }} />}
+        {item.decision === 'TIMED_OUT' && <Button title="Record fallback decision" onPress={() => setOverrideVisit(item.visitId)} />}
+        {overrideVisit === item.visitId && <>
+          <TextInput style={styles.input} placeholder="Reason code" value={reason} onChangeText={setReason} />
+          <Button title="Admit with reason" onPress={() => void fallback(item.visitId, 'APPROVED')} />
+          <Button title="Deny with reason" onPress={() => void fallback(item.visitId, 'DENIED')} />
+        </>}
       </View>} />
   </>;
 }
 
 function ResidentDesk({ user }: { user: User }) {
   const api = useMemo(() => gateApi(user), [user]);
-  const [visits, setVisits] = useState<Operation[]>([]);
+  const [visits, setVisits] = useState<Awaited<ReturnType<typeof api.pending>>>([]);
   const [message, setMessage] = useState('');
   useEffect(() => {
     let active = true;
@@ -274,5 +358,6 @@ const styles = StyleSheet.create({
   heading: { fontSize: 24, fontWeight: '600', color: '#0f1c3f' },
   input: { minHeight: 52, padding: 12, borderColor: '#586882', borderWidth: 1, borderRadius: 8 },
   row: { paddingVertical: 12 },
+  categories: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
   unitPicker: { maxHeight: 160 },
 });

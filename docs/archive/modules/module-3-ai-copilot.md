@@ -6,6 +6,10 @@
 > [Data model](../03-data-model.md) · [API spec](../04-api-specification.md) ·
 > Deep dive: [dd-04 AI Copilot / RAG](../deep-dives/dd-04-ai-copilot-rag.md).
 
+> **The active design is elsewhere.** The NoBrokerHood comparison (2026-12) changed parts of this spec.
+> Build from [M3 — AI copilot design](../../delivery/tasks/M3-ai-copilot-design.md): it lists which sections below are
+> superseded, and it wins wherever the two disagree. The text below is the original reference.
+
 ## 1. Purpose & scope
 
 M3 is a **grounded** retrieval-augmented assistant for committee officers. It answers
@@ -37,6 +41,8 @@ M3 owns little durable state of its own — mainly **embeddings** and **query/dr
 source-of-truth corpora live in M1/M2 and the bylaw library. See
 [dd-04](../deep-dives/dd-04-ai-copilot-rag.md) for the chunking/embedding pipeline and
 [`../03-data-model.md`](../03-data-model.md) for the pgvector schema.
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 classDiagram
@@ -74,6 +80,8 @@ classDiagram
 
 ### 4.1 RAG query flow (FR-3.1 / FR-3.3)
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 sequenceDiagram
     participant U as Committee Officer
@@ -102,6 +110,8 @@ Target end-to-end latency **< 2.5 s** (BRD NFR) via pre-computed embeddings + Re
 [dd-04](../deep-dives/dd-04-ai-copilot-rag.md).
 
 ### 4.2 Draft MoM / tender matrix (FR-3.2 / FR-3.4)
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 stateDiagram-v2

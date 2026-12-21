@@ -1,3 +1,6 @@
+export const categories = ['GUEST', 'DELIVERY', 'CAB', 'SERVICE_PROVIDER', 'DAILY_HELP', 'STAFF', 'CONTRACTOR', 'OTHER'] as const;
+export type Category = typeof categories[number];
+
 export type CheckIn = {
   operationId: string;
   visitId: string;
@@ -5,7 +8,9 @@ export type CheckIn = {
   routingVersion: string;
   capturedBy: string;
   retryOf?: string | null;
-  visitorName: string;
+  visitorName: string | null;
+  category?: Category;
+  personalDataExpired?: boolean;
   hlc: string;
 };
 
@@ -14,9 +19,11 @@ export type Operation = {
   operationId: string;
   visitId: string;
   unitId: string;
-  kind: 'CHECK_IN' | 'APPROVED' | 'DENIED';
+  kind: 'CHECK_IN' | 'APPROVED' | 'DENIED' | 'TIMED_OUT' | 'EXPIRED' | 'EXITED';
   visitorName: string | null;
   hlc: string | null;
+  category?: Category;
+  redactAt?: string;
 };
 
 export type Unit = {
@@ -43,7 +50,7 @@ export async function refreshUnits(
 }
 
 export type PushResult = { accepted: string[]; rejected: string[] };
-export type Visit = CheckIn & { decision: 'WAITING' | 'APPROVED' | 'DENIED'; rejected: boolean };
+export type Visit = CheckIn & { decision: 'WAITING' | Exclude<Operation['kind'], 'CHECK_IN'>; rejected: boolean };
 
 // Matches the server's maximum lead. Older offline operations remain valid.
 const MAX_CLOCK_LEAD_MS = 5 * 60 * 1000;

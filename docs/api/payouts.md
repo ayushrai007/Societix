@@ -80,3 +80,16 @@ Response body (all endpoints):
   "executedAt": "instant or null"
 }
 ```
+
+## Known gaps (planned)
+
+The behaviour above is what is built. The NoBrokerHood comparison found these gaps. They are
+**planned, not built**. The reasons are in `docs/reviews/nobrokerhood-comparison-changes.md`.
+
+| Item | Gap today | Plan |
+|---|---|---|
+| FIN-11 | There is no `GET` to list payouts or read one, so a checker cannot see the approval queue through the API. | Planned (SOC-111): `GET /api/v1/payouts?status&cursor` and `GET /api/v1/payouts/{id}` with action history. |
+| FIN-11 | The only statuses are `REQUESTED`, `APPROVED`, `SUBMITTED` and `EXECUTED`. A checker cannot decline, a maker cannot withdraw, and a provider failure or return has no state. | Planned (SOC-111): `REJECTED` (checker declines with a reason), `CANCELLED` (maker withdraws before approval), `FAILED` and `RETURNED` (money did not move, or came back), with reversal journals where a journal was posted. Added in a new migration, never by editing V12. |
+| FIN-11 | `treasury.payout.*` events have no consumer yet. | SOC-24 registers `requested`, `approved` and `executed` as `AUDIT_ONLY`, so they are acknowledged and no longer parked. `treasury.payout.submitted` is `AWAITING_CONSUMER`: it is the hand-off to the PA, so it keeps retrying until parked, and SOC-111 replays parked or `SUBMITTED` payouts. SOC-111 adds the `payout_provider_event` provider inbox and the payout adapter. See [`events.md`](events.md#event-types-and-consumers). |
+| PLT-09 | `POST /api/v1/payouts` returns a `Location` header for `/api/v1/payouts/{id}`, but no `GET` exists at that path. | Planned (SOC-111 adds the `GET`; SOC-54 adds a test that follows every `201` `Location`). |
+| VEN-01 | A vendor is identified only by the free-text `vendorReference`. There is no vendor record, PAN or approved bank account. | Planned (SOC-112): a vendor master with approved bank revisions. Payouts will carry a `vendorId` and the bank revision snapshotted at approval. `vendorReference` stays as a display field for old rows. |
