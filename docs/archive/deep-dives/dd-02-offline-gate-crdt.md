@@ -38,6 +38,8 @@ Instead the tablet holds a full working set — the resident directory, active p
 the vehicle allow-list — refreshed opportunistically when online. Writes (check-ins) are recorded
 **locally first, unconditionally**, then replicated. The gate is a *replica*, not a terminal.
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 flowchart LR
     SCAN[QR / phone / ANPR scan] --> LOCAL{Local SQLite\nlookup < 1.5s}
@@ -174,6 +176,8 @@ order, so **every replica folds to the identical visit state** regardless of arr
 When connectivity returns, the tablet runs a bounded push/pull/merge cycle. It is **idempotent and
 resumable** — a mid-sync disconnect just reruns.
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -241,6 +245,8 @@ batch never double-fires downstream notifications or double-schedules a purge. T
 ---
 
 ## 8. Visit lifecycle
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 stateDiagram-v2

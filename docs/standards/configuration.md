@@ -1,0 +1,84 @@
+# Configuration reference
+
+**What this is:** every setting the backend reads, with its environment variable, default and effect.
+`backend/src/main/resources/application.yml` maps each environment variable to its property. Local
+values go in the repository-root `.env` (see `.env.example`). Real environments set environment
+variables, and secrets come from a secret manager.
+
+**Rule:** a change that adds, renames or removes a setting updates this page, `application.yml` and
+`.env.example` in the same PR (SOC-43, PLT-17).
+
+## Database and migrations
+
+| Environment variable | Property | Default | Effect |
+|---|---|---|---|
+| `SPRING_DATASOURCE_URL` | `spring.datasource.url` | `jdbc:postgresql://localhost:5432/societix` | Database the application connects to |
+| `SPRING_DATASOURCE_USERNAME` | `spring.datasource.username` | `societix_app` | Runtime role: not a superuser, no `BYPASSRLS`, owns no tables. Migrations grant to it |
+| `SPRING_DATASOURCE_PASSWORD` | `spring.datasource.password` | none, required | Runtime role password |
+| `SPRING_FLYWAY_USER` | `spring.flyway.user` | `societix` | Schema owner role that runs migrations at startup |
+| `SPRING_FLYWAY_PASSWORD` | `spring.flyway.password` | none, required | Owner role password |
+
+## Security and identity
+
+| Environment variable | Property | Default | Effect |
+|---|---|---|---|
+| `FIREBASE_PROJECT_ID` | `societix.security.firebase.project-id` | none, required | Firebase project whose ID tokens are accepted. Startup fails without it |
+| `FIREBASE_JWK_SET_URI` | `societix.security.firebase.jwk-set-uri` | Google's securetoken JWK set | Keys used to verify ID tokens |
+| `FIREBASE_AUTH_EMULATOR_HOST` | `societix.security.firebase.auth-emulator-host` | empty | Accept unsigned tokens from the Firebase Auth Emulator. Local only; requires Firebase Admin and a `demo-` project |
+| `FIREBASE_ADMIN_ENABLED` | `societix.security.firebase.admin.enabled` | `false` | Start Firebase Admin, which sets membership claims. Without it membership changes answer `503` |
+| `SOCIETIX_PHONE_ENCRYPTION_KEY` | `societix.security.phone-encryption-key` | empty | Base64 AES key for phone numbers at rest |
+| `SOCIETIX_PLATFORM_ADMIN_BOOTSTRAP_FIREBASE_UID` | `societix.security.platform-admin.bootstrap.firebase-uid` | empty | When set, makes this Firebase user the first platform administrator at startup |
+| `SOCIETIX_SOCIETY_CREATION_ENABLED` | `societix.security.society-creation-enabled` | `false` | Opens `POST /api/v1/societies` to platform administrators. Off: denied for everyone |
+| `SOCIETIX_METRICS_ENABLED` | `societix.security.metrics-enabled` | `false` | Opens `/actuator/metrics` to platform administrators. Off: denied for everyone. Independent of society creation since SOC-43 |
+| `SOCIETIX_ONBOARDING_REQUESTS_PER_IP_PER_MINUTE` | `societix.security.rate-limit.onboarding-requests-per-ip-per-minute` | `60` | Onboarding requests one IP may make per minute (Redis) |
+| `SOCIETIX_MEMBERSHIP_REQUESTS_PER_USER_PER_HOUR` | `societix.security.rate-limit.membership-requests-per-user-per-hour` | `5` | Membership requests one user may make per hour (Redis) |
+
+## Health and readiness
+
+| Environment variable | Property | Default | Effect |
+|---|---|---|---|
+| `SOCIETIX_HEALTH_FIREBASE_ADMIN_REQUIRED` | `societix.health.firebase-admin-required` | `true` | Readiness is `DOWN` while Firebase Admin is not running. Set `false` only where the environment deliberately runs without it |
+| `SOCIETIX_HEALTH_OUTBOX_LAG_THRESHOLD` | `societix.health.outbox-lag-threshold` | `PT5M` | Readiness reports `DEGRADED` when the oldest due outbox event that is not parked is older than this ISO-8601 duration |
+
+Endpoints (all public; details only for platform administrators):
+
+| Endpoint | Includes | Answers |
+|---|---|---|
+| `/actuator/health/liveness` | Liveness state | `503` only when the application is broken and should be restarted |
+| `/actuator/health/readiness` | Readiness state, database, Redis, migrations, Firebase Admin, notification providers, outbox lag | `503` when any of the first five is `DOWN`. `UNAVAILABLE` (a provider cannot send) and `DEGRADED` (outbox behind) answer `200` and keep the instance in traffic |
+| `/actuator/health` and `/health` | Everything | `UP` unless something is `DOWN`; `UNAVAILABLE` and `DEGRADED` do not change it |
+
+Use the liveness and readiness paths for platform probes.
+
+## Notifications
+
+| Environment variable | Property | Default | Effect |
+|---|---|---|---|
+| `SOCIETIX_WHATSAPP_ENABLED` | `societix.notifications.whatsapp.enabled` | `false` | Send WhatsApp through Meta's Cloud API. Off: a fail-closed stub, shown as `UNAVAILABLE` in readiness |
+| `SOCIETIX_WHATSAPP_GRAPH_API_VERSION` | `societix.notifications.whatsapp.graph-api-version` | empty | Graph API version in request paths |
+| `SOCIETIX_WHATSAPP_PHONE_NUMBER_ID` | `societix.notifications.whatsapp.phone-number-id` | empty | Sending phone number ID |
+| `SOCIETIX_WHATSAPP_ACCESS_TOKEN` | `societix.notifications.whatsapp.access-token` | empty | Cloud API token. Secret |
+| `SOCIETIX_WHATSAPP_TEMPLATE_NAME` | `societix.notifications.whatsapp.template-name` | empty | Approved message template |
+| `SOCIETIX_WHATSAPP_TEMPLATE_LANGUAGE` | `societix.notifications.whatsapp.template-language` | `en_US` | Template language |
+| `SOCIETIX_WHATSAPP_WEBHOOK_VERIFY_TOKEN` | `societix.notifications.whatsapp.webhook.verify-token` | empty | Token for Meta's webhook setup challenge. Secret |
+| `SOCIETIX_WHATSAPP_WEBHOOK_APP_SECRET` | `societix.notifications.whatsapp.webhook.app-secret` | empty | App secret that verifies `X-Hub-Signature-256`. Secret |
+
+SMS has no provider setting yet: the SMS channel is a fail-closed stub and readiness shows it as
+`UNAVAILABLE`.
+
+## Outbox and jobs
+
+| Environment variable | Property | Default | Effect |
+|---|---|---|---|
+| none | `societix.outbox.poller.enabled` | `true` | Run the outbox poller. Tests turn it off to drive the processor by hand |
+| `SOCIETIX_OUTBOX_POLL_DELAY_MS` | `societix.outbox.poll-delay-ms` | `3000` | Delay between outbox polls |
+| `SOCIETIX_OUTBOX_BATCH_SIZE` | `societix.outbox.batch-size` | `100` | Events read per tenant per poll; must be positive |
+| `SOCIETIX_JOBS_DAILY_CRON` | `societix.jobs.daily-cron` | `0 0 2 * * *` | When the daily due-work scheduler wakes |
+| `SOCIETIX_JOBS_ZONE` | `societix.jobs.zone` | `UTC` | Zone the daily cron is read in |
+
+## Local services (docker compose only)
+
+| Environment variable | Default | Effect |
+|---|---|---|
+| `REDIS_PORT` | `6379` | Host port for the Redis container |
+| `PA_MOCK_PORT` | `1080` | Host port for the payment-aggregator sandbox |

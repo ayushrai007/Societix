@@ -479,9 +479,11 @@ class VendorIT {
     private Fixture fixture() {
         Society society = onboarding.onboard(new CreateSocietyRequest(
                 "Vendor Test Society " + UUID.randomUUID(), "1 Test Road, Pune", "MH"));
+        // Onboarding generates the society's accounting periods (SOC-100); add one only if it made none.
         inTenant(society.getId(), () -> jdbcTemplate.update(
-                "insert into accounting_period(tenant_id, starts_on, ends_on) values (?, '2026-04-01', '2027-03-31')",
-                society.getId()));
+                "insert into accounting_period(tenant_id, starts_on, ends_on) select ?, '2026-04-01', '2027-03-31' "
+                        + "where not exists (select 1 from accounting_period where tenant_id = ?)",
+                society.getId(), society.getId()));
         return new Fixture(
                 society.getId(), member(society.getId()), member(society.getId()), member(society.getId()));
     }

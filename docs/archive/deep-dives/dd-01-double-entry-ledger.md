@@ -255,6 +255,8 @@ dispatch is at-least-once. Two mechanisms combine:
   event (e.g. `payment:{paymentId}`) and relies on `UNIQUE (tenant_id, idempotency_key)`. A redelivered
   event collides on insert and is swallowed — the posting is a no-op the second time.
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -396,6 +398,8 @@ accounting equation holds at all times.
 An `accounting_period` has states `OPEN → CLOSING → CLOSED`. Posting into a `CLOSED` period is
 rejected at the application layer (and defensively by a trigger checking the referenced period's
 status). Close procedure:
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 stateDiagram-v2
