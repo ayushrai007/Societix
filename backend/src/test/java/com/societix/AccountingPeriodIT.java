@@ -639,6 +639,13 @@ class AccountingPeriodIT {
             send(REQUESTS + "/" + requestB + "/" + decision, a, a.secretary(), "SECRETARY", decision, "{\"reason\":\"x\"}")
                     .andExpect(status().isNotFound());
         }
+        send(REQUESTS + "/" + requestB, a.society(), a.treasurer(), "TREASURER")
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentType("application/problem+json"));
+        send(REQUESTS + "/" + requestB, b.society(), b.treasurer(), "AUDITOR")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(requestB));
+        send(REQUESTS + "/" + requestB, b.society(), b.treasurer(), "OWNER").andExpect(status().isForbidden());
         raiseRejected(a, manualEdit(periodB, YEAR.plusDays(19)), 404, "not found");
         assertThat(periods(b.society())).containsExactly(range(YEAR, YEAR.plusDays(29)));
     }

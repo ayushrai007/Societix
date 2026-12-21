@@ -61,6 +61,10 @@ public class AccountingPeriodRequestRepository {
         return one("WHERE idempotency_key = ?", idempotencyKey);
     }
 
+    public Optional<AccountingPeriodRequest> findById(UUID id) {
+        return one("WHERE id = ?", id);
+    }
+
     public Optional<AccountingPeriodRequest> findForUpdate(UUID id) {
         return one("WHERE id = ? FOR UPDATE", id);
     }

@@ -44,11 +44,39 @@ management:
   endpoint:
     health:
       show-details: never
+      # /actuator/health/liveness and /actuator/health/readiness (SOC-43).
+      probes:
+        enabled: true
+      status:
+        # UNAVAILABLE and DEGRADED sort after UP, so a missing SMS provider or a slow outbox never turns
+        # the overall health (and /health) down.
+        order: DOWN,OUT_OF_SERVICE,UP,UNAVAILABLE,DEGRADED,UNKNOWN
+        # Custom mappings replace Spring Boot's defaults, so DOWN and OUT_OF_SERVICE are mapped again here.
+        http-mapping:
+          DOWN: 503
+          OUT_OF_SERVICE: 503
+          UNAVAILABLE: 200
+          DEGRADED: 200
+      group:
+        readiness:
+          include: readinessState,db,redis,migrations,firebaseAdmin,notificationProviders,outboxLag
+          # Here they sort before UP, so the readiness status shows them while still answering 200.
+          status:
+            order: DOWN,OUT_OF_SERVICE,UNAVAILABLE,DEGRADED,UP,UNKNOWN
+            http-mapping:
+              DOWN: 503
+              OUT_OF_SERVICE: 503
+              UNAVAILABLE: 200
+              DEGRADED: 200
+          show-details: when-authorized
+          roles: PLATFORM_ADMIN
 
 societix:
   security:
     # Keep disabled until SOC-11 checks current administrator status and token version per request.
     society-creation-enabled: ${SOCIETIX_SOCIETY_CREATION_ENABLED:false}
+    # Opens /actuator/metrics to platform administrators. Independent of society creation (SOC-43).
+    metrics-enabled: ${SOCIETIX_METRICS_ENABLED:false}
     firebase:
       # Required per environment: a missing project must fail startup instead of changing trust roots.
       project-id: ${FIREBASE_PROJECT_ID}
@@ -79,6 +107,11 @@ societix:
         verify-token: ${SOCIETIX_WHATSAPP_WEBHOOK_VERIFY_TOKEN:}
         # Meta App Secret; used to authenticate raw webhook payloads via X-Hub-Signature-256.
         app-secret: ${SOCIETIX_WHATSAPP_WEBHOOK_APP_SECRET:}
+  health:
+    # Readiness is DOWN without Firebase Admin unless an environment deliberately runs without it.
+    firebase-admin-required: ${SOCIETIX_HEALTH_FIREBASE_ADMIN_REQUIRED:true}
+    # Readiness reports DEGRADED when the oldest due outbox event is older than this.
+    outbox-lag-threshold: ${SOCIETIX_HEALTH_OUTBOX_LAG_THRESHOLD:PT5M}
   jobs:
     daily-cron: ${SOCIETIX_JOBS_DAILY_CRON:0 0 2 * * *}
     zone: ${SOCIETIX_JOBS_ZONE:UTC}

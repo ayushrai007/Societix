@@ -1,9 +1,12 @@
 package com.societix;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.DynamicPropertyRegistrar;
+import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
@@ -36,6 +39,12 @@ public class TestcontainersConfiguration {
 
     private static final String INIT_SCRIPT = "../infra/postgres/initdb/10-create-app-runtime-role.sh";
 
+    /** SOC-54: every MockMvc follows the Location of each 201 response it sees. */
+    @Bean
+    MockMvcBuilderCustomizer followCreatedLocations(ObjectProvider<MockMvc> mockMvc) {
+        return builder -> builder.alwaysDo(result -> LocationFollower.follow(result, mockMvc));
+    }
+
     @Bean
     PostgreSQLContainer postgresContainer() {
         return new PostgreSQLContainer(POSTGRES_IMAGE)
@@ -59,6 +68,7 @@ public class TestcontainersConfiguration {
             registry.add("societix.security.firebase.project-id", () -> "societix-test");
             registry.add("societix.security.firebase.auth-emulator-host", () -> "");
             registry.add("societix.security.firebase.admin.enabled", () -> false);
+            registry.add("societix.security.metrics-enabled", () -> true);
             registry.add("spring.datasource.url", postgres::getJdbcUrl);
             registry.add("spring.datasource.username", () -> APP_RUNTIME_ROLE);
             registry.add("spring.datasource.password", () -> APP_RUNTIME_PASSWORD);

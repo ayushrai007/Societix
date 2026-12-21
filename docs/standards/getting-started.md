@@ -126,7 +126,8 @@ Verify:
 ```bash
 curl -s http://localhost:8080/health | jq .            # {"status":"UP"}
 curl -s http://localhost:8080/actuator/health | jq .   # {"status":"UP"}
-curl -s http://localhost:8080/actuator/metrics | jq .   # available metric names
+curl -s http://localhost:8080/actuator/health/readiness | jq .   # UNAVAILABLE while WhatsApp/SMS are stubs
+curl -s http://localhost:8080/actuator/metrics | jq .   # needs SOCIETIX_METRICS_ENABLED=true and an admin token
 curl -s 'http://localhost:8080/actuator/metrics/http.server.requests?tag=status:400' | jq .
 ```
 

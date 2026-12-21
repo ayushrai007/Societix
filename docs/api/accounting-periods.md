@@ -148,7 +148,9 @@ adjustment cannot be changed; post another one to correct it.
 ## Change periods: raise a request
 
 `POST /api/v1/accounting-period-requests` with an `Idempotency-Key` header. Role: `TREASURER`. It
-returns `201` with a `PENDING` request, and nothing changes until a different user approves.
+returns `201` with a `PENDING` request and a `Location` header, and nothing changes until a different
+user approves. `GET /api/v1/accounting-period-requests/{id}` (`TREASURER`, `SECRETARY` or `AUDITOR`)
+reads one request whatever its status; an unknown id, or another society's, returns `404`.
 
 ```json
 {"kind": "MODE_CHANGE", "mode": "ANNUAL", "reason": "One period a year is enough"}

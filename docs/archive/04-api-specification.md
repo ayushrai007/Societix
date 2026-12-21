@@ -121,6 +121,8 @@ we verify, dedupe, allocate, and post to the ledger.
 
 `POST /api/v1/webhooks/pa/settlement`
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../diagrams/README.md).
+
 ```mermaid
 sequenceDiagram
     participant PA as Payment Aggregator

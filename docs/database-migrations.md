@@ -136,7 +136,8 @@ Examples: `V2__create_society_table.sql`, `V3__add_unit_number_index.sql`.
   include `tenant_id` (for example `FOREIGN KEY (tenant_id, unit_id) REFERENCES society_unit (tenant_id, id)`,
   as V16 does). Row-level security stops cross-tenant reads, but a single-column key would let a bug link
   tenant A's row to tenant B's row without an error. Only the global tables (`identity_account`,
-  `society`) may be referenced by `id` alone. An automated check is planned in SOC-44 (review item PLT-23).
+  `society`) may be referenced by `id` alone. `TenantForeignKeyTest` (SOC-44, review item PLT-23) reads every
+  foreign key from `pg_constraint` after all migrations and fails the build on one that leaves `tenant_id` out.
 - No personal data in migrations (no seed rows with real names, phones, or emails).
 
 ## Running the backend against a local database

@@ -19,6 +19,8 @@ The design tokens are lifted from the existing prototype stylesheet, `styles.css
 | Resident app | React Native (Expo) | Owner, Tenant | Dues/pay, visitor QR, e-vote, tickets |
 | Gate app | React Native (Expo), SQLite + CRDT | Guard | Offline-first, multilingual audio, QR + ANPR |
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../diagrams/README.md).
+
 ```mermaid
 graph TB
     subgraph Shared["Shared TS packages"]
@@ -133,6 +135,8 @@ blackout — [architecture](01-architecture.md) §7). Deep dive: [dd-02](deep-di
 | **Idempotency** | Client generates `Idempotency-Key` for pay/vote/invite/migration ([system design](02-system-design.md) §4) |
 
 ## 6. Component / state diagram
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../diagrams/README.md).
 
 ```mermaid
 graph LR

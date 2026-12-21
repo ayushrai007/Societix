@@ -36,6 +36,11 @@ import tools.jackson.databind.node.ObjectNode;
 @Service
 public class AccountingPeriodCloseService {
 
+    static final String CLOSING_STARTED = "treasury.period.closing-started";
+    static final String CLOSED = "treasury.period.closed";
+    static final String CLOSE_REJECTED = "treasury.period.close-rejected";
+    static final String REOPENED = "treasury.period.reopened";
+
     private final TenantSql tenantSql;
     private final AccountingPeriodRepository periods;
     private final AccountingPeriodRequestRepository requests;
@@ -59,7 +64,7 @@ public class AccountingPeriodCloseService {
     @Transactional
     public AccountingPeriod startClose(UUID tenantId, UUID actorId, long periodId, String idempotencyKey) {
         CloseStep step = new CloseStep("CLOSING_STARTED", actorId, periodId, null);
-        return perform(tenantId, step, idempotencyKey, "treasury.period.closing-started", period -> {
+        return perform(tenantId, step, idempotencyKey, CLOSING_STARTED, period -> {
             if (period.status() != PeriodStatus.OPEN) {
                 throw new AccountingPeriodConflictException("Only an open accounting period can start closing");
             }
@@ -78,7 +83,7 @@ public class AccountingPeriodCloseService {
     @Transactional
     public AccountingPeriod confirmClose(UUID tenantId, UUID actorId, long periodId, String idempotencyKey) {
         CloseStep step = new CloseStep("PERIOD_CLOSED", actorId, periodId, null);
-        return perform(tenantId, step, idempotencyKey, "treasury.period.closed", period -> {
+        return perform(tenantId, step, idempotencyKey, CLOSED, period -> {
             requireClosing(period);
             if (actorId.equals(period.closingStartedBy())) {
                 throw new AccountingPeriodConflictException(
@@ -97,7 +102,7 @@ public class AccountingPeriodCloseService {
     public AccountingPeriod rejectClose(
             UUID tenantId, UUID actorId, boolean mayConfirm, long periodId, String reason, String idempotencyKey) {
         CloseStep step = new CloseStep("CLOSE_REJECTED", actorId, periodId, reason.trim());
-        return perform(tenantId, step, idempotencyKey, "treasury.period.close-rejected", period -> {
+        return perform(tenantId, step, idempotencyKey, CLOSE_REJECTED, period -> {
             requireClosing(period);
             if (!mayConfirm && !actorId.equals(period.closingStartedBy())) {
                 throw new AccessDeniedException("Only the starter or a confirmer can reject a close");
@@ -158,7 +163,7 @@ public class AccountingPeriodCloseService {
                 .orElseThrow(AccountingPeriodCloseService::periodNotFound);
         AccountingPeriod after = before.closing(approved.makerId(), approved.decidedAt());
         CloseStep step = new CloseStep("PERIOD_REOPENED", approved.checkerId(), before.id(), approved.reason());
-        save(tenantId, before, after, step, approved.id(), null, "treasury.period.reopened");
+        save(tenantId, before, after, step, approved.id(), null, REOPENED);
     }
 
     /**
@@ -223,7 +228,14 @@ public class AccountingPeriodCloseService {
         if (requestId != null) {
             payload.put("requestId", requestId.toString());
         }
-        outbox.append(new OutboxEvent(tenantId, eventType, payload));
+        // One literal call per type, so the SOC-24 registry check can see every type this class writes.
+        outbox.append(switch (eventType) {
+            case CLOSING_STARTED -> new OutboxEvent(tenantId, CLOSING_STARTED, payload);
+            case CLOSED -> new OutboxEvent(tenantId, CLOSED, payload);
+            case CLOSE_REJECTED -> new OutboxEvent(tenantId, CLOSE_REJECTED, payload);
+            case REOPENED -> new OutboxEvent(tenantId, REOPENED, payload);
+            default -> throw new IllegalArgumentException("Not a period close event: " + eventType);
+        });
     }
 
     private void requireOpenYear(LocalDate yearStart) {
