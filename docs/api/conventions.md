@@ -26,8 +26,8 @@ Item ids such as PLT-01 point to the NoBrokerHood comparison register,
   | Path | Purpose | Access |
   |---|---|---|
   | `GET /health` | Overall health: `200` when up, otherwise `503` | Public |
-  | `GET /actuator/health` | Spring Boot health, status only | Public |
-  | `GET /actuator/metrics/**` | Metrics | `PLATFORM_ADMIN`, and only while `SOCIETIX_SOCIETY_CREATION_ENABLED` is on; otherwise denied |
+  | `GET /actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` | Spring Boot health; details for `PLATFORM_ADMIN` only | Public |
+  | `GET /actuator/metrics/**` | Metrics | `PLATFORM_ADMIN`, and only while `SOCIETIX_METRICS_ENABLED` is on; otherwise denied |
   | `GET` and `POST /webhooks/whatsapp` | Meta's setup check and delivery callbacks. Exists only when WhatsApp is enabled. | No user token: `GET` needs the verify token, `POST` needs Meta's `X-Hub-Signature-256` |
 
   All other `/actuator/**` paths are denied.

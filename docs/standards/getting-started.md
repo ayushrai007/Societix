@@ -126,7 +126,8 @@ Verify:
 ```bash
 curl -s http://localhost:8080/health | jq .            # {"status":"UP"}
 curl -s http://localhost:8080/actuator/health | jq .   # {"status":"UP"}
-curl -s http://localhost:8080/actuator/metrics | jq .   # available metric names
+curl -s http://localhost:8080/actuator/health/readiness | jq .   # UNAVAILABLE while WhatsApp/SMS are stubs
+curl -s http://localhost:8080/actuator/metrics | jq .   # needs SOCIETIX_METRICS_ENABLED=true and an admin token
 curl -s 'http://localhost:8080/actuator/metrics/http.server.requests?tag=status:400' | jq .
 ```
 
@@ -241,6 +242,15 @@ cd backend
 ./mvnw verify \
   -Dtest='RequestTenantContextTest,RequestTenantTransactionListenerTest,TenantSqlTest,MembershipAuthorizationFilterTest' \
   -Dit.test='RequestTenantIsolationIT,SocietyMembershipRlsIT,MembershipServiceIT,SocietyOnboardingIT'
+```
+
+To run only the accounting-period (SOC-100 part 2A) tests:
+
+```bash
+cd backend
+./mvnw verify \
+  -Dtest='AccountingPeriodCalendarTest,FlywayMigrationTest' \
+  -Dit.test='AccountingPeriodIT,AccountingPeriodOutboxIT,AccountingPeriodMigrationRoleIT,LedgerIT,PayoutIT'
 ```
 
 ## 10. Troubleshooting

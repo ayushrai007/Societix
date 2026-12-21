@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class NotificationRequestedHandler implements OutboxEventHandler {
 
-    private static final String HANDLER_KEY = "platform-notification-requested-v1";
+    static final String HANDLER_KEY = "platform-notification-requested-v1";
     private final Map<String, NotificationChannel> channelsByKey;
     private final NotificationDeliveryAttemptStore attempts;
 

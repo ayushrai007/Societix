@@ -289,6 +289,45 @@ class FlywayMigrationTest {
     }
 
     @Test
+    void accountingPeriodMigrationForcesRlsAndKeepsPrivilegesNarrow() {
+        appliedMigration("17", "V17__create_accounting_period_lifecycle.sql");
+        assertThat(jdbcTemplate.queryForObject(
+                        "select count(*) from pg_class join pg_policies on tablename = relname "
+                                + "where relname in ('accounting_financial_year', 'accounting_period_request', "
+                                + "'accounting_period_policy', 'accounting_period_event') "
+                                + "and relrowsecurity and relforcerowsecurity and policyname = 'tenant_isolation'",
+                        Integer.class))
+                .isEqualTo(4);
+        for (String table : List.of("accounting_period", "accounting_financial_year", "accounting_period_request",
+                "accounting_period_policy", "accounting_period_event")) {
+            // Column grants do not count as a table-level UPDATE privilege.
+            assertThat(jdbcTemplate.queryForObject(
+                            "select has_table_privilege('societix_app', ?, 'SELECT') "
+                                    + "and has_table_privilege('societix_app', ?, 'INSERT') "
+                                    + "and not has_table_privilege('societix_app', ?, 'UPDATE, DELETE, TRUNCATE')",
+                            Boolean.class,
+                            table, table, table))
+                    .as(table)
+                    .isTrue();
+        }
+        assertThat(jdbcTemplate.queryForObject(
+                        "select not has_any_column_privilege('societix_app', 'accounting_period_policy', 'UPDATE') "
+                                + "and not has_any_column_privilege('societix_app', 'accounting_period_event', 'UPDATE') "
+                                + "and not has_any_column_privilege('societix_app', 'ledger_transaction', 'UPDATE') "
+                                + "and not has_column_privilege('societix_app', 'society', 'onboarding_period_mode', 'UPDATE')",
+                        Boolean.class))
+                .isTrue();
+        assertThat(jdbcTemplate.queryForObject(
+                        "select has_column_privilege('societix_outbox_queue_reader', 'society', 'id', 'SELECT') "
+                                + "and not has_column_privilege('societix_outbox_queue_reader', 'society', 'name', 'SELECT') "
+                                + "and not has_table_privilege('societix_outbox_queue_reader', 'accounting_period', 'SELECT') "
+                                + "and not has_table_privilege('societix_outbox_queue_reader', 'outbox', 'INSERT') "
+                                + "and not has_schema_privilege('societix_outbox_queue_reader', 'public', 'CREATE')",
+                        Boolean.class))
+                .isTrue();
+    }
+
+    @Test
     void outboxMigrationFailsWhenQueueReaderHasRoleCreationPrivileges() {
         String guardTestDatabase = "societix_outbox_attr_guard_test";
         jdbcTemplate.execute("ALTER ROLE societix_outbox_queue_reader CREATEROLE");

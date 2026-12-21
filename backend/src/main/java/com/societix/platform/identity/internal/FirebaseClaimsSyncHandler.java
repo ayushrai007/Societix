@@ -20,7 +20,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class FirebaseClaimsSyncHandler implements OutboxEventHandler {
 
-    private static final String HANDLER_KEY = "platform.firebase-membership-claims";
+    static final String HANDLER_KEY = "platform.firebase-membership-claims";
 
     private final JdbcTemplate jdbcTemplate;
     private final FirebaseClaimsClient firebaseClaims;
