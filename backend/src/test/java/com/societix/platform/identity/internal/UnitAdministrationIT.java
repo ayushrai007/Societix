@@ -217,7 +217,7 @@ class UnitAdministrationIT {
         UUID firstUnit = unitIdByLabel(societyId, "TH-101");
         UUID secondUnit = unitIdByLabel(societyId, "TH-SECRETARY");
         units.addHouseholdMember(societyId, secondUnit,
-                new HouseholdMemberRequest(tenant.membershipId(), ResidenceRelationship.CARETAKER, null));
+                new HouseholdMemberRequest(tenant.membershipId(), ResidenceRelationship.CARETAKER, null), secretaryUid);
 
         units.updateLifecycle(societyId, firstUnit, UnitLifecycleState.VACANT, version(societyId, firstUnit));
 
@@ -246,35 +246,101 @@ class UnitAdministrationIT {
                         .content("{\"membershipId\":\"" + owner.membershipId() + "\",\"shareBasisPoints\":6000}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].shareBasisPoints").value(6000));
+        // Approving a co-owner never changes the existing shares: the new owner's share is unknown
+        // until the Secretary records the allocation.
         MembershipResponse coOwner = requestForUnit(
                 societyId, "co-owner-c-" + UUID.randomUUID(), secondUnit, UnitRelationship.OWNER);
         memberships.approve(societyId, coOwner.membershipId(), Set.of(Role.OWNER), secretaryUid);
         assertThat(units.owners(societyId, secondUnit))
                 .extracting(UnitOwnerResponse::shareBasisPoints)
-                .containsExactlyInAnyOrder(6000, 4000);
+                .containsExactlyInAnyOrder(6000, null);
         assertThat(units.owners(societyId, unitIdByLabel(societyId, "CO-101")))
                 .singleElement()
                 .satisfies(own -> assertThat(own.membershipId()).isEqualTo(owner.membershipId()));
-
         mockMvc.perform(post("/api/v1/units/{unitId}/owners", secondUnit)
                         .with(token)
                         .contentType("application/json")
                         .content("{\"membershipId\":\"" + other.membershipId() + "\",\"shareBasisPoints\":1}"))
                 .andExpect(status().isConflict());
-        // An owner approved onto a fully owned unit: shares are split equally from today, and the old
-        // shares stay as history with an end date.
+
+        String today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).toString();
+        mockMvc.perform(put("/api/v1/units/{unitId}/owners/shares", secondUnit)
+                        .with(token)
+                        .contentType("application/json")
+                        .content(shares(today, owner.membershipId(), 6000, coOwner.membershipId(), 4000)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2));
+        assertThat(units.owners(societyId, secondUnit))
+                .extracting(UnitOwnerResponse::shareBasisPoints)
+                .containsExactlyInAnyOrder(6000, 4000);
+        mockMvc.perform(post("/api/v1/units/{unitId}/owners", secondUnit)
+                        .with(token)
+                        .contentType("application/json")
+                        .content("{\"membershipId\":\"" + other.membershipId() + "\",\"shareBasisPoints\":1}"))
+                .andExpect(status().isConflict());
+
         MembershipResponse thirdOwner = requestForUnit(
                 societyId, "co-owner-d-" + UUID.randomUUID(), secondUnit, UnitRelationship.OWNER);
         memberships.approve(societyId, thirdOwner.membershipId(), Set.of(Role.OWNER), secretaryUid);
         assertThat(units.owners(societyId, secondUnit))
                 .extracting(UnitOwnerResponse::shareBasisPoints)
-                .containsExactlyInAnyOrder(3334, 3333, 3333);
-        Integer endedShares = transactions.execute(status -> {
+                .containsExactlyInAnyOrder(6000, 4000, null);
+        assertThat(endedOwnerships(societyId, secondUnit)).as("approval ends no share").isEqualTo(2);
+
+        mockMvc.perform(put("/api/v1/units/{unitId}/owners/shares", secondUnit)
+                        .with(token)
+                        .contentType("application/json")
+                        .content(shares(today, owner.membershipId(), 6000, coOwner.membershipId(), 4000)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("The shares must name exactly the unit's current owners"));
+        mockMvc.perform(put("/api/v1/units/{unitId}/owners/shares", secondUnit)
+                        .with(token)
+                        .contentType("application/json")
+                        .content(shares(today, owner.membershipId(), 6000, coOwner.membershipId(), 3000,
+                                thirdOwner.membershipId(), 2000)))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(put("/api/v1/units/{unitId}/owners/shares", secondUnit)
+                        .with(token)
+                        .contentType("application/json")
+                        .content(shares(today, owner.membershipId(), 3000, owner.membershipId(), 3000,
+                                thirdOwner.membershipId(), 2000)))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(put("/api/v1/units/{unitId}/owners/shares", secondUnit)
+                        .with(token)
+                        .contentType("application/json")
+                        .content(shares("2020-01-01", owner.membershipId(), 5000, coOwner.membershipId(), 3000,
+                                thirdOwner.membershipId(), 2000)))
+                .andExpect(status().isConflict());
+        mockMvc.perform(put("/api/v1/units/{unitId}/owners/shares", secondUnit)
+                        .with(token)
+                        .contentType("application/json")
+                        .content(shares(today, owner.membershipId(), 5000, coOwner.membershipId(), 3000,
+                                thirdOwner.membershipId(), 2000)))
+                .andExpect(status().isOk());
+        assertThat(units.owners(societyId, secondUnit))
+                .extracting(UnitOwnerResponse::membershipId, UnitOwnerResponse::shareBasisPoints)
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple(owner.membershipId(), 5000),
+                        org.assertj.core.groups.Tuple.tuple(coOwner.membershipId(), 3000),
+                        org.assertj.core.groups.Tuple.tuple(thirdOwner.membershipId(), 2000));
+        assertThat(endedOwnerships(societyId, secondUnit)).isEqualTo(5);
+    }
+
+    private Integer endedOwnerships(UUID societyId, UUID unitId) {
+        return transactions.execute(status -> {
             jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
             return jdbc.queryForObject(
-                    "SELECT count(*) FROM unit_ownership WHERE unit_id = ? AND ends_on IS NOT NULL", Integer.class, secondUnit);
+                    "SELECT count(*) FROM unit_ownership WHERE unit_id = ? AND ends_on IS NOT NULL", Integer.class, unitId);
         });
-        assertThat(endedShares).isEqualTo(2);
+    }
+
+    private static String shares(String effectiveFrom, Object... membersAndShares) {
+        StringBuilder items = new StringBuilder();
+        for (int i = 0; i < membersAndShares.length; i += 2) {
+            items.append(i == 0 ? "" : ",").append("{\"membershipId\":\"").append(membersAndShares[i])
+                    .append("\",\"shareBasisPoints\":").append(membersAndShares[i + 1]).append('}');
+        }
+        return "{\"effectiveFrom\":\"" + effectiveFrom + "\",\"shares\":[" + items + "]}";
     }
 
     @Test
@@ -296,11 +362,43 @@ class UnitAdministrationIT {
         MembershipResponse family = requestForUnit(
                 societyId, "household-family-" + UUID.randomUUID(), unitId, UnitRelationship.FAMILY);
         assertThat(family.status()).isEqualTo(MembershipStatus.PENDING);
-        memberships.approve(societyId, family.membershipId(), Set.of(Role.TENANT), secretaryUid);
+        RequestPostProcessor token = secretaryToken(societyId, secretaryUid, secretary.membershipId());
+        // A pending FAMILY membership joins the household through the household-members endpoint: the
+        // request must match what the person asked for, and approving them needs roles.
+        mockMvc.perform(post("/api/v1/units/{unitId}/household-members", unitId)
+                        .with(token)
+                        .contentType("application/json")
+                        .content("{\"membershipId\":\"" + family.membershipId() + "\",\"relationship\":\"FAMILY\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/v1/units/{unitId}/household-members", unitId)
+                        .with(token)
+                        .contentType("application/json")
+                        .content("{\"membershipId\":\"" + family.membershipId()
+                                + "\",\"relationship\":\"CARETAKER\",\"roles\":[\"TENANT\"]}"))
+                .andExpect(status().isConflict());
+        assertThat(memberships.getMembership(societyId, family.membershipId()).status())
+                .isEqualTo(MembershipStatus.PENDING);
+        mockMvc.perform(post("/api/v1/units/{unitId}/household-members", unitId)
+                        .with(token)
+                        .contentType("application/json")
+                        .content("{\"membershipId\":\"" + family.membershipId()
+                                + "\",\"relationship\":\"FAMILY\",\"movedInOn\":\"2026-11-15\",\"roles\":[\"TENANT\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.membershipId=='" + family.membershipId() + "')].relationship")
+                        .value("FAMILY"))
+                .andExpect(jsonPath("$.items[?(@.membershipId=='" + family.membershipId() + "')].movedInOn")
+                        .value("2026-11-15"));
+        assertThat(memberships.getMembership(societyId, family.membershipId()).status())
+                .isEqualTo(MembershipStatus.APPROVED);
 
         MembershipResponse caretaker = requestTenant(societyId, "household-caretaker-" + UUID.randomUUID(), "HH-102");
         memberships.approve(societyId, caretaker.membershipId(), Set.of(Role.TENANT), secretaryUid);
-        RequestPostProcessor token = secretaryToken(societyId, secretaryUid, secretary.membershipId());
+        mockMvc.perform(post("/api/v1/units/{unitId}/household-members", unitId)
+                        .with(token)
+                        .contentType("application/json")
+                        .content("{\"membershipId\":\"" + caretaker.membershipId()
+                                + "\",\"relationship\":\"CARETAKER\",\"roles\":[\"TENANT\"]}"))
+                .andExpect(status().isBadRequest());
         mockMvc.perform(post("/api/v1/units/{unitId}/household-members", unitId)
                         .with(token)
                         .contentType("application/json")
@@ -310,8 +408,8 @@ class UnitAdministrationIT {
         mockMvc.perform(get("/api/v1/units/{unitId}/residents", unitId).with(token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(3))
-                .andExpect(jsonPath("$.items[0].relationship").value("CARETAKER"))
-                .andExpect(jsonPath("$.items[0].movedInOn").value("2026-12-01"));
+                .andExpect(jsonPath("$.items[1].relationship").value("CARETAKER"))
+                .andExpect(jsonPath("$.items[1].movedInOn").value("2026-12-01"));
         assertThat(units.owners(societyId, unitId))
                 .as("family and caretakers live there without owning it")
                 .singleElement()

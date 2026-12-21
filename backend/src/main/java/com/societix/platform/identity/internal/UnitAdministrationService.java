@@ -10,6 +10,7 @@ import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.identity.domain.UnitLifecycleState;
 import com.societix.platform.identity.api.AddUnitOwnerRequest;
 import com.societix.platform.identity.api.HouseholdMemberRequest;
+import com.societix.platform.identity.api.OwnershipSharesRequest;
 import com.societix.platform.identity.api.UnitOwnerResponse;
 import com.societix.platform.identity.api.UnitResidentResponse;
 import com.societix.platform.identity.domain.ResidenceRelationship;
@@ -117,6 +118,10 @@ public class UnitAdministrationService {
         units.lockById(tenantId, unitId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Society unit was not found"));
         requireApprovedResident(tenantId, request.membershipId());
+        if (units.findActiveOwners(tenantId, unitId).stream().anyMatch(owner -> owner.shareBasisPoints() == null)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "A current owner's share is unknown; record the shares with PUT /owners/shares first");
+        }
         try {
             units.insertOwnership(tenantId, unitId, request.membershipId(), request.shareBasisPoints(), request.startsOn());
         } catch (DataIntegrityViolationException exception) {
@@ -126,14 +131,69 @@ public class UnitAdministrationService {
         return units.findActiveOwners(tenantId, unitId);
     }
 
-    /** Adds an approved member to the unit's household as family or caretaker (SOC-17). */
+    /**
+     * Records the unit's ownership shares from {@code effectiveFrom} (SOC-17). The request names every
+     * current owner once. Their active rows end on {@code effectiveFrom} and new rows with the given
+     * shares start that day, so earlier shares, known or unknown, stay as history.
+     */
     @Transactional
-    public List<UnitResidentResponse> addHouseholdMember(UUID tenantId, UUID unitId, HouseholdMemberRequest request) {
+    public List<UnitOwnerResponse> setOwnershipShares(UUID tenantId, UUID unitId, OwnershipSharesRequest request) {
+        tenantSql.setTenant(tenantId);
+        units.lockById(tenantId, unitId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Society unit was not found"));
+        java.util.Map<UUID, Integer> shares = new java.util.LinkedHashMap<>();
+        for (OwnershipSharesRequest.Share share : request.shares()) {
+            if (shares.put(share.membershipId(), share.shareBasisPoints()) != null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Each owner is named once");
+            }
+        }
+        if (shares.values().stream().mapToLong(Integer::longValue).sum() > 10000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The shares add up to more than 10000");
+        }
+        java.util.Set<UUID> current = units.findActiveOwners(tenantId, unitId).stream()
+                .map(UnitOwnerResponse::membershipId)
+                .collect(java.util.stream.Collectors.toSet());
+        if (!current.equals(shares.keySet())) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "The shares must name exactly the unit's current owners");
+        }
+        java.time.LocalDate latestStart = units.latestActiveOwnershipStart(tenantId, unitId);
+        if (request.effectiveFrom().isBefore(latestStart)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "The shares cannot take effect before the current ownership started on " + latestStart);
+        }
+        units.endActiveOwnerships(tenantId, unitId, request.effectiveFrom());
+        shares.forEach((membershipId, share) ->
+                units.insertOwnership(tenantId, unitId, membershipId, share, request.effectiveFrom()));
+        return units.findActiveOwners(tenantId, unitId);
+    }
+
+    /**
+     * Adds a member to the unit's household as family or caretaker (SOC-17). A pending resident whose
+     * membership request asked for this unit and relationship is approved here with the given roles;
+     * an approved member joins the household as before.
+     */
+    @Transactional
+    public List<UnitResidentResponse> addHouseholdMember(
+            UUID tenantId, UUID unitId, HouseholdMemberRequest request, String approverFirebaseUid) {
         if (request.relationship() != ResidenceRelationship.FAMILY
                 && request.relationship() != ResidenceRelationship.CARETAKER) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A household member is FAMILY or CARETAKER");
         }
         tenantSql.setTenant(tenantId);
+        if (units.isPendingResident(tenantId, request.membershipId())) {
+            if (request.roles() == null || request.roles().isEmpty()) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST, "Approving a pending household member needs roles");
+            }
+            memberships.approveHouseholdMember(tenantId, request.membershipId(), unitId, request.relationship(),
+                    request.roles(), approverFirebaseUid, request.movedInOn());
+            return units.findActiveResidents(tenantId, unitId);
+        }
+        if (request.roles() != null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Roles are given only when approving a pending household member");
+        }
         UnitResponse unit = units.lockById(tenantId, unitId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Society unit was not found"));
         if (unit.lifecycleState() == UnitLifecycleState.INACTIVE) {

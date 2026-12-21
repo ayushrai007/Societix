@@ -112,6 +112,18 @@ public class UnitAdministrationRepository {
                 Map.of("tenantId", tenantId, "unitId", unitId));
     }
 
+    public boolean isPendingResident(UUID tenantId, UUID membershipId) {
+        Boolean pending = jdbc.queryForObject(
+                """
+                SELECT EXISTS (SELECT 1 FROM society_membership
+                               WHERE tenant_id = :tenantId AND id = :membershipId
+                                 AND status = 'PENDING' AND membership_type = 'RESIDENT')
+                """,
+                Map.of("tenantId", tenantId, "membershipId", membershipId),
+                Boolean.class);
+        return Boolean.TRUE.equals(pending);
+    }
+
     public boolean isApprovedResident(UUID tenantId, UUID membershipId) {
         Boolean approved = jdbc.queryForObject(
                 """
@@ -138,6 +150,27 @@ public class UnitAdministrationRepository {
         return Boolean.TRUE.equals(any);
     }
 
+    /** The latest start among the unit's active ownership rows, or {@code null} when it has none. */
+    public java.time.LocalDate latestActiveOwnershipStart(UUID tenantId, UUID unitId) {
+        return jdbc.queryForObject(
+                "SELECT max(starts_on) FROM unit_ownership WHERE tenant_id = :tenantId AND unit_id = :unitId "
+                        + "AND ends_on IS NULL",
+                Map.of("tenantId", tenantId, "unitId", unitId),
+                java.time.LocalDate.class);
+    }
+
+    /** Ends the unit's active ownership rows on {@code endsOn}, returning their members. */
+    public List<UUID> endActiveOwnerships(UUID tenantId, UUID unitId, java.time.LocalDate endsOn) {
+        return jdbc.queryForList(
+                """
+                UPDATE unit_ownership SET ends_on = :endsOn
+                WHERE tenant_id = :tenantId AND unit_id = :unitId AND ends_on IS NULL
+                RETURNING membership_id
+                """,
+                Map.of("tenantId", tenantId, "unitId", unitId, "endsOn", endsOn),
+                UUID.class);
+    }
+
     public List<UnitOwnerResponse> findActiveOwners(UUID tenantId, UUID unitId) {
         return jdbc.query(
                 """
@@ -148,7 +181,7 @@ public class UnitAdministrationRepository {
                 Map.of("tenantId", tenantId, "unitId", unitId),
                 (rs, row) -> new UnitOwnerResponse(
                         rs.getObject("membership_id", UUID.class),
-                        rs.getInt("share_basis_points"),
+                        rs.getObject("share_basis_points", Integer.class),
                         rs.getObject("starts_on", java.time.LocalDate.class)));
     }
 

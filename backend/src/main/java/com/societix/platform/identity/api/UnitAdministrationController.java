@@ -8,6 +8,8 @@ import jakarta.validation.constraints.Min;
 import com.societix.platform.paging.CursorPage;
 import java.util.UUID;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -75,10 +77,19 @@ public class UnitAdministrationController {
         return new CursorPage<>(units.addOwner(requestTenant(), unitId, request), null);
     }
 
+    /** The Secretary records explicit shares for the unit's current owners (SOC-17). */
+    @PutMapping("/{unitId}/owners/shares")
+    public CursorPage<UnitOwnerResponse> setOwnershipShares(
+            @PathVariable UUID unitId, @Valid @RequestBody OwnershipSharesRequest request) {
+        return new CursorPage<>(units.setOwnershipShares(requestTenant(), unitId, request), null);
+    }
+
     @PostMapping("/{unitId}/household-members")
     public CursorPage<UnitResidentResponse> addHouseholdMember(
-            @PathVariable UUID unitId, @Valid @RequestBody HouseholdMemberRequest request) {
-        return new CursorPage<>(units.addHouseholdMember(requestTenant(), unitId, request), null);
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID unitId,
+            @Valid @RequestBody HouseholdMemberRequest request) {
+        return new CursorPage<>(units.addHouseholdMember(requestTenant(), unitId, request, jwt.getSubject()), null);
     }
 
     private static UUID requestTenant() {
