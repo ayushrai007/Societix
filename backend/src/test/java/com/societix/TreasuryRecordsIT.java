@@ -17,6 +17,7 @@ import com.societix.treasury.internal.BankAccountService;
 import com.societix.treasury.internal.PayoutService;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -66,6 +67,7 @@ class TreasuryRecordsIT {
     @Test
     void futureAndOverlappingSignatoryChangesAreAppliedByEffectiveDate() throws Exception {
         Society society = society();
+        LocalDate start = LocalDate.now(ZoneOffset.UTC).plusYears(1).withDayOfMonth(1);
         Member replacement = fixtures.member(society.tenant(), "OWNER");
         UUID accountId = UUID.fromString(json(perform(post("/api/v1/bank-accounts"), society.treasurer(),
                                 account(society, "Scheduled fund"))
@@ -76,7 +78,7 @@ class TreasuryRecordsIT {
         perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), Map.of(
                         "signatoryMembershipIds", List.of(
                                 society.secretary().membershipId().toString(), replacement.membershipId().toString()),
-                        "effectiveFrom", "2027-02-01"))
+                        "effectiveFrom", start.toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentSignatoryMembershipIds.length()").value(2))
                 .andExpect(jsonPath("$.currentSignatoryMembershipIds", hasItem(society.treasurer().membershipId().toString())))
@@ -87,34 +89,34 @@ class TreasuryRecordsIT {
                         "signatoryMembershipIds", List.of(
                                 society.secretary().membershipId().toString(),
                                 society.treasurer().membershipId().toString()),
-                        "effectiveFrom", "2027-02-01"))
+                        "effectiveFrom", start.toString()))
                 .andExpect(status().isConflict())
                 .andExpect(content().contentType("application/problem+json"))
-                .andExpect(jsonPath("$.detail").value("A different signatory change already takes effect on 2027-02-01"));
+                .andExpect(jsonPath("$.detail").value("A different signatory change already takes effect on " + start));
         assertThat(fixtures.count(society.tenant(), "bank_signatory", "bank_account_id = ?", accountId))
                 .isEqualTo(rowsAfterFirstChange);
         perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), Map.of(
                         "signatoryMembershipIds", List.of(
                                 society.treasurer().membershipId().toString(), replacement.membershipId().toString()),
-                        "effectiveFrom", "2027-03-01"))
+                        "effectiveFrom", start.plusMonths(1).toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentSignatoryMembershipIds", hasItem(society.secretary().membershipId().toString())))
                 .andExpect(jsonPath("$.scheduledSignatories.length()").value(2));
 
         var account = bankAccounts.get(society.tenant(), accountId);
-        assertThat(account.signatoriesInEffectOn(LocalDate.parse("2027-01-31")))
+        assertThat(account.signatoriesInEffectOn(start.minusDays(1)))
                 .extracting(signatory -> signatory.membershipId())
                 .containsExactlyInAnyOrder(society.secretary().membershipId(), society.treasurer().membershipId());
-        assertThat(account.signatoriesInEffectOn(LocalDate.parse("2027-02-01")))
+        assertThat(account.signatoriesInEffectOn(start))
                 .extracting(signatory -> signatory.membershipId())
                 .containsExactlyInAnyOrder(society.secretary().membershipId(), replacement.membershipId());
-        assertThat(account.signatoriesInEffectOn(LocalDate.parse("2027-03-01")))
+        assertThat(account.signatoriesInEffectOn(start.plusMonths(1)))
                 .extracting(signatory -> signatory.membershipId())
                 .containsExactlyInAnyOrder(society.treasurer().membershipId(), replacement.membershipId());
 
         perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), Map.of(
                         "signatoryMembershipIds", List.of(society.secretary().membershipId().toString()),
-                        "effectiveFrom", "2027-02-15"))
+                        "effectiveFrom", start.plusDays(14).toString()))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentType("application/problem+json"));
     }
@@ -217,10 +219,18 @@ class TreasuryRecordsIT {
         perform(post("/api/v1/bank-accounts"), society.treasurer(), account(society, "Sinking fund"))
                 .andExpect(status().isConflict());
 
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        LocalDate changeDay = today.plusDays(10);
+        perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), Map.of(
+                        "signatoryMembershipIds", List.of(society.treasurer().membershipId().toString()),
+                        "effectiveFrom", today.minusDays(1).toString()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("A signatory change cannot take effect before today"));
+        assertThat(fixtures.count(society.tenant(), "bank_signatory", "bank_account_id = ?", accountId)).isEqualTo(2);
         Map<String, Object> change = Map.of(
                 "signatoryMembershipIds", List.of(
                         society.secretary().membershipId().toString(), newSignatory.membershipId().toString()),
-                "effectiveFrom", "2026-06-01");
+                "effectiveFrom", changeDay.toString());
         perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), change)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentSignatoryMembershipIds.length()").value(2))
@@ -230,7 +240,7 @@ class TreasuryRecordsIT {
                 .andExpect(jsonPath("$.signatories.length()").value(3));
         perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), Map.of(
                         "signatoryMembershipIds", List.of(society.treasurer().membershipId().toString()),
-                        "effectiveFrom", "2026-05-01"))
+                        "effectiveFrom", today.plusDays(5).toString()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value(
                         "A signatory change cannot take effect before the account's latest signatory change"));
@@ -238,8 +248,8 @@ class TreasuryRecordsIT {
                 .andExpect(status().isForbidden());
 
         assertThat(fixtures.count(society.tenant(), "bank_signatory",
-                        "membership_id = ? and effective_to = '2026-06-01' and ended_reference = ?",
-                        society.treasurer().membershipId(), "signatory-change:" + society.secretary().membershipId()))
+                        "membership_id = ? and effective_to = ? and ended_reference = ?",
+                        society.treasurer().membershipId(), changeDay, "signatory-change:" + society.secretary().membershipId()))
                 .isEqualTo(1);
         assertThat(fixtures.count(society.tenant(), "bank_signatory",
                         "membership_id = ? and effective_to is null", society.secretary().membershipId()))

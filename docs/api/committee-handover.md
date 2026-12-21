@@ -140,7 +140,10 @@ effective date returns `409`; an identical set on that date remains an idempoten
 
 Only the last four digits are accepted or stored. Signatory changes end the leaving rows and add new
 ones; they cannot take effect before the latest change, and each appends a
-`BANK_SIGNATORIES_CHANGED` audit entry.
+`BANK_SIGNATORIES_CHANGED` audit entry. A change through `PUT .../signatories` takes effect today or
+later (UTC); an earlier `effectiveFrom` returns `400`, so a direct change never rewrites who could sign
+on a past day. `signatoriesEffectiveFrom` at creation may be in the past, because it records an
+account the society already has.
 
 ## Tickets
 

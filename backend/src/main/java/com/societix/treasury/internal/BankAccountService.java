@@ -12,6 +12,7 @@ import com.societix.treasury.domain.TreasuryRecordException;
 import com.societix.treasury.domain.TreasuryRecordNotFoundException;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -107,12 +108,19 @@ public class BankAccountService {
         return accounts.page(page, size);
     }
 
-    /** A signatory change requested directly by a treasurer or secretary, outside a handover. */
+    /**
+     * A signatory change requested directly by a treasurer or secretary, outside a handover. It starts
+     * today or later: a direct change never rewrites who could sign on a past day.
+     */
     @Transactional
     public BankAccount changeSignatories(
             UUID societyId, UUID userId, UUID accountId, Set<UUID> membershipIds, LocalDate effectiveFrom) {
         tenantSql.setTenant(societyId);
         UUID membershipId = actor(societyId, userId);
+        get(societyId, accountId);
+        if (effectiveFrom.isBefore(LocalDate.now(ZoneOffset.UTC))) {
+            throw TreasuryRecordException.invalid("A signatory change cannot take effect before today");
+        }
         replaceSignatories(societyId, accountId, membershipIds, effectiveFrom, "signatory-change:" + membershipId);
         return get(societyId, accountId);
     }
