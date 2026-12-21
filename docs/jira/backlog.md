@@ -770,6 +770,10 @@ _Offline visitor logging, QR passes, number-plate reading._
 
 **8 tasks · 27 points**
 
+**Release acceptance (B2, open).** SOC-120, SOC-121 and SOC-122 share one physical Android tablet run.
+Record offline check-in and restart, reconnect sync, and p95 timing in the corresponding task files.
+[ADR-0009](../adr/0009-physical-tablet-acceptance-for-offline-gate.md) defines the evidence and closure condition.
+
 ### SOC-120 — Gate app shell with local on-device storage
 
 - **Points:** 3  |  **Priority:** Highest  |  **Sprint:** Post-1-Jan  |  **Assignee:** Ayush  |  **Status:** In Progress  |  **Component:** Gate  |  **Labels:** `phase-1,m4,gate,mobile`

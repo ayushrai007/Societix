@@ -9,14 +9,15 @@
 SOC-120, SOC-121, and SOC-122 deliver the offline Android gate workflow in PR #32. The automated
 tests cover the SQLite store, the sync protocol, and backend routing. Physical device acceptance
 for native SQLCipher storage, Firebase sign-in, and save-to-confirmation timing remains open under
-[review finding B2](https://github.com/ayushrai007/Societix/pull/32#pullrequestreview-6373598134).
+[review finding B2](https://github.com/ayushrai007/Societix/pull/32#discussion_r4993982187).
 The development workspace has no physical Android tablet available for the run.
 
 ## Decision
 
 Record physical tablet acceptance separately from automated verification. Use the [device acceptance
 checklist](../../mobile/gate/README.md#device-acceptance-checklist) on the Android tablet and app build
-under review. Keep B2 pending until the results are recorded and reviewed.
+under review. B2 blocks release acceptance until the physical tablet results are recorded and
+reviewed. Passing CI is evidence for automated checks only.
 
 | Task | Evidence to record |
 | --- | --- |
@@ -24,7 +25,10 @@ under review. Keep B2 pending until the results are recorded and reviewed.
 | [SOC-121](../tasks/SOC-121.md) | Outage duration, number of check-ins queued, confirmation that each synced once after reconnection, and a stale-routing **Review and retry** round trip that preserves the saved visit. |
 | [SOC-122](../tasks/SOC-122.md) | Device and build, database size, cached pass count, sample count and p95 from **Save check-in** to the saved confirmation, assessed against the 1.5-second target. Repeat from scan to local decision once SOC-123 adds passes. |
 
-Track the run in the three existing tasks. Each already owns its acceptance criteria.
+## Tracking and status
+
+**B2 is open.** The physical tablet run has not been recorded. Track this shared acceptance run
+in the existing SOC-120, SOC-121 and SOC-122 tasks. Each task already owns the relevant criteria. The [M4 backlog](../jira/backlog.md#epic-m4-gate-visitors-offline) links here for the combined gate.
 
 ## Consequences
 
