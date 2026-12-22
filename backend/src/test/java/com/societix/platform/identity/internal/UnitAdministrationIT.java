@@ -251,10 +251,10 @@ class UnitAdministrationIT {
         MembershipResponse coOwner = requestForUnit(
                 societyId, "co-owner-c-" + UUID.randomUUID(), secondUnit, UnitRelationship.OWNER);
         memberships.approve(societyId, coOwner.membershipId(), Set.of(Role.OWNER), secretaryUid);
-        assertThat(units.owners(societyId, secondUnit))
+        assertThat(units.owners(societyId, secondUnit).items())
                 .extracting(UnitOwnerResponse::shareBasisPoints)
                 .containsExactlyInAnyOrder(6000, null);
-        assertThat(units.owners(societyId, unitIdByLabel(societyId, "CO-101")))
+        assertThat(units.owners(societyId, unitIdByLabel(societyId, "CO-101")).items())
                 .singleElement()
                 .satisfies(own -> assertThat(own.membershipId()).isEqualTo(owner.membershipId()));
         mockMvc.perform(post("/api/v1/units/{unitId}/owners", secondUnit)
@@ -267,10 +267,10 @@ class UnitAdministrationIT {
         mockMvc.perform(put("/api/v1/units/{unitId}/owners/shares", secondUnit)
                         .with(token)
                         .contentType("application/json")
-                        .content(shares(today, owner.membershipId(), 6000, coOwner.membershipId(), 4000)))
+                        .content(shares(societyId, secondUnit, today, owner.membershipId(), 6000, coOwner.membershipId(), 4000)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(2));
-        assertThat(units.owners(societyId, secondUnit))
+        assertThat(units.owners(societyId, secondUnit).items())
                 .extracting(UnitOwnerResponse::shareBasisPoints)
                 .containsExactlyInAnyOrder(6000, 4000);
         mockMvc.perform(post("/api/v1/units/{unitId}/owners", secondUnit)
@@ -282,7 +282,7 @@ class UnitAdministrationIT {
         MembershipResponse thirdOwner = requestForUnit(
                 societyId, "co-owner-d-" + UUID.randomUUID(), secondUnit, UnitRelationship.OWNER);
         memberships.approve(societyId, thirdOwner.membershipId(), Set.of(Role.OWNER), secretaryUid);
-        assertThat(units.owners(societyId, secondUnit))
+        assertThat(units.owners(societyId, secondUnit).items())
                 .extracting(UnitOwnerResponse::shareBasisPoints)
                 .containsExactlyInAnyOrder(6000, 4000, null);
         assertThat(endedOwnerships(societyId, secondUnit)).as("approval ends no share").isEqualTo(2);
@@ -290,34 +290,34 @@ class UnitAdministrationIT {
         mockMvc.perform(put("/api/v1/units/{unitId}/owners/shares", secondUnit)
                         .with(token)
                         .contentType("application/json")
-                        .content(shares(today, owner.membershipId(), 6000, coOwner.membershipId(), 4000)))
+                        .content(shares(societyId, secondUnit, today, owner.membershipId(), 6000, coOwner.membershipId(), 4000)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("The shares must name exactly the unit's current owners"));
         mockMvc.perform(put("/api/v1/units/{unitId}/owners/shares", secondUnit)
                         .with(token)
                         .contentType("application/json")
-                        .content(shares(today, owner.membershipId(), 6000, coOwner.membershipId(), 3000,
+                        .content(shares(societyId, secondUnit, today, owner.membershipId(), 6000, coOwner.membershipId(), 3000,
                                 thirdOwner.membershipId(), 2000)))
                 .andExpect(status().isBadRequest());
         mockMvc.perform(put("/api/v1/units/{unitId}/owners/shares", secondUnit)
                         .with(token)
                         .contentType("application/json")
-                        .content(shares(today, owner.membershipId(), 3000, owner.membershipId(), 3000,
+                        .content(shares(societyId, secondUnit, today, owner.membershipId(), 3000, owner.membershipId(), 3000,
                                 thirdOwner.membershipId(), 2000)))
                 .andExpect(status().isBadRequest());
         mockMvc.perform(put("/api/v1/units/{unitId}/owners/shares", secondUnit)
                         .with(token)
                         .contentType("application/json")
-                        .content(shares("2020-01-01", owner.membershipId(), 5000, coOwner.membershipId(), 3000,
+                        .content(shares(societyId, secondUnit, "2020-01-01", owner.membershipId(), 5000, coOwner.membershipId(), 3000,
                                 thirdOwner.membershipId(), 2000)))
                 .andExpect(status().isConflict());
         mockMvc.perform(put("/api/v1/units/{unitId}/owners/shares", secondUnit)
                         .with(token)
                         .contentType("application/json")
-                        .content(shares(today, owner.membershipId(), 5000, coOwner.membershipId(), 3000,
+                        .content(shares(societyId, secondUnit, today, owner.membershipId(), 5000, coOwner.membershipId(), 3000,
                                 thirdOwner.membershipId(), 2000)))
                 .andExpect(status().isOk());
-        assertThat(units.owners(societyId, secondUnit))
+        assertThat(units.owners(societyId, secondUnit).items())
                 .extracting(UnitOwnerResponse::membershipId, UnitOwnerResponse::shareBasisPoints)
                 .containsExactlyInAnyOrder(
                         org.assertj.core.groups.Tuple.tuple(owner.membershipId(), 5000),
@@ -330,7 +330,7 @@ class UnitAdministrationIT {
         mockMvc.perform(put("/api/v1/units/{unitId}/owners/shares", secondUnit)
                         .with(token)
                         .contentType("application/json")
-                        .content(shares(today, owner.membershipId(), 5000, coOwner.membershipId(), 3000,
+                        .content(shares(societyId, secondUnit, today, owner.membershipId(), 5000, coOwner.membershipId(), 3000,
                                 thirdOwner.membershipId(), 2000)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(3));
@@ -342,7 +342,7 @@ class UnitAdministrationIT {
         mockMvc.perform(put("/api/v1/units/{unitId}/owners/shares", secondUnit)
                         .with(token)
                         .contentType("application/json")
-                        .content(shares(later, owner.membershipId(), 2500, coOwner.membershipId(), 1500,
+                        .content(shares(societyId, secondUnit, later, owner.membershipId(), 2500, coOwner.membershipId(), 1500,
                                 thirdOwner.membershipId(), 1000)))
                 .andExpect(status().isOk());
         mockMvc.perform(post("/api/v1/units/{unitId}/owners", secondUnit)
@@ -367,6 +367,99 @@ class UnitAdministrationIT {
                             java.time.LocalDate.parse(today).plusDays(10).toString());
                 }))
                 .hasMessageContaining("above 10000");
+
+        // An older allocation sent again after a newer one is refused, not applied (SOC-50).
+        long seen = units.owners(societyId, secondUnit).version();
+        mockMvc.perform(put("/api/v1/units/{unitId}/owners/shares", secondUnit)
+                        .with(token)
+                        .contentType("application/json")
+                        .content(sharesAt(seen, later, owner.membershipId(), 3000, coOwner.membershipId(), 1000,
+                                thirdOwner.membershipId(), 1000, other.membershipId(), 5000)))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/units/{unitId}/owners/shares", secondUnit)
+                        .with(token)
+                        .contentType("application/json")
+                        .content(sharesAt(seen, later, owner.membershipId(), 2500, coOwner.membershipId(), 1500,
+                                thirdOwner.membershipId(), 1000, other.membershipId(), 5000)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-STALE-VERSION"));
+        assertThat(units.owners(societyId, secondUnit).items())
+                .extracting(UnitOwnerResponse::membershipId, UnitOwnerResponse::shareBasisPoints)
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple(owner.membershipId(), 3000),
+                        org.assertj.core.groups.Tuple.tuple(coOwner.membershipId(), 1000),
+                        org.assertj.core.groups.Tuple.tuple(thirdOwner.membershipId(), 1000),
+                        org.assertj.core.groups.Tuple.tuple(other.membershipId(), 5000));
+    }
+
+    @Test
+    void vacatingTwoUnitsAtOnceStillSuspendsAMemberLeftWithNone() throws Exception {
+        UUID societyId = createSociety();
+        String secretaryUid = "two-vacates-secretary-" + UUID.randomUUID();
+        MembershipResponse secretary = requestResident(societyId, secretaryUid, "TV-SECRETARY");
+        memberships.approve(societyId, secretary.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        MembershipResponse tenant = requestTenant(societyId, "two-vacates-tenant-" + UUID.randomUUID(), "TV-101");
+        memberships.approve(societyId, tenant.membershipId(), Set.of(Role.TENANT), secretaryUid);
+        UUID firstUnit = unitIdByLabel(societyId, "TV-101");
+        MembershipResponse neighbour = requestTenant(societyId, "two-vacates-other-" + UUID.randomUUID(), "TV-102");
+        memberships.approve(societyId, neighbour.membershipId(), Set.of(Role.TENANT), secretaryUid);
+        UUID secondUnit = unitIdByLabel(societyId, "TV-102");
+        units.addHouseholdMember(societyId, secondUnit,
+                new HouseholdMemberRequest(tenant.membershipId(), ResidenceRelationship.CARETAKER, null), secretaryUid);
+        long firstVersion = version(societyId, firstUnit);
+        long secondVersion = version(societyId, secondUnit);
+
+        // The first vacate holds its transaction open while the second runs. Each would otherwise see
+        // the other unit's stay as still current and leave the member approved with no unit at all.
+        var firstDone = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var first = executor.submit(() -> transactions.executeWithoutResult(status -> {
+                units.updateLifecycle(societyId, firstUnit, UnitLifecycleState.VACANT, firstVersion);
+                firstDone.countDown();
+                try {
+                    release.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+            assertThat(firstDone.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            var second = executor.submit(() ->
+                    units.updateLifecycle(societyId, secondUnit, UnitLifecycleState.VACANT, secondVersion));
+            Thread.sleep(500);
+            release.countDown();
+            first.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            second.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+
+        assertThat(memberships.getMembership(societyId, tenant.membershipId()).status())
+                .isEqualTo(MembershipStatus.SUSPENDED);
+    }
+
+    @Test
+    void aStayCannotStartInTheFuture() throws Exception {
+        UUID societyId = createSociety();
+        String secretaryUid = "future-stay-secretary-" + UUID.randomUUID();
+        MembershipResponse secretary = requestResident(societyId, secretaryUid, "FS-SECRETARY");
+        memberships.approve(societyId, secretary.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        MembershipResponse tenant = requestTenant(societyId, "future-stay-tenant-" + UUID.randomUUID(), "FS-101");
+        memberships.approve(societyId, tenant.membershipId(), Set.of(Role.TENANT), secretaryUid);
+        UUID secretaryUnit = unitIdByLabel(societyId, "FS-SECRETARY");
+        RequestPostProcessor token = secretaryToken(societyId, secretaryUid, secretary.membershipId());
+        String later = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).plusDays(30).toString();
+
+        mockMvc.perform(post("/api/v1/units/{unitId}/household-members", secretaryUnit)
+                        .with(token)
+                        .contentType("application/json")
+                        .content("{\"membershipId\":\"" + tenant.membershipId()
+                                + "\",\"relationship\":\"CARETAKER\",\"movedInOn\":\"" + later + "\"}"))
+                .andExpect(status().isBadRequest());
+        assertThat(units.residents(societyId, secretaryUnit))
+                .noneSatisfy(resident -> assertThat(resident.membershipId()).isEqualTo(tenant.membershipId()));
     }
 
     private Integer ownershipRows(UUID societyId, UUID unitId) {
@@ -384,13 +477,19 @@ class UnitAdministrationIT {
         });
     }
 
-    private static String shares(String effectiveFrom, Object... membersAndShares) {
+    /** A shares body that sends the allocation's current version as expectedVersion. */
+    private String shares(UUID societyId, UUID unitId, String effectiveFrom, Object... membersAndShares) {
+        return sharesAt(units.owners(societyId, unitId).version(), effectiveFrom, membersAndShares);
+    }
+
+    private static String sharesAt(long expectedVersion, String effectiveFrom, Object... membersAndShares) {
         StringBuilder items = new StringBuilder();
         for (int i = 0; i < membersAndShares.length; i += 2) {
             items.append(i == 0 ? "" : ",").append("{\"membershipId\":\"").append(membersAndShares[i])
                     .append("\",\"shareBasisPoints\":").append(membersAndShares[i + 1]).append('}');
         }
-        return "{\"effectiveFrom\":\"" + effectiveFrom + "\",\"shares\":[" + items + "]}";
+        return "{\"effectiveFrom\":\"" + effectiveFrom + "\",\"expectedVersion\":" + expectedVersion
+                + ",\"shares\":[" + items + "]}";
     }
 
     @Test
@@ -460,7 +559,7 @@ class UnitAdministrationIT {
                 .andExpect(jsonPath("$.items.length()").value(3))
                 .andExpect(jsonPath("$.items[1].relationship").value("CARETAKER"))
                 .andExpect(jsonPath("$.items[1].movedInOn").value("2026-12-01"));
-        assertThat(units.owners(societyId, unitId))
+        assertThat(units.owners(societyId, unitId).items())
                 .as("family and caretakers live there without owning it")
                 .singleElement()
                 .satisfies(own -> assertThat(own.membershipId()).isEqualTo(owner.membershipId()));

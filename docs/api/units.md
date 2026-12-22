@@ -69,7 +69,7 @@ owner who lived in the unit shows as `OWNER_RESIDENT`, not `OWNER`.
 Owning a unit, living in it and being a member are separate. A member may own several units, a unit
 may have co-owners, and a member may live in or look after more than one unit.
 
-- `GET /api/v1/units/{unitId}/owners` returns `{"items":[{"membershipId","shareBasisPoints","startsOn"}],"nextCursor":null}`:
+- `GET /api/v1/units/{unitId}/owners` returns `{"items":[{"membershipId","shareBasisPoints","startsOn"}],"nextCursor":null,"version":7}`:
   the current owners. Shares are basis points; co-owners' known active shares add up to at most 10000.
   `shareBasisPoints` is `null` when the share is unknown (see below); billing and voting must not
   assume a split for such a unit.
@@ -80,8 +80,10 @@ may have co-owners, and a member may live in or look after more than one unit.
   total above 10000, a member who already owns the unit, or a unit where a current owner's share is
   unknown, returns `409`.
 - `PUT /api/v1/units/{unitId}/owners/shares` with
-  `{"effectiveFrom":"2026-12-21","shares":[{"membershipId","shareBasisPoints"}]}` is the Secretary's
-  explicit allocation. It names every current owner once (otherwise `409`), each share is 1 to 10000
+  `{"effectiveFrom":"2026-12-21","expectedVersion":7,"shares":[{"membershipId","shareBasisPoints"}]}` is
+  the Secretary's explicit allocation. `expectedVersion` is the `version` from `GET /owners` (also returned
+  by `POST /owners` and this call); a changed allocation sent with an older version returns
+  `409 SOC-409-STALE-VERSION` and changes nothing. It names every current owner once (otherwise `409`), each share is 1 to 10000
   and together they add up to at most 10000 (otherwise `400`). The current rows end on `effectiveFrom`
   and new rows start that day, so earlier shares, known or unknown, stay as history. Sending the shares
   already in force (a retry) changes nothing and adds no history. `effectiveFrom` may be in the future;
@@ -91,7 +93,8 @@ may have co-owners, and a member may live in or look after more than one unit.
   a later day. The database also refuses any row that would take the known shares in effect on any day
   above 10000.
 - `POST /api/v1/units/{unitId}/household-members` with `{"membershipId","relationship","movedInOn","roles"}`
-  adds a member as `FAMILY` or `CARETAKER`. `movedInOn` defaults to today; a vacant unit becomes active.
+  adds a member as `FAMILY` or `CARETAKER`. `movedInOn` defaults to today and cannot be in the future
+  (`400`), because a scheduled move-in is not supported yet; a vacant unit becomes active.
   - An approved resident member joins the household; `roles` must be left out (`400`).
   - A pending resident membership is onboarded here: its membership request must have asked for this
     unit and relationship (otherwise `409`, and it stays pending). The Secretary approves it with
@@ -130,7 +133,8 @@ All these endpoints are Secretary-only and return `404` for a unit or member of 
 `lifecycleState` and `expectedVersion` are required and must be `ACTIVE`, `INACTIVE`, or `VACANT`. An occupied unit cannot
 be changed to `ACTIVE` or `INACTIVE`. Moving an occupied unit to `VACANT` ends its active stays
 (residence only). Owners keep their ownership and membership. An occupant who no longer lives in, looks
-after or owns any unit of the society is suspended: their authorization version increments and a
+after or owns any unit of the society today, in the society's calendar, is suspended. Changes to one
+member's units run one at a time, so vacating two of their units at once still suspends them: their authorization version increments and a
 membership-claims synchronization event is queued in the same transaction. A society must retain
 at least one approved Secretary; an attempt to vacate the only Secretary's unit is rejected and
 rolled back.

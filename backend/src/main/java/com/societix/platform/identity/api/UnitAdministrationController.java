@@ -61,8 +61,8 @@ public class UnitAdministrationController {
 
     /** The unit's current owners and shares. A small list, so one page with no cursor (SOC-17). */
     @GetMapping("/{unitId}/owners")
-    public CursorPage<UnitOwnerResponse> owners(@PathVariable UUID unitId) {
-        return new CursorPage<>(units.owners(requestTenant(), unitId), null);
+    public UnitOwnersResponse owners(@PathVariable UUID unitId) {
+        return units.owners(requestTenant(), unitId);
     }
 
     /** Who currently lives in or looks after the unit (SOC-17). */
@@ -72,16 +72,16 @@ public class UnitAdministrationController {
     }
 
     @PostMapping("/{unitId}/owners")
-    public CursorPage<UnitOwnerResponse> addOwner(
+    public UnitOwnersResponse addOwner(
             @PathVariable UUID unitId, @Valid @RequestBody AddUnitOwnerRequest request) {
-        return new CursorPage<>(units.addOwner(requestTenant(), unitId, request), null);
+        return units.addOwner(requestTenant(), unitId, request);
     }
 
     /** The Secretary records explicit shares for the unit's current owners (SOC-17). */
     @PutMapping("/{unitId}/owners/shares")
-    public CursorPage<UnitOwnerResponse> setOwnershipShares(
+    public UnitOwnersResponse setOwnershipShares(
             @PathVariable UUID unitId, @Valid @RequestBody OwnershipSharesRequest request) {
-        return new CursorPage<>(units.setOwnershipShares(requestTenant(), unitId, request), null);
+        return units.setOwnershipShares(requestTenant(), unitId, request);
     }
 
     @PostMapping("/{unitId}/household-members")

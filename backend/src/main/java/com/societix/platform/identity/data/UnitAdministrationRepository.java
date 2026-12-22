@@ -136,18 +136,55 @@ public class UnitAdministrationRepository {
         return Boolean.TRUE.equals(approved);
     }
 
-    /** Whether the member still lives in, looks after or owns any unit of the society. */
+    /**
+     * Locks the members' rows in id order, so that changes to one member's units run one at a time and
+     * each sees the other's committed result before it decides on suspension (SOC-17).
+     */
+    public void lockMemberships(UUID tenantId, java.util.Collection<UUID> membershipIds) {
+        if (membershipIds.isEmpty()) {
+            return;
+        }
+        jdbc.query(
+                """
+                SELECT id FROM society_membership
+                WHERE tenant_id = :tenantId AND id IN (:ids)
+                ORDER BY id
+                FOR UPDATE
+                """,
+                new MapSqlParameterSource().addValue("tenantId", tenantId).addValue("ids", membershipIds),
+                row -> {});
+    }
+
+    /**
+     * Whether the member lives in, looks after or owns any unit of the society today, in the society's
+     * calendar: a stay that has started and not ended, or an ownership row in effect today.
+     */
     public boolean hasActiveRelationship(UUID tenantId, UUID membershipId) {
         Boolean any = jdbc.queryForObject(
                 """
                 SELECT EXISTS (SELECT 1 FROM unit_occupancy
-                               WHERE tenant_id = :tenantId AND membership_id = :membershipId AND ended_at IS NULL)
+                               WHERE tenant_id = :tenantId AND membership_id = :membershipId AND ended_at IS NULL
+                                 AND moved_in_on <= (now() AT TIME ZONE 'Asia/Kolkata')::date)
                     OR EXISTS (SELECT 1 FROM unit_ownership
-                               WHERE tenant_id = :tenantId AND membership_id = :membershipId AND ends_on IS NULL)
+                               WHERE tenant_id = :tenantId AND membership_id = :membershipId
+                                 AND starts_on <= (now() AT TIME ZONE 'Asia/Kolkata')::date
+                                 AND (ends_on IS NULL OR ends_on > (now() AT TIME ZONE 'Asia/Kolkata')::date))
                 """,
                 Map.of("tenantId", tenantId, "membershipId", membershipId),
                 Boolean.class);
         return Boolean.TRUE.equals(any);
+    }
+
+    /**
+     * The version of the unit's ownership allocation: its number of ownership rows. Every change adds
+     * rows and none is ever deleted, so the count only grows (SOC-50 optimistic concurrency).
+     */
+    public long ownershipVersion(UUID tenantId, UUID unitId) {
+        Long count = jdbc.queryForObject(
+                "SELECT count(*) FROM unit_ownership WHERE tenant_id = :tenantId AND unit_id = :unitId",
+                Map.of("tenantId", tenantId, "unitId", unitId),
+                Long.class);
+        return count == null ? 0 : count;
     }
 
     /** The latest start among all the unit's ownership rows, or {@code null} when it has none. */

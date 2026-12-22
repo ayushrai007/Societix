@@ -12,6 +12,7 @@ import com.societix.platform.identity.api.AddUnitOwnerRequest;
 import com.societix.platform.identity.api.HouseholdMemberRequest;
 import com.societix.platform.identity.api.OwnershipSharesRequest;
 import com.societix.platform.identity.api.UnitOwnerResponse;
+import com.societix.platform.identity.api.UnitOwnersResponse;
 import com.societix.platform.identity.api.UnitResidentResponse;
 import com.societix.platform.identity.domain.ResidenceRelationship;
 import java.util.List;
@@ -84,6 +85,7 @@ public class UnitAdministrationService {
             // Vacating ends residence only. Owners keep their ownership and membership; a resident is
             // suspended only when they no longer live in, look after or own any unit (SOC-17).
             List<UUID> occupants = units.findActiveOccupantMembershipIds(tenantId, unitId);
+            units.lockMemberships(tenantId, occupants);
             units.endActiveOccupancies(tenantId, unitId);
             for (UUID membershipId : occupants) {
                 if (!units.hasActiveRelationship(tenantId, membershipId)) {
@@ -95,12 +97,17 @@ public class UnitAdministrationService {
         return requireUnit(tenantId, unitId);
     }
 
-    /** The unit's current owners and their shares (SOC-17). */
+    /** The unit's current owners and their shares, with the allocation's version (SOC-17). */
     @Transactional(readOnly = true)
-    public List<UnitOwnerResponse> owners(UUID tenantId, UUID unitId) {
+    public UnitOwnersResponse owners(UUID tenantId, UUID unitId) {
         tenantSql.setTenant(tenantId);
         requireUnit(tenantId, unitId);
-        return units.findActiveOwners(tenantId, unitId);
+        return ownersOf(tenantId, unitId);
+    }
+
+    private UnitOwnersResponse ownersOf(UUID tenantId, UUID unitId) {
+        return new UnitOwnersResponse(
+                units.findActiveOwners(tenantId, unitId), null, units.ownershipVersion(tenantId, unitId));
     }
 
     /** Who currently lives in or looks after the unit (SOC-17). */
@@ -113,10 +120,11 @@ public class UnitAdministrationService {
 
     /** Records that an approved member owns the unit, alone or with co-owners (SOC-17). */
     @Transactional
-    public List<UnitOwnerResponse> addOwner(UUID tenantId, UUID unitId, AddUnitOwnerRequest request) {
+    public UnitOwnersResponse addOwner(UUID tenantId, UUID unitId, AddUnitOwnerRequest request) {
         tenantSql.setTenant(tenantId);
         units.lockById(tenantId, unitId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Society unit was not found"));
+        units.lockMemberships(tenantId, List.of(request.membershipId()));
         requireApprovedResident(tenantId, request.membershipId());
         if (units.findActiveOwners(tenantId, unitId).stream().anyMatch(owner -> owner.shareBasisPoints() == null)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -130,7 +138,7 @@ public class UnitAdministrationService {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT, "The member already owns this unit, or the shares would exceed 10000", exception);
         }
-        return units.findActiveOwners(tenantId, unitId);
+        return ownersOf(tenantId, unitId);
     }
 
     /**
@@ -139,7 +147,7 @@ public class UnitAdministrationService {
      * shares start that day, so earlier shares, known or unknown, stay as history.
      */
     @Transactional
-    public List<UnitOwnerResponse> setOwnershipShares(UUID tenantId, UUID unitId, OwnershipSharesRequest request) {
+    public UnitOwnersResponse setOwnershipShares(UUID tenantId, UUID unitId, OwnershipSharesRequest request) {
         tenantSql.setTenant(tenantId);
         units.lockById(tenantId, unitId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Society unit was not found"));
@@ -164,7 +172,12 @@ public class UnitAdministrationService {
                 .allMatch(owner -> java.util.Objects.equals(owner.shareBasisPoints(), shares.get(owner.membershipId())));
         if (unchanged) {
             // A retry, or the shares already in force: nothing changes and no history is added.
-            return owners;
+            return ownersOf(tenantId, unitId);
+        }
+        long version = units.ownershipVersion(tenantId, unitId);
+        if (request.expectedVersion() != version) {
+            // An older allocation sent again must not overwrite a newer one (SOC-50).
+            throw new StaleVersionException("unit's ownership", version);
         }
         requireNotBeforeLatestOwnership(tenantId, unitId, request.effectiveFrom());
         units.endActiveOwnerships(tenantId, unitId, request.effectiveFrom());
@@ -175,7 +188,7 @@ public class UnitAdministrationService {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT, "The shares would take the unit above 10000 on some day", exception);
         }
-        return units.findActiveOwners(tenantId, unitId);
+        return ownersOf(tenantId, unitId);
     }
 
     /**
@@ -207,6 +220,10 @@ public class UnitAdministrationService {
                 && request.relationship() != ResidenceRelationship.CARETAKER) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A household member is FAMILY or CARETAKER");
         }
+        if (request.movedInOn() != null && request.movedInOn().isAfter(today())) {
+            // A stay that starts later would count as a current one; scheduled move-ins are not supported.
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "movedInOn cannot be in the future");
+        }
         tenantSql.setTenant(tenantId);
         if (units.isPendingResident(tenantId, request.membershipId())) {
             if (request.roles() == null || request.roles().isEmpty()) {
@@ -226,6 +243,7 @@ public class UnitAdministrationService {
         if (unit.lifecycleState() == UnitLifecycleState.INACTIVE) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Inactive units cannot receive occupancy");
         }
+        units.lockMemberships(tenantId, List.of(request.membershipId()));
         requireApprovedResident(tenantId, request.membershipId());
         try {
             units.insertOccupancy(tenantId, unitId, request.membershipId(), request.relationship(), request.movedInOn());
