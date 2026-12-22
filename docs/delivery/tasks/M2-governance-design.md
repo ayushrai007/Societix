@@ -99,6 +99,10 @@ them and files a copy in the document repository (GOV-04).
 
 Table names follow PRs #38 and #39. Planned tables are marked.
 
+The meeting-notice diagrams, drawn from the shipped tables, are in
+[`docs/api/meetings.md`](../../api/meetings.md#diagrams) (PR #38). The committee and handover drafts below
+move to `docs/api/committee-handover.md` with PR #39.
+
 ```mermaid
 classDiagram
     class governance_meeting {

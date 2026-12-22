@@ -26,6 +26,7 @@ collects them, and:
 
 | Event type | Schema version | Owner module | Producer | Consumers (handler key) | Delivery |
 |---|---|---|---|---|---|
+| `gate.visit.logged` | 1 | `gate` | `GateOperations` | `GateVisitNotification` (`gate.visit.notify-resident`) | `CONSUMED` |
 | `notification.requested` | 1 | `platform.notification` | `NotificationService` | `NotificationRequestedHandler` (`platform-notification-requested-v1`) | `CONSUMED` |
 | `platform.membership.claims.sync` | 1 | `platform.identity` | `MembershipService` | `FirebaseClaimsSyncHandler` (`platform.firebase-membership-claims`) | `CONSUMED` |
 | `treasury.financial-year.closed` | 1 | `treasury` | `AccountingPeriodCloseService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
@@ -62,7 +63,9 @@ schema version when a payload field changes meaning.
 
 ## `notification.requested`
 
-**Producer:** `platform.notification.NotificationService.notifyResident`
+**Producer:** `platform.notification.NotificationService.notifyResident` (SOC-160 meeting notices
+enqueue one event per approved resident with that resident's preferred channel as `channelKey`; see
+[meeting notices](meetings.md))
 
 **Handler key:** `platform-notification-requested-v1`
 
@@ -76,9 +79,17 @@ Payload:
   "residentId": "SOC-11 identity ID / userId claim UUID",
   "channelKey": "in-app | whatsapp | sms",
   "title": "string",
-  "body": "string"
+  "body": "string",
+  "summary": "string (optional)"
 }
 ```
+
+`summary` is optional. It is a short, single-line version of `body` that the producer supplies for
+channels that cannot carry the full text. When it is present, in-app gets `body` and WhatsApp and
+SMS get `summary`; otherwise every channel gets `body`. SOC-160 meeting notices send one. The
+WhatsApp adapter also makes title and body template parameters single-line and length-capped
+(`WhatsAppTemplateText`: title 120 and body 400 characters, within Meta's 1024-character template
+body limit), whatever the producer sends.
 
 The outbox row supplies the `societyId` and stable event ID. `channelKey` is the preferred rung;
 the handler attempts channels in `in-app → whatsapp → sms` order starting from that rung, and stops
@@ -279,3 +290,18 @@ acknowledging it would lose the payout.
 
 `POST /api/v1/ledger/adjustments` writes no event: it changes no period, and the append-only journal itself
 records who posted it, when and why.
+
+## `gate.visit.logged`
+
+Emitted through the transactional outbox for each newly accepted gate check-in. Exact
+replays do not emit another event. The tenant is supplied by the outbox envelope.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `visitId` | UUID string | Visit identifier |
+| `unitId` | UUID string | SOC-14 flat targeted by the check-in |
+| `operationId` | String | Original device operation ID for replay tracking |
+| `firstCheckIn` | Boolean | True for the first accepted check-in for the visit |
+
+The first check-in queues a notification for each still-approved occupant in the visit’s recipient snapshot. The payload omits the visitor name and
+device credential.
