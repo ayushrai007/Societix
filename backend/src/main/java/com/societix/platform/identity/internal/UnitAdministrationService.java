@@ -106,8 +106,7 @@ public class UnitAdministrationService {
     }
 
     private UnitOwnersResponse ownersOf(UUID tenantId, UUID unitId) {
-        return new UnitOwnersResponse(
-                units.findActiveOwners(tenantId, unitId), null, units.ownershipVersion(tenantId, unitId));
+        return units.findOwnersWithVersion(tenantId, unitId);
     }
 
     /** Who currently lives in or looks after the unit (SOC-17). */

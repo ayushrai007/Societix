@@ -207,6 +207,36 @@ public class UnitAdministrationRepository {
                 UUID.class);
     }
 
+    /**
+     * The unit's current owners and the allocation's version, read in one statement so both come from
+     * the same snapshot: a concurrent change can never pair old shares with a newer version.
+     */
+    public com.societix.platform.identity.api.UnitOwnersResponse findOwnersWithVersion(UUID tenantId, UUID unitId) {
+        List<UnitOwnerResponse> owners = new java.util.ArrayList<>();
+        long[] version = {0};
+        jdbc.query(
+                """
+                SELECT allocation.version, owner.membership_id, owner.share_basis_points, owner.starts_on
+                FROM (SELECT count(*) AS version FROM unit_ownership
+                      WHERE tenant_id = :tenantId AND unit_id = :unitId) allocation
+                LEFT JOIN unit_ownership owner
+                    ON owner.tenant_id = :tenantId AND owner.unit_id = :unitId AND owner.ends_on IS NULL
+                ORDER BY owner.starts_on, owner.membership_id
+                """,
+                Map.of("tenantId", tenantId, "unitId", unitId),
+                rs -> {
+                    version[0] = rs.getLong("version");
+                    UUID membershipId = rs.getObject("membership_id", UUID.class);
+                    if (membershipId != null) {
+                        owners.add(new UnitOwnerResponse(
+                                membershipId,
+                                rs.getObject("share_basis_points", Integer.class),
+                                rs.getObject("starts_on", java.time.LocalDate.class)));
+                    }
+                });
+        return new com.societix.platform.identity.api.UnitOwnersResponse(owners, null, version[0]);
+    }
+
     public List<UnitOwnerResponse> findActiveOwners(UUID tenantId, UUID unitId) {
         return jdbc.query(
                 """

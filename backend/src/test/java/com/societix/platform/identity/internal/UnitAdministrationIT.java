@@ -393,6 +393,65 @@ class UnitAdministrationIT {
     }
 
     @Test
+    void ownersAndTheirVersionComeFromOneSnapshot() throws Exception {
+        UUID societyId = createSociety();
+        String secretaryUid = "snapshot-secretary-" + UUID.randomUUID();
+        MembershipResponse secretary = requestResident(societyId, secretaryUid, "SN-SECRETARY");
+        memberships.approve(societyId, secretary.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        MembershipResponse owner = requestResident(societyId, "snapshot-owner-" + UUID.randomUUID(), "SN-101");
+        memberships.approve(societyId, owner.membershipId(), Set.of(Role.OWNER), secretaryUid);
+        UUID unit = unitIdByLabel(societyId, "SN-101");
+        MembershipResponse coOwner = requestForUnit(
+                societyId, "snapshot-co-owner-" + UUID.randomUUID(), unit, UnitRelationship.OWNER);
+        memberships.approve(societyId, coOwner.membershipId(), Set.of(Role.OWNER), secretaryUid);
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
+        java.util.function.IntFunction<com.societix.platform.identity.api.OwnershipSharesRequest> allocation =
+                first -> new com.societix.platform.identity.api.OwnershipSharesRequest(today, List.of(
+                        new com.societix.platform.identity.api.OwnershipSharesRequest.Share(owner.membershipId(), first),
+                        new com.societix.platform.identity.api.OwnershipSharesRequest.Share(
+                                coOwner.membershipId(), 10000 - first)),
+                        units.owners(societyId, unit).version());
+        units.setOwnershipShares(societyId, unit, allocation.apply(6000));
+        long start = units.owners(societyId, unit).version();
+
+        // Each change adds two rows, alternating 6000/4000 and 4000/6000, so every version names one
+        // allocation. A read that paired shares with another change's version would show the other split.
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var writing = new java.util.concurrent.atomic.AtomicBoolean(true);
+        try {
+            var writer = executor.submit(() -> {
+                try {
+                    for (int change = 1; change <= 60; change++) {
+                        units.setOwnershipShares(societyId, unit, allocation.apply(change % 2 == 1 ? 4000 : 6000));
+                    }
+                } finally {
+                    writing.set(false);
+                }
+                return null;
+            });
+            var reader = executor.submit(() -> {
+                int reads = 0;
+                while (writing.get() || reads == 0) {
+                    var read = units.owners(societyId, unit);
+                    long changes = (read.version() - start) / 2;
+                    int expected = changes % 2 == 0 ? 6000 : 4000;
+                    assertThat(read.items())
+                            .filteredOn(item -> item.membershipId().equals(owner.membershipId()))
+                            .singleElement()
+                            .satisfies(item -> assertThat(item.shareBasisPoints())
+                                    .as("shares read with version %d", read.version()).isEqualTo(expected));
+                    reads++;
+                }
+                return reads;
+            });
+            writer.get(60, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(reader.get(60, java.util.concurrent.TimeUnit.SECONDS)).isPositive();
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void vacatingTwoUnitsAtOnceStillSuspendsAMemberLeftWithNone() throws Exception {
         UUID societyId = createSociety();
         String secretaryUid = "two-vacates-secretary-" + UUID.randomUUID();
