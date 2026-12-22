@@ -26,6 +26,7 @@ collects them, and:
 
 | Event type | Schema version | Owner module | Producer | Consumers (handler key) | Delivery |
 |---|---|---|---|---|---|
+| `gate.visit.logged` | 1 | `gate` | `GateOperations` | `GateVisitNotification` (`gate.visit.notify-resident`) | `CONSUMED` |
 | `notification.requested` | 1 | `platform.notification` | `NotificationService` | `NotificationRequestedHandler` (`platform-notification-requested-v1`) | `CONSUMED` |
 | `platform.membership.claims.sync` | 1 | `platform.identity` | `MembershipService` | `FirebaseClaimsSyncHandler` (`platform.firebase-membership-claims`) | `CONSUMED` |
 | `treasury.period.coverage-low` | 1 | `treasury` | `AccountingPeriodJob` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only (SOC-30 will add a consumer) | `CONSUMED` |
@@ -274,3 +275,18 @@ deletes outbox rows today, but do not rely on that.
 `treasury.payout.*` events are not covered and still park after ten attempts. They must not be
 acknowledged this way: `treasury.payout.submitted` is the hand-off to the payment aggregator, and
 acknowledging it would lose the payout.
+
+## `gate.visit.logged`
+
+Emitted through the transactional outbox for each newly accepted gate check-in. Exact
+replays do not emit another event. The tenant is supplied by the outbox envelope.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `visitId` | UUID string | Visit identifier |
+| `unitId` | UUID string | SOC-14 flat targeted by the check-in |
+| `operationId` | String | Original device operation ID for replay tracking |
+| `firstCheckIn` | Boolean | True for the first accepted check-in for the visit |
+
+The first check-in queues a notification for each still-approved occupant in the visit’s recipient snapshot. The payload omits the visitor name and
+device credential.

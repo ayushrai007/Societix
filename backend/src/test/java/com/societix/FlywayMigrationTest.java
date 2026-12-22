@@ -289,6 +289,21 @@ class FlywayMigrationTest {
     }
 
     @Test
+    void gateMigrationCreatesForcedRlsAndPoliciesForEveryTable() {
+        appliedMigration("18", "V18__create_gate_operations.sql");
+        for (String table : List.of("gate_entry_point", "gate_device", "gate_guard_shift", "gate_policy",
+                "gate_visit", "gate_operation", "gate_visit_recipient", "gate_delivery_preference", "gate_parcel")) {
+            assertThat(jdbcTemplate.queryForObject("""
+                    SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = to_regclass(?)
+                    """, Boolean.class, table)).isTrue();
+            assertThat(jdbcTemplate.queryForObject("""
+                    SELECT count(*) FROM pg_policies
+                    WHERE schemaname = current_schema() AND tablename = ? AND policyname = ?
+                    """, Integer.class, table, table + "_tenant")).isEqualTo(1);
+        }
+    }
+
+    @Test
     void accountingPeriodMigrationForcesRlsAndKeepsPrivilegesNarrow() {
         appliedMigration("17", "V17__create_accounting_period_lifecycle.sql");
         assertThat(jdbcTemplate.queryForObject(
