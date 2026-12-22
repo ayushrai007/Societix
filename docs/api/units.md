@@ -134,8 +134,9 @@ All these endpoints are Secretary-only and return `404` for a unit or member of 
 be changed to `ACTIVE` or `INACTIVE`. Moving an occupied unit to `VACANT` ends its active stays
 (residence only). Owners keep their ownership and membership. An occupant who no longer lives in, looks
 after or owns any unit of the society today, in the society's calendar, is suspended. Changes to one
-member's units run one at a time, so vacating two of their units at once still suspends them: their authorization version increments and a
-membership-claims synchronization event is queued in the same transaction. A society must retain
+member's units run one at a time, so vacating two of their units at once still suspends them. On
+suspension their authorization version increments and a membership-claims synchronization event is
+queued in the same transaction. A society must retain
 at least one approved Secretary; an attempt to vacate the only Secretary's unit is rejected and
 rolled back.
 
