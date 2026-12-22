@@ -8,16 +8,17 @@
 
 SOC-120, SOC-121, and SOC-122 deliver the offline Android gate workflow in PR #32. The automated
 tests cover the SQLite store, the sync protocol, and backend routing. Physical device acceptance
-for native SQLCipher storage, Firebase sign-in, and save-to-confirmation timing remains open under
+for native SQLCipher storage, Firebase sign-in, and save-to-confirmation timing was requested under
 [review finding B2](https://github.com/ayushrai007/Societix/pull/32#discussion_r4993982187).
-The development workspace has no physical Android tablet available for the run.
+The cloud workspace has no connected physical Android tablet. Automated checks cannot establish
+on-device timing or verify the native storage and restart behavior.
 
 ## Decision
 
-Record physical tablet acceptance separately from automated verification. Use the [device acceptance
-checklist](../../mobile/gate/README.md#device-acceptance-checklist) on the Android tablet and app build
-under review. B2 blocks release acceptance until the physical tablet results are recorded and
-reviewed. Passing CI is evidence for automated checks only.
+Defer the B2 physical tablet run to the existing SOC-120, SOC-121 and SOC-122 work when a reference
+tablet is available. B2 is no longer a merge or release criterion for PR #32. Physical-device results
+remain unverified. Use the [device checklist](../../mobile/gate/README.md#device-acceptance-checklist)
+when the run can be performed.
 
 | Task | Evidence to record |
 | --- | --- |
@@ -27,8 +28,8 @@ reviewed. Passing CI is evidence for automated checks only.
 
 ## Tracking and status
 
-**B2 is open.** The physical tablet run has not been recorded. Track this shared acceptance run
-in the existing SOC-120, SOC-121 and SOC-122 tasks. Each task already owns the relevant criteria. The [M4 backlog](../jira/backlog.md#epic-m4-gate-visitors-offline) links here for the combined gate.
+**B2 is deferred.** No physical-tablet results have been recorded. The [M4 backlog](../jira/backlog.md#epic-m4-gate-visitors-offline)
+links to this follow-up. Record results in the existing task files when the hardware is available.
 
 ## Consequences
 
@@ -39,4 +40,4 @@ task records are the place to publish the results for review.
 ## Alternatives considered
 
 An emulator can assist with Android smoke testing. The physical run supplies the device-specific
-restart and timing evidence required by B2.
+restart and timing evidence for the deferred run.
