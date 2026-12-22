@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.societix.SocietyFixtures.Member;
 import com.societix.platform.outbox.OutboxEventHandler;
+import com.societix.platform.outbox.internal.OutboxEventProcessor;
 import com.societix.platform.society.internal.SocietyOnboardingService;
 import com.societix.treasury.domain.ProviderPayoutConfirmation;
 import com.societix.treasury.internal.PayoutService;
@@ -19,6 +20,9 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -69,6 +73,7 @@ class CommitteeHandoverIT {
     private final JdbcTemplate jdbcTemplate;
     private final PayoutService payouts;
     private final PostgreSQLContainer postgres;
+    private final OutboxEventProcessor processor;
 
     @Autowired
     CommitteeHandoverIT(
@@ -78,7 +83,9 @@ class CommitteeHandoverIT {
             JsonMapper jsonMapper,
             PlatformTransactionManager transactionManager,
             PayoutService payouts,
-            PostgreSQLContainer postgres) {
+            PostgreSQLContainer postgres,
+            OutboxEventProcessor processor) {
+        this.processor = processor;
         this.mockMvc = mockMvc;
         this.postgres = postgres;
         this.jdbcTemplate = jdbcTemplate;
@@ -287,6 +294,125 @@ class CommitteeHandoverIT {
         assertThat(pack.get("summary").get("openTicketCount").asInt()).isEqualTo(2);
         assertThat(pack.get("summary").get("vendorContractCount").asInt()).isEqualTo(1);
         assertThat(pack.toString()).doesNotContain("phone").doesNotContain("Garden tap leaking in detail");
+    }
+
+    /**
+     * The pack carries the general meeting notices issued in the outgoing term and their proof of
+     * delivery (SOC-160), with recipients identified by membership only.
+     */
+    @Test
+    void handoverPackIncludesMeetingNoticesAndTheirDeliveryProof() throws Exception {
+        Scenario scenario = scenario();
+        perform(put("/api/v1/governance/notice-policy"), scenario.secretary(),
+                        Map.of("minimumNoticeDays", 14, "confirmed", true))
+                .andExpect(status().isOk());
+        UUID meeting = UUID.fromString(json(mockMvc.perform(post("/api/v1/meetings")
+                                .with(fixtures.as(scenario.secretary()))
+                                .header("Idempotency-Key", UUID.randomUUID().toString())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(fixtures.json(Map.of(
+                                        "type", "AGM",
+                                        "title", "Annual General Meeting 2027",
+                                        "agenda", "1. Adopt accounts",
+                                        "venue", "Clubhouse",
+                                        "scheduledAt", Instant.now().plus(Duration.ofDays(20)).toString()))))
+                        .andExpect(status().isCreated()))
+                .get("id")
+                .asString());
+        JsonNode issued = json(perform(post("/api/v1/meetings/{id}/notices", meeting), scenario.secretary())
+                .andExpect(status().isCreated()));
+        int recipients = issued.get("recipientCount").asInt();
+        assertThat(recipients).isGreaterThanOrEqualTo(6);
+        processor.process(scenario.tenant(), noticeEventOf(scenario.tenant(), scenario.secretary()));
+
+        JsonNode pack = json(perform(post("/api/v1/committee-handovers/{id}/packs", scenario.handover()), scenario.secretary())
+                        .andExpect(status().isCreated()))
+                .get("content");
+
+        JsonNode section = pack.get("meetingNotices");
+        assertThat(section.get("snapshotAt").asString()).isEqualTo(pack.get("generatedAt").asString());
+        assertThat(section.get("issuedSince").asString()).isEqualTo("2025-04-01");
+        assertThat(section.get("items")).hasSize(1);
+        JsonNode notice = section.get("items").get(0);
+        assertThat(notice.get("meetingId").asString()).isEqualTo(meeting.toString());
+        assertThat(notice.get("meetingType").asString()).isEqualTo("AGM");
+        assertThat(notice.get("noticeId").asString()).isEqualTo(issued.get("id").asString());
+        assertThat(notice.get("requiredNoticeDays").asInt()).isEqualTo(14);
+        assertThat(notice.get("recipientCount").asInt()).isEqualTo(recipients);
+        assertThat(notice.get("delivery").get("DELIVERED").asInt()).isEqualTo(1);
+        assertThat(notice.get("delivery").get("PENDING").asInt()).isEqualTo(recipients - 1);
+        assertThat(notice.get("proofLink").asString()).isEqualTo("/api/v1/meetings/" + meeting + "/notices/proof");
+        assertThat(notice.get("recipients")).hasSize(recipients);
+        assertThat(ids(notice.get("recipients"), "membershipId")).contains(
+                scenario.secretary().membershipId(), scenario.resident().membershipId(),
+                scenario.incomingTreasurer().membershipId());
+        JsonNode delivered = null;
+        for (JsonNode recipient : notice.get("recipients")) {
+            if (recipient.get("membershipId").asString().equals(scenario.secretary().membershipId().toString())) {
+                delivered = recipient;
+            }
+        }
+        assertThat(delivered).isNotNull();
+        assertThat(delivered.get("outcome").asString()).isEqualTo("DELIVERED");
+        assertThat(delivered.get("deliveredChannel").asString()).isEqualTo("in-app");
+        assertThat(delivered.get("deliveredAt").isNull()).isFalse();
+        assertThat(delivered.get("attemptCount").asInt()).isEqualTo(1);
+        assertThat(pack.get("summary").get("meetingNoticeCount").asInt()).isEqualTo(1);
+        assertThat(pack.toString())
+                .doesNotContain(scenario.secretary().userId().toString())
+                .doesNotContain("Adopt accounts");
+    }
+
+    /** A pack lists only the notices issued from the start of the outgoing term. */
+    @Test
+    void handoverPackLeavesOutNoticesIssuedBeforeTheOutgoingTerm() throws Exception {
+        Scenario scenario = scenario();
+        perform(put("/api/v1/governance/notice-policy"), scenario.secretary(),
+                        Map.of("minimumNoticeDays", 14, "confirmed", true))
+                .andExpect(status().isOk());
+        UUID meeting = UUID.fromString(json(mockMvc.perform(post("/api/v1/meetings")
+                                .with(fixtures.as(scenario.secretary()))
+                                .header("Idempotency-Key", UUID.randomUUID().toString())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(fixtures.json(Map.of(
+                                        "type", "EGM",
+                                        "title", "Extraordinary General Meeting",
+                                        "agenda", "1. Repairs",
+                                        "venue", "Clubhouse",
+                                        "scheduledAt", Instant.now().plus(Duration.ofDays(20)).toString()))))
+                        .andExpect(status().isCreated()))
+                .get("id")
+                .asString());
+        perform(post("/api/v1/meetings/{id}/notices", meeting), scenario.secretary()).andExpect(status().isCreated());
+        // Notices are append-only for the application role, so the test owner moves this one before the term.
+        try (Connection owner = DriverManager.getConnection(
+                        postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                Statement statement = owner.createStatement()) {
+            statement.execute("ALTER TABLE governance_meeting_notice DISABLE TRIGGER USER");
+            try (var update = owner.prepareStatement(
+                    "UPDATE governance_meeting_notice SET issued_at = timestamptz '2025-03-31 23:59:59+00' "
+                            + "WHERE tenant_id = ? AND meeting_id = ?")) {
+                update.setObject(1, scenario.tenant());
+                update.setObject(2, meeting);
+                assertThat(update.executeUpdate()).isEqualTo(1);
+            } finally {
+                statement.execute("ALTER TABLE governance_meeting_notice ENABLE TRIGGER USER");
+            }
+        }
+
+        JsonNode pack = json(perform(post("/api/v1/committee-handovers/{id}/packs", scenario.handover()), scenario.secretary())
+                        .andExpect(status().isCreated()))
+                .get("content");
+
+        assertThat(pack.get("meetingNotices").get("items")).isEmpty();
+        assertThat(pack.get("summary").get("meetingNoticeCount").asInt()).isZero();
+    }
+
+    private UUID noticeEventOf(UUID tenant, Member member) {
+        return fixtures.inTenant(tenant, () -> jdbcTemplate.queryForObject(
+                "select notification_event_id from governance_notice_recipient where resident_id = ?",
+                UUID.class,
+                member.userId()));
     }
 
     /** Acceptance criterion 3: access transfers to the incoming committee. */

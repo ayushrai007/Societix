@@ -90,6 +90,7 @@ Pack content (`schema: societix.committee-handover-pack/v1`):
 | `bankAccounts` | label, bank, IFSC, last four digits, signatories in effect on the generation date, scheduled future changes, and planned signatories |
 | `openTickets` | `OPEN` and `IN_PROGRESS` tickets (no descriptions) |
 | `openPayouts` | `snapshotAt` plus copied values for payouts requested, approved or submitted but not executed |
+| `meetingNotices` | `snapshotAt`, `issuedSince` (the outgoing term's start) and every AGM or EGM notice issued since then: meeting type, title, venue and time, the notice's issue time, notice period and recipient count, delivery totals by outcome, each recipient's proof (membership ID, preferred and first channel, outcome, delivering channel and time, attempt count), and `proofLink` to the live SOC-160 proof with the full attempt history |
 | `financialReportLinks` | `kind: live-report-link` plus links to the SOC-105 trial balance, P&L and balance sheet for the outgoing term |
 | `summary` | counts and totals |
 
@@ -97,8 +98,10 @@ Each pack is read from one database snapshot taken when generation starts, so ev
 the same moment. A generation that overlaps another for the same handover returns `409` and stores
 nothing; generating again then succeeds.
 
-The pack carries membership IDs only: no names, phone numbers or full account numbers. AGM notices
-and their delivery proof (SOC-160) join the pack once SOC-160 is on master.
+The pack carries membership IDs only: no names, phone numbers or full account numbers. Notice
+recipients are listed by membership ID, and the notice body and agenda stay with the meeting. Delivery
+can still progress after generation, so the recipient outcomes are a snapshot and `proofLink` gives the
+current proof.
 
 Signatory periods include `effectiveFrom` and exclude `effectiveTo`. APIs resolve current
 signatories in UTC today; packs use their generation date. Future changes remain scheduled and do

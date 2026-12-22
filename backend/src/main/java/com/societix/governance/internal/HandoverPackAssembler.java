@@ -2,6 +2,7 @@ package com.societix.governance.internal;
 
 import com.societix.governance.domain.CommitteeHandover;
 import com.societix.governance.domain.CommitteeTerm;
+import com.societix.governance.domain.DeliveryProof;
 import com.societix.helpdesk.tickets.OpenTicket;
 import com.societix.helpdesk.tickets.OpenTickets;
 import com.societix.treasury.handover.TreasuryHandoverRecords;
@@ -32,11 +33,17 @@ class HandoverPackAssembler {
 
     private final TreasuryHandoverRecords treasury;
     private final OpenTickets tickets;
+    private final MeetingNoticeService meetingNotices;
     private final JsonMapper jsonMapper;
 
-    HandoverPackAssembler(TreasuryHandoverRecords treasury, OpenTickets tickets, JsonMapper jsonMapper) {
+    HandoverPackAssembler(
+            TreasuryHandoverRecords treasury,
+            OpenTickets tickets,
+            MeetingNoticeService meetingNotices,
+            JsonMapper jsonMapper) {
         this.treasury = treasury;
         this.tickets = tickets;
+        this.meetingNotices = meetingNotices;
         this.jsonMapper = jsonMapper;
     }
 
@@ -69,6 +76,12 @@ class HandoverPackAssembler {
                 .toList();
         List<TicketSection> openTickets = tickets.allOpen().stream().map(TicketSection::from).toList();
         List<TreasuryHandoverRecords.OpenPayoutRecord> openPayouts = treasury.openPayouts(societyId);
+        LocalDate termStart = outgoing.startsOn().isAfter(generatedOn) ? generatedOn : outgoing.startsOn();
+        List<MeetingNoticeSection> notices = meetingNotices
+                .handoverNotices(societyId, termStart.atStartOfDay(ZoneOffset.UTC).toInstant())
+                .stream()
+                .map(MeetingNoticeSection::from)
+                .toList();
 
         Pack pack = new Pack(
                 SCHEMA,
@@ -81,6 +94,7 @@ class HandoverPackAssembler {
                 bankAccounts,
                 openTickets,
                 new OpenPayoutSnapshot(generatedAt, openPayouts),
+                new MeetingNotices(generatedAt, termStart, notices),
                 FinancialReportLinks.forPeriod(outgoing.startsOn(), generatedOn),
                 new Summary(
                         contracts.size(),
@@ -88,7 +102,8 @@ class HandoverPackAssembler {
                         bankAccounts.size(),
                         openTickets.size(),
                         openPayouts.size(),
-                        openPayouts.stream().mapToLong(TreasuryHandoverRecords.OpenPayoutRecord::netAmountMinor).sum()));
+                        openPayouts.stream().mapToLong(TreasuryHandoverRecords.OpenPayoutRecord::netAmountMinor).sum(),
+                        notices.size()));
         return jsonMapper.valueToTree(pack);
     }
 
@@ -103,6 +118,7 @@ class HandoverPackAssembler {
             List<BankAccountSection> bankAccounts,
             List<TicketSection> openTickets,
             OpenPayoutSnapshot openPayouts,
+            MeetingNotices meetingNotices,
             FinancialReportLinks financialReportLinks,
             Summary summary) {}
 
@@ -167,6 +183,77 @@ class HandoverPackAssembler {
         }
     }
 
+    /**
+     * The general meeting notices (AGM and EGM) issued from the start of the outgoing term, each with its
+     * delivery totals and every recipient's proof as it stood at {@code snapshotAt}. Delivery can still
+     * progress after the pack is generated, so {@code proofLink} points to the live proof with SOC-31's
+     * full attempt history.
+     */
+    record MeetingNotices(Instant snapshotAt, LocalDate issuedSince, List<MeetingNoticeSection> items) {
+        MeetingNotices {
+            items = List.copyOf(items);
+        }
+    }
+
+    record MeetingNoticeSection(
+            UUID meetingId,
+            String meetingType,
+            String meetingTitle,
+            String venue,
+            Instant scheduledAt,
+            UUID noticeId,
+            Instant issuedAt,
+            int requiredNoticeDays,
+            int recipientCount,
+            Map<DeliveryProof.DeliveryOutcome, Integer> delivery,
+            List<NoticeRecipientSection> recipients,
+            String proofLink) {
+
+        static MeetingNoticeSection from(MeetingNoticeService.HandoverNotice handover) {
+            return new MeetingNoticeSection(
+                    handover.meeting().id(),
+                    handover.meeting().type().name(),
+                    handover.meeting().title(),
+                    handover.meeting().venue(),
+                    handover.meeting().scheduledAt(),
+                    handover.notice().id(),
+                    handover.notice().issuedAt(),
+                    handover.notice().requiredNoticeDays(),
+                    handover.notice().recipientCount(),
+                    handover.summary(),
+                    handover.recipients().stream()
+                            .map(proof -> NoticeRecipientSection.from(
+                                    proof, handover.recipientMemberships().get(proof.recipient().residentId())))
+                            .toList(),
+                    "/api/v1/meetings/" + handover.meeting().id() + "/notices/proof");
+        }
+    }
+
+    /**
+     * One recipient's delivery proof, identified by society membership. {@code membershipId} is
+     * {@code null} only if the resident no longer has any membership in the society.
+     */
+    record NoticeRecipientSection(
+            UUID membershipId,
+            String preferredChannel,
+            String firstChannel,
+            String outcome,
+            String deliveredChannel,
+            Instant deliveredAt,
+            int attemptCount) {
+
+        static NoticeRecipientSection from(MeetingNoticeService.RecipientProof proof, UUID membershipId) {
+            return new NoticeRecipientSection(
+                    membershipId,
+                    proof.recipient().preferredChannel(),
+                    proof.recipient().firstChannel(),
+                    proof.proof().outcome().name(),
+                    proof.proof().channel(),
+                    proof.proof().at(),
+                    proof.proof().attempts().size());
+        }
+    }
+
     /** Pointers to the SOC-105 statements covering the outgoing committee's term. */
     record FinancialReportLinks(
             String kind, LocalDate from, LocalDate to, String trialBalance, String profitAndLoss, String balanceSheet) {
@@ -190,5 +277,6 @@ class HandoverPackAssembler {
             int bankAccountCount,
             int openTicketCount,
             int openPayoutCount,
-            long openPayoutsNetMinor) {}
+            long openPayoutsNetMinor,
+            int meetingNoticeCount) {}
 }
