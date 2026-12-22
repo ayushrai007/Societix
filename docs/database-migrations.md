@@ -25,6 +25,8 @@ backend/src/main/resources/db/migration/
 ├── V15__create_audit_log.sql           # SOC-40 tenant audit chains and triggers
 ├── V16__create_units_and_occupancy.sql # SOC-14 tenant-scoped unit and occupancy records
 ├── V17__create_accounting_period_lifecycle.sql # SOC-100 part 2 period modes, generation, posting rule, journal sealing
+├── V18__create_gate_operations.sql    # Gate device, operation log and visit recipients
+├── V19__create_meeting_notices_and_channel_preferences.sql # SOC-160 meeting notices, recipients, notice policy, resident channel preference
 ├── V23__create_vendor_master.sql      # SOC-112 vendor master, bank revisions, payouts by vendor_id
 └── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
 ```
@@ -44,12 +46,12 @@ Recent and reserved versions:
 | V14 | SOC-31 ([#29](https://github.com/ayushrai007/Societix/pull/29)) | `V14__create_notification_delivery_attempts.sql`: tenant-scoped delivery attempt status and timestamps |
 | V15 | SOC-40 ([#30](https://github.com/ayushrai007/Societix/pull/30)) | Audit log and chain |
 | V16 | SOC-14 | `V16__create_units_and_occupancy.sql`: tenant-scoped unit applications, unit master, and occupancy history |
-| V17 | SOC-100 part 2A ([#43](https://github.com/ayushrai007/Societix/pull/43), open) | `V17__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle, posting trigger and journal sealing ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
-| V18 | SOC-120/121/122 ([#32](https://github.com/ayushrai007/Societix/pull/32), open) | `V18__create_gate_operations.sql`: gate devices, gate operations addressed to a unit, and visit recipients |
-| V19 | SOC-160 ([#38](https://github.com/ayushrai007/Societix/pull/38), open) | Meeting notices, notice recipients, notice policy and channel preferences |
+| V17 | SOC-100 part 2A ([#43](https://github.com/ayushrai007/Societix/pull/43), merged) | `V17__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle, posting trigger and journal sealing ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
+| V18 | SOC-120/121/122 ([#32](https://github.com/ayushrai007/Societix/pull/32), merged) | `V18__create_gate_operations.sql`: entry points, shifts, policy, visits, operations, and recipient snapshots |
+| V19 | SOC-160 ([#38](https://github.com/ayushrai007/Societix/pull/38), merged) | `V19__create_meeting_notices_and_channel_preferences.sql`: meeting notices with proof of delivery, confirmed notice policy, and resident channel preferences |
 | V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39), open) | Committee terms and seats, handover packs, vendor contracts, bank signatories and tickets |
 | V21 | SOC-180 (no PR yet) | Proposed, not firmly reserved: pgvector and the knowledge index |
-| V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), open, stacked on #43) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close |
+| V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), open) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close |
 | V23 | SOC-112 ([#48](https://github.com/ayushrai007/Societix/pull/48), open) | `V23__create_vendor_master.sql`: vendor master, maker-checker bank revisions, `vendor_payout.vendor_id` with a back-fill from `vendor_reference`, bank snapshot at approval, approval revocation on a bank change |
 | V24 | SOC-50 ([#50](https://github.com/ayushrai007/Societix/pull/50), open, stacked on #48) | `V24__add_versions_and_idempotency_records.sql`: `version` on payouts, bank revisions and units with a trigger that raises it on every update, and `idempotency_record` for Idempotency-Key replay |
 | V25 | SOC-23 (PR to follow) | Society time zone, holidays and the `job_run` ledger |

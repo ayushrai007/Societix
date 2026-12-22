@@ -54,13 +54,19 @@ class ErdDiagramIT {
         modules.put("platform-society", List.of("society"));
         modules.put("platform-outbox-and-jobs", List.of("outbox", "outbox_handler_receipt", "shedlock"));
         modules.put("platform-notification", List.of(
-                "resident_notification", "notification_delivery_attempt", "whatsapp_delivery_attempt"));
+                "resident_notification", "notification_delivery_attempt", "whatsapp_delivery_attempt",
+                "resident_notification_preference"));
         modules.put("platform-audit", List.of("audit_log"));
         modules.put("platform-idempotency", List.of("idempotency_record"));
+        modules.put("governance", List.of(
+                "governance_meeting", "governance_meeting_notice", "governance_notice_policy",
+                "governance_notice_recipient"));
         modules.put("treasury", List.of(
                 "accounting_financial_year", "accounting_period", "accounting_period_event",
                 "accounting_period_policy", "accounting_period_request", "ledger_account", "ledger_transaction", "ledger_entry",
                 "vendor", "vendor_bank_revision", "vendor_payout", "payout_action"));
+        modules.put("gate", List.of("gate_entry_point", "gate_device", "gate_guard_shift", "gate_policy",
+                "gate_visit", "gate_operation", "gate_visit_recipient", "gate_delivery_preference", "gate_parcel"));
         return modules;
     }
 

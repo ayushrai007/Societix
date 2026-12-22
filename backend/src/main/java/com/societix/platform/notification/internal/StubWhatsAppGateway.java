@@ -15,4 +15,9 @@ class StubWhatsAppGateway implements WhatsAppGateway {
     public void send(UUID societyId, UUID residentId, String title, String body, UUID idempotencyKey) {
         throw new NotificationDeliveryException("WhatsApp delivery is not configured", false);
     }
+
+    @Override
+    public boolean available() {
+        return false;
+    }
 }
