@@ -5,6 +5,7 @@ import com.societix.gate.internal.GateVisits;
 import com.societix.platform.BadRequestException;
 import com.societix.platform.tenancy.RequestTenantContext;
 import com.societix.platform.identity.resident.ResidentDirectory.Unit;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
@@ -58,7 +59,7 @@ public class GateController {
         } catch (NumberFormatException ignored) {
             // Return the same validation response for all malformed cursors.
         }
-        throw new BadRequestException("Invalid sync cursor", "Expected a non-negative cursor", "SOC-400-VALIDATION");
+        throw new BadRequestException("Invalid sync cursor", "Expected a non-negative cursor", null);
     }
 
     @GetMapping("/gate/units")
@@ -197,6 +198,7 @@ public class GateController {
         }
 
         @AssertTrue
+        @JsonIgnore
         public boolean isPersonalDataValid() {
             return personalDataExpired ? visitorName == null : visitorName != null && !visitorName.isBlank();
         }

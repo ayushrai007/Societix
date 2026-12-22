@@ -135,8 +135,8 @@ PUT /api/v1/me/notification-preference
 ```
 
 Only a channel that can send right now can be chosen. `channel` must be one of `in-app`,
-`whatsapp`, or `sms`; anything else returns `400` (`SOC-400-NOTIFICATION-PREFERENCE`). A known channel
-whose provider cannot send returns `400` (`SOC-400-NOTIFICATION-CHANNEL-UNAVAILABLE`) and stores
+`whatsapp`, or `sms`; anything else returns `400` (`SOC-400-VALIDATION-NOTIFICATION-PREFERENCE`). A known channel
+whose provider cannot send returns `400` (`SOC-400-VALIDATION-NOTIFICATION-CHANNEL-UNAVAILABLE`) and stores
 nothing:
 
 - **WhatsApp** can send only when the WhatsApp Cloud API gateway is configured

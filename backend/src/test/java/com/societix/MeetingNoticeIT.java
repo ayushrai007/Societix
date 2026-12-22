@@ -473,7 +473,7 @@ class MeetingNoticeIT {
                         .content("{\"channel\": \"sms\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentType("application/problem+json"))
-                .andExpect(jsonPath("$.code").value("SOC-400-NOTIFICATION-CHANNEL-UNAVAILABLE"));
+                .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION-NOTIFICATION-CHANNEL-UNAVAILABLE"));
         assertThat(count(society, "resident_notification_preference", "resident_id = '" + smsResident + "'"))
                 .isZero();
 
@@ -491,7 +491,7 @@ class MeetingNoticeIT {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"channel\": \"whatsapp\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("SOC-400-NOTIFICATION-CHANNEL-UNAVAILABLE"));
+                .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION-NOTIFICATION-CHANNEL-UNAVAILABLE"));
         mockMvc.perform(get("/api/v1/me/notification-preference").with(actor(society, whatsAppResident, "OWNER")))
                 .andExpect(jsonPath("$.channel").value("whatsapp"))
                 .andExpect(jsonPath("$.channelAvailable").value(false))
@@ -600,7 +600,7 @@ class MeetingNoticeIT {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"channel\": \"pigeon\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("SOC-400-NOTIFICATION-PREFERENCE"));
+                .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION-NOTIFICATION-PREFERENCE"));
         mockMvc.perform(put("/api/v1/me/notification-preference")
                         .with(actor(society, guard, "GUARD"))
                         .contentType(MediaType.APPLICATION_JSON)

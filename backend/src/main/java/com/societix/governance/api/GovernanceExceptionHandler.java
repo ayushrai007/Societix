@@ -6,13 +6,16 @@ import com.societix.governance.domain.MeetingNotFoundException;
 import com.societix.governance.domain.NoticePeriodViolationException;
 import com.societix.governance.domain.NoticePolicyRequiredException;
 import com.societix.platform.error.ProblemResponse;
+import com.societix.platform.error.TraceId;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.springframework.http.MediaType;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+@Order(0)
 @RestControllerAdvice(assignableTypes = {
         MeetingController.class, NoticePolicyController.class, ReceivedNoticeController.class})
 public class GovernanceExceptionHandler {
@@ -59,6 +62,7 @@ public class GovernanceExceptionHandler {
                 detail,
                 request.getRequestURI(),
                 code,
+                TraceId.of(request),
                 List.of());
         return ResponseEntity.status(status)
                 .contentType(MediaType.valueOf("application/problem+json"))

@@ -140,8 +140,12 @@ Clients match on the shared slug. `type` is `https://errors.societix.dev/<slug>`
 | `SOC-500-INTERNAL` | 500 | Unexpected fault. |
 | `SOC-503-SERVICE-UNAVAILABLE` | 503 | A required dependency is down and the request fails closed. |
 
-A status with no catalogue entry keeps its real status and the code `SOC-<status>-REQUEST`. None is
-known to be returned today.
+A status with no catalogue entry keeps its real status and the code `SOC-<status>-REQUEST`.
+
+Not yet on the catalogue: the gate codes (`SOC-404-GATE-VISIT`, `SOC-409-GATE-DECISION`) and the
+meeting codes (`SOC-404-MEETING`, `SOC-409-MEETING`, `SOC-422-NOTICE-PERIOD`,
+`SOC-422-NOTICE-POLICY-REQUIRED`), which merged before this convention. Their handlers already send a
+`traceId`; moving them to catalogue codes, including the two `422`s, is a follow-up for their owners.
 
 Status choices: field validation is `400`, not `422`. Maker equals checker is `409`, not `422`.
 
