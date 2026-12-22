@@ -68,8 +68,7 @@ outside the application database, so later tampering can be detected.
 
 The request body is a previously saved checkpoint. `tenantId` is required, `position` must be
 positive, and `hash` must be 64 lowercase hex characters. A body that fails validation returns
-`400 SOC-400-VALIDATION`. Unparsable JSON or an invalid UUID currently gets Spring's default `400`
-body, because `GlobalExceptionHandler` has no handler for it (SOC-50 target: the same code). A checkpoint for another society returns `403`. The `tenantId` in the
+`400 SOC-400-VALIDATION`. Unparsable JSON or an invalid UUID also returns the standard validation response. A checkpoint for another society returns `403`. The `tenantId` in the
 body is compared with the request society; it never chooses the society.
 
 ```json

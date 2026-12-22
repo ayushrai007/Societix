@@ -42,3 +42,32 @@ BEGIN
     EXECUTE format('ALTER TABLE audit_log ADD CONSTRAINT audit_log_action_check CHECK ((%s) OR action = %L)',
         existing_check, 'SOCIETY_SETTING_CHANGED');
 END $$;
+
+
+-- Enforce contiguous versions even when a caller writes through SQL. The service uses this same lock
+-- before checking the request version, including for a key at virtual version zero.
+CREATE FUNCTION enforce_society_setting_version() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public AS $$
+DECLARE previous_version bigint;
+BEGIN
+    PERFORM pg_advisory_xact_lock(hashtextextended('societix.setting:' || NEW.tenant_id::text || ':' || NEW.key, 0));
+    SELECT coalesce(max(version), 0) INTO previous_version
+    FROM public.society_setting WHERE tenant_id = NEW.tenant_id AND key = NEW.key;
+    IF NEW.version <> previous_version + 1 THEN
+        RAISE EXCEPTION 'society setting version must follow the latest revision' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER society_setting_version BEFORE INSERT ON society_setting
+    FOR EACH ROW EXECUTE FUNCTION enforce_society_setting_version();
+
+-- Match the existing ledger and payout audit triggers: every stored revision is audited atomically.
+CREATE FUNCTION audit_society_setting() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public AS $$
+BEGIN
+    INSERT INTO public.audit_log (tenant_id, action, operation_id)
+    VALUES (NEW.tenant_id, 'SOCIETY_SETTING_CHANGED', NEW.id);
+    RETURN NEW;
+END $$;
+CREATE TRIGGER society_setting_audit AFTER INSERT ON society_setting
+    FOR EACH ROW EXECUTE FUNCTION audit_society_setting();

@@ -218,7 +218,7 @@ path, so "zero-touch" is the happy path of the general model, not a separate one
 |---|---|
 | `receipt` | `number`, `unit_id`, `payer_membership_id`, `method` (`VAN_UPI`, `BANK_TRANSFER`, `CHEQUE`, `CASH`, `ADJUSTMENT`; a `CASH` receipt debits `1100` Cash in hand instead of the bank), `instrument_ref`, `instrument_date`, `bank_account_id`, `amount_minor`, `received_on`, `status` (`RECORDED`, `CLEARED`, `BOUNCED`, `REVERSED`), `txn_id`, `source_event_id` (unique) |
 | `receipt_allocation` | `receipt_id`, `invoice_id`, `amount_minor` (> 0), `reversed_by` |
-| `unit_advance` | The unit's unapplied balance (a liability) |
+| `unit_advance` | The unit's unapplied balance (a liability), with credit-note excess attributed to the original liable payer |
 | `payment_claim` | `unit_id`, `claimed_by`, `amount_minor`, `method`, `reference`, `paid_on`, `proof_file_id`, `status` (`PENDING`, `ACCEPTED`, `REJECTED`), `receipt_id` |
 
 | Method | Path | Role |

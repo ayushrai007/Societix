@@ -2,6 +2,7 @@ package com.societix;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -16,6 +17,7 @@ import com.societix.platform.settings.SettingKey;
 import com.societix.platform.settings.SocietySettings;
 import com.societix.platform.society.api.CreateSocietyRequest;
 import com.societix.platform.society.internal.SocietyOnboardingService;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -140,6 +142,16 @@ class SocietySettingsIT {
     }
 
     @Test
+    void malformedRequestBodiesUseTheStandardValidationError() throws Exception {
+        for (String body : List.of("{", "[]", "{\"value\":2}")) {
+            mvc.perform(put(PATH + "/billing.invoice_day").with(token(treasurerA, societyA))
+                            .contentType("application/json").content(body))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
+        }
+        assertThat(revisions(societyA)).isZero();
+    }
+
+    @Test
     void optionalSettingsCanBeSetAndClearedWithoutChangingEarlierVersions() throws Exception {
         mvc.perform(update(treasurerA, "billing.start_on", "\"2027-01-01\"", 0))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
@@ -198,6 +210,74 @@ class SocietySettingsIT {
         }
         assertThat(revisions(societyA)).isOne();
         assertThat(settingAuditRows(societyA)).isOne();
+    }
+
+    @Test
+    void databaseEnforcesContiguousVersionsAndAuditsEveryRevision() {
+        UUID changeId = UUID.randomUUID();
+        transactions.executeWithoutResult(transaction -> {
+            tenantSql.setTenant(societyA);
+            jdbc.update("""
+                    INSERT INTO society_setting (tenant_id, key, version, id, value, updated_by)
+                    VALUES (?, 'billing.invoice_day', 1, ?, '2'::jsonb, ?)
+                    """, societyA, changeId, treasurerA.membershipId());
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM audit_log WHERE action = 'SOCIETY_SETTING_CHANGED' AND operation_id = ?
+                    """, Long.class, changeId)).isOne();
+        });
+        assertThatThrownBy(() -> transactions.executeWithoutResult(transaction -> {
+            tenantSql.setTenant(societyA);
+            jdbc.update("""
+                    INSERT INTO society_setting (tenant_id, key, version, id, value, updated_by)
+                    VALUES (?, 'billing.invoice_day', 3, ?, '4'::jsonb, ?)
+                    """, societyA, UUID.randomUUID(), treasurerA.membershipId());
+        })).isInstanceOf(DataAccessException.class);
+        assertThat(revisions(societyA)).isOne();
+        assertThat(settingAuditRows(societyA)).isOne();
+    }
+
+    @Test
+    void authorizationIsRecheckedWhenTheSettingLockBecomesAvailable() throws Exception {
+        var locked = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var holder = executor.submit(() -> transactions.executeWithoutResult(transaction -> {
+                tenantSql.setTenant(societyA);
+                jdbc.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended('societix.setting:' || ? || ':billing.invoice_day', 0))::text",
+                        String.class, societyA.toString());
+                locked.countDown();
+                try {
+                    if (!release.await(15, TimeUnit.SECONDS)) {
+                        throw new AssertionError("Setting lock was not released");
+                    }
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(exception);
+                }
+            }));
+            try {
+                assertThat(locked.await(5, TimeUnit.SECONDS)).isTrue();
+                var pending = executor.submit(() -> mvc.perform(update(treasurerA, "billing.invoice_day", "2", 0))
+                        .andReturn().getResponse().getStatus());
+                await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
+                        assertThat(jdbc.queryForObject("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
+                                Long.class)).isPositive());
+                transactions.executeWithoutResult(transaction -> {
+                    tenantSql.setTenant(societyA);
+                    jdbc.update("""
+                            UPDATE society_membership SET roles = '["OWNER"]'::jsonb,
+                                authorization_version = authorization_version + 1 WHERE id = ?
+                            """, treasurerA.membershipId());
+                });
+                release.countDown();
+                assertThat(pending.get(10, TimeUnit.SECONDS)).isEqualTo(403);
+                holder.get(10, TimeUnit.SECONDS);
+            } finally {
+                release.countDown();
+            }
+        }
+        assertThat(revisions(societyA)).isZero();
+        assertThat(settingAuditRows(societyA)).isZero();
     }
 
     private static JsonNode setting(JsonNode response, String key) {

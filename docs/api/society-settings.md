@@ -12,7 +12,7 @@ Settings have a finite registry in code. The current value and its version are r
 | PUT | `/api/v1/society/settings/{key}` | The key's designated write role |
 
 Both endpoints derive the society from the verified request. Unknown keys and values outside the
-schema return `400 SOC-400-VALIDATION`. A stale version returns `409 SOC-409-STALE-VERSION`.
+schema or malformed request bodies return `400 SOC-400-VALIDATION`. A stale version returns `409 SOC-409-STALE-VERSION`.
 
 Example: `PUT /api/v1/society/settings/billing.vacancy_policy`
 
@@ -40,7 +40,9 @@ is finite, so this collection is bounded.
 
 The note threshold defaults to requiring approval for any positive note. A null start date leaves
 billing unconfigured. SOC-101 will enforce the complete billing activation, scheduling, tax and
-calendar rules. The quiet-hours and gate keys are available for their respective module integrations;
+calendar rules. Before SOC-101 uses the note threshold as an approval boundary, establish independent
+authorization for changes to that policy so the note maker cannot raise their own approval limit.
+The quiet-hours and gate keys are available for their respective module integrations;
 their consumers remain responsible for applying their own operational rules. SOC-240 owns the
 per-amenity policy. A null amenity default leaves its booking window to that policy.
 
@@ -55,5 +57,8 @@ based on the same version cannot both change it. Requests for an already-current
 additional revision.
 
 The database forces tenant row-level security, uses a tenant-qualified membership reference,
-and rejects updates and deletes to the setting history. A later rule or default change must retain
+and rejects updates and deletes to the setting history. Triggers enforce contiguous revision
+numbers and append the audit entry for every insert. The API serializes updates by key and
+rechecks the acting member's role after obtaining that lock; role changes cannot invalidate an
+in-flight authorization check before the revision commits. A later rule or default change must retain
 the versions already used by dependent records.

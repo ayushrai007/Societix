@@ -1,6 +1,5 @@
 package com.societix.platform.settings.internal;
 
-import com.societix.platform.audit.AuditLog;
 import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.settings.SettingKey;
 import com.societix.platform.settings.SocietySettings;
@@ -29,13 +28,11 @@ class SocietySettingService implements SocietySettings {
     private final JdbcTemplate jdbc;
     private final TenantSql tenantSql;
     private final JsonMapper jsonMapper;
-    private final AuditLog audit;
 
-    SocietySettingService(JdbcTemplate jdbc, TenantSql tenantSql, JsonMapper jsonMapper, AuditLog audit) {
+    SocietySettingService(JdbcTemplate jdbc, TenantSql tenantSql, JsonMapper jsonMapper) {
         this.jdbc = jdbc;
         this.tenantSql = tenantSql;
         this.jsonMapper = jsonMapper;
-        this.audit = audit;
     }
 
     @Override
@@ -70,18 +67,19 @@ class SocietySettingService implements SocietySettings {
     @Transactional
     public Value update(UUID tenantId, UUID identityId, SettingKey key, JsonNode value, long expectedVersion) {
         tenantSql.setTenant(tenantId);
+        // Serialize the key first, then recheck authorization so a queued request cannot use a revoked role.
+        jdbc.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended('societix.setting:' || ? || ':' || ?, 0))::text",
+                String.class, tenantId.toString(), key.key());
         UUID actor = jdbc.query("""
                 SELECT id FROM society_membership
                 WHERE tenant_id = ? AND identity_id = ? AND status = 'APPROVED'
                     AND roles @> jsonb_build_array(CAST(? AS text))
+                FOR SHARE
                 """, (row, index) -> row.getObject("id", UUID.class),
                 tenantId, identityId, key.writeRole().name()).stream().findFirst()
                 .orElseThrow(() -> new AccessDeniedException("The member cannot change this society setting"));
         key.validate(value);
 
-        // A key may still be at its virtual default, so a row lock alone cannot serialize its first update.
-        jdbc.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended('societix.setting:' || ? || ':' || ?, 0))::text",
-                String.class, tenantId.toString(), key.key());
         Value current = latest(tenantId, key);
         if (current.version() != expectedVersion) {
             if (current.version() - 1 == expectedVersion && actor.equals(current.updatedBy())
@@ -95,14 +93,12 @@ class SocietySettingService implements SocietySettings {
         }
 
         UUID changeId = UUID.randomUUID();
-        Value updated = jdbc.queryForObject("""
+        return jdbc.queryForObject("""
                 INSERT INTO society_setting (tenant_id, key, version, id, value, updated_by)
                 VALUES (?, ?, ?, ?, ?::jsonb, ?)
                 RETURNING """ + " " + COLUMNS,
                 this::map, tenantId, key.key(), current.version() + 1, changeId,
                 jsonMapper.writeValueAsString(value), actor);
-        audit.append(tenantId, AuditLog.Action.SOCIETY_SETTING_CHANGED, changeId);
-        return updated;
     }
 
     private Value latest(UUID tenantId, SettingKey key) {
