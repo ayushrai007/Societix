@@ -473,7 +473,7 @@ _Shared API conventions, object authorization helpers, files, settings and dashb
 
 ### SOC-53 — Per-society settings registry
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,settings,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,settings,nbh-review`
 
 **Description:** All configuration is global; billing cadence, gate retention, quiet hours and amenity rules need per-society values. Add society_setting with a typed registry in code (key, schema, default, allowed range, role allowed to change), audited changes and versions pinned by dependent records. (Review items: PLT-06.)
 

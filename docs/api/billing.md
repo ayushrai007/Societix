@@ -40,6 +40,25 @@ These endpoints follow the shared API conventions (SOC-50):
   Approvals need a different user from the maker. The final role matrix is SOC-51. Resident endpoints
   use unit-scoped object checks (SOC-19).
 
+## Approved billing decisions
+
+- A society configures and activates monthly billing once. The scheduler automatically previews
+  and posts the first and subsequent due runs. Treasury can review the preview and resolve failed
+  units. Billing cadence is independent of accounting-period length.
+- ACTIVE units are eligible regardless of occupancy; VACANT units are exempt by default, with a
+  society override and head-specific rules. INACTIVE units are excluded.
+- A Secretary adding or approving a new unit selects the first billing treatment: the next regular
+  cycle or a prorated current cycle, with an effective date. Duplicates are prohibited across runs.
+- The first registered owner is designated primary, and the Secretary may change the designation
+  to an existing co-owner using dated, audited history. The primary owner is the default payer
+  unless an effective `unit_payer` assignment exists. The unit-administration follow-up introduces
+  this designation before SOC-101; SOC-61 applies it to future ownership transfers.
+- A credit note reduces the original invoice's liability. Excess credit on a fully or partially
+  paid invoice belongs to the original liable payer. SOC-107 applies it to that payer's next invoice,
+  or supports a maker-checker refund. A later owner or tenant does not inherit that credit.
+
+The initial versioned billing settings are in [SOC-53](society-settings.md).
+
 ## Bill heads, charge rules and series (FIN-02, FIN-17, PRK-03)
 
 A **bill head** is one line a member can be billed for: maintenance, sinking fund, repair fund,
@@ -176,7 +195,9 @@ Societix has no edit or delete for a posted bill. Every correction is a new, lin
 | `POST` | `/api/v1/billing/debit-notes {unitId, lines[], reason}` | Adds a charge outside a bill run. Same shape as an invoice. |
 | `POST` | `/api/v1/billing/notes/{id}/approve {expectedVersion}` | Needed above a society threshold (SOC-53 setting). The approver must be a different user from the maker. |
 
-Credit and debit notes appear in the member's statement of account.
+Credit and debit notes appear in the member's statement of account. If a credit reduces the
+invoice below what was already allocated, keep the excess as a credit tied to the original liable
+payer for future allocation or an approved SOC-107 refund.
 
 ## Bill documents (FIN-14)
 

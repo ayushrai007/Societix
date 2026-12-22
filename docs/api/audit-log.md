@@ -42,7 +42,8 @@ there are no more entries.
 ```
 
 Action codes are `LEDGER_POSTED`, `PAYOUT_REQUESTED`, `PAYOUT_APPROVED`, `PAYOUT_SUBMITTED` and
-`PAYOUT_EXECUTED`. `VOTE_RECORDED` and `DATA_DELETED` are reserved for later callers.
+`PAYOUT_EXECUTED`. `SOCIETY_SETTING_CHANGED` records each [society setting revision](society-settings.md).
+`VOTE_RECORDED` and `DATA_DELETED` are reserved for later callers.
 
 A negative or non-numeric `after` returns `400 SOC-400-VALIDATION`.
 

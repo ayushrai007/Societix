@@ -1,6 +1,7 @@
 package com.societix.platform.error;
 
 import com.societix.platform.BadRequestException;
+import com.societix.platform.web.StaleVersionException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.util.Comparator;
@@ -69,6 +70,11 @@ public class GlobalExceptionHandler {
                 List.of());
     }
 
+    @ExceptionHandler(StaleVersionException.class)
+    ResponseEntity<ProblemResponse> staleVersion(StaleVersionException exception, HttpServletRequest request) {
+        return problem(409, "Stale version", exception.getMessage(), "SOC-409-STALE-VERSION", request, List.of());
+    }
+
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<ProblemResponse> responseStatus(ResponseStatusException exception, HttpServletRequest request) {
         int status = exception.getStatusCode().value();
@@ -106,6 +112,7 @@ public class GlobalExceptionHandler {
             case "SOC-401-UNAUTHENTICATED" -> "https://errors.societix.dev/unauthenticated";
             case "SOC-403-FORBIDDEN" -> "https://errors.societix.dev/forbidden";
             case "SOC-404-NOT-FOUND" -> "https://errors.societix.dev/not-found";
+            case "SOC-409-STALE-VERSION" -> "https://errors.societix.dev/stale-version";
             case "SOC-409-CONFLICT" -> "https://errors.societix.dev/conflict";
             case "SOC-400-FINANCIAL-STATEMENT" -> "https://errors.societix.dev/financial-statement-request";
             default -> "https://errors.societix.dev/internal";

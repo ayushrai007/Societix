@@ -19,6 +19,7 @@ If a precondition is missing, **stop and tell me** instead of building around it
 
 ## Design notes
 - Contract: docs/api/billing.md. Journals: docs/api/billing-journals.md.
+- Approved credit-note decision: excess credit from an already paid invoice belongs to its original liable payer. Apply it automatically to the same payer's next invoice, or refund via maker-checker. A later unit owner or tenant does not inherit the credit. Include this decision in the PR description.
 - Schema changes go in a new migration with the next free version from docs/database-migrations.md (V23 or later); never edit a merged migration.
 
 ## Do-not-copy rules
