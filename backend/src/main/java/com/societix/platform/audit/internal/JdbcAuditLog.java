@@ -5,7 +5,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
@@ -38,6 +40,13 @@ class JdbcAuditLog implements AuditLog {
                 """, tenantId, Objects.requireNonNull(action).name(), Objects.requireNonNull(operationId));
     }
 
+    /** Kept on the class so it runs in a read-only transaction, as it did before filters (SOC-42). */
+    @Override
+    @Transactional(readOnly = true)
+    public List<Entry> page(UUID tenantId, long after, int limit) {
+        return page(tenantId, Filter.NONE, after, limit);
+    }
+
     @Override
     @Transactional(readOnly = true)
     public List<Entry> page(UUID tenantId, Filter filter, long after, int limit) {
@@ -63,11 +72,11 @@ class JdbcAuditLog implements AuditLog {
         }
         if (filter.from() != null) {
             sql.append(" AND recorded_at >= ?");
-            arguments.add(Timestamp.from(filter.from()));
+            arguments.add(Timestamp.from(upToMicros(filter.from())));
         }
         if (filter.to() != null) {
             sql.append(" AND recorded_at < ?");
-            arguments.add(Timestamp.from(filter.to()));
+            arguments.add(Timestamp.from(upToMicros(filter.to())));
         }
         sql.append(" ORDER BY chain_position LIMIT ?");
         arguments.add(limit);
@@ -154,6 +163,15 @@ class JdbcAuditLog implements AuditLog {
             // PostgreSQL supports infinite timestamps, which do not encode as ordinary microseconds.
             return false;
         }
+    }
+
+    /**
+     * PostgreSQL keeps microseconds and would round a finer bound to the nearest one. Rounding both
+     * bounds up keeps {@code from} inclusive and {@code to} exclusive for every stored timestamp.
+     */
+    static Instant upToMicros(Instant instant) {
+        Instant truncated = instant.truncatedTo(ChronoUnit.MICROS);
+        return truncated.equals(instant) ? truncated : truncated.plus(1, ChronoUnit.MICROS);
     }
 
     private void requireTenant(UUID tenantId) {

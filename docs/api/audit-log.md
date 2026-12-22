@@ -71,6 +71,9 @@ filter can reach another society.
 | `from` | entries recorded at or after this instant (ISO 8601, for example `2026-12-20T04:30:00Z`) |
 | `to` | entries recorded before this instant; it must be after `from` |
 
+Times are stored to the microsecond. A finer `from` or `to` is rounded up to the next microsecond, so
+`from` stays inclusive and `to` exclusive for every entry.
+
 Each filter has its own index: `(tenant_id, resource_type, resource_id, chain_position)`,
 `(tenant_id, actor_membership_id, chain_position)` and `(tenant_id, recorded_at, chain_position)`.
 

@@ -62,6 +62,26 @@ class AuditLogFiltersIT {
         assertThat(entries.get(1).resourceId()).isEqualTo(payout);
         assertThat(entries.get(1).actorMembershipId()).isEqualTo(treasurer.membership());
         assertThat(entries.get(2).actorMembershipId()).isNull();
+
+        // A bound finer than PostgreSQL's microseconds: from stays inclusive and to stays exclusive.
+        AuditLog.Entry requested = entries.get(1);
+        java.time.Instant recordedAt = requested.recordedAt().toInstant();
+        java.time.Instant justAfter = recordedAt.plusNanos(400);
+        assertThat(inTenant(tenant, () -> reader.page(tenant,
+                        new AuditLog.Filter(null, payout, null, justAfter, null), 0, 100)))
+                .extracting(AuditLog.Entry::action).doesNotContain("PAYOUT_REQUESTED");
+        assertThat(inTenant(tenant, () -> reader.page(tenant,
+                        new AuditLog.Filter(null, payout, null, null, justAfter), 0, 100)))
+                .extracting(AuditLog.Entry::action).contains("PAYOUT_REQUESTED");
+    }
+
+    @Test
+    void theUnfilteredPageKeepsItsReadOnlyTransaction() throws Exception {
+        var method = Class.forName("com.societix.platform.audit.internal.JdbcAuditLog")
+                .getMethod("page", UUID.class, long.class, int.class);
+        var transactional = method.getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        assertThat(transactional).isNotNull();
+        assertThat(transactional.readOnly()).isTrue();
     }
 
     @Test
