@@ -13,6 +13,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.societix.gate.api.GateController.Category;
 import com.societix.gate.api.GateController.CheckIn;
 import com.societix.gate.api.GateController.Decision;
+import com.societix.gate.api.GateController.DeliveryMode;
+import com.societix.gate.api.GateController.Device;
+import com.societix.gate.api.GateController.Policy;
+import com.societix.gate.api.GateController.TimeoutAction;
 import com.societix.gate.api.GateController.Operation;
 import com.societix.gate.api.GateController.Push;
 import com.societix.gate.internal.GateOperations;
@@ -21,6 +25,7 @@ import com.societix.platform.jobs.DueWorkJob;
 import com.societix.platform.outbox.internal.OutboxEventProcessor;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
@@ -360,6 +365,12 @@ class GateOperationsIT {
                 null, current.operationId(), current.hlc(), null, current.category(), true);
         assertThat(inTenant(tenant, () -> gate.push(tenant, guard, push(redactedReplay))).accepted())
                 .containsExactly(current.operationId());
+        assertThat(inTenant(tenant, () -> gate.pending(tenant, resident))).extracting(Operation::visitorName)
+                .containsExactly("Fresh visitor");
+
+        ageArrival(tenant, current.visitId());
+        assertThat(inTenant(tenant, () -> gate.push(tenant, guard, push(redactedReplay))).accepted())
+                .containsExactly(current.operationId());
         assertThat(inTenant(tenant, () -> gate.push(tenant, guard, push(current))).accepted())
                 .containsExactly(current.operationId());
         assertThat(inTenant(tenant, () -> gate.pull(tenant, 0)).stream().filter(row -> row.kind().equals("CHECK_IN")))
@@ -428,11 +439,8 @@ class GateOperationsIT {
         var expired = checkIn(flat, guard, UUID.randomUUID(), "Expired visitor", captured + ":000000000000");
         var current = checkIn(flat, guard, UUID.randomUUID(), "Current visitor", captured + ":000000000001");
         inTenant(tenant, () -> gate.push(tenant, guard, push(expired, current)));
-        var owner = new JdbcTemplate(flyway.getConfiguration().getDataSource());
-        owner.update("""
-                UPDATE gate_visit SET arrived_at = clock_timestamp() - interval '31 days'
-                WHERE tenant_id = ? AND id = ?
-                """, tenant, expired.visitId());
+        inTenant(tenant, () -> gate.decide(tenant, resident, expired.visitId(), Decision.APPROVED));
+        ageArrival(tenant, expired.visitId());
 
         maintenance.runDueWork();
         maintenance.runDueWork();
@@ -444,10 +452,238 @@ class GateOperationsIT {
         assertThat(inTenant(tenant, () -> jdbc.queryForObject("""
                 SELECT visitor_name FROM gate_operation WHERE operation_id = ?
                 """, String.class, current.operationId()))).isEqualTo("Current visitor");
-        assertThat(inTenant(tenant, () -> jdbc.queryForObject(
-                "SELECT state FROM gate_visit WHERE id = ?", String.class, expired.visitId()))).isEqualTo("EXPIRED");
+        assertThat(inTenant(tenant, () -> jdbc.queryForObject("""
+                SELECT state = 'EXPIRED' AND exited_at IS NULL AND ended_at > arrived_at
+                FROM gate_visit WHERE id = ?
+                """, Boolean.class, expired.visitId()))).isTrue();
+        assertThat(inTenant(tenant, () -> gate.pull(tenant, 0)))
+                .filteredOn(row -> row.visitId().equals(expired.visitId()))
+                .extracting(Operation::kind).containsExactly("CHECK_IN", "APPROVED", "EXPIRED");
         assertThat(inTenant(tenant, () -> jdbc.queryForObject(
                 "SELECT count(*) FROM audit_log WHERE action = 'DATA_DELETED'", Long.class))).isEqualTo(1L);
+    }
+
+    @Test
+    void databaseAllowsOnlyOneWayVisitorNameErasureAtRetention() {
+        UUID tenant = society();
+        UUID resident = resident(tenant);
+        UUID guard = member(tenant, "SECURITY_GUARD", "GUARD");
+        Unit flat = flat(tenant, resident);
+        var checkIn = checkIn(flat, guard, UUID.randomUUID(), "Original visitor", captured + ":000000000000");
+        inTenant(tenant, () -> gate.push(tenant, guard, push(checkIn)));
+
+        assertThatThrownBy(() -> inTenant(tenant, () -> jdbc.update(
+                "UPDATE gate_operation SET visitor_name = 'Replacement' WHERE operation_id = ?", checkIn.operationId())))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("may only be cleared");
+        assertThatThrownBy(() -> inTenant(tenant, () -> jdbc.update(
+                "UPDATE gate_operation SET visitor_name = NULL WHERE operation_id = ?", checkIn.operationId())))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("retention window has not expired");
+        assertRlsDenied(() -> inTenant(tenant, () -> jdbc.update("""
+                UPDATE gate_operation SET personal_data_expired_at = clock_timestamp() WHERE operation_id = ?
+                """, checkIn.operationId())));
+
+        ageArrival(tenant, checkIn.visitId());
+        maintenance.runDueWork();
+        assertThatThrownBy(() -> inTenant(tenant, () -> jdbc.update(
+                "UPDATE gate_operation SET visitor_name = 'Restored' WHERE operation_id = ?", checkIn.operationId())))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("may only be cleared");
+        assertThat(inTenant(tenant, () -> jdbc.queryForObject("""
+                SELECT visitor_name IS NULL AND personal_data_expired_at IS NOT NULL
+                FROM gate_operation WHERE operation_id = ?
+                """, Boolean.class, checkIn.operationId()))).isTrue();
+    }
+
+    @Test
+    void authorizedResidentsSetDeliveryPreferencesAndExpiredPreferencesAskTheHost() throws Exception {
+        UUID tenant = society();
+        UUID resident = resident(tenant);
+        UUID neighbour = resident(tenant);
+        UUID guard = member(tenant, "SECURITY_GUARD", "GUARD");
+        Unit flat = flat(tenant, resident);
+        var allow = json.createObjectNode().put("unitId", flat.unitId().toString()).put("mode", "ALLOW_TO_DOOR");
+        mvc.perform(put("/api/v1/me/delivery-preference").with(token(tenant, neighbour, "OWNER"))
+                        .contentType("application/json").content(allow.toString())).andExpect(status().isNotFound());
+        mvc.perform(put("/api/v1/me/delivery-preference").with(token(tenant, resident, "OWNER"))
+                        .contentType("application/json").content(allow.toString())).andExpect(status().isOk());
+
+        var admitted = delivery(flat, guard);
+        assertThat(inTenant(tenant, () -> gate.push(tenant, guard, push(admitted))).accepted())
+                .containsExactly(admitted.operationId());
+        assertThat(inTenant(tenant, () -> gate.pull(tenant, 0))).extracting(Operation::kind)
+                .containsExactly("CHECK_IN", "APPROVED");
+        assertThat(inTenant(tenant, () -> gate.notificationRecipients(tenant, flat.unitId(), admitted.visitId()))).isEmpty();
+
+        allow.put("mode", "LEAVE_AT_GATE");
+        mvc.perform(put("/api/v1/me/delivery-preference").with(token(tenant, resident, "OWNER"))
+                        .contentType("application/json").content(allow.toString())).andExpect(status().isOk());
+        var left = delivery(flat, guard);
+        inTenant(tenant, () -> gate.push(tenant, guard, push(left)));
+        assertThat(inTenant(tenant, () -> gate.pull(tenant, 0))).filteredOn(row -> row.visitId().equals(left.visitId()))
+                .extracting(Operation::kind).containsExactly("CHECK_IN", "DENIED");
+        assertThat(inTenant(tenant, () -> gate.notificationRecipients(tenant, flat.unitId(), left.visitId()))).isEmpty();
+
+        allow.put("validUntil", Instant.now().minusSeconds(60).toString());
+        mvc.perform(put("/api/v1/me/delivery-preference").with(token(tenant, resident, "OWNER"))
+                        .contentType("application/json").content(allow.toString())).andExpect(status().isOk());
+        var ask = delivery(flat, guard);
+        inTenant(tenant, () -> gate.push(tenant, guard, push(ask)));
+        assertThat(inTenant(tenant, () -> gate.notificationRecipients(tenant, flat.unitId(), ask.visitId())))
+                .containsExactly(resident);
+    }
+
+    @Test
+    void parcelReceiptAndCollectionAreIdempotentAndUnitScoped() throws Exception {
+        UUID tenant = society();
+        UUID resident = resident(tenant);
+        UUID neighbour = resident(tenant);
+        UUID guard = member(tenant, "SECURITY_GUARD", "GUARD");
+        UUID foreign = society();
+        UUID foreignGuard = member(foreign, "SECURITY_GUARD", "GUARD");
+        Unit flat = flat(tenant, resident);
+        UUID parcel = UUID.randomUUID();
+        var receipt = json.createObjectNode().put("unitId", flat.unitId().toString()).put("carrier", "Courier");
+        String path = "/api/v1/gate/parcels/{id}";
+        mvc.perform(put(path, parcel).with(token(foreign, foreignGuard, "GUARD"))
+                        .contentType("application/json").content(receipt.toString())).andExpect(status().isNotFound());
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(put(path, parcel).with(token(tenant, guard, "GUARD"))
+                            .contentType("application/json").content(receipt.toString()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(parcel.toString()));
+        }
+        receipt.put("carrier", "Different courier");
+        mvc.perform(put(path, parcel).with(token(tenant, guard, "GUARD"))
+                        .contentType("application/json").content(receipt.toString())).andExpect(status().isConflict());
+        mvc.perform(post(path + "/collect", parcel).with(token(tenant, neighbour, "OWNER")))
+                .andExpect(status().isNotFound());
+        var first = mvc.perform(post(path + "/collect", parcel).with(token(tenant, resident, "OWNER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.collectedAt").exists()).andReturn();
+        var replay = mvc.perform(post(path + "/collect", parcel).with(token(tenant, resident, "OWNER")))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(json.readTree(replay.getResponse().getContentAsString()))
+                .isEqualTo(json.readTree(first.getResponse().getContentAsString()));
+    }
+
+    @Test
+    void entryPointsAreSecretaryManagedAndOnlyBindDevicesInsideTheirSociety() throws Exception {
+        UUID tenant = society();
+        UUID secretary = member(tenant, "RESIDENT", "SECRETARY");
+        UUID guard = member(tenant, "SECURITY_GUARD", "GUARD");
+        UUID foreign = society();
+        UUID foreignGuard = member(foreign, "SECURITY_GUARD", "GUARD");
+        String path = "/api/v1/gate/entry-points";
+        String entrance = """
+                {"name":"Service entrance","kind":"SERVICE"}
+                """;
+        mvc.perform(post(path).with(token(tenant, guard, "GUARD"))
+                        .contentType("application/json").content(entrance)).andExpect(status().isForbidden());
+        var result = mvc.perform(post(path).with(token(tenant, secretary, "SECRETARY"))
+                        .contentType("application/json").content(entrance)).andExpect(status().isOk()).andReturn();
+        UUID entryPoint = UUID.fromString(json.readTree(result.getResponse().getContentAsString()).get("id").asText());
+        mvc.perform(post(path).with(token(tenant, secretary, "SECRETARY"))
+                        .contentType("application/json").content(entrance)).andExpect(status().isConflict());
+        mvc.perform(get(path).with(token(tenant, guard, "GUARD")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(entryPoint.toString()));
+        mvc.perform(get(path).with(token(foreign, foreignGuard, "GUARD")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        var binding = json.writeValueAsString(new Device(device, deviceKey, entryPoint));
+        mvc.perform(post("/api/v1/gate/shifts").with(token(foreign, foreignGuard, "GUARD"))
+                        .contentType("application/json").content(binding)).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/gate/shifts").with(token(tenant, guard, "GUARD"))
+                        .contentType("application/json").content(binding))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.entryPointId").value(entryPoint.toString()));
+    }
+
+    @Test
+    void onlyConfiguredDutyMemberCanDecideAfterTimeoutAndIsNotifiedOnce() throws Exception {
+        UUID tenant = society();
+        UUID resident = resident(tenant);
+        UUID secretary = member(tenant, "RESIDENT", "SECRETARY");
+        UUID duty = member(tenant, "RESIDENT", "COMMITTEE_MEMBER");
+        UUID other = member(tenant, "RESIDENT", "COMMITTEE_MEMBER");
+        UUID guard = member(tenant, "SECURITY_GUARD", "GUARD");
+        Unit flat = flat(tenant, resident);
+        UUID dutyMembership = membership(tenant, duty);
+        var policy = new Policy(120, TimeoutAction.ESCALATE_TO_COMMITTEE_ON_DUTY, dutyMembership,
+                DeliveryMode.ASK, null, null, "UTC", 30);
+        mvc.perform(put("/api/v1/gate/policy").with(token(tenant, secretary, "SECRETARY"))
+                        .contentType("application/json").content(json.writeValueAsString(policy))).andExpect(status().isOk());
+
+        var checkIn = checkIn(flat, guard, UUID.randomUUID(), "Waiting visitor", captured + ":000000000000");
+        inTenant(tenant, () -> gate.push(tenant, guard, push(checkIn)));
+        String path = "/api/v1/gate/visits/{id}/fallback";
+        String decision = """
+                {"decision":"APPROVED","reasonCode":"DUTY_CONFIRMED"}
+                """;
+        mvc.perform(put(path, checkIn.visitId()).with(token(tenant, duty, "COMMITTEE_MEMBER"))
+                        .contentType("application/json").content(decision)).andExpect(status().isConflict());
+        new JdbcTemplate(flyway.getConfiguration().getDataSource()).update("""
+                UPDATE gate_visit SET approval_due_at = clock_timestamp() - interval '1 second'
+                WHERE tenant_id = ? AND id = ?
+                """, tenant, checkIn.visitId());
+        inTenant(tenant, () -> gate.pull(tenant, 0));
+        inTenant(tenant, () -> gate.pull(tenant, 0));
+        assertThat(inTenant(tenant, () -> jdbc.queryForList("""
+                SELECT (payload->>'residentId')::uuid FROM outbox WHERE event_type = 'notification.requested'
+                """, UUID.class))).containsExactly(duty);
+        mvc.perform(put(path, checkIn.visitId()).with(token(tenant, other, "COMMITTEE_MEMBER"))
+                        .contentType("application/json").content(decision)).andExpect(status().isForbidden());
+        mvc.perform(put(path, checkIn.visitId()).with(token(tenant, duty, "COMMITTEE_MEMBER"))
+                        .contentType("application/json").content(decision))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.kind").value("APPROVED"));
+        mvc.perform(get("/api/v1/gate/visits").with(token(tenant, secretary, "SECRETARY")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].decisionActorId").value(duty.toString()))
+                .andExpect(jsonPath("$.items[0].decisionActorKind").value("COMMITTEE_ON_DUTY"));
+    }
+
+    @Test
+    void gatePolicyRequiresSecretaryValidSettingsAndAnEligibleDutyMember() throws Exception {
+        UUID tenant = society();
+        UUID secretary = member(tenant, "RESIDENT", "SECRETARY");
+        UUID resident = resident(tenant);
+        UUID foreign = society();
+        UUID foreignDuty = member(foreign, "RESIDENT", "COMMITTEE_MEMBER");
+        String path = "/api/v1/gate/policy";
+        var valid = new Policy(60, TimeoutAction.DENY, null, DeliveryMode.ASK, null, null, "UTC", 7);
+        mvc.perform(put(path).with(token(tenant, resident, "OWNER"))
+                        .contentType("application/json").content(json.writeValueAsString(valid))).andExpect(status().isForbidden());
+        for (Policy invalid : List.of(
+                new Policy(0, TimeoutAction.DENY, null, DeliveryMode.ASK, null, null, "UTC", 7),
+                new Policy(60, TimeoutAction.DENY, null, DeliveryMode.ASK, null, null, "UTC", 31),
+                new Policy(60, TimeoutAction.DENY, null, DeliveryMode.ASK, null, null, "Invalid/Zone", 7),
+                new Policy(60, TimeoutAction.DENY, null, DeliveryMode.ASK, LocalTime.NOON, null, "UTC", 7),
+                new Policy(60, TimeoutAction.DENY, null, DeliveryMode.ALLOW_TO_DOOR, null, null, "UTC", 7),
+                new Policy(60, TimeoutAction.ESCALATE_TO_COMMITTEE_ON_DUTY, null, DeliveryMode.ASK, null, null, "UTC", 7),
+                new Policy(60, TimeoutAction.ESCALATE_TO_COMMITTEE_ON_DUTY, membership(tenant, resident),
+                        DeliveryMode.ASK, null, null, "UTC", 7),
+                new Policy(60, TimeoutAction.ESCALATE_TO_COMMITTEE_ON_DUTY, membership(foreign, foreignDuty),
+                        DeliveryMode.ASK, null, null, "UTC", 7),
+                new Policy(60, TimeoutAction.DENY, membership(foreign, foreignDuty),
+                        DeliveryMode.ASK, null, null, "UTC", 7))) {
+            mvc.perform(put(path).with(token(tenant, secretary, "SECRETARY"))
+                            .contentType("application/json").content(json.writeValueAsString(invalid)))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(put(path).with(token(tenant, secretary, "SECRETARY"))
+                        .contentType("application/json").content(json.writeValueAsString(valid)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.retentionDays").value(7));
+    }
+
+    private CheckIn delivery(Unit flat, UUID guard) {
+        return new CheckIn(UUID.randomUUID(), flat.unitId(), flat.routingVersion(), guard, "Courier",
+                device + ":" + "%012d".formatted(counter.incrementAndGet()), captured + ":000000000000",
+                null, Category.DELIVERY, false);
+    }
+
+    private UUID membership(UUID tenant, UUID identity) {
+        return inTenant(tenant, () -> jdbc.queryForObject(
+                "SELECT id FROM society_membership WHERE identity_id = ?", UUID.class, identity));
+    }
+
+    private void ageArrival(UUID tenant, UUID visit) {
+        new JdbcTemplate(flyway.getConfiguration().getDataSource()).update("""
+                UPDATE gate_visit SET arrived_at = clock_timestamp() - interval '31 days'
+                WHERE tenant_id = ? AND id = ?
+                """, tenant, visit);
     }
 
     private void assertRlsDenied(Runnable attempt) {

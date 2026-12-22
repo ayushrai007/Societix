@@ -49,7 +49,7 @@ class GateMaintenance implements DueWorkJob {
                         GateOperations.serializeWrites(jdbc, tenant);
                         Instant now = Instant.now();
                         visits.advanceDue(tenant, now);
-                        if (visits.purge(tenant, now) > 0) {
+                        if (visits.purge(tenant, now, null) > 0) {
                             audit.append(tenant, AuditLog.Action.DATA_DELETED, UUID.randomUUID());
                         }
                     });

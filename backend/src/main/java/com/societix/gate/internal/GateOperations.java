@@ -158,10 +158,7 @@ public class GateOperations {
                 candidate.visitorName(), tenant, candidate.operationId());
         if (!replay.isEmpty()) {
             if (replay.getFirst() && expired) {
-                int erased = jdbc.update("""
-                        UPDATE gate_operation SET visitor_name = NULL, personal_data_expired_at = ?
-                        WHERE tenant_id = ? AND operation_id = ? AND visitor_name IS NOT NULL
-                        """, GateVisits.stamp(now), tenant, candidate.operationId());
+                int erased = visits.purge(tenant, now, candidate.operationId());
                 if (erased != 0) {
                     audit.append(tenant, AuditLog.Action.DATA_DELETED, UUID.randomUUID());
                 }

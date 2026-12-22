@@ -773,7 +773,8 @@ _Offline visitor logging, QR passes, number-plate reading._
 **B2 follow-up (deferred).** SOC-120, SOC-121 and SOC-122 share one physical Android tablet run when
 the reference device is available. Record offline check-in and restart, reconnect sync, and p95 timing
 in the corresponding task files. [ADR-0009](../adr/0009-physical-tablet-acceptance-for-offline-gate.md)
-records the decision to remove B2 as a merge and release criterion for PR #32.
+allows PR #32 to merge while B2 is pending. Complete and review the run before deploying the gate app
+to a real society.
 
 ### SOC-120 — Gate app shell with local on-device storage
 

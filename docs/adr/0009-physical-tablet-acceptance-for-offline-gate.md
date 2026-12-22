@@ -16,8 +16,8 @@ on-device timing or verify the native storage and restart behavior.
 ## Decision
 
 Defer the B2 physical tablet run to the existing SOC-120, SOC-121 and SOC-122 work when a reference
-tablet is available. B2 is no longer a merge or release criterion for PR #32. Physical-device results
-remain unverified. Use the [device checklist](../../mobile/gate/README.md#device-acceptance-checklist)
+tablet is available. PR #32 can merge while B2 is pending. Record and review the results before
+the gate app is deployed to a real society. Physical-device results remain unverified. Use the [device checklist](../../mobile/gate/README.md#device-acceptance-checklist)
 when the run can be performed.
 
 | Task | Evidence to record |

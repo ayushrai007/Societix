@@ -72,11 +72,12 @@ stateDiagram-v2
     TIMED_OUT --> DENIED: explicit or policy denial
     AWAITING_HOST --> EXPIRED: no end after 24 hours
     TIMED_OUT --> EXPIRED: no end after 24 hours
-    ADMITTED --> EXITED: recorded exit or maintenance
+    ADMITTED --> EXITED: guard records exit
+    ADMITTED --> EXPIRED: no recorded exit after 24 hours
 ```
 
 `INVITED`, pass links and revocation are reserved for SOC-123, and staff-passcode issuance stays
-with SOC-125. A physical tablet is still required to verify the pilot timing.
+with SOC-125. The physical-tablet run is required before deployment to a real society.
 
 ## Visitor data retention
 
@@ -89,10 +90,12 @@ with SOC-125. A physical tablet is still required to verify the pilot timing.
 
 A redacted check-in still needs a unit in the verified society. Stale routing and a future HLC
 do not block retention-only history. A named check-in older than the retention window is
-accepted as redacted history. A redacted replay of the same operation clears the old name
-without duplicating the row; later replays and pulls cannot restore it. Retention can be shortened.
-The tablet uses its device clock and last observed server time. The server audits deletion runs
-and counts unexpectedly early redactions without visitor identifiers.
+accepted as redacted history. The server acknowledges a redacted replay without duplicating the row.
+If the server retention deadline has passed, the replay clears the stored name. An early redacted
+replay leaves the server deadline in effect. PostgreSQL allows only clearing a stored name at the
+deadline and sets the erasure timestamp. Later replays and pulls cannot restore a cleared name.
+Retention can be shortened. The tablet uses its device clock and last observed server time. The
+server audits deletion runs and counts early redacted check-ins without visitor identifiers.
 
 Phone, photo, vehicle number and free-text notes are outside this check-in contract. Legal holds
 and restore-time replay of deletion records remain part of SOC-141.

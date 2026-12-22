@@ -48,8 +48,8 @@ public class GateVisits {
                 AND occupancy.ended_at IS NULL AND membership.identity_id = ? AND membership.status = 'APPROVED'
             """;
     static final String REDACT_AT = """
-            coalesce(visit.ended_at, visit.arrived_at, visit.created_at)
-                + coalesce(policy.retention_days, 30) * interval '24 hours'
+            gate_visit_redact_at(visit.state, visit.ended_at, visit.arrived_at, visit.created_at,
+                policy.retention_days)
             """;
     private static final RowMapper<EntryPoint> ENTRY = (rs, row) -> new EntryPoint(
             id(rs, "id"), rs.getString("name"), EntryKind.valueOf(rs.getString("kind")));
@@ -151,8 +151,8 @@ public class GateVisits {
                 || policy.deliveryDefault() == DeliveryMode.ALLOW_TO_DOOR) {
             throw badRequest("Invalid gate policy");
         }
-        if (policy.onTimeout() == TimeoutAction.ESCALATE_TO_COMMITTEE_ON_DUTY
-                && dutyIdentity(tenant, policy.dutyMembershipId()) == null) {
+        boolean needsDuty = policy.onTimeout() == TimeoutAction.ESCALATE_TO_COMMITTEE_ON_DUTY;
+        if ((needsDuty || policy.dutyMembershipId() != null) && dutyIdentity(tenant, policy.dutyMembershipId()) == null) {
             throw badRequest("Select an approved committee member on duty");
         }
         jdbc.update("""
@@ -389,24 +389,23 @@ public class GateVisits {
 
     void advanceDue(UUID tenant, Instant now) {
         var stale = jdbc.query("""
-                SELECT id, unit_id, state, arrived_at FROM gate_visit WHERE tenant_id = ?
+                SELECT id, unit_id FROM gate_visit WHERE tenant_id = ?
                     AND ((state = 'INVITED' AND expected_until <= ?)
                         OR (state IN ('ARRIVED', 'AWAITING_HOST', 'TIMED_OUT', 'ADMITTED')
                             AND arrived_at <= ?))
-                """, (rs, row) -> new DueVisit(id(rs, "id"), id(rs, "unit_id"), State.valueOf(rs.getString("state")),
-                time(rs, "arrived_at"), null), tenant, stamp(now), stamp(now.minus(24, ChronoUnit.HOURS)));
+                """, (rs, row) -> new DueVisit(id(rs, "id"), id(rs, "unit_id"), null), tenant, stamp(now), stamp(now.minus(24, ChronoUnit.HOURS)));
         for (var visit : stale) {
-            State finalState = visit.state() == State.ADMITTED ? State.EXITED : State.EXPIRED;
             jdbc.update("""
-                    UPDATE gate_visit SET state = ?, version = version + 1, ended_at = ? WHERE tenant_id = ? AND id = ?
-                    """, finalState.name(), stamp(visit.arrivedAt() == null ? now : visit.arrivedAt()), tenant, visit.id());
-            recordState(tenant, visit.id(), visit.unit(), finalState.name(), null);
+                    UPDATE gate_visit SET state = 'EXPIRED', version = version + 1, ended_at = ?
+                    WHERE tenant_id = ? AND id = ?
+                    """, stamp(now), tenant, visit.id());
+            recordState(tenant, visit.id(), visit.unit(), "EXPIRED", null);
         }
         var due = jdbc.query("""
                 SELECT id, unit_id, timeout_action FROM gate_visit WHERE tenant_id = ?
                     AND state = 'AWAITING_HOST' AND approval_due_at <= ?
-                """, (rs, row) -> new DueVisit(id(rs, "id"), id(rs, "unit_id"), State.AWAITING_HOST,
-                null, TimeoutAction.valueOf(rs.getString("timeout_action"))), tenant, stamp(now));
+                """, (rs, row) -> new DueVisit(id(rs, "id"), id(rs, "unit_id"),
+                TimeoutAction.valueOf(rs.getString("timeout_action"))), tenant, stamp(now));
         Policy policy = due.isEmpty() ? null : policy(tenant);
         for (var visit : due) {
             jdbc.update("UPDATE gate_visit SET state = 'TIMED_OUT', version = version + 1 WHERE tenant_id = ? AND id = ?",
@@ -425,7 +424,7 @@ public class GateVisits {
         }
     }
 
-    private record DueVisit(UUID id, UUID unit, State state, Instant arrivedAt, TimeoutAction action) {}
+    private record DueVisit(UUID id, UUID unit, TimeoutAction action) {}
 
     void setDecision(UUID tenant, UUID visit, boolean admitted, UUID actor, String actorKind, String reason, Instant now) {
         jdbc.update("""
@@ -449,13 +448,14 @@ public class GateVisits {
                 """, tenant, kind.toLowerCase(java.util.Locale.ROOT) + ":" + visit, visit, unit, kind, actor);
     }
 
-    int purge(UUID tenant, Instant now) {
+    int purge(UUID tenant, Instant now, String operationId) {
         return jdbc.update("""
-                UPDATE gate_operation op SET visitor_name = NULL, personal_data_expired_at = ?
+                UPDATE gate_operation op SET visitor_name = NULL
                 FROM gate_visit visit LEFT JOIN gate_policy policy USING (tenant_id)
                 WHERE op.tenant_id = visit.tenant_id AND op.visit_id = visit.id AND op.visitor_name IS NOT NULL
                     AND visit.tenant_id = ? AND (%s) <= ?
-                """.formatted(REDACT_AT), stamp(now), tenant, stamp(now));
+                    AND (?::text IS NULL OR op.operation_id = ?)
+                """.formatted(REDACT_AT), tenant, stamp(now), operationId, operationId);
     }
 
     static UUID id(ResultSet rs, String name) throws SQLException {

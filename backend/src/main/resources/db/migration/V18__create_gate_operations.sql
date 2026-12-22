@@ -89,7 +89,8 @@ CREATE TABLE gate_visit (
     FOREIGN KEY (tenant_id, entry_point_id) REFERENCES gate_entry_point (tenant_id, id),
     FOREIGN KEY (tenant_id, created_by_device_id) REFERENCES gate_device (tenant_id, device_id),
     FOREIGN KEY (tenant_id, invited_by_membership_id) REFERENCES society_membership (tenant_id, id),
-    CHECK (entry_mode IS DISTINCT FROM 'GUARD_OVERRIDE' OR reason_code IS NOT NULL)
+    CHECK (entry_mode IS DISTINCT FROM 'GUARD_OVERRIDE' OR reason_code IS NOT NULL),
+    CHECK ((state = 'EXITED') = (exited_at IS NOT NULL))
 );
 CREATE INDEX gate_visit_unit ON gate_visit (tenant_id, unit_id, cursor);
 CREATE INDEX gate_visit_due ON gate_visit (tenant_id, state, approval_due_at);
@@ -140,11 +141,12 @@ CREATE TABLE gate_operation (
     FOREIGN KEY (tenant_id, visit_id) REFERENCES gate_visit (tenant_id, id),
     FOREIGN KEY (tenant_id, device_id) REFERENCES gate_device (tenant_id, device_id),
     CHECK (
-        (kind = 'CHECK_IN' AND (visitor_name IS NOT NULL OR personal_data_expired_at IS NOT NULL) AND hlc IS NOT NULL
+        (kind = 'CHECK_IN' AND ((visitor_name IS NULL) = (personal_data_expired_at IS NOT NULL)) AND hlc IS NOT NULL
             AND captured_by IS NOT NULL AND device_id IS NOT NULL
             AND routing_version IS NOT NULL AND routing_version ~ '^[0-9a-f]{64}$')
         OR (kind IN ('APPROVED', 'DENIED', 'TIMED_OUT', 'EXPIRED', 'EXITED') AND visitor_name IS NULL AND hlc IS NULL
-            AND captured_by IS NULL AND device_id IS NULL AND routing_version IS NULL AND retry_of IS NULL)
+            AND captured_by IS NULL AND device_id IS NULL AND routing_version IS NULL AND retry_of IS NULL
+            AND personal_data_expired_at IS NULL)
     )
 );
 CREATE INDEX gate_operations_visit ON gate_operation (tenant_id, visit_id);
@@ -160,8 +162,48 @@ CREATE POLICY gate_operation_tenant ON gate_operation USING (
     END
 );
 GRANT SELECT, INSERT ON gate_operation TO "${app_runtime_role}";
-GRANT UPDATE (visitor_name, personal_data_expired_at) ON gate_operation TO "${app_runtime_role}";
+GRANT UPDATE (visitor_name) ON gate_operation TO "${app_runtime_role}";
 GRANT USAGE ON SEQUENCE gate_operation_cursor_seq TO "${app_runtime_role}";
+
+-- An automatic expiry without a recorded exit anchors retention at arrival. Its actual closure
+-- time is kept separately from a guard's exit time.
+CREATE FUNCTION gate_visit_redact_at(
+    visit_state text, ended_at timestamptz, arrived_at timestamptz, created_at timestamptz, retention_days integer
+) RETURNS timestamptz
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+    SELECT CASE WHEN visit_state = 'EXPIRED' THEN coalesce(arrived_at, ended_at, created_at)
+                ELSE coalesce(ended_at, arrived_at, created_at) END
+           + coalesce(retention_days, 30) * interval '24 hours'
+$$;
+
+-- Historical operations remain append-only except for one-way erasure of a name after its
+-- retention deadline. The trigger writes the erasure time; the runtime cannot edit it.
+CREATE FUNCTION gate_clear_expired_visitor_name() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    deadline timestamptz;
+BEGIN
+    IF OLD.kind <> 'CHECK_IN' OR OLD.visitor_name IS NULL OR NEW.visitor_name IS NOT NULL THEN
+        RAISE EXCEPTION 'gate visitor names may only be cleared' USING ERRCODE = '23514';
+    END IF;
+
+    SELECT public.gate_visit_redact_at(visit.state, visit.ended_at, visit.arrived_at, visit.created_at,
+                                      policy.retention_days)
+    INTO deadline
+    FROM public.gate_visit visit LEFT JOIN public.gate_policy policy USING (tenant_id)
+    WHERE visit.tenant_id = OLD.tenant_id AND visit.id = OLD.visit_id;
+    IF deadline IS NULL OR deadline > clock_timestamp() THEN
+        RAISE EXCEPTION 'gate visitor name retention window has not expired' USING ERRCODE = '23514';
+    END IF;
+
+    NEW.personal_data_expired_at := clock_timestamp();
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER gate_operation_visitor_name_retention
+    BEFORE UPDATE OF visitor_name ON gate_operation
+    FOR EACH ROW EXECUTE FUNCTION gate_clear_expired_visitor_name();
+
 
 -- The first accepted check-in freezes the occupancy episodes entitled to act on the visit.
 -- This supporting identity-schema key lets the gate foreign key enforce the SOC-14 tenant boundary.
