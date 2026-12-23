@@ -220,7 +220,7 @@ public class UnitAdministrationRepository {
         jdbc.query(
                 """
                 SELECT allocation.version, owner.membership_id, owner.share_basis_points, owner.starts_on,
-                       owner.ends_on, owner.origin
+                       owner.ends_on, owner.origin, owner.confirmed_at
                 FROM (SELECT count(*) AS version FROM unit_ownership
                       WHERE tenant_id = :tenantId AND unit_id = :unitId) allocation
                 LEFT JOIN unit_ownership owner
@@ -239,7 +239,8 @@ public class UnitAdministrationRepository {
                                 rs.getObject("share_basis_points", Integer.class),
                                 rs.getObject("starts_on", java.time.LocalDate.class),
                                 rs.getObject("ends_on", java.time.LocalDate.class),
-                                rs.getString("origin")));
+                                rs.getString("origin"),
+                                "RECORDED".equals(rs.getString("origin")) || rs.getObject("confirmed_at") != null));
                     }
                 });
         return new com.societix.platform.identity.api.UnitOwnersResponse(owners, null, version[0]);
@@ -248,7 +249,7 @@ public class UnitAdministrationRepository {
     public List<UnitOwnerResponse> findActiveOwners(UUID tenantId, UUID unitId) {
         return jdbc.query(
                 """
-                SELECT membership_id, share_basis_points, starts_on, ends_on, origin FROM unit_ownership
+                SELECT membership_id, share_basis_points, starts_on, ends_on, origin, confirmed_at FROM unit_ownership
                 WHERE tenant_id = :tenantId AND unit_id = :unitId AND ends_on IS NULL
                 ORDER BY starts_on, membership_id
                 """,
@@ -258,7 +259,8 @@ public class UnitAdministrationRepository {
                         rs.getObject("share_basis_points", Integer.class),
                         rs.getObject("starts_on", java.time.LocalDate.class),
                         rs.getObject("ends_on", java.time.LocalDate.class),
-                        rs.getString("origin")));
+                        rs.getString("origin"),
+                                "RECORDED".equals(rs.getString("origin")) || rs.getObject("confirmed_at") != null));
     }
 
     public List<UnitResidentResponse> findActiveResidents(UUID tenantId, UUID unitId) {
@@ -273,6 +275,32 @@ public class UnitAdministrationRepository {
                         rs.getObject("membership_id", UUID.class),
                         ResidenceRelationship.valueOf(rs.getString("relationship")),
                         rs.getObject("moved_in_on", java.time.LocalDate.class)));
+    }
+
+    /**
+     * Marks the member's unverified ownership rows of the unit that have not ended as confirmed by the
+     * Secretary, keeping their dates and shares. Returns how many rows the member has that have not ended.
+     */
+    public int confirmLegacyOwnership(UUID tenantId, UUID unitId, UUID membershipId, String confirmedBy) {
+        Map<String, Object> parameters = Map.of(
+                "tenantId", tenantId, "unitId", unitId, "membershipId", membershipId, "confirmedBy", confirmedBy);
+        jdbc.update(
+                """
+                UPDATE unit_ownership SET confirmed_at = now(), confirmed_by = :confirmedBy
+                WHERE tenant_id = :tenantId AND unit_id = :unitId AND membership_id = :membershipId
+                  AND origin = 'LEGACY_RESIDENCE' AND confirmed_at IS NULL
+                  AND (ends_on IS NULL OR ends_on > (now() AT TIME ZONE 'Asia/Kolkata')::date)
+                """,
+                parameters);
+        Integer open = jdbc.queryForObject(
+                """
+                SELECT count(*) FROM unit_ownership
+                WHERE tenant_id = :tenantId AND unit_id = :unitId AND membership_id = :membershipId
+                  AND (ends_on IS NULL OR ends_on > (now() AT TIME ZONE 'Asia/Kolkata')::date)
+                """,
+                parameters,
+                Integer.class);
+        return open == null ? 0 : open;
     }
 
     public void insertOwnership(UUID tenantId, UUID unitId, UUID membershipId, int shareBasisPoints, java.time.LocalDate startsOn) {

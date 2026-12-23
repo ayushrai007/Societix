@@ -77,6 +77,13 @@ public class UnitAdministrationController {
         return units.addOwner(requestTenant(), unitId, request);
     }
 
+    /** The Secretary confirms an ownership inferred from old residence records, keeping its dates (SOC-17). */
+    @PostMapping("/{unitId}/owners/{membershipId}/confirmation")
+    public UnitOwnersResponse confirmOwnership(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable UUID unitId, @PathVariable UUID membershipId) {
+        return units.confirmOwnership(requestTenant(), unitId, membershipId, jwt.getSubject());
+    }
+
     /** The Secretary records explicit shares for the unit's current owners (SOC-17). */
     @PutMapping("/{unitId}/owners/shares")
     public UnitOwnersResponse setOwnershipShares(

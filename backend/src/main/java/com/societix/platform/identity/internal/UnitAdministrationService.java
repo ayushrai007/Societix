@@ -141,6 +141,23 @@ public class UnitAdministrationService {
     }
 
     /**
+     * The Secretary confirms an ownership that V27 inferred from the member's stay before SOC-17: its
+     * dates and share stay as they are and it becomes verified, so the owner may vote (SOC-19). Wrong
+     * shares are corrected with {@link #setOwnershipShares}. Confirming twice changes nothing; a member
+     * who owns no part of the unit now or later gets 404.
+     */
+    @Transactional
+    public UnitOwnersResponse confirmOwnership(UUID tenantId, UUID unitId, UUID membershipId, String confirmedBy) {
+        tenantSql.setTenant(tenantId);
+        units.lockById(tenantId, unitId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Society unit was not found"));
+        if (units.confirmLegacyOwnership(tenantId, unitId, membershipId, confirmedBy) == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "The member does not own this unit");
+        }
+        return ownersOf(tenantId, unitId);
+    }
+
+    /**
      * Records the unit's ownership shares from {@code effectiveFrom} (SOC-17). The request names every
      * current owner once. Their active rows end on {@code effectiveFrom} and new rows with the given
      * shares start that day, so earlier shares, known or unknown, stay as history.

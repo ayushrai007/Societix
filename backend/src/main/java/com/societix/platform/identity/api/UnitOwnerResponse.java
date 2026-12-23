@@ -10,7 +10,13 @@ import java.util.UUID;
  * {@code null} share is unknown: old records could not say it, or a co-owner was approved and the
  * Secretary has not recorded the new shares yet. {@code origin} is {@code RECORDED} for ownership the
  * Secretary or an approval recorded, and {@code LEGACY_RESIDENCE} for ownership inferred from an
- * owner's stay before SOC-17, whose dates are the stay's and are not verified.
+ * owner's stay before SOC-17, whose dates are the stay's. {@code verified} is {@code true} for recorded
+ * ownership and for inferred ownership the Secretary has confirmed; unverified ownership gives no vote.
  */
 public record UnitOwnerResponse(
-        UUID membershipId, Integer shareBasisPoints, LocalDate startsOn, LocalDate endsOn, String origin) {}
+        UUID membershipId,
+        Integer shareBasisPoints,
+        LocalDate startsOn,
+        LocalDate endsOn,
+        String origin,
+        boolean verified) {}

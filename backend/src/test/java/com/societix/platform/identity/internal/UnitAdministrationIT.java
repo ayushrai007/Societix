@@ -660,7 +660,8 @@ class UnitAdministrationIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(4))
                 .andExpect(jsonPath("$.items[0].endsOn").value(changeOn.toString()))
-                .andExpect(jsonPath("$.items[0].origin").value("RECORDED"));
+                .andExpect(jsonPath("$.items[0].origin").value("RECORDED"))
+                .andExpect(jsonPath("$.items[0].verified").value(true));
 
         // Each owner still holds a relationship with the unit today, so vacating their homes keeps them.
         units.updateLifecycle(societyId, unitIdByLabel(societyId, "SS-102"), UnitLifecycleState.VACANT,
@@ -691,7 +692,24 @@ class UnitAdministrationIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].membershipId").value(member.membershipId().toString()))
                 .andExpect(jsonPath("$.items[0].origin").value("LEGACY_RESIDENCE"))
-                .andExpect(jsonPath("$.items[0].startsOn").value("2024-01-01"));
+                .andExpect(jsonPath("$.items[0].startsOn").value("2024-01-01"))
+                .andExpect(jsonPath("$.items[0].verified").value(false));
+
+        // The Secretary confirms it: dates and share are kept, and it becomes verified. Again is harmless.
+        RequestPostProcessor token = secretaryToken(societyId, secretaryUid, secretary.membershipId());
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mockMvc.perform(post("/api/v1/units/{unitId}/owners/{membershipId}/confirmation", unit, member.membershipId())
+                            .with(token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items[0].origin").value("LEGACY_RESIDENCE"))
+                    .andExpect(jsonPath("$.items[0].startsOn").value("2024-01-01"))
+                    .andExpect(jsonPath("$.items[0].shareBasisPoints").value(10000))
+                    .andExpect(jsonPath("$.items[0].verified").value(true));
+        }
+        // Only an owner of the unit can be confirmed.
+        mockMvc.perform(post("/api/v1/units/{unitId}/owners/{membershipId}/confirmation", unit, secretary.membershipId())
+                        .with(token))
+                .andExpect(status().isNotFound());
     }
 
     private void insertShare(UUID societyId, UUID unit, UUID membershipId, int share) {

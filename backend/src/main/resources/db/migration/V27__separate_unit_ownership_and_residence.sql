@@ -4,7 +4,9 @@
 -- 10000. A member may own several units. A NULL share is unknown: the old records could not say it, and
 -- only the Secretary sets it (PUT /units/{id}/owners/shares). `origin` says where the row came from:
 -- RECORDED by the Secretary or an approval, or LEGACY_RESIDENCE when the backfill took it, dates and all,
--- from an owner's stay in the unit (the stay's end may not be when the ownership ended).
+-- from an owner's stay in the unit (the stay's end may not be when the ownership ended). A
+-- LEGACY_RESIDENCE row is unverified until the Secretary confirms it (confirmed_at); until then it does
+-- not let the owner vote (SOC-19).
 CREATE TABLE unit_ownership (
     id UUID PRIMARY KEY,
     tenant_id UUID NOT NULL,
@@ -14,10 +16,14 @@ CREATE TABLE unit_ownership (
     origin VARCHAR(24) NOT NULL DEFAULT 'RECORDED' CHECK (origin IN ('RECORDED', 'LEGACY_RESIDENCE')),
     starts_on DATE NOT NULL,
     ends_on DATE,
+    confirmed_at TIMESTAMPTZ,
+    confirmed_by VARCHAR(128),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     FOREIGN KEY (tenant_id, unit_id) REFERENCES society_unit(tenant_id, id),
     FOREIGN KEY (tenant_id, membership_id) REFERENCES society_membership(tenant_id, id),
-    CHECK (ends_on IS NULL OR ends_on >= starts_on)
+    CHECK (ends_on IS NULL OR ends_on >= starts_on),
+    CHECK (confirmed_at IS NULL OR origin = 'LEGACY_RESIDENCE'),
+    CHECK ((confirmed_at IS NULL) = (confirmed_by IS NULL))
 );
 CREATE UNIQUE INDEX unit_ownership_one_active_per_owner
     ON unit_ownership (tenant_id, unit_id, membership_id) WHERE ends_on IS NULL;
@@ -131,6 +137,6 @@ CREATE POLICY tenant_isolation ON unit_ownership USING (
         THEN current_setting('app.tenant_id', true)::uuid ELSE NULL::uuid END
 );
 GRANT SELECT, INSERT ON unit_ownership TO "${app_runtime_role}";
-GRANT UPDATE (ends_on) ON unit_ownership TO "${app_runtime_role}";
+GRANT UPDATE (ends_on, confirmed_at, confirmed_by) ON unit_ownership TO "${app_runtime_role}";
 COMMENT ON COLUMN unit_ownership.share_basis_points IS
     'Basis points of the unit (10000 = whole); NULL when unknown, set only by the Secretary (SOC-17).';

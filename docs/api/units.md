@@ -69,12 +69,17 @@ owner who lived in the unit shows as `OWNER_RESIDENT`, not `OWNER`.
 Owning a unit, living in it and being a member are separate. A member may own several units, a unit
 may have co-owners, and a member may live in or look after more than one unit.
 
-- `GET /api/v1/units/{unitId}/owners` returns `{"items":[{"membershipId","shareBasisPoints","startsOn","endsOn","origin"}],"nextCursor":null,"version":7}`:
+- `GET /api/v1/units/{unitId}/owners` returns `{"items":[{"membershipId","shareBasisPoints","startsOn","endsOn","origin","verified"}],"nextCursor":null,"version":7}`:
   every ownership that has not ended, in effect from `startsOn` until the day before `endsOn` (`null`
   when no end is scheduled). That is today's owners and any allocation scheduled to start later.
   Shares are basis points; co-owners' known shares in effect on any day add up to at most 10000.
   `origin` is `RECORDED` for ownership the Secretary or an approval recorded, and `LEGACY_RESIDENCE`
   for ownership inferred from an owner's stay before SOC-17, whose dates are not verified (see below).
+  `verified` is `true` for recorded ownership and for inferred ownership the Secretary has confirmed.
+- `POST /api/v1/units/{unitId}/owners/{membershipId}/confirmation` (no body) is the Secretary confirming
+  the member's inferred ownership of the unit after checking it: its dates and share stay as they are and
+  it becomes `verified`. Confirming again changes nothing; a member with no ownership of the unit that has
+  not ended gets `404`. Wrong shares are corrected with `PUT /owners/shares`, whose new rows are recorded.
   `shareBasisPoints` is `null` when the share is unknown (see below); billing and voting must not
   assume a split for such a unit.
 - `GET /api/v1/units/{unitId}/residents` returns `{"items":[{"membershipId","relationship","movedInOn"}],"nextCursor":null}`:
@@ -121,8 +126,10 @@ already has owners, the new owner's share is unknown until the Secretary records
 
 V27 turned each owner's stay into an ownership row with the stay's dates (`origin` `LEGACY_RESIDENCE`;
 the stay's end may not be when the ownership ended, for instance when an owner moved out and kept the
-unit). `GET /owners` returns that `origin`, so clients can show such an ownership as inferred until the
-Secretary confirms it. The old records hold no shares:
+unit). `GET /owners` returns that `origin` with `verified` `false`, so clients can show such an ownership
+as inferred until the Secretary confirms it or records new shares. Until then it gives the owner dues,
+payment and tickets, as before SOC-17, but no vote (unit access rules, SOC-19). The old
+records hold no shares:
 
 - An owner whose stay overlapped no other owner's stay of the unit held it alone: `10000`.
 - Where owners' stays overlapped, the split is unknown and the share is `null`, so no past or present
