@@ -204,6 +204,30 @@ class FlywayMigrationTest {
     }
 
     @Test
+    void committeeHandoverMigrationCreatesForcedRlsTablesAndAuditActions() {
+        appliedMigration("20", "V20__create_committee_handover.sql");
+        var tables = java.util.List.of("vendor_contract", "bank_account", "bank_signatory", "committee_term",
+                "committee_term_seat", "committee_handover", "committee_handover_signatory_plan",
+                "committee_handover_pack", "committee_access_change", "committee_handover_acknowledgement",
+                "ticket", "ticket_event");
+        for (String table : tables) {
+            assertThat(jdbcTemplate.queryForObject(
+                            "select relrowsecurity and relforcerowsecurity from pg_class where oid = ?::regclass",
+                            Boolean.class, table))
+                    .as("forced RLS on %s", table)
+                    .isTrue();
+            assertThat(jdbcTemplate.queryForObject(
+                            "select has_table_privilege('societix_app', ?, 'DELETE')", Boolean.class, table))
+                    .as("no DELETE on %s", table)
+                    .isFalse();
+        }
+        assertThat(jdbcTemplate.queryForObject(
+                        "select pg_get_constraintdef(oid) from pg_constraint where conname = 'audit_log_action_check'",
+                        String.class))
+                .contains("COMMITTEE_ACCESS_TRANSFERRED", "BANK_SIGNATORIES_CHANGED");
+    }
+
+    @Test
     void notificationDeliveryAttemptMigrationCreatesForcedRlsAndUniqueEventChannelKey() {
         appliedMigration("14", "V14__create_notification_delivery_attempts.sql");
         assertThat(jdbcTemplate.queryForObject(

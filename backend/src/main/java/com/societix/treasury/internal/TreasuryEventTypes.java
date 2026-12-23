@@ -19,6 +19,8 @@ class TreasuryEventTypes implements EventTypeDeclarations {
     static final String PAYOUT_EXECUTED = "treasury.payout.executed";
     /** Acknowledged by {@link AccountingPeriodEventHandlers}; the history row is the lasting record. */
     static final String PERIOD_HISTORY_CONSUMER = "treasury-period-history-v1";
+    /** Acknowledged by {@link TreasuryRecordEventHandlers}; no feature consumes these yet. */
+    static final String RECORD_HISTORY_CONSUMER = "treasury-record-history-v1";
 
     @Override
     public List<EventTypeDeclaration> eventTypes() {
@@ -31,6 +33,11 @@ class TreasuryEventTypes implements EventTypeDeclarations {
                 EventTypeDeclaration.consumed("treasury.period.request-raised", 1, "treasury", PERIOD_HISTORY_CONSUMER),
                 EventTypeDeclaration.consumed("treasury.period.request-decided", 1, "treasury", PERIOD_HISTORY_CONSUMER),
                 EventTypeDeclaration.consumed("treasury.period.mode-changed", 1, "treasury", PERIOD_HISTORY_CONSUMER),
-                EventTypeDeclaration.consumed("treasury.period.coverage-low", 1, "treasury", PERIOD_HISTORY_CONSUMER));
+                EventTypeDeclaration.consumed("treasury.period.coverage-low", 1, "treasury", PERIOD_HISTORY_CONSUMER),
+                EventTypeDeclaration.consumed("treasury.contract.recorded", 1, "treasury", RECORD_HISTORY_CONSUMER),
+                EventTypeDeclaration.consumed("treasury.contract.terminated", 1, "treasury", RECORD_HISTORY_CONSUMER),
+                EventTypeDeclaration.consumed("treasury.bank-account.recorded", 1, "treasury", RECORD_HISTORY_CONSUMER),
+                EventTypeDeclaration.consumed(
+                        "treasury.bank-signatories.changed", 1, "treasury", RECORD_HISTORY_CONSUMER));
     }
 }

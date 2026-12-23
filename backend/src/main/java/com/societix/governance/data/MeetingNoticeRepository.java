@@ -8,8 +8,11 @@ import com.societix.platform.notification.NotificationDispatch;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -115,6 +118,51 @@ public class MeetingNoticeRepository {
                 noticeId,
                 residentId);
         return Boolean.TRUE.equals(sent);
+    }
+
+    /**
+     * IDs of the meetings whose notice was issued at or after {@code since}, oldest notice first. Used by
+     * the committee handover pack to list the notices sent during the outgoing committee's term.
+     */
+    public List<UUID> meetingIdsNoticedSince(UUID tenantId, Instant since) {
+        return jdbcTemplate.query(
+                """
+                SELECT meeting_id FROM governance_meeting_notice
+                WHERE tenant_id = ? AND issued_at >= ?
+                ORDER BY issued_at, id
+                """,
+                (row, index) -> row.getObject("meeting_id", UUID.class),
+                tenantId,
+                Timestamp.from(since));
+    }
+
+    /**
+     * The society membership of each of the notice's recipients, keyed by resident ID. A recipient's
+     * active membership wins; otherwise their most recent one. A resident with no membership left in the
+     * society is absent from the map.
+     */
+    public Map<UUID, UUID> recipientMemberships(UUID tenantId, UUID noticeId) {
+        Map<UUID, UUID> memberships = new HashMap<>();
+        jdbcTemplate.query(
+                """
+                SELECT recipient.resident_id, membership.id AS membership_id
+                FROM governance_notice_recipient recipient
+                JOIN LATERAL (
+                    SELECT candidate.id FROM society_membership candidate
+                    WHERE candidate.tenant_id = recipient.tenant_id AND candidate.identity_id = recipient.resident_id
+                    ORDER BY candidate.status IN ('APPROVED', 'SUSPENDED', 'PENDING') DESC,
+                             candidate.requested_at DESC, candidate.id
+                    LIMIT 1
+                ) membership ON true
+                WHERE recipient.tenant_id = ? AND recipient.notice_id = ?
+                """,
+                row -> {
+                    memberships.put(
+                            row.getObject("resident_id", UUID.class), row.getObject("membership_id", UUID.class));
+                },
+                tenantId,
+                noticeId);
+        return memberships;
     }
 
     /**
