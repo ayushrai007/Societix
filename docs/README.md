@@ -44,10 +44,15 @@ migrations. Diagrams under `archive/` are historical.
 
 - **[API conventions](api/conventions.md)** — the one active rule set for lists, errors, versions,
   idempotency and dates. Each shipped area has its own page under [`api/`](api/), including the
-  [audit log](api/audit-log.md), the [report catalogue](api/reports.md) and the planned
-  [billing contract](api/billing.md) with its [worked journals](api/billing-journals.md).
+  [audit log](api/audit-log.md), [private files](api/files.md), the
+  [report catalogue](api/reports.md) and the planned [billing contract](api/billing.md) with its
+  [worked journals](api/billing-journals.md).
 - **[Non-functional requirements](standards/nfr.md)** — accessibility, languages and the measured
   (or still hypothetical) performance and availability targets.
+- **[Web-app rules](standards/web-app.md)** — success only from a server response, labelled
+  simulated flows, and no personal data in the browser.
+- **[No ads, no trackers](privacy/no-ads-no-trackers.md)** — the rule, the blocked SDK list and
+  the check that runs on every pull request.
 
 ## Why did the 2026-12 review change things?
 

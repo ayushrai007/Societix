@@ -9,3 +9,7 @@ societix:
   # Tests run without Firebase Admin on purpose; ReadinessIT turns the requirement back on.
   health:
     firebase-admin-required: false
+  files:
+    signing-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    local:
+      root: target/societix-files

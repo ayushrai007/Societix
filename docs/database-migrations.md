@@ -28,7 +28,8 @@ backend/src/main/resources/db/migration/
 ├── V18__create_gate_operations.sql    # Gate device, operation log and visit recipients
 ├── V19__create_meeting_notices_and_channel_preferences.sql # SOC-160 meeting notices, recipients, notice policy, resident channel preference
 ├── V20__create_committee_handover.sql  # SOC-164 contracts, signatories, committee terms, handover packs, tickets
-└── V22__guard_accounting_period_close.sql # SOC-100 part 2B close, reopen and year-close guards
+├── V22__guard_accounting_period_close.sql # SOC-100 part 2B close, reopen and year-close guards
+└── V37__create_stored_file.sql         # SOC-52 private file metadata and the retention tenant list
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -52,6 +53,7 @@ Recent and reserved versions:
 | V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39), merged) | `V20__create_committee_handover.sql`: vendor contracts, bank signatories, committee terms, handover packs, tickets; adds the two SOC-164 audit actions |
 | V21 | SOC-180 (no PR yet) | Proposed, not firmly reserved: pgvector and the knowledge index |
 | V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), open) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close, and the idempotency key of a close step |
+| V37 | SOC-52 | `V37__create_stored_file.sql`: private file metadata with forced tenant RLS, a forward-only lifecycle guard, and the society list the retention job reads. V23 to V36 are held by open pull requests (SOC-53 holds V36), so this must merge after them or be renumbered under the reservation-lapse rule |
 
 ### Order of the reserved versions
 
