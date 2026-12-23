@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOC-14 · Unit and member records · Societix PR review</title>
+<link rel="stylesheet" href="review.css">
+</head>
+<body>
+<header><div class="wrap">
+<p>Societix pull request review</p>
+<h1>SOC-14 · Unit and member records</h1>
+</div></header>
+<div class="wrap layout">
+<aside class="sidebar"><h2>Review contents</h2><nav aria-label="Review contents"><a href="../shree_work.html">Overview</a>
+<a href="soc-2.html"><strong>SOC-2</strong>Backend scaffold</a>
+<a href="soc-11.html"><strong>SOC-11</strong>Firebase authentication</a>
+<a href="soc-12.html"><strong>SOC-12</strong>Role-based access</a>
+<a href="soc-14.html" aria-current="page"><strong>SOC-14</strong>Unit and member records</a>
+<a href="soc-41.html"><strong>SOC-41</strong>Health and observability</a>
+<a class="section-link" href="../shree_work.html#database-schema">Database schema</a></nav></aside>
+<main id="main-content">
+<section id="pull-requests"><h2>Pull request details</h2><p>#33 merged the schema foundation. #34–#36 merged the approval, directory, and lifecycle changes on 13 December 2026.</p><article id="pr-33"><div class="pr-heading"><h3>PR #33 · Unit schema and tenant isolation</h3><span class="status merged">Merged</span></div>
+<p><strong>What it achieves.</strong> Establishes the unit master data and resident-to-unit relationships needed for SOC-14 and downstream billing. Integration tests exercise cross-society read and write isolation and fail-closed access when the tenant context is missing or invalid.</p>
+<p><strong>Endpoints.</strong> No endpoints added or modified. This PR supplies the schema used by #34–#36.</p>
+<p><strong>Database.</strong> The merged diff adds Flyway <code>V16__create_units_and_occupancy.sql</code>.</p>
+<div class="table"><table><thead><tr><th scope="col">Table</th><th scope="col">Change</th></tr></thead><tbody><tr><td><code>society_unit</code></td><td>Adds a unit label unique within the society, wing, floor, optional positive carpet area, timestamps, and an <code>ACTIVE</code>, <code>VACANT</code>, or <code>INACTIVE</code> lifecycle state.</td></tr><tr><td><code>unit_application</code></td><td>Stores one application per membership, referencing an existing unit or recording proposed unit details, with an <code>OWNER</code> or <code>TENANT</code> relationship.</td></tr><tr><td><code>unit_occupancy</code></td><td>Records unit and membership links with relationship and start/end timestamps. A partial unique index limits a membership to one active occupancy. A separate index supports unit history queries.</td></tr><tr><td><code>society_membership</code></td><td>Adds a unique <code>(tenant_id, id)</code> key so new tables can reference memberships within the same tenant.</td></tr></tbody></table></div>
+<p>Composite foreign keys enforce same-society links. All three new tables enable and force RLS and grant the application role select, insert, and update access.</p>
+<p><a href="https://github.com/ayushrai007/Societix/pull/33">GitHub PR #33</a> · <a href="https://github.com/ayushrai007/Societix/pull/33/files">Migration diff</a></p>
+</article>
+<article id="pr-34"><div class="pr-heading"><h3>PR #34 · Link membership approval to units</h3><span class="status merged">Merged</span></div>
+<p><strong>What it achieves.</strong> Residents select an existing unit or propose one and apply as an owner or tenant. The Secretary sees those details when reviewing the application. Approval creates or links the unit and records occupancy in the same transaction. Guard applications continue without unit information. This delivers unit creation and resident-to-unit assignment through SOC-14’s approval workflow.</p>
+<p><strong>Endpoints.</strong></p>
+<ul><li><code>POST /api/v1/onboarding/membership-requests</code> — Resident submissions now include a unit selection or proposal and an owner or tenant relationship. Guard submissions omit the unit application.</li><li><code>GET /api/v1/membership-requests/pending</code> and <code>GET /api/v1/societies/{societyId}/first-secretary-candidates</code> — Pending application responses now include associated unit details.</li><li><code>POST /api/v1/membership-requests/{membershipId}/approve</code> — Records occupancy on approval. The Secretary can supply an existing unit ID to link a proposed-unit application to that unit.</li></ul>
+<p><strong>Database.</strong> No new migration. Submission writes <code>unit_application</code>. Approval inserts <code>unit_occupancy</code> and either reuses the selected unit, activates it if vacant, or inserts the approved proposal into <code>society_unit</code>. Rejection leaves the proposed unit and occupancy uncreated.</p>
+<p><a href="https://github.com/ayushrai007/Societix/pull/34">GitHub PR #34</a></p>
+</article>
+<article id="pr-35"><div class="pr-heading"><h3>PR #35 · Secretary unit directory</h3><span class="status merged">Merged</span></div>
+<p><strong>What it achieves.</strong> Adds Secretary-only paginated listing and editing for units in the verified society. The Secretary can update the label, wing, floor, and carpet area. Input validation and cross-society integration coverage support the listing and editing criteria for SOC-14.</p>
+<p><strong>Endpoints.</strong></p>
+<ul><li><code>GET /api/v1/units</code> — Lists units in the Secretary’s society with <code>page</code> and <code>size</code> parameters.</li><li><code>PUT /api/v1/units/{unitId}</code> — Updates the unit label, wing, floor, and carpet area with input validation.</li></ul>
+<p><strong>Database.</strong> No new migration. Reads and updates the existing <code>society_unit</code> rows in the request tenant, including the update timestamp when details change.</p>
+<p><a href="https://github.com/ayushrai007/Societix/pull/35">GitHub PR #35</a></p>
+</article>
+<article id="pr-36"><div class="pr-heading"><h3>PR #36 · Unit lifecycle and occupancy history</h3><span class="status merged">Merged</span></div>
+<p><strong>What it achieves.</strong> Adds Secretary-only lifecycle updates and paginated occupancy history. Vacating an occupied unit closes its current occupancies and suspends the affected memberships while preserving the historical records. The workflow rejects transitions to active or inactive while current occupancies exist. This lets Secretaries manage resident turnover and retain the history of unit assignments.</p>
+<p><strong>Endpoints.</strong></p>
+<ul><li><code>GET /api/v1/units/{unitId}/occupancy-history</code> — Returns paginated current and ended occupancies for the unit, including the member relationship and start and end timestamps.</li><li><code>PUT /api/v1/units/{unitId}/lifecycle</code> — Changes the unit lifecycle state. Vacating ends active occupancies and suspends applicable memberships.</li></ul>
+<p><strong>Database.</strong> No new migration. Lifecycle changes update <code>society_unit</code>. Vacating sets <code>unit_occupancy.ended_at</code>, suspends applicable <code>society_membership</code> rows, and queues Firebase claims synchronization through the existing outbox in the same transaction.</p>
+<p><a href="https://github.com/ayushrai007/Societix/pull/36">GitHub PR #36</a></p>
+</article></section><section id="endpoint-access">
+<h2>Endpoint reads and writes</h2>
+<p>These are the additional unit reads and writes introduced by PRs #34–#36. The <a href="soc-11.html#endpoint-access">membership and identity reads and writes</a> also apply.</p>
+<div class="table endpoint-table"><table><thead><tr><th scope="col">API</th><th scope="col">Tables and columns used</th></tr></thead><tbody>
+<tr><td><code>POST /api/v1/onboarding/membership-requests</code></td><td>#34 reads the selected <code>society_unit</code> by <code>tenant_id</code> and <code>id</code> and checks <code>lifecycle_state</code>. Writes <code>unit_application.id, tenant_id, membership_id, relationship</code> and either <code>unit_id</code> or the proposed label, wing, floor, and carpet area.</td></tr>
+<tr><td><code>GET /api/v1/membership-requests/pending</code><br><code>GET /api/v1/societies/{societyId}/first-secretary-candidates</code></td><td>#34 reads application and selected-unit details for pending requests. See the column mapping below.</td></tr>
+<tr><td><code>POST /api/v1/membership-requests/{membershipId}/approve</code><br><code>POST /api/v1/societies/{societyId}/membership-requests/{membershipId}/appoint-first-secretary</code></td><td>#34 reads the application by <code>tenant_id</code> and <code>membership_id</code>. For resident approval, it reads the chosen unit, updates a vacant unit’s <code>lifecycle_state</code> and <code>updated_at</code>, or inserts the proposed unit’s label, wing, floor, and carpet area. It writes <code>unit_occupancy.id, tenant_id, unit_id, membership_id, relationship</code> and leaves the original application intact.</td></tr>
+<tr><td><code>POST /api/v1/membership-requests/{membershipId}/reject</code></td><td>Rejection updates the membership decision. The entry in <code>unit_application</code> remains as submitted, and rejection creates no unit or occupancy.</td></tr>
+<tr><td><code>GET /api/v1/units</code></td><td>#35 reads society_unit.id, tenant_id, unit_label, wing, floor_label, carpet_area_sqft, lifecycle_state, created_at and updated_at for tenant-scoped pagination.</td></tr>
+<tr><td><code>PUT /api/v1/units/{unitId}</code></td><td>#35 updates society_unit.unit_label, wing, floor_label, carpet_area_sqft and updated_at by tenant_id and id.</td></tr>
+<tr><td><code>GET /api/v1/units/{unitId}/occupancy-history</code></td><td>#36 verifies society_unit by tenant_id and id, then reads unit_occupancy.id, tenant_id, unit_id, membership_id, relationship, started_at and ended_at.</td></tr>
+<tr><td><code>PUT /api/v1/units/{unitId}/lifecycle</code></td><td>#36 updates society_unit.lifecycle_state and updated_at. Vacating sets unit_occupancy.ended_at for active rows, reads membership_id, and updates applicable society_membership.status and authorization_version. Enqueues claims sync.</td></tr>
+</tbody></table></div>
+<p><strong>Unit application details.</strong> Pending lists match <code>unit_application.tenant_id, membership_id</code> to the membership and read <code>unit_id</code>, <code>relationship</code>, and the proposed label, wing, floor, and carpet area. For existing units, they join to <code>society_unit</code> using <code>tenant_id, id</code> and read its corresponding details.</p><p>Vacancy uses the existing <a href="soc-11.html#endpoint-access">claims-sync outbox</a> for suspended memberships.</p>
+</section>
+</main>
+</div>
+</body>
+</html>
