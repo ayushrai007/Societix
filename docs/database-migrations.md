@@ -23,14 +23,20 @@ backend/src/main/resources/db/migration/
 ├── V12__create_vendor_payouts.sql      # SOC-106 maker-checker vendor payouts and payout accounts
 ├── V14__create_notification_delivery_attempts.sql # SOC-31 channel attempts and delivery timestamps
 ├── V15__create_audit_log.sql           # SOC-40 tenant audit chains and triggers
-└── V16__create_units_and_occupancy.sql # SOC-14 tenant-scoped unit and occupancy records
+├── V16__create_units_and_occupancy.sql # SOC-14 tenant-scoped unit and occupancy records
+├── V17__create_accounting_period_lifecycle.sql # SOC-100 part 2 period modes, generation, posting rule, journal sealing
+├── V18__create_gate_operations.sql    # Gate device, operation log and visit recipients
+└── V19__create_meeting_notices_and_channel_preferences.sql # SOC-160 meeting notices, recipients, notice policy, resident channel preference
 ```
 
-V13 is intentionally unused because V14 and V15 are already in the migration history. Flyway
-rejects applying an older migration after a higher version has been applied.
+V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
+and SOC-100 (ledger) used those numbers before they were renumbered to V9, V10 and V11 at merge, so
+the numbers are not reused in case a branch build ever applied them.
 
-Recent and reserved versions (keep migrations in this order; take the next free number if a
-reservation lapses):
+V13 is intentionally unused because V14 and V15 are already in the migration history. A gap in the
+numbers is fine. A version that arrives late is not: see [the order rule](#order-of-the-reserved-versions).
+
+Recent and reserved versions:
 
 | Version | Task | Contents |
 |---|---|---|
@@ -38,8 +44,52 @@ reservation lapses):
 | V14 | SOC-31 ([#29](https://github.com/ayushrai007/Societix/pull/29)) | `V14__create_notification_delivery_attempts.sql`: tenant-scoped delivery attempt status and timestamps |
 | V15 | SOC-40 ([#30](https://github.com/ayushrai007/Societix/pull/30)) | Audit log and chain |
 | V16 | SOC-14 | `V16__create_units_and_occupancy.sql`: tenant-scoped unit applications, unit master, and occupancy history |
-| V17 | SOC-100 part 2 | `V17__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle and posting trigger ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
-| V18 | SOC-120/121/122 | Planned gate operations; finalize migration contents in the relevant implementation PR |
+| V17 | SOC-100 part 2A ([#43](https://github.com/ayushrai007/Societix/pull/43), merged) | `V17__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle, posting trigger and journal sealing ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
+| V18 | SOC-120/121/122 ([#32](https://github.com/ayushrai007/Societix/pull/32), merged) | `V18__create_gate_operations.sql`: entry points, shifts, policy, visits, operations, and recipient snapshots |
+| V19 | SOC-160 ([#38](https://github.com/ayushrai007/Societix/pull/38), open) | `V19__create_meeting_notices_and_channel_preferences.sql`: meeting notices with proof of delivery, confirmed notice policy, and resident channel preferences |
+| V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39), open) | Committee terms and seats, handover packs, vendor contracts, bank signatories and tickets |
+| V21 | SOC-180 (no PR yet) | Proposed, not firmly reserved: pgvector and the knowledge index |
+| V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), open) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close |
+
+### Order of the reserved versions
+
+Versions must reach every shared database in ascending order:
+
+**V17 ([#43](https://github.com/ayushrai007/Societix/pull/43)) → V18 ([#32](https://github.com/ayushrai007/Societix/pull/32)) → V19 ([#38](https://github.com/ayushrai007/Societix/pull/38)) → V20 ([#39](https://github.com/ayushrai007/Societix/pull/39)) → V21 (proposed, SOC-180) → V22 ([#44](https://github.com/ayushrai007/Societix/pull/44))**
+
+**Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
+`false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then
+appears, Flyway does not run it. Validation fails with `Detected resolved migration not applied to
+database`, and the application does not start.
+
+**`outOfOrder` stays off.** Turning it on would let environments run the same files in different
+orders. Do not use it, or `ignoreMigrationPatterns`, to get past this error.
+
+**If a reservation lapses.** A reservation holds a number only while no higher version has landed.
+Once a higher version is on `master`, the lower number is lost, even if its PR is ready:
+
+1. Before it merges, the waiting PR renames its migration to the next free version. That is above
+   every version on `master` and every number reserved in the table.
+2. The same PR updates this table and every mention of the old number in its code, tests and docs.
+3. Any developer database that already ran the old number must be recreated, because Flyway finds an
+   applied version that no longer has a file.
+
+For example, if #32 (V18) merges before #43, SOC-100 part 2A can no longer use V17. #44 depends on #43,
+so it must then move above part 2A's new number. In the same way, if #44 (V22) merges before V18 to
+V21, every one of those still waiting takes a new number.
+
+**CI does not catch this.** Its tests migrate an empty database, where all the files run in order
+whatever order they merged in. Whoever merges a migration must check this table first.
+
+**Other merge constraints:**
+- #39 rebases onto #38 after it merges, with one unified `GovernanceExceptionHandler`.
+- SOC-180 is free to take a different number. If #44 is ready first, SOC-180 gives up V21.
+
+**New work takes V23 or later.** This includes the follow-up tickets added by the
+[NoBrokerHood comparison review](reviews/nobrokerhood-comparison-changes.md), for example SOC-15 to
+SOC-19, SOC-23, SOC-111, SOC-112 and SOC-126. They take the next free number when their PR is opened.
+Changes the review asks for in the open PRs #32, #38 and #39 stay inside their unmerged migrations.
+Once a migration is merged, a change to its schema is always a new migration.
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were
@@ -62,7 +112,8 @@ Examples: `V2__create_society_table.sql`, `V3__add_unit_number_index.sql`.
 ## How to add a new migration
 
 1. Look in `backend/src/main/resources/db/migration/` and find the highest version number.
-2. Create a new file with the next number, e.g. `V2__create_society_table.sql`.
+2. Check the reserved versions above, then create a new file with the next free number, e.g.
+   `V2__create_society_table.sql`.
 3. Write plain PostgreSQL SQL in it. For any new tenant table, put the
    `ENABLE ROW LEVEL SECURITY` and `CREATE POLICY` statements in the **same** migration (see
    [codegen conventions](codegen/01-conventions.md)).
@@ -82,6 +133,12 @@ Examples: `V2__create_society_table.sql`, `V3__add_unit_number_index.sql`.
   applied file and refuses to start if one changes. To fix a mistake, add a new migration.
 - **Never delete a migration** that has been applied anywhere.
 - One logical change per migration; keep them small.
+- **Tenant-qualified foreign keys.** A foreign key from one tenant table to another tenant table must
+  include `tenant_id` (for example `FOREIGN KEY (tenant_id, unit_id) REFERENCES society_unit (tenant_id, id)`,
+  as V16 does). Row-level security stops cross-tenant reads, but a single-column key would let a bug link
+  tenant A's row to tenant B's row without an error. Only the global tables (`identity_account`,
+  `society`) may be referenced by `id` alone. `TenantForeignKeyTest` (SOC-44, review item PLT-23) reads every
+  foreign key from `pg_constraint` after all migrations and fails the build on one that leaves `tenant_id` out.
 - No personal data in migrations (no seed rows with real names, phones, or emails).
 
 ## Running the backend against a local database
@@ -92,7 +149,7 @@ The backend uses three database roles on `jdbc:postgresql://localhost:5432/socie
 |---|---|---|
 | `societix` (owner) | Flyway, to run migrations; owns the schema and tables | `SPRING_FLYWAY_USER`, `SPRING_FLYWAY_PASSWORD` |
 | `societix_app` (runtime) | The application's own queries | `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` |
-| `societix_outbox_queue_reader` | Owns narrowly scoped `SECURITY DEFINER` functions for RLS-bypassing maintenance | Provisioned by Flyway's `beforeMigrate.sql` callback; `NOLOGIN`, `NOSUPERUSER`, `BYPASSRLS`, normally `SELECT` on `outbox` only |
+| `societix_outbox_queue_reader` | Owns narrowly scoped `SECURITY DEFINER` functions for RLS-bypassing maintenance | Provisioned by Flyway's `beforeMigrate.sql` callback; `NOLOGIN`, `NOSUPERUSER`, `BYPASSRLS`; permanently `SELECT` on `outbox` and on `society(id)` only |
 
 The runtime role is not a superuser, cannot bypass row-level security and owns no tables, so the
 tenant RLS policies apply to every query the application makes; a query without a valid
@@ -112,6 +169,26 @@ SOC-100 temporarily grants the queue reader only the society and ledger privileg
 security-definer fund backfill (including `CREATE` on schema `public`, so the migration role must own
 the schema or database), then drops the helper and revokes those grants. It does not make the
 application runtime or Flyway migration role a `BYPASSRLS` role.
+
+V17 (SOC-100 part 2) uses the queue reader in two ways:
+
+- **Permanent: `SELECT (id)` on `society`.** The daily accounting-period job must know which societies
+  exist. `accounting_period_tenants(after, limit)` returns society IDs only, and only the runtime role
+  may call it. The job then handles each society in its own transaction under that `app.tenant_id`. Do
+  not `REVOKE SELECT ON society` from the queue reader in a later migration, as V11 does after its
+  backfill: a table-level revoke also removes this column grant, and the job would fail. If a
+  migration needs a wider temporary grant, grant the column again afterwards.
+- **Temporary: the backfill.** `SELECT` and `INSERT` on the period tables, `UPDATE` on
+  `accounting_financial_year`, `INSERT` on `outbox` and `CREATE` on schema `public` are revoked in the
+  same migration, and the helper is dropped. The migration role must own the schema or database.
+
+V17 creates the `btree_gist` extension, which the no-overlap constraint needs. PostgreSQL marks it
+[trusted](https://www.postgresql.org/docs/18/btree-gist.html), so a database owner without superuser
+can install it.
+
+V17 gives every society without periods the `MONTHLY` mode and the current financial year. A society
+that already has periods becomes `MANUAL` and keeps its rows. If existing periods overlap or cross
+31 March, V17 stops with a message and changes nothing; correct those rows, then start again.
 
 Creating a `BYPASSRLS` role requires a PostgreSQL superuser; `CREATEROLE` alone is not enough.
 The local Compose owner is the PostgreSQL bootstrap superuser. Production must run this callback

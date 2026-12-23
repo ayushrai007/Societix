@@ -2,6 +2,14 @@
 
 **Document:** `SOC-DOC-04`
 
+> [!WARNING]
+> **Superseded.** This whole specification is historical. The active API rules are in
+> [`../api/conventions.md`](../api/conventions.md), and the built endpoints are documented in
+> [`../api/`](../api/). The payout roles below are wrong: a `TREASURER` requests a payout and a
+> `COMMITTEE_MEMBER` other than the maker approves it, as stated in
+> [`../api/payouts.md`](../api/payouts.md). The OpenAPI document named below does not exist yet
+> (Planned, SOC-7).
+
 The external REST API: conventions, an endpoint catalogue grouped by module (M1–M6), the Payment
 Aggregator settlement webhook, and the error contract. Normative rules live in
 [standards/api-guidelines.md](standards/api-guidelines.md); cross-cutting mechanics
@@ -112,6 +120,8 @@ no float (see [ADR-0003](adr/0003-payment-aggregator-no-float.md)). The PA notif
 we verify, dedupe, allocate, and post to the ledger.
 
 `POST /api/v1/webhooks/pa/settlement`
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../diagrams/README.md).
 
 ```mermaid
 sequenceDiagram

@@ -4,8 +4,9 @@
 > **Superseded delivery plan:** This historical 12–14 sprint planning document has been superseded
 > by the active 8-week execution plan in [`../05-building-it.md`](../05-building-it.md) and the
 > task backlog in [`../jira/societix-backlog.csv`](../jira/societix-backlog.csv).
-> For v1 pilot operations, Societix targets a 99.5% monthly availability pilot target on single-region infrastructure (Mumbai)
-> with managed PostgreSQL backups and PITR; the 99.95% availability target is reserved for Phase 3 multi-region scale.
+> Availability, region, recovery and latency targets are not set here. They live in one place,
+> [`../standards/nfr.md`](../standards/nfr.md), as hypotheses until measured. Figures in this plan
+> that differ from that page are superseded.
 
 This plan maps the four BRD delivery phases to engineering milestones, 2-week sprints, and
 exit criteria. It assumes the architecture in [`../archive/01-architecture.md`](../archive/01-architecture.md),
@@ -71,7 +72,7 @@ gantt
     M6 Smart-Switch ETL (FR-6.1-6.3)        :p2c, after p1c, 42d
     Scale to 120 societies                  :p2d, after p2a, 28d
     section Phase 3 Scale & B2B
-    Multi-region hardening (99.95%)         :p3a, after p2d, 42d
+    Multi-region hardening                  :p3a, after p2d, 42d
     White-label ERP (JLL/CBRE)              :p3b, after p3a, 42d
 ```
 
@@ -175,7 +176,7 @@ societies** (~24k units, Yr1 target).
 
 | Milestone | Focus | Key deliverables |
 |---|---|---|
-| **M3A Multi-region scale** | Reliability | Mumbai active / Hyderabad passive validated; managed-PG failover drills + PITR restore rehearsals; autoscaling tuned; **introduce a message broker if ADR-0004's upgrade trigger has fired**; 99.95% SLO proven over a quarter |
+| **M3A Multi-region scale** | Reliability | Second region validated; managed-PG failover drills + PITR restore rehearsals; autoscaling tuned; **introduce a message broker if ADR-0004's upgrade trigger has fired**; availability target per [`../standards/nfr.md`](../standards/nfr.md) proven over a quarter |
 | **M3B White-label** | B2B | Tenant branding/theming, portfolio (multi-society) admin, FM-firm reporting rollups, contractual SLAs |
 
 **Dependencies:** performance & tenancy isolation hardened in Phase 2; observability/SLOs
@@ -183,7 +184,7 @@ societies** (~24k units, Yr1 target).
 
 **Exit criteria**
 
-- [ ] Region failover drill meets RPO/RTO; 99.95% availability sustained
+- [ ] Region failover drill meets RPO/RTO; availability target from [`../standards/nfr.md`](../standards/nfr.md) sustained
 - [ ] First white-label FM-firm portfolio onboarded with isolated branding + rollup reporting
 - [ ] Load validated toward Yr2 scale (650 societies) with RLS isolation intact
 
@@ -199,7 +200,7 @@ societies** (~24k units, Yr1 target).
 | M2A e-AGM | 2 | M2 | One verifiable statutory AGM |
 | M2B Copilot | 2 | M3 | Grounded answers p95 <2.5s |
 | M2C Smart-Switch | 2 | M6 | Zero-variance balance reconciliation |
-| M3A Scale | 3 | all | 99.95% + failover drill passed |
+| M3A Scale | 3 | all | NFR availability target + failover drill passed |
 | M3B White-label | 3 | all | First FM-firm portfolio live |
 
 ---

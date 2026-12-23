@@ -24,6 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
 class TwilioMessagingGateway {
 
     static final String CALLBACK_PATH = "/webhooks/twilio";
+    private static final String WHATSAPP_SANDBOX_SENDER = "+14155238886";
     private static final String SMS_SIMULATION_SENDER = "+15005550006";
 
     private final ResidentContactResolver contacts;
@@ -71,8 +72,9 @@ class TwilioMessagingGateway {
                 || (!contentSid.isEmpty() && !contentSid.matches("HX[0-9a-fA-F]{32}"))) {
             throw new IllegalStateException("Invalid Twilio sender or template configuration");
         }
-        if (whatsappSandbox && (whatsappFrom.isEmpty() || !contentSid.isEmpty())) {
-            throw new IllegalStateException("Twilio WhatsApp Sandbox requires a sender and no Content SID");
+        if (whatsappSandbox && (!WHATSAPP_SANDBOX_SENDER.equals(whatsappFrom) || !contentSid.isEmpty())) {
+            throw new IllegalStateException(
+                    "Twilio WhatsApp Sandbox requires sender " + WHATSAPP_SANDBOX_SENDER + " and no Content SID");
         }
         if (!whatsappSandbox && !whatsappFrom.isEmpty() && contentSid.isEmpty()) {
             throw new IllegalStateException("Twilio WhatsApp requires an approved template outside the Sandbox");

@@ -23,4 +23,9 @@ class SmsNotificationChannel implements NotificationChannel {
     public void send(UUID societyId, UUID residentId, String title, String body, UUID eventId) {
         gateway.send(societyId, residentId, title, body, eventId);
     }
+
+    @Override
+    public boolean available() {
+        return gateway.available();
+    }
 }

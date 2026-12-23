@@ -111,6 +111,15 @@ class TwilioMessagingGatewayTest {
     }
 
     @Test
+    void sandboxRejectsARegisteredSenderWithoutAnApprovedTemplate() {
+        assertThatThrownBy(() -> new TwilioMessagingGateway((tenant, resident) -> PHONE,
+                JsonMapper.builder().build(), builder.build(), ACCOUNT, TOKEN, "", "+14155550123", "", true,
+                "https://example.com", false))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Sandbox requires sender");
+    }
+
+    @Test
     void sandboxSendsFreeFormWithoutTemplate() {
         var gateway = gateway(false, true, "");
         var expected = new LinkedMultiValueMap<String, String>();

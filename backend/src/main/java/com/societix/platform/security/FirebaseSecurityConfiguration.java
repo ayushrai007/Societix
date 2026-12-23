@@ -35,18 +35,23 @@ public class FirebaseSecurityConfiguration {
             @Value("${societix.security.rate-limit.onboarding-requests-per-ip-per-minute:60}") int onboardingIpLimit,
             @Value("${societix.security.rate-limit.membership-requests-per-user-per-hour:5}")
                     int membershipRequestUserLimit,
-            @Value("${societix.security.society-creation-enabled:false}") boolean societyCreationEnabled)
+            @Value("${societix.security.society-creation-enabled:false}") boolean societyCreationEnabled,
+            @Value("${societix.security.metrics-enabled:false}") boolean metricsEnabled)
             throws Exception {
         return http.authorizeHttpRequests(authorize -> {
-                    authorize.requestMatchers("/health", "/actuator/health").permitAll();
+                    // Liveness and readiness probes come from the platform without a token. Details are
+                    // shown only to platform administrators (management.endpoint.health.*.show-details).
+                    authorize.requestMatchers("/health", "/actuator/health", "/actuator/health/**").permitAll();
                     // Meta authenticates this endpoint with its signed webhook payload rather than
                     // a Firebase user token. The controller rejects unsigned or invalid callbacks.
                     authorize.requestMatchers("/webhooks/whatsapp").permitAll();
                     authorize.requestMatchers(HttpMethod.POST, "/webhooks/twilio/**").permitAll();
-                    if (societyCreationEnabled) {
-                        authorize.requestMatchers("/actuator/metrics/**").hasRole(Role.PLATFORM_ADMIN.name());
+                    // Metrics have their own flag, independent of society creation (PLT-17).
+                    if (metricsEnabled) {
+                        authorize.requestMatchers("/actuator/metrics", "/actuator/metrics/**")
+                                .hasRole(Role.PLATFORM_ADMIN.name());
                     } else {
-                        authorize.requestMatchers("/actuator/metrics/**").denyAll();
+                        authorize.requestMatchers("/actuator/metrics", "/actuator/metrics/**").denyAll();
                     }
                     authorize.requestMatchers("/actuator/**").denyAll();
                     if (societyCreationEnabled) {

@@ -2,6 +2,15 @@
 
 **Document:** SOC-DOC-DD-04 · **Status:** Engineering deep dive · **Supports:** M3 AI Committee Copilot, BRD FR-3.1 … FR-3.4
 
+> **Review delta (NoBrokerHood comparison, 2026-12).** Retrieval is scoped by role and unit, no
+> tool can write, other members are redacted unless the caller is on the committee, and every turn
+> writes an access-log row (AI-04). Each corpus kind needs an existing, versioned source table and a
+> re-index trigger; deleted sources leave the index within 24 hours (superseded ones leave it or are flagged), and DPDP erasure
+> reaches embeddings (AI-05). The embedding size (1024 here, 1536
+> elsewhere) is open and is decided in SOC-180; see the [archive README](../README.md). See the
+> [active M3 design](../../delivery/tasks/M3-ai-copilot-design.md#review-deltas-nobrokerhood-comparison-2026-12)
+> and the register in [`../../reviews/nobrokerhood-comparison-changes.md`](../../reviews/nobrokerhood-comparison-changes.md).
+
 > Prerequisite reading: [Architecture anchor](../01-architecture.md) (pgvector, AI query NFR, RLS),
 > [Data model](../03-data-model.md), [Glossary](../glossary.md), and the module spec
 > [M3 — AI Copilot](../modules/module-3-ai-copilot.md).
@@ -26,6 +35,8 @@ Core principles:
 ---
 
 ## 1. Architecture
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 flowchart TB
@@ -124,6 +135,8 @@ as the citation so a treasurer can audit how a number was derived.
 ---
 
 ## 4. Auto-MoM (voice/notes → structured minutes)
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 flowchart LR

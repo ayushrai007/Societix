@@ -18,6 +18,8 @@ public class NotificationFallbackDispatcher implements OutboxEventHandler {
 
     static final String EVENT_TYPE = "notification.sms-fallback.requested";
 
+    static final String HANDLER_KEY = "platform-notification-sms-fallback-v1";
+
     private final JdbcTemplate jdbcTemplate;
     private final JsonMapper jsonMapper;
     private final NotificationRequestedHandler handler;
@@ -36,7 +38,7 @@ public class NotificationFallbackDispatcher implements OutboxEventHandler {
 
     @Override
     public String handlerKey() {
-        return "platform-notification-sms-fallback-v1";
+        return HANDLER_KEY;
     }
 
     @Override

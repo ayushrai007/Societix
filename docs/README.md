@@ -34,6 +34,27 @@ for how Claude builds, plus one ready-to-paste prompt per task. It builds the co
 Read **[Database Migrations](database-migrations.md)** — how Flyway applies schema changes on
 startup and how to add a new `V<n>__<description>.sql` migration.
 
+## Looking for a diagram?
+
+**[Current diagrams](diagrams/README.md)** show what is built: the context and containers, four
+sequences (onboarding and claims sync, payouts, outbox, audit) and an ERD generated from the
+migrations. Diagrams under `archive/` are historical.
+
+## Building or calling an API?
+
+- **[API conventions](api/conventions.md)** — the one active rule set for lists, errors, versions,
+  idempotency and dates. Each shipped area has its own page under [`api/`](api/), including the
+  [audit log](api/audit-log.md), the [report catalogue](api/reports.md) and the planned
+  [billing contract](api/billing.md) with its [worked journals](api/billing-journals.md).
+- **[Non-functional requirements](standards/nfr.md)** — accessibility, languages and the measured
+  (or still hypothetical) performance and availability targets.
+
+## Why did the 2026-12 review change things?
+
+The **[NoBrokerHood comparison register](reviews/nobrokerhood-comparison-changes.md)** lists every
+change the review asks of merged and open PRs and upcoming tasks, with the reason, priority and
+ticket, plus the do-not-copy rules.
+
 ## Looking for deep technical detail?
 
 The original, detailed docs (exact schemas, algorithms, decision records) live in

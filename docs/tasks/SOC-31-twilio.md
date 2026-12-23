@@ -36,8 +36,8 @@ reachable HTTPS origin without a trailing slash. The proxy must preserve the cal
 - **SMS trial:** Set `SOCIETIX_TWILIO_SMS_FROM` to an SMS-capable Twilio number. Trial recipients
   must meet the verification and destination rules in the Twilio Console.
 - **WhatsApp Sandbox:** Enable the Sandbox and join it from the handset. Set
-  `SOCIETIX_TWILIO_WHATSAPP_SANDBOX=true` and `SOCIETIX_TWILIO_WHATSAPP_FROM` to the Sandbox number
-  in E.164 format. Leave `SOCIETIX_TWILIO_WHATSAPP_CONTENT_SID` blank. Send free-form notices
+  `SOCIETIX_TWILIO_WHATSAPP_SANDBOX=true` and `SOCIETIX_TWILIO_WHATSAPP_FROM=+14155238886`. The backend requires
+  that Sandbox sender when the flag is enabled. Leave `SOCIETIX_TWILIO_WHATSAPP_CONTENT_SID` blank. Send free-form notices
   during the 24-hour customer-service window after messaging the Sandbox. The Sandbox does
   not accept custom templates.
 - **Registered WhatsApp sender:** Keep `SOCIETIX_TWILIO_WHATSAPP_SANDBOX=false`. Set

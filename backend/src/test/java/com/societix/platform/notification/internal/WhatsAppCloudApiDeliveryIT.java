@@ -15,6 +15,7 @@ import com.societix.platform.notification.NotificationDeliveryException;
 import com.societix.platform.notification.NotificationService;
 import com.societix.platform.outbox.OutboxEvent;
 import com.societix.platform.outbox.OutboxWriter;
+import com.societix.platform.outbox.EventTypeRegistry;
 import com.societix.platform.outbox.internal.OutboxEventProcessor;
 import com.societix.platform.outbox.internal.OutboxFailureRecorder;
 import com.societix.platform.notification.ResidentContactResolver;
@@ -239,7 +240,7 @@ class WhatsAppCloudApiDeliveryIT {
                 new WhatsAppNotificationChannel(config.twilioWhatsAppGateway(gateway, false)),
                 new SmsNotificationChannel(config.twilioSmsGateway(gateway))), attempts);
         var dispatcher = new NotificationFallbackDispatcher(jdbcTemplate, jsonMapper, handler);
-        var processor = new OutboxEventProcessor(jdbcTemplate, jsonMapper, List.of(handler, dispatcher));
+        var processor = new OutboxEventProcessor(jdbcTemplate, jsonMapper, EventTypeRegistry.of(new NotificationEventTypes()), List.of(handler, dispatcher));
         var webhook = new TwilioStatusWebhookController(gateway, attempts);
 
         assertThat(process(tenant, event, processor)).isTrue();
@@ -299,7 +300,7 @@ class WhatsAppCloudApiDeliveryIT {
 
         var handler = new NotificationRequestedHandler(List.of(sms), attempts);
         var dispatcher = new NotificationFallbackDispatcher(jdbcTemplate, jsonMapper, handler);
-        var processor = new OutboxEventProcessor(jdbcTemplate, jsonMapper, List.of(dispatcher));
+        var processor = new OutboxEventProcessor(jdbcTemplate, jsonMapper, EventTypeRegistry.of(new NotificationEventTypes()), List.of(dispatcher));
         assertThat(fallbackIds(tenant)).hasSize(1);
         assertThatThrownBy(() -> process(tenant, fallbackIds(tenant).getFirst(), processor))
                 .isInstanceOf(NotificationDeliveryException.class);
@@ -356,7 +357,7 @@ class WhatsAppCloudApiDeliveryIT {
                 new TwilioMessagingConfiguration().twilioWhatsAppGateway(gateway, false));
         var acceptingSms = new SmsNotificationChannel(org.mockito.Mockito.mock(SmsGateway.class));
         var handler = new NotificationRequestedHandler(List.of(twilioWhatsApp, acceptingSms), attempts);
-        var processor = new OutboxEventProcessor(jdbcTemplate, jsonMapper, List.of(handler));
+        var processor = new OutboxEventProcessor(jdbcTemplate, jsonMapper, EventTypeRegistry.of(new NotificationEventTypes()), List.of(handler));
 
         assertThat(process(tenant, event, processor)).isTrue();
         assertThat(states(tenant, event)).containsExactly("sms:SENT", "whatsapp:FAILED");
@@ -384,7 +385,7 @@ class WhatsAppCloudApiDeliveryIT {
     private OutboxEventProcessor processorFor(RestClient restClient) {
         var gateway = new WhatsAppCloudApiGateway((tenant, resident) -> "+919876543210", stateStore,
                 jsonMapper, restClient, "v27.0", "123456789", "test-token", "societix_notice", "en_US");
-        return new OutboxEventProcessor(jdbcTemplate, jsonMapper, List.of(
+        return new OutboxEventProcessor(jdbcTemplate, jsonMapper, EventTypeRegistry.of(new NotificationEventTypes()), List.of(
                 new NotificationRequestedHandler(List.of(inApp, new WhatsAppNotificationChannel(gateway), sms), attempts)));
     }
 

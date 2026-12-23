@@ -6,6 +6,38 @@
 > [Data model](../03-data-model.md) · [API spec](../04-api-specification.md) ·
 > Deep dive: [dd-01 Double-Entry Ledger](../deep-dives/dd-01-double-entry-ledger.md).
 
+> **Review deltas (2026-12).** The NoBrokerHood comparison changes parts of this archived design.
+> Where this page disagrees with the newer docs, the newer docs win:
+> [billing API (planned)](../../api/billing.md), [billing journals](../../api/billing-journals.md)
+> and the change register `docs/reviews/nobrokerhood-comparison-changes.md`.
+>
+> - FIN-01: journals will be sealed once committed; period read API (both SOC-100 part 2, PR #43); full-history import (SOC-200).
+> - FIN-02: bill heads, charge rules, series and previewed bill runs (SOC-101).
+> - FIN-03: general receipts, allocation, advances, claims and bounces, not only VAN (SOC-107).
+> - FIN-04: bank-statement reconciliation and a suspense account (SOC-108).
+> - FIN-05: dated interest rules from the society's bylaws, waivers, disputes, deferments (SOC-104).
+> - FIN-06: reminder steps are a rule table, not fixed days (SOC-104).
+> - FIN-07: corrections are cancellations, credit notes and debit notes as reversals (SOC-101).
+> - FIN-08: manual vouchers with types, series and maker-checker (SOC-109).
+> - FIN-09: report pack; "P&L" is shown as Income & Expenditure (SOC-110).
+> - FIN-11: payout read endpoints, failure states and event consumers (SOC-111).
+> - FIN-13: resident dues, statement and dispute (SOC-101, SOC-103).
+> - FIN-14: bill documents rendered once at posting (SOC-101).
+> - FIN-15: worked journals; a receipt credits the receivable, not income (PLT-24). §4.1's
+>   "Cr Maintenance-Income" is superseded.
+> - FIN-17: GST on member bills from the first bill (SOC-101).
+>
+> Two rules apply to all of M1:
+>
+> - **DNC-03.** Never delete posted entries. Corrections are reversals or adjustments in an open
+>   period, and closed periods stay sealed.
+> - **DNC-11.** Never restrict essential services (gate entry, visitor approval for the household,
+>   emergency features, notices, the member's own statements and disputes) for defaulters. Restrict
+>   only discretionary amenities, only where a bylaw says so, and record the bylaw reference.
+>
+> Interest caps are society configuration from the registered bylaws. Societix does not assume a
+> state cap.
+
 ## 1. Purpose & scope
 
 M1 is the financial spine of Societix. It bills every unit, collects dues **zero-touch** via per-flat
@@ -38,6 +70,8 @@ double-entry lines), **PaymentReceipt** (from PA webhook), **PayoutRequest** (ma
 **ChartOfAccounts / Fund** structure. Full schema (including the balanced-posting constraint and RLS
 policies) is in [`../03-data-model.md`](../03-data-model.md) and
 [dd-01](../deep-dives/dd-01-double-entry-ledger.md).
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 classDiagram
@@ -97,6 +131,8 @@ classDiagram
 
 ### 4.1 Zero-touch payment → ledger allocation (FR-1.2, FR-1.4)
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 sequenceDiagram
     participant PA as Payment Aggregator
@@ -123,6 +159,8 @@ The webhook handler and ledger posting share one DB transaction with the **trans
 [Architecture §5](../01-architecture.md#5-event-driven-topology)).
 
 ### 4.2 Defaulter cadence state machine (FR-1.3)
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 stateDiagram-v2
@@ -208,12 +246,14 @@ From the [Architecture topic catalogue](../01-architecture.md#5-event-driven-top
 - **State interest cap change mid-cycle:** cadence reads the effective cap at accrual time, versioned.
 - **PA outage:** collections pause (no float to fall back on); billing/ledger continue; webhooks
   replay on recovery.
-- **Clock/timezone:** cadence day-counting is IST calendar-day based, not 24-hour deltas.
+- **Clock/timezone:** cadence day-counting uses calendar days, not 24-hour deltas. Dates are
+  society-local. Today the daily job runs in `SOCIETIX_JOBS_ZONE` (default UTC); a per-society
+  timezone and business date are Planned (SOC-23, PLT-07).
 
 ## 9. Dependencies
 
 - **Internal:** IAM/RBAC (maker-checker roles), Notification (reminders/receipts), Audit (every
-  posting & payout), M6 (loads opening balances), M2 (reads fund balances for capex votes),
+  posting & payout), M6 (imports the transaction history), M2 (reads fund balances for capex votes),
   M3 (indexes the ledger), M5 (consent/masking on the resident directory).
 - **External:** Payment Aggregator (Razorpay/Cashfree) for VAN/VPA + payouts; WhatsApp/SMS/IVR.
 

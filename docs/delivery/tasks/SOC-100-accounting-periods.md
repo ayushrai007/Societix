@@ -1,6 +1,7 @@
-# SOC-100 part 2 — Accounting periods (plan, not built)
+# SOC-100 part 2 — Accounting periods
 
-**Status:** planning only, awaiting review. No product code or migration exists for this yet.
+**Status:** in review, not merged. Part 2A is built in PR #43 (V17) ([what was built](SOC-100.md#part-2a--accounting-periods-built)).
+Part 2B (close, reject, reopen, financial-year close, adjustments endpoint) is in PR #44 (V22).
 **Owner:** Aditya (`Adityarajkishan`). **Reviewer for this plan:** Aditya (`Adityarajkishan`).
 **Codegen prompt:** [`SOC-100-part-2-accounting-periods.md`](../../codegen/prompts/backend/SOC-100-part-2-accounting-periods.md).
 **Part 1 record:** [`SOC-100.md`](SOC-100.md) (ledger tables, merged in PR #17).
@@ -15,7 +16,7 @@ feature can post to the ledger in a real society:
   (PR #25, recorded there as a known follow-up).
 - SOC-101 invoices, SOC-103 settlements, and SOC-104 late fees will hit the same wall.
 
-Part 2 makes periods exist automatically, adds the close and reopen workflow, and enforces the
+This describes the state before part 2A. Part 2 makes periods exist automatically, adds the close and reopen workflow, and enforces the
 posting rule in the database. It stays under SOC-100 because it completes the ledger foundation that
 SOC-100 owns and that the dd-01 deep-dive specifies. A new SOC id would split one table's rules
 across two tickets.
@@ -158,7 +159,9 @@ across two tickets.
 1. **[Rec]** A `TREASURER` creates or edits manual periods, and a `SECRETARY` approves before the
    change applies. The approver must be a different user.
 2. **[Rec]** A new manual period starts the day after the latest period ends. An overlap or a gap is
-   rejected with `409`.
+   rejected with `409`. **Decided during review of part 2A:** a society's first manual period starts on
+   1 April of its financial year, or the request returns `409`. The API only appends, so the earlier
+   dates of that year could otherwise never be covered.
 3. **[Rec]** Only `OPEN` manual periods can be edited. An edit may move the end of the latest period,
    or the boundary between two adjacent `OPEN` manual periods. An edit is rejected if it would leave an
    existing posting outside its period.
@@ -174,7 +177,14 @@ across two tickets.
 
 ## Planned design
 
-This is for the implementation PR; reviewers may change any of it.
+This was written before the build. Part 2A differs from it in these points:
+
+- There is no `label` column. The label is derived from the dates, so it cannot go stale.
+- The mode chosen at onboarding is stored in `society.onboarding_period_mode`, because the
+  `AFTER INSERT ON society` trigger needs it. `accounting_period_policy` decides from then on.
+- A committed journal is sealed through `ledger_transaction.created_in_xact`, added in plan review.
+- Reads also include one period by ID, and filters by status and date with keyset paging, added in plan
+  review.
 
 **Migration `V17__create_accounting_period_lifecycle.sql` (reserved).** It follows SOC-31's applied
 V14, SOC-40's V15, and SOC-14's V16. If V17 is taken when the implementation is ready, use the next free version.
@@ -210,7 +220,8 @@ own `SOC-409-PAYOUT`.
 
 | Method and path | Role |
 |---|---|
-| `GET /accounting-periods?financialYear=2026` | `TREASURER`, `SECRETARY`, `AUDITOR` |
+| `GET /accounting-periods?financialYear=2026&status=OPEN&from=...&to=...&cursor=...&limit=50` | `TREASURER`, `SECRETARY`, `AUDITOR` |
+| `GET /accounting-periods/{id}` | same |
 | `GET /accounting-periods/policy` | same |
 | `POST /accounting-periods/{id}/start-close` | `TREASURER` |
 | `POST /accounting-periods/{id}/confirm-close` | `SECRETARY`, `AUDITOR` (not the starter) |
@@ -291,13 +302,13 @@ and `treasury.financial-year.closed`. Document them in `docs/api/events.md`.
 | SOC | Owner | Impact | Required now | Later follow-up |
 |---|---|---|---|---|
 | **SOC-105** statements (PR #24) | Aditya (captain) | Date-range reports keep working unchanged. Statements by period are a convenience on top. | None. PR #24 can merge as is. | Accept `periodId` or `financialYear` as an alternative to `from`/`to`, and label figures provisional unless every covered period is `CLOSED`. |
-| **SOC-106** payout execution (PR #25) | Aditya (captain) | Its lookup already requires `status = 'OPEN'`, which matches R7. Execution starts working once onboarding creates periods. | None to merge PR #25. Test 18 proves the payout flow. | Switch to the shared period method, and map the trigger's error to its `409`, which closes a small race with closing. Update its task note once part 2 lands. |
+| **SOC-106** payout execution (PR #25) | Aditya (captain) | Submission and confirmation now resolve ordinary user postings through the shared method. Execution starts working once onboarding creates periods. | The switch is completed in part 2A; trigger period rejections retain SOC-106's `409`. Test 18 proves the payout flow. | None. |
 | **SOC-101** invoice posting | Shree | Invoices post as `ORDINARY` entries and need an `OPEN` period. | Use the shared period method and the automated-consumer rule (R7.5) when it is built. | None |
 | **SOC-102** VAN / UPI VPA | Shree | Posts nothing to the ledger. | None | None |
 | **SOC-103** settlement posting (pair, in progress) | Aditya + Shree (captain co-owns) | Settlements must never be lost on `409`. | Keep settlements retryable on `409` (R7.5) and resolve the period in one helper. Until part 2A merges (Mon 7 Dec), test fixtures insert periods, as SOC-106 does. Switch the helper to the shared method during SOC-103's buffer days. | Block period close while unmatched payments exist (dd-01 §7). |
 | **SOC-104** late-fee posting | Shree | Late fees post as `ORDINARY` entries. | Use the shared period method and R7.5. | None |
-| **SOC-200** historical import | Aditya (captain) | Onboarding creates only the current financial year, so dates in earlier years have no period. | None now. Not started. | Create the earlier financial years' periods through a dedicated import path in the society's mode, post the history as ordinary entries tagged with the import source, then close those periods with maker-checker. Or import opening balances only, into the first `OPEN` period. Choose one in SOC-200's plan. |
-| SOC-202 / SOC-203 | Aditya (captain) | Verification and parallel run can compare figures per period. | None | Optional per-period comparison. |
+| **SOC-200** full-history import | Aditya | Onboarding creates only the current financial year, so dates in earlier years have no period. Decided 2026-12-15: import the full transaction history. | Keep the schema open for periods before a society's first one. | SOC-200 creates the earlier years' periods through its import path, posts the history tagged with the import source, then closes those periods with maker-checker. See Delta 3 and the [import plan](SOC-200-history-import.md). V17 already allows this; see [earlier financial years](SOC-100.md#earlier-financial-years-soc-200). |
+| SOC-202 / SOC-203 | Aditya | Verification and parallel run can compare figures per period. | None | SOC-202 checks the imported history at each period end. SOC-203 compares entries after the cut-over date. |
 | SOC-10 onboarding API | Ayush | Optional `accountingPeriodMode` field (R1.4). | Part 2A updates `docs/api/societies.md`. | None |
 | SOC-40 audit log | Ayush | Part 2 keeps its own append-only events. | None | Feed period events into the hash chain. |
 | SOC-30 notifications | Ayush | `coverage-low` and pending-approval events. | None | Deliver them to the Treasurer and Secretary. |
@@ -322,6 +333,10 @@ code.
 
 ## Open questions for review
 
+Answers used by part 2A: (1) yes, onboarding takes an optional `accountingPeriodMode`; (2) `CLOSING`,
+built in part 2B; (3) past months start `OPEN`; (4) yes, recorded in
+[`database-migrations.md`](../../database-migrations.md); (5) the redirect rule applies.
+
 1. Should the onboarding API take `accountingPeriodMode` (R1.4), or should onboarding stay
    `MONTHLY`-only with a one-time exception for the first year?
 2. Should a reopened period go back to `CLOSING` (recommended) or `OPEN`?
@@ -330,3 +345,80 @@ code.
    tenant enumeration?
 5. Should the automated-consumer redirect rule (R7.5) apply, or should those consumers retry and park
    on `409`?
+
+## Review deltas (NoBrokerHood comparison, 2026-12)
+
+The NoBrokerHood comparison (item **FIN-01**) keeps this plan as written and adds three deltas. The
+reasons are in the change register, `docs/reviews/nobrokerhood-comparison-changes.md`. The sections
+above are unchanged, except the status line and the SOC-200 and SOC-202/203 rows of the impact table.
+Deltas 1 and 2 are in PR #43 (V17), which is not merged, so they may still change in review. Delta 3 is
+**Planned** and built by SOC-200.
+
+### Delta 1. Seal journals once committed
+
+**Risk.** V11 blocks `UPDATE` and `DELETE` on journals and checks at commit that each transaction
+balances. It does not stop a later database transaction from inserting **new** `ledger_entry` rows
+with an old `txn_id`. Two extra lines of equal size (for example Dr expense 500, Cr bank 500) keep the
+old journal balanced, so the deferred check passes. The R7 posting rule fires on
+`ledger_transaction` insert only, so the extra lines would also skip the period check. A posted
+journal, even one in a `CLOSED` period, could then change silently.
+
+**Change.** Add a `BEFORE INSERT ON ledger_entry` trigger. It rejects a line whose `txn_id` belongs to
+a `ledger_transaction` committed in an earlier database transaction. PR #43 does this: V17 adds
+`ledger_transaction.created_in_xact XID8`, filled from `pg_current_xact_id()`, and the trigger compares it
+with the current transaction. Journals older than V17 have no value there and count as committed.
+
+**Tests to add to `AccountingPeriodIT`:** appending a balanced pair of lines to a committed journal
+fails, through direct SQL and under the runtime role; adding lines to a journal inside the same
+database transaction that created it still works.
+
+### Delta 2. Read API for periods
+
+- `GET /api/v1/accounting-periods?status&from&to`: a keyset-paged list. Roles: `TREASURER`, `SECRETARY`,
+  `AUDITOR`.
+- `GET /api/v1/accounting-periods/{id}`: one period with its status, dates, financial year and close
+  actors. Another society's id returns `404`.
+
+The treasurer screens need these, and so does SOC-202 import verification. The path is
+`/api/v1/accounting-periods` (PR #43).
+
+### Delta 3. Society history: decided 2026-12-15
+
+**Decided:** SOC-200 imports a society's **full transaction history**, and keeps every other piece of
+source data for later features. The alternative, loading only the balances on one date, was not chosen,
+so part 2 has no endpoint for that.
+
+In short:
+- SOC-200 creates the earlier financial years' periods through a dedicated import path, in the
+  society's mode.
+- The export's own starting balances are posted as one balanced journal on its first date. The history
+  would not tie out without it.
+- The history is posted as ordinary entries, tagged with the import source and a stable source key, so
+  a second run does not duplicate anything.
+- Those periods are then closed with maker-checker.
+
+The full design, the rules for retained source data and the open questions are in
+[`SOC-200-history-import.md`](SOC-200-history-import.md).
+
+**What part 2 must do:** allow periods earlier than a society's first one. R8.2 (a new period follows
+the latest) applies to the manual-period request, not to the import path. SOC-200 builds everything
+else, and still waits for part 2.
+
+### First manual period and financial-year close: decided 2026-12-16
+
+- A society's first manual period must start on 1 April of its financial year.
+- A financial year closes only when its periods cover it without a break from 1 April to 31 March.
+
+This applies to PRs #43 and #44. #43 enforces the 1 April start from head `672ed94` (checked
+2026-12-17): a first manual period that starts on any other date is refused with `409`, and V17
+already refuses gaps between neighbouring periods. #44 (head `1302de4`) is stacked on an older #43
+head and still needs to rebase onto it. Its year-close check only requires the periods to reach
+31 March, so it must still check continuous cover from 1 April.
+
+### Related, but not part 2
+
+- **Manual vouchers (FIN-08)** are **SOC-109**, not part 2. Part 2 keeps only the minimal
+  `POST /api/v1/ledger/adjustments` it already plans. SOC-109 later adds voucher types, series
+  numbers and maker-checker, and reuses the same period rules.
+- **Never delete posted entries (DNC-03).** No setting, role or job may delete a posted journal or
+  line. Corrections are reversals or adjustments in an open period, and closed periods stay sealed.

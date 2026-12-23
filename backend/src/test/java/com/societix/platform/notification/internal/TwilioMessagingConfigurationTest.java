@@ -25,6 +25,7 @@ class TwilioMessagingConfigurationTest {
                 .run(context -> {
                     assertThat(context).hasSingleBean(SmsGateway.class);
                     assertThat(context).hasSingleBean(WhatsAppGateway.class);
+                    assertThat(context.getBean(SmsGateway.class).available()).isTrue();
                     assertThat(context.getBean(WhatsAppGateway.class)).isSameAs(meta);
                 });
     }
@@ -39,6 +40,7 @@ class TwilioMessagingConfigurationTest {
                     assertThat(context).hasBean("twilioWhatsAppGateway");
                     assertThat(context).hasSingleBean(SmsGateway.class);
                     assertThat(context.getBean(SmsGateway.class)).isSameAs(stub);
+                    assertThat(context.getBean(SmsGateway.class).available()).isFalse();
                 });
     }
 
