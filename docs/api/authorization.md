@@ -32,7 +32,10 @@ approved resident membership. A purpose is allowed when any of the member's rela
 V27 inferred it from an owner's stay before SOC-17 (`origin` `LEGACY_RESIDENCE`) and the Secretary has
 not confirmed it yet (`POST /units/{unitId}/owners/{membershipId}/confirmation`, see
 [units](units.md)). It keeps what owners had before SOC-17, dues, payment and tickets, but gives no vote,
-because its dates and shares were never checked. Recorded ownership and confirmed ownership are `OWNER`.
+because its dates and shares were never checked. Recorded ownership is `OWNER`; confirmed ownership is
+`OWNER` from the society date of the confirmation onward. A confirmation does not reach back, so a check
+for an earlier date, such as a frozen voter roll's record date (SOC-161, SOC-162), still sees
+`UNVERIFIED_OWNER`.
 Ownership counts on `[starts_on, ends_on)`: a scheduled change gives the outgoing owner every owner
 purpose until the day before and none from the date, and the incoming owner none until the date.
 
@@ -56,6 +59,9 @@ unrelated resident and a guard around one unit.
 
 ## Not covered yet
 
-- Today's date is taken in Asia/Kolkata until SOC-23's per-society calendar merges.
+- Today's date, and the date of a confirmation, are taken in Asia/Kolkata until SOC-23's per-society
+  calendar (#52) is in the same branch. Whichever of SOC-19 and SOC-23 merges second switches
+  `UnitAccessPolicy.today()`, `MyUnitsService` and the confirmation cutoff to `BusinessCalendar` and adds a
+  time-zone boundary test, so access starts and ends on the society's own date.
 - Committee roles (`SECRETARY`, `TREASURER`) act on all units through their own endpoints; they are not
   part of this matrix.

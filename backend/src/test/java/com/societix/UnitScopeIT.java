@@ -95,9 +95,16 @@ class UnitScopeIT {
                 .containsExactly(UnitRelationshipKind.UNVERIFIED_OWNER);
 
         unitAdministration.confirmOwnership(fixture.society, fixture.unit, fixture.coOwner.membershipId(), "secretary");
+        LocalDate confirmedOn = UnitAccessPolicy.today();
 
-        assertThat(purposes(fixture.coOwner, MID_2026)).as("confirmed")
+        assertThat(purposes(fixture.coOwner, confirmedOn)).as("from the day it is confirmed")
                 .containsExactlyInAnyOrder(UnitPurpose.VIEW_DUES, UnitPurpose.PAY, UnitPurpose.RAISE_TICKET, UnitPurpose.VOTE);
+        // Confirmation does not reach back: on any earlier date, such as a frozen voter roll's record
+        // date, the ownership was still unverified.
+        assertThat(purposes(fixture.coOwner, confirmedOn.minusDays(1))).as("the day before it is confirmed")
+                .containsExactlyInAnyOrder(UnitPurpose.VIEW_DUES, UnitPurpose.PAY, UnitPurpose.RAISE_TICKET);
+        assertThat(policy.allows(fixture.society, fixture.coOwner.membershipId(), fixture.unit, UnitPurpose.VOTE, MID_2026))
+                .isFalse();
     }
 
     @Test

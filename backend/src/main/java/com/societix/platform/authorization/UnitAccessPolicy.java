@@ -89,7 +89,11 @@ public class UnitAccessPolicy {
                 SELECT r.unit_id, su.unit_label, r.kind
                 FROM (
                     SELECT unit_id,
-                           CASE WHEN origin = 'LEGACY_RESIDENCE' AND confirmed_at IS NULL
+                           -- A confirmation counts from its own (society) date, never back in time:
+                           -- a voter roll frozen on an earlier date stays as it was.
+                           CASE WHEN origin = 'LEGACY_RESIDENCE'
+                                     AND (confirmed_at IS NULL
+                                          OR (confirmed_at AT TIME ZONE 'Asia/Kolkata')::date > :on)
                                 THEN 'UNVERIFIED_OWNER' ELSE 'OWNER' END AS kind
                     FROM unit_ownership
                     WHERE tenant_id = :tenantId AND membership_id = :membershipId
