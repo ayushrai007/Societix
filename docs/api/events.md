@@ -80,7 +80,8 @@ schema version when a payload field changes meaning.
 
 **Producer:** `platform.notification.NotificationService.notifyResident` (SOC-160 meeting notices
 enqueue one event per approved resident with that resident's preferred channel as `channelKey`; see
-[meeting notices](meetings.md))
+[meeting notices](meetings.md). SOC-166 general notices enqueue one per frozen recipient the same way;
+see [notices](notices.md))
 
 **Handler key:** `platform-notification-requested-v1`
 

@@ -59,7 +59,8 @@ class ErdDiagramIT {
         modules.put("platform-audit", List.of("audit_log"));
         modules.put("platform-idempotency", List.of("idempotency_record"));
         modules.put("governance", List.of(
-                "governance_meeting", "governance_meeting_notice", "governance_notice_policy",
+                "governance_meeting", "governance_meeting_notice", "governance_notice", "governance_notice_delivery",
+                "governance_notice_policy",
                 "governance_notice_recipient",
                 "committee_term", "committee_term_seat", "committee_handover", "committee_handover_pack",
                 "committee_handover_acknowledgement", "committee_handover_signatory_plan", "committee_access_change"));
