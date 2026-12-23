@@ -27,6 +27,7 @@ backend/src/main/resources/db/migration/
 ├── V17__create_accounting_period_lifecycle.sql # SOC-100 part 2 period modes, generation, posting rule, journal sealing
 ├── V18__create_gate_operations.sql    # Gate device, operation log and visit recipients
 ├── V19__create_meeting_notices_and_channel_preferences.sql # SOC-160 meeting notices, recipients, notice policy, resident channel preference
+├── V20__create_committee_handover.sql  # SOC-164 contracts, signatories, committee terms, handover packs, tickets
 └── V22__guard_accounting_period_close.sql # SOC-100 part 2B close, reopen and year-close guards
 ```
 
@@ -48,7 +49,7 @@ Recent and reserved versions:
 | V17 | SOC-100 part 2A ([#43](https://github.com/ayushrai007/Societix/pull/43), merged) | `V17__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle, posting trigger and journal sealing ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
 | V18 | SOC-120/121/122 ([#32](https://github.com/ayushrai007/Societix/pull/32), merged) | `V18__create_gate_operations.sql`: entry points, shifts, policy, visits, operations, and recipient snapshots |
 | V19 | SOC-160 ([#38](https://github.com/ayushrai007/Societix/pull/38), merged) | `V19__create_meeting_notices_and_channel_preferences.sql`: meeting notices with proof of delivery, confirmed notice policy, and resident channel preferences |
-| V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39), open) | Committee terms and seats, handover packs, vendor contracts, bank signatories and tickets |
+| V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39), merged) | `V20__create_committee_handover.sql`: vendor contracts, bank signatories, committee terms, handover packs, tickets; adds the two SOC-164 audit actions |
 | V21 | SOC-180 (no PR yet) | Proposed, not firmly reserved: pgvector and the knowledge index |
 | V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), open) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close, and the idempotency key of a close step |
 

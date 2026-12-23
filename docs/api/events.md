@@ -8,7 +8,8 @@ idempotent. This catalogue records the payload shape and handler contract shared
 
 Every event type is registered before code can write it (SOC-24, PLT-08). Each module that writes
 events provides an `EventTypeDeclarations` bean in its `internal` package
-(`NotificationEventTypes`, `IdentityEventTypes`, `TreasuryEventTypes`). `EventTypeRegistry`
+(`NotificationEventTypes`, `IdentityEventTypes`, `TreasuryEventTypes`, `GovernanceEventTypes`,
+`HelpdeskEventTypes`). `EventTypeRegistry`
 collects them, and:
 
 - `OutboxWriter.append` refuses a type that no module registers, so an unregistered event is never
@@ -27,8 +28,21 @@ collects them, and:
 | Event type | Schema version | Owner module | Producer | Consumers (handler key) | Delivery |
 |---|---|---|---|---|---|
 | `gate.visit.logged` | 1 | `gate` | `GateOperations` | `GateVisitNotification` (`gate.visit.notify-resident`) | `CONSUMED` |
+| `governance.committee.handover.acknowledged` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `governance.committee.handover.cancelled` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `governance.committee.handover.created` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `governance.committee.handover.pack-generated` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `governance.committee.handover.transferred` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `governance.committee.term.recorded` | 1 | `governance` | `CommitteeTermService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `helpdesk.ticket.assigned` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
+| `helpdesk.ticket.raised` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
+| `helpdesk.ticket.status-changed` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
 | `notification.requested` | 1 | `platform.notification` | `NotificationService` | `NotificationRequestedHandler` (`platform-notification-requested-v1`) | `CONSUMED` |
 | `platform.membership.claims.sync` | 1 | `platform.identity` | `MembershipService` | `FirebaseClaimsSyncHandler` (`platform.firebase-membership-claims`) | `CONSUMED` |
+| `treasury.bank-account.recorded` | 1 | `treasury` | `BankAccountService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.bank-signatories.changed` | 1 | `treasury` | `BankAccountService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.contract.recorded` | 1 | `treasury` | `VendorContractService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.contract.terminated` | 1 | `treasury` | `VendorContractService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
 | `treasury.financial-year.closed` | 1 | `treasury` | `AccountingPeriodCloseService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
 | `treasury.period.close-rejected` | 1 | `treasury` | `AccountingPeriodCloseService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
 | `treasury.period.closed` | 1 | `treasury` | `AccountingPeriodCloseService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
@@ -234,6 +248,49 @@ it as money having reached the vendor. No PA adapter is wired yet.
 If mutable ledger prerequisites become unavailable after submission, confirmation remains visibly
 failed and emits no `treasury.payout.executed` event; the payout remains `SUBMITTED` for operator
 reconciliation.
+
+## `treasury.contract.*` and `treasury.bank-*` (SOC-164)
+
+**Producers:** `treasury.internal.VendorContractService`, `treasury.internal.BankAccountService`
+
+| Event | When | Payload |
+|---|---|---|
+| `treasury.contract.recorded` | A vendor contract is recorded. | `contractId`, `vendorReference` |
+| `treasury.contract.terminated` | A contract is ended early. | `contractId`, `terminatedOn` |
+| `treasury.bank-account.recorded` | A bank account is recorded. | `bankAccountId` |
+| `treasury.bank-signatories.changed` | An account's signatories change, at creation, directly, or through a committee handover. | `changeId`, `bankAccountId`, `effectiveFrom`, `changeReference`, `signatoryMembershipIds` |
+
+`changeId` is the operation ID of the matching `BANK_SIGNATORIES_CHANGED` audit log entry.
+`changeReference` is `bank-account-created`, `signatory-change:<membershipId>` or
+`committee-handover:<handoverId>`. No event carries an account number, IFSC, name or phone number.
+No feature consumes these events yet; `TreasuryRecordEventHandlers` acknowledges each type on its
+first delivery so it is not parked (PLT-08).
+An event may schedule a future effective date. Current signatories are resolved using
+`effectiveFrom <= date < effectiveTo` (or no `effectiveTo`), while scheduled changes remain visible
+through the bank-account API and handover pack.
+
+## `governance.committee.*` and `helpdesk.ticket.*` (SOC-164)
+
+**Producers:** `governance.internal.CommitteeTermService` and `CommitteeHandoverService`; the ticket events
+come from `helpdesk.internal.TicketService`
+
+| Event | When | Payload (besides `status`) |
+|---|---|---|
+| `governance.committee.term.recorded` | The sitting committee is recorded. | `termId` |
+| `governance.committee.handover.created` | The outgoing secretary starts a handover. | `handoverId` |
+| `governance.committee.handover.pack-generated` | A new pack version is generated. | `handoverId`, `packVersion`, `contentSha256` |
+| `governance.committee.handover.transferred` | Committee access moves to the incoming committee. | `handoverId`, `packVersion`, `outgoingTermId`, `incomingTermId`, `changedMembershipIds`, `signatoryChangedBankAccountIds` |
+| `governance.committee.handover.cancelled` | A draft handover is cancelled. | `handoverId` |
+| `governance.committee.handover.acknowledged` | An incoming member acknowledges the pack (once per member). | `handoverId`, `membershipId`, `packVersion` |
+| `helpdesk.ticket.raised` | A member raises a ticket. | `ticketId`, `category` |
+| `helpdesk.ticket.assigned` | A committee member assigns it. | `ticketId`, `assigneeMembershipId` |
+| `helpdesk.ticket.status-changed` | Its status changes. | `ticketId`, `fromStatus` |
+
+The transfer also writes one `platform.membership.claims.sync` event per membership whose roles
+changed, so Firebase claims follow the new committee. Ticket titles, descriptions and notes never
+appear in events. No feature consumes these events yet. `GovernanceEventHandlers` and
+`HelpdeskEventHandlers` acknowledge each type on its first delivery so it is not parked (PLT-08); a
+feature that starts consuming one adds its own idempotent handler.
 
 ## `treasury.period.*` and `treasury.financial-year.closed`
 
