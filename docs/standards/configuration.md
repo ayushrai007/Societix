@@ -62,6 +62,15 @@ Use the liveness and readiness paths for platform probes.
 | `SOCIETIX_WHATSAPP_TEMPLATE_LANGUAGE` | `societix.notifications.whatsapp.template-language` | `en_US` | Template language |
 | `SOCIETIX_WHATSAPP_WEBHOOK_VERIFY_TOKEN` | `societix.notifications.whatsapp.webhook.verify-token` | empty | Token for Meta's webhook setup challenge. Secret |
 | `SOCIETIX_WHATSAPP_WEBHOOK_APP_SECRET` | `societix.notifications.whatsapp.webhook.app-secret` | empty | App secret that verifies `X-Hub-Signature-256`. Secret |
+| `SOCIETIX_TWILIO_ENABLED` | `societix.notifications.twilio.enabled` | `false` | Enable Twilio SMS or WhatsApp for the configured senders. |
+| `SOCIETIX_TWILIO_TEST_CREDENTIALS` | `societix.notifications.twilio.test-credentials` | `false` | Simulate SMS with Twilio test credentials and sender `+15005550006`. |
+| `SOCIETIX_TWILIO_ACCOUNT_SID` | `societix.notifications.twilio.account-sid` | `empty` | Twilio Account SID for the chosen credential mode. |
+| `SOCIETIX_TWILIO_AUTH_TOKEN` | `societix.notifications.twilio.auth-token` | `empty` | Twilio Auth Token. Inject as a secret. |
+| `SOCIETIX_TWILIO_SMS_FROM` | `societix.notifications.twilio.sms-from` | `empty` | E.164 SMS sender. An empty value leaves SMS unavailable. |
+| `SOCIETIX_TWILIO_WHATSAPP_FROM` | `societix.notifications.twilio.whatsapp-from` | `empty` | E.164 WhatsApp sender. An empty value preserves the existing Meta provider. |
+| `SOCIETIX_TWILIO_WHATSAPP_CONTENT_SID` | `societix.notifications.twilio.whatsapp-content-sid` | `empty` | Approved Content SID required for registered WhatsApp senders. |
+| `SOCIETIX_TWILIO_WHATSAPP_SANDBOX` | `societix.notifications.twilio.whatsapp-sandbox` | `false` | Permit free-form messaging through the Twilio Sandbox sender `+14155238886`. |
+| `SOCIETIX_TWILIO_PUBLIC_BASE_URL` | `societix.notifications.twilio.public-base-url` | `empty` | Public HTTPS origin used for live delivery callbacks. |
 
 SMS has no provider setting yet: the SMS channel is a fail-closed stub and readiness shows it as
 `UNAVAILABLE`.
