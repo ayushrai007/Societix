@@ -12,7 +12,10 @@ class NotificationEventTypes implements EventTypeDeclarations {
 
     @Override
     public List<EventTypeDeclaration> eventTypes() {
-        return List.of(EventTypeDeclaration.consumed(
-                NotificationService.EVENT_TYPE, 1, "platform.notification", NotificationRequestedHandler.HANDLER_KEY));
+        return List.of(
+                EventTypeDeclaration.consumed(
+                        NotificationService.EVENT_TYPE, 1, "platform.notification", NotificationRequestedHandler.HANDLER_KEY),
+                EventTypeDeclaration.consumed(
+                        NotificationFallbackDispatcher.EVENT_TYPE, 1, "platform.notification", NotificationFallbackDispatcher.HANDLER_KEY));
     }
 }

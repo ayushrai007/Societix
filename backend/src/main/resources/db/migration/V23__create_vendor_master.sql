@@ -151,6 +151,30 @@ ALTER TABLE vendor_contract
     ADD CONSTRAINT vendor_contract_vendor_fk
         FOREIGN KEY (tenant_id, vendor_id) REFERENCES vendor(tenant_id, id);
 
+-- The free-text references that payouts and contracts used before V23, each mapped to the vendor the
+-- backfill made for it. A write from the pre-V23 app (below) is linked only through this map, never by
+-- matching a name, because two vendors can share a display name.
+CREATE TABLE vendor_legacy_reference (
+    tenant_id UUID NOT NULL REFERENCES society(id),
+    reference VARCHAR(200) NOT NULL CHECK (length(btrim(reference)) > 0),
+    vendor_id UUID NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id, reference),
+    FOREIGN KEY (tenant_id, vendor_id) REFERENCES vendor(tenant_id, id)
+);
+ALTER TABLE vendor_legacy_reference ENABLE ROW LEVEL SECURITY;
+ALTER TABLE vendor_legacy_reference FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON vendor_legacy_reference USING (
+    tenant_id = CASE
+        WHEN current_setting('app.tenant_id', true) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        THEN current_setting('app.tenant_id', true)::uuid ELSE NULL::uuid END
+) WITH CHECK (
+    tenant_id = CASE
+        WHEN current_setting('app.tenant_id', true) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        THEN current_setting('app.tenant_id', true)::uuid ELSE NULL::uuid END
+);
+GRANT SELECT, INSERT ON vendor_legacy_reference TO "${app_runtime_role}";
+
 -- Backfill: one vendor per distinct free-text reference in each society. The function runs as the
 -- BYPASSRLS queue reader so forced RLS stays on for the runtime role; the grants are revoked below.
 CREATE FUNCTION backfill_vendor_master() RETURNS void
@@ -166,6 +190,9 @@ AS $$
           UNION
           SELECT tenant_id, btrim(vendor_reference) FROM public.vendor_contract)
         AS references_by_society;
+    INSERT INTO public.vendor_legacy_reference(tenant_id, reference, vendor_id)
+    SELECT tenant_id, legal_name, id FROM public.vendor WHERE created_by IS NULL
+    ON CONFLICT (tenant_id, reference) DO NOTHING;
     UPDATE public.vendor_payout AS payout
     SET vendor_id = vendor.id
     FROM public.vendor AS vendor
@@ -182,6 +209,7 @@ $$;
 REVOKE ALL ON FUNCTION backfill_vendor_master() FROM PUBLIC;
 GRANT USAGE, CREATE ON SCHEMA public TO societix_outbox_queue_reader;
 GRANT SELECT, INSERT ON vendor TO societix_outbox_queue_reader;
+GRANT SELECT, INSERT ON vendor_legacy_reference TO societix_outbox_queue_reader;
 GRANT SELECT, UPDATE (vendor_id) ON vendor_payout TO societix_outbox_queue_reader;
 GRANT SELECT, UPDATE (vendor_id) ON vendor_contract TO societix_outbox_queue_reader;
 ALTER FUNCTION backfill_vendor_master() OWNER TO societix_outbox_queue_reader;
@@ -195,6 +223,7 @@ SELECT backfill_vendor_master();
 ALTER TABLE vendor_payout ENABLE TRIGGER vendor_payout_transition;
 DROP FUNCTION backfill_vendor_master();
 REVOKE SELECT, INSERT ON vendor FROM societix_outbox_queue_reader;
+REVOKE SELECT, INSERT ON vendor_legacy_reference FROM societix_outbox_queue_reader;
 REVOKE SELECT, UPDATE (vendor_id) ON vendor_payout FROM societix_outbox_queue_reader;
 REVOKE SELECT ON vendor_payout FROM societix_outbox_queue_reader;
 REVOKE SELECT, UPDATE (vendor_id) ON vendor_contract FROM societix_outbox_queue_reader;
@@ -205,29 +234,30 @@ ALTER TABLE vendor_contract ALTER COLUMN vendor_id SET NOT NULL;
 
 -- Rollout compatibility: an instance still running the pre-V23 app (during a rolling deploy, or after
 -- an app-only rollback) inserts payouts and contracts with a free-text vendor_reference and no
--- vendor_id. This trigger links such a row the way the backfill did: to the society's vendor whose
--- legal or display name is that reference, or to a new UNCATEGORISED vendor. The current app always
--- sends vendor_id, so the trigger does nothing for it. Drop it in a later migration once no pre-V23
--- instance can run.
+-- vendor_id. This trigger links such a row only through vendor_legacy_reference: a reference the
+-- backfill mapped goes to that vendor. Any other reference, including one that merely matches a
+-- current vendor's name, gets a new UNCATEGORISED vendor of its own (mapped, so later writes reuse
+-- it). That vendor has no bank account, so its payouts cannot be approved until the committee
+-- reconciles it; nothing is paid to a guessed payee. The current app always sends vendor_id, so the
+-- trigger does nothing for it. Drop it in a later migration once no pre-V23 instance can run.
 CREATE FUNCTION link_vendor_for_pre_v23_write() RETURNS trigger
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
 DECLARE
-    reference TEXT := left(btrim(NEW.vendor_reference), 200);
+    legacy_ref TEXT := left(btrim(NEW.vendor_reference), 200);
     linked UUID;
 BEGIN
-    IF NEW.vendor_id IS NOT NULL OR reference IS NULL OR reference = '' THEN
+    IF NEW.vendor_id IS NOT NULL OR legacy_ref IS NULL OR legacy_ref = '' THEN
         RETURN NEW;
     END IF;
     -- Two such writes for a new name at once must not create the vendor twice.
-    PERFORM pg_advisory_xact_lock(hashtextextended('societix.vendor-pre-v23:' || NEW.tenant_id || ':' || reference, 0));
-    SELECT id INTO linked FROM vendor
-    WHERE tenant_id = NEW.tenant_id AND (legal_name = reference OR display_name = left(reference, 120))
-    ORDER BY status = 'ACTIVE' DESC, legal_name = reference DESC, created_at, id
-    LIMIT 1;
+    PERFORM pg_advisory_xact_lock(hashtextextended('societix.vendor-pre-v23:' || NEW.tenant_id || ':' || legacy_ref, 0));
+    SELECT vendor_id INTO linked FROM vendor_legacy_reference
+    WHERE tenant_id = NEW.tenant_id AND vendor_legacy_reference.reference = legacy_ref;
     IF linked IS NULL THEN
         INSERT INTO vendor(id, tenant_id, legal_name, display_name, category)
-        VALUES (gen_random_uuid(), NEW.tenant_id, reference, left(reference, 120), 'UNCATEGORISED')
+        VALUES (gen_random_uuid(), NEW.tenant_id, legacy_ref, left(legacy_ref, 120), 'UNCATEGORISED')
         RETURNING id INTO linked;
+        INSERT INTO vendor_legacy_reference(tenant_id, reference, vendor_id) VALUES (NEW.tenant_id, legacy_ref, linked);
     END IF;
     NEW.vendor_id := linked;
     RETURN NEW;
@@ -315,7 +345,7 @@ ALTER TABLE payout_action ADD CONSTRAINT payout_action_once_per_key
     UNIQUE (tenant_id, payout_id, action, idempotency_key);
 ALTER TABLE payout_action DROP CONSTRAINT payout_action_action_check;
 ALTER TABLE payout_action ADD CONSTRAINT payout_action_action_check
-    CHECK (action IN ('REQUESTED', 'APPROVED', 'APPROVAL_REVOKED', 'SUBMITTED', 'EXECUTED'));
+    CHECK (action IN ('REQUESTED', 'APPROVED', 'APPROVAL_REPEATED', 'APPROVAL_REVOKED', 'SUBMITTED', 'EXECUTED'));
 
 -- Audit chain (SOC-40): bank revisions, approval revocations and re-approvals.
 ALTER TABLE audit_log DROP CONSTRAINT audit_log_action_check;
