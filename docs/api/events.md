@@ -6,28 +6,82 @@ idempotent. This catalogue records the payload shape and handler contract shared
 
 ## Event types and consumers
 
-`OutboxEventProcessor` dispatches each event to the handlers registered for its type. An event type
-with no handler fails dispatch, is retried with backoff, and is parked (`failed_at` set) after 10
-attempts. Every event type a module writes must appear here with its consumer (PLT-08).
+Every event type is registered before code can write it (SOC-24, PLT-08). Each module that writes
+events provides an `EventTypeDeclarations` bean in its `internal` package
+(`NotificationEventTypes`, `IdentityEventTypes`, `TreasuryEventTypes`, `GovernanceEventTypes`,
+`HelpdeskEventTypes`). `EventTypeRegistry`
+collects them, and:
 
-| Event type | Producer | Consumer (handler key) | Status |
-|---|---|---|---|
-| `notification.requested` | `platform.notification.NotificationService` | `NotificationRequestedHandler` (`platform-notification-requested-v1`) | Consumed |
-| `platform.membership.claims.sync` | `platform.identity.internal.MembershipService` | `FirebaseClaimsSyncHandler` (`platform.firebase-membership-claims`) | Consumed |
-| `treasury.payout.requested` | `treasury.internal.PayoutService` | No consumer yet | Will be parked after retries |
-| `treasury.payout.approved` | `treasury.internal.PayoutService` | No consumer yet | Will be parked after retries |
-| `treasury.payout.submitted` | `treasury.internal.PayoutService` | No consumer yet (the PA payout adapter, SOC-111) | Will be parked after retries |
-| `treasury.payout.executed` | `treasury.internal.PayoutService` | No consumer yet | Will be parked after retries |
+- `OutboxWriter.append` refuses a type that no module registers, so an unregistered event is never
+  written.
+- at startup, `OutboxEventProcessor` refuses a handler for an unregistered type, or a handler whose
+  key is not a declared consumer of its type.
+- the processor acknowledges an `AUDIT_ONLY` event without a handler: it sets `processed_at` and
+  writes no receipt. A `CONSUMED` or `AWAITING_CONSUMER` event with no handler still fails dispatch,
+  is retried with backoff and is parked (`failed_at` set) after 10 attempts, so it can be replayed
+  once its handler exists. A `CONSUMED` event fails the same way while any of its declared consumers
+  is not installed, before any handler runs, so a partly configured deployment never acknowledges
+  it and skips the missing consumer.
+- `EventTypeRegistryTest` fails when code writes a type that is not registered, or when the
+  registry and the table below differ in any column but Producer.
 
-Planned (SOC-24): an event type registry. Each type declares its schema version, owner module and
-consumers, or an explicit `AUDIT_ONLY` marker that the processor acknowledges without a handler. A
-test fails when code writes a type that is not registered, or when the registry and this page
-differ. Until SOC-111 adds consumers, `treasury.payout.requested`, `.approved` and `.executed` get
-`AUDIT_ONLY`. `treasury.payout.submitted` never does: it is the hand-off to the payment aggregator, so acknowledging it without a handler would lose the payout. It keeps retrying, is then parked, and SOC-111 replays parked or `SUBMITTED` payouts when it adds the handler.
+| Event type | Schema version | Owner module | Producer | Consumers (handler key) | Delivery |
+|---|---|---|---|---|---|
+| `gate.visit.logged` | 1 | `gate` | `GateOperations` | `GateVisitNotification` (`gate.visit.notify-resident`) | `CONSUMED` |
+| `governance.committee.handover.acknowledged` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `governance.committee.handover.cancelled` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `governance.committee.handover.created` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `governance.committee.handover.pack-generated` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `governance.committee.handover.transferred` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `governance.committee.term.recorded` | 1 | `governance` | `CommitteeTermService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `helpdesk.ticket.assigned` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
+| `helpdesk.ticket.raised` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
+| `helpdesk.ticket.status-changed` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
+| `notification.requested` | 1 | `platform.notification` | `NotificationService` | `NotificationRequestedHandler` (`platform-notification-requested-v1`) | `CONSUMED` |
+| `notification.sms-fallback.requested` | 1 | `platform.notification` | `NotificationDeliveryAttemptStore` | `NotificationFallbackDispatcher` (`platform-notification-sms-fallback-v1`) | `CONSUMED` |
+| `platform.membership.claims.sync` | 1 | `platform.identity` | `MembershipService` | `FirebaseClaimsSyncHandler` (`platform.firebase-membership-claims`) | `CONSUMED` |
+| `treasury.bank-account.recorded` | 1 | `treasury` | `BankAccountService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.bank-signatories.changed` | 1 | `treasury` | `BankAccountService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.contract.recorded` | 1 | `treasury` | `VendorContractService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.contract.renewal-due` | 1 | `treasury` | `VendorContractRenewalReminderJob` | The notification consumer (not built yet) | `AWAITING_CONSUMER` |
+| `treasury.contract.terminated` | 1 | `treasury` | `VendorContractService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.financial-year.closed` | 1 | `treasury` | `AccountingPeriodCloseService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.period.close-rejected` | 1 | `treasury` | `AccountingPeriodCloseService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.period.closed` | 1 | `treasury` | `AccountingPeriodCloseService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.period.closing-started` | 1 | `treasury` | `AccountingPeriodCloseService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.period.coverage-low` | 1 | `treasury` | `AccountingPeriodJob` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only (SOC-30 will add a consumer) | `CONSUMED` |
+| `treasury.period.created` | 1 | `treasury` | V17's `ensure_accounting_periods` (onboarding, the daily `AccountingPeriodJob` and the backfill) and `AccountingPeriodRequestService` for an approved manual period | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only; the lasting record is `accounting_period_event` | `CONSUMED` |
+| `treasury.period.reopened` | 1 | `treasury` | `AccountingPeriodCloseService` for an approved reopen request | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.period.mode-changed` | 1 | `treasury` | `AccountingPeriodRequestService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.period.request-decided` | 1 | `treasury` | `AccountingPeriodRequestService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.period.request-raised` | 1 | `treasury` | `AccountingPeriodRequestService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.payout.approved` | 1 | `treasury` | `PayoutService` | None until SOC-111 | `AUDIT_ONLY` |
+| `treasury.payout.executed` | 1 | `treasury` | `PayoutService` | None until SOC-111 | `AUDIT_ONLY` |
+| `treasury.payout.requested` | 1 | `treasury` | `PayoutService` | None until SOC-111 | `AUDIT_ONLY` |
+| `treasury.payout.submitted` | 1 | `treasury` | `PayoutService` | The payment aggregator payout adapter (SOC-111) | `AWAITING_CONSUMER` |
+
+What each delivery means:
+
+| Delivery | Handler needed | With no handler |
+|---|---|---|
+| `CONSUMED` | Every listed handler key | Retried, then parked, also when only some are installed |
+| `AUDIT_ONLY` | None; the row is the record | Acknowledged at once |
+| `AWAITING_CONSUMER` | One, not built yet | Retried, then parked for replay |
+
+`treasury.payout.submitted` is never `AUDIT_ONLY`: it is the hand-off to the payment aggregator, so
+acknowledging it without a handler would lose the payout. It keeps retrying, is then parked, and
+SOC-111 replays parked or `SUBMITTED` payouts when it adds the handler. When SOC-111 adds consumers
+for the other payout events, their delivery changes to `CONSUMED` in `TreasuryEventTypes` and here.
+
+**Adding an event type:** declare it in the owner module's `EventTypeDeclarations` with schema
+version 1, add a row here in the same change, and give it a section below with its payload. Bump the
+schema version when a payload field changes meaning.
 
 ## `notification.requested`
 
-**Producer:** `platform.notification.NotificationService.notifyResident`
+**Producer:** `platform.notification.NotificationService.notifyResident` (SOC-160 meeting notices
+enqueue one event per approved resident with that resident's preferred channel as `channelKey`; see
+[meeting notices](meetings.md))
 
 **Handler key:** `platform-notification-requested-v1`
 
@@ -41,44 +95,82 @@ Payload:
   "residentId": "SOC-11 identity ID / userId claim UUID",
   "channelKey": "in-app | whatsapp | sms",
   "title": "string",
-  "body": "string"
+  "body": "string",
+  "summary": "string (optional)"
 }
 ```
+
+`summary` is optional. It is a short, single-line version of `body` that the producer supplies for
+channels that cannot carry the full text. When it is present, in-app gets `body` and WhatsApp and
+SMS get `summary`; otherwise every channel gets `body`. SOC-160 meeting notices send one. The
+WhatsApp adapter also makes title and body template parameters single-line and length-capped
+(`WhatsAppTemplateText`: title 120 and body 400 characters, within Meta's 1024-character template
+body limit), whatever the producer sends.
 
 The outbox row supplies the `societyId` and stable event ID. `channelKey` is the preferred rung;
 the handler attempts channels in `in-app → whatsapp → sms` order starting from that rung, and stops
 after the first successful send. A definite send failure advances to the next channel. An ambiguous
 external outcome stops escalation and suppresses retries that could duplicate a message. The event
-ID is the stable delivery key. V14 records one row per `(tenant_id, event_id, channel_key)` under
-forced RLS; successful in-app writes are logged as delivered in the same transaction, and signed
-WhatsApp callbacks update attempt status and delivery time. The in-app inbox remains unique per
-`(tenant_id, event_id)`. WhatsApp and SMS fail closed when their providers are unavailable. The SMS
-adapter is a provider boundary only; a configured SMS provider and DLT template are not part of
-SOC-31.
-
-For live WhatsApp delivery, `whatsapp_delivery_attempt` stores provider submission state in a
-`REQUIRES_NEW` transaction before the HTTP request, so it survives outbox-dispatch rollback. A
-network timeout or provider 5xx leaves the row in `SUBMITTING`; retries do not send again while the
-outcome is ambiguous. A successful provider response or signed status callback resolves the state.
-A definite provider 4xx is recorded as `RETRYABLE`. Provider statuses (`sent`, `delivered`, `read`,
-`failed`) are retained for reconciliation. The signed webhook correlates a status using
-`biz_opaque_callback_data` in the form `<societyId>:<eventId>`. This is correlation, not
-provider-side idempotency; if a callback never arrives, the event is parked for operator
-reconciliation instead of automatically risking a duplicate send.
+ID is the stable delivery key within Societix. V14 records attempt history under forced RLS,
+keyed by tenant, event, channel, and attempt number. Successful in-app writes are logged as
+delivered in the same transaction, and the inbox remains unique per `(tenant_id, event_id)`.
+WhatsApp and SMS fail closed when their providers are unavailable.
 
 The title and body are persisted in the outbox and, for in-app delivery, in `resident_notification`.
-Do not put secrets, phone numbers, or unnecessary personal data in event content, and do not log the
-message body.
+External channels resolve the resident's E.164 number from an approved resident membership in
+the active society's transaction and decrypt it in memory. Keep secrets, phone numbers, and
+unnecessary personal data out of event content. Provider tokens, phone numbers, and message
+content are excluded from application logs.
 
-When WhatsApp is enabled, the adapter resolves the resident's E.164 number by joining the active
-society's approved resident membership to its SOC-11 identity account while the outbox processor's
-tenant-scoped transaction is active. It decrypts `phone_number_cipher` in memory using
-`PhoneNumberProtector`, sends the configured approved template with two body parameters (title and
-body), and includes the tenant and outbox event IDs as `biz_opaque_callback_data` for delivery-status
-correlation. The `/webhooks/whatsapp` POST validates Meta's `X-Hub-Signature-256`; its GET setup
-challenge uses a separate configured verify token.
-The provider token, phone number, and message content are not logged. Missing, pending, suspended,
-or non-resident memberships fail closed and remain retryable.
+### Meta WhatsApp Cloud API
+
+The Meta adapter sends the configured approved template with title and body as its parameters.
+The signed webhook correlates status through `biz_opaque_callback_data` in the form
+`<societyId>:<eventId>`. POST `/webhooks/whatsapp` validates `X-Hub-Signature-256` and its
+GET setup challenge uses a separate verify token.
+
+`whatsapp_delivery_attempt` records Meta submission state in a `REQUIRES_NEW` transaction
+before the HTTP request. A timeout or provider 5xx leaves the state `SUBMITTING` and suppresses
+another send until a provider response, signed webhook, or operator reconciliation resolves the
+outcome. A definite provider 4xx can be retried. Meta retains the provider statuses `sent`,
+`delivered`, `read`, and `failed` for reconciliation.
+
+### Twilio SMS and WhatsApp
+
+When enabled, Twilio sends SMS and can send WhatsApp through an approved Content template.
+Societix flattens whitespace in approved Twilio template variables. Only the Twilio WhatsApp Sandbox sender `+14155238886` can submit free-form WhatsApp messages
+when Sandbox mode is enabled. Twilio SMS can run alongside Meta
+WhatsApp when no Twilio WhatsApp sender is configured.
+Twilio correlates delivery through POST `/webhooks/twilio/{channel}/{societyId}/{eventId}`.
+The webhook validates `X-Twilio-Signature` against the configured HTTPS callback URL and form
+fields and checks the Twilio account SID before touching any delivery attempt. Twilio's callback
+URL requests up to two retries for connection failures or HTTP 5xx responses.
+
+| Twilio callback status | Societix attempt |
+|---|---|
+| `sent` | `SENT` |
+| `delivered`, `read` | `DELIVERED` |
+| `failed`, `undelivered`, `canceled` | `FAILED` |
+| `queued`, `sending`, other statuses | No change |
+
+`DELIVERED` and `FAILED` are terminal. Late callbacks preserve the first terminal status and
+the first delivery timestamp. Mapping `read` to `DELIVERED` is interim pending GOV-02.
+
+An accepted submission is `SENT`. A definite client rejection becomes `FAILED` and can trigger
+fallback. A 429 is retryable under the existing attempt limit. A 5xx, transport failure, or
+unusable success response leaves the outcome `UNKNOWN` and suppresses resubmission.
+The event ID is for correlation and local deduplication. Twilio Message creation has no
+provider idempotency key. Test-credential submissions omit callbacks. See the
+[Twilio trial guide](../tasks/SOC-31-twilio.md) for setup and India SMS limitations.
+
+### `notification.sms-fallback.requested`
+
+A confirmed Meta or Twilio WhatsApp failure records `FAILED` and queues this event in the
+same transaction. Repeated callbacks leave the terminal attempt alone and do not queue another
+event. The payload contains only `notificationEventId`, the UUID of the original
+`notification.requested` event. The handler loads that request under the same society and starts
+at SMS using the original event ID for attempts and callbacks. The outbox applies its normal
+backoff after a retryable failure. SMS sends remain capped at three attempts.
 
 ## Message classes and quiet hours (planned, SOC-33)
 
@@ -144,9 +236,10 @@ so no claims-sync event is written that could never be delivered.
 
 **Producer:** `treasury.internal.PayoutService`
 
-**Handler key:** none registered yet. With polling on, these events retry and are then parked.
-Planned (SOC-24): mark `requested`, `approved` and `executed` `AUDIT_ONLY` until SOC-111 adds consumers.
-`treasury.payout.submitted` never does: it is the hand-off to the payment aggregator, so acknowledging it without a handler would lose the payout. It keeps retrying, is then parked, and SOC-111 replays parked or `SUBMITTED` payouts when it adds the handler.
+**Handler key:** none yet. `requested`, `approved` and `executed` are `AUDIT_ONLY` until SOC-111
+adds consumers, so the processor acknowledges them at once. `submitted` is `AWAITING_CONSUMER`: it is
+the hand-off to the payment aggregator, so it keeps retrying, is then parked, and SOC-111 replays
+parked or `SUBMITTED` payouts when it adds the handler.
 
 **Purpose:** record each SOC-106 vendor payout state change. See [`payouts.md`](payouts.md).
 
@@ -156,6 +249,11 @@ Planned (SOC-24): mark `requested`, `approved` and `executed` `AUDIT_ONLY` until
 | `treasury.payout.approved` | A different committee member approves it. |
 | `treasury.payout.submitted` | A treasurer submits the approved payout for PA execution. No money has moved yet. |
 | `treasury.payout.executed` | The PA confirmed the transfer and the ledger journal was posted. |
+
+Until a handler exists, the outbox retries each of these events ten times and then parks it
+(`failed_at` is set). Parked events are not delivered when a handler is added, and there is no replay
+yet. The PA adapter task must add one for `treasury.payout.submitted`, or start from payouts in status
+`SUBMITTED`.
 
 Payload:
 
@@ -184,3 +282,120 @@ it as money having reached the vendor. No PA adapter is wired yet.
 If mutable ledger prerequisites become unavailable after submission, confirmation remains visibly
 failed and emits no `treasury.payout.executed` event; the payout remains `SUBMITTED` for operator
 reconciliation.
+
+## `treasury.contract.*` and `treasury.bank-*` (SOC-164)
+
+**Producers:** `treasury.internal.VendorContractService`, `treasury.internal.VendorContractRenewalReminderJob`,
+`treasury.internal.BankAccountService`
+
+| Event | When | Payload |
+|---|---|---|
+| `treasury.contract.recorded` | A vendor contract is recorded. | `contractId`, `vendorId`, `vendorReference` |
+| `treasury.contract.terminated` | A contract is ended early. | `contractId`, `terminatedOn` |
+| `treasury.contract.renewal-due` | An active contract reaches its renewal reminder date (`endsOn` less the notice days), once per contract and date. | `contractId`, `vendorId`, `endsOn`, `renewalType`, `reminderOn` |
+| `treasury.bank-account.recorded` | A bank account is recorded. | `bankAccountId` |
+| `treasury.bank-signatories.changed` | An account's signatories change, at creation, directly, or through a committee handover. | `changeId`, `bankAccountId`, `effectiveFrom`, `changeReference`, `signatoryMembershipIds` |
+
+`changeId` is the operation ID of the matching `BANK_SIGNATORIES_CHANGED` audit log entry.
+`changeReference` is `bank-account-created`, `signatory-change:<membershipId>` or
+`committee-handover:<handoverId>`. No event carries an account number, IFSC, name or phone number.
+Except `treasury.contract.renewal-due`, which waits for the notification consumer so no reminder is
+lost, no feature consumes these events yet; `TreasuryRecordEventHandlers` acknowledges each type on its
+first delivery so it is not parked (PLT-08).
+An event may schedule a future effective date. Current signatories are resolved using
+`effectiveFrom <= date < effectiveTo` (or no `effectiveTo`), while scheduled changes remain visible
+through the bank-account API and handover pack.
+
+## `governance.committee.*` and `helpdesk.ticket.*` (SOC-164)
+
+**Producers:** `governance.internal.CommitteeTermService` and `CommitteeHandoverService`; the ticket events
+come from `helpdesk.internal.TicketService`
+
+| Event | When | Payload (besides `status`) |
+|---|---|---|
+| `governance.committee.term.recorded` | The sitting committee is recorded. | `termId` |
+| `governance.committee.handover.created` | The outgoing secretary starts a handover. | `handoverId` |
+| `governance.committee.handover.pack-generated` | A new pack version is generated. | `handoverId`, `packVersion`, `contentSha256` |
+| `governance.committee.handover.transferred` | Committee access moves to the incoming committee. | `handoverId`, `packVersion`, `outgoingTermId`, `incomingTermId`, `changedMembershipIds`, `signatoryChangedBankAccountIds` |
+| `governance.committee.handover.cancelled` | A draft handover is cancelled. | `handoverId` |
+| `governance.committee.handover.acknowledged` | An incoming member acknowledges the pack (once per member). | `handoverId`, `membershipId`, `packVersion` |
+| `helpdesk.ticket.raised` | A member raises a ticket. | `ticketId`, `category` |
+| `helpdesk.ticket.assigned` | A committee member assigns it. | `ticketId`, `assigneeMembershipId` |
+| `helpdesk.ticket.status-changed` | Its status changes. | `ticketId`, `fromStatus` |
+
+The transfer also writes one `platform.membership.claims.sync` event per membership whose roles
+changed, so Firebase claims follow the new committee. Ticket titles, descriptions and notes never
+appear in events. No feature consumes these events yet. `GovernanceEventHandlers` and
+`HelpdeskEventHandlers` acknowledge each type on its first delivery so it is not parked (PLT-08); a
+feature that starts consuming one adds its own idempotent handler.
+
+## `treasury.period.*` and `treasury.financial-year.closed`
+
+**Producers:** `treasury.internal.AccountingPeriodRequestService`, `AccountingPeriodCloseService`,
+`AccountingPeriodJob`, and the database function `ensure_accounting_periods` (onboarding, the daily job and the V17 backfill)
+
+**Handler key:** `treasury-period-history-v1`, which acknowledges each event and does nothing else
+
+**Purpose:** record each SOC-100 accounting-period change. See
+[`accounting-periods.md`](accounting-periods.md). Each event is written in the same transaction as the
+change and its append-only `accounting_period_event` row.
+
+| Event type | Written when | Payload |
+|---|---|---|
+| `treasury.period.created` | Periods are created: once per generated financial year, or once per approved manual period | `financialYearStart`, `origin` (`GENERATED` or `MANUAL`), `periods` (array of `periodId`, `startsOn`, `endsOn`), and `requestId` for manual periods |
+| `treasury.period.request-raised` | A treasurer raises a request | `requestId`, `kind`, `status`, `makerId`, then `mode` and `effectiveFrom`, or `periodId`, `startsOn`, `endsOn`, `financialYearStart`, as the kind uses them |
+| `treasury.period.request-decided` | A different secretary, or for a reopen or year close an auditor, approves or rejects it | As above, plus `checkerId`. An edit is announced by this event; it has no separate one. |
+| `treasury.period.mode-changed` | A mode change is approved | `requestId`, `fromMode`, `toMode`, `effectiveFrom` |
+| `treasury.period.coverage-low` | A manually managed society's last period ends within 15 days; once per end date | `periodId`, `coveredUntil` |
+| `treasury.period.closing-started` | A treasurer starts closing a period | `periodId`, `startsOn`, `endsOn`, `financialYearStart`, `fromStatus`, `toStatus`, `actorId` |
+| `treasury.period.closed` | A different secretary or auditor confirms the close | As `closing-started` |
+| `treasury.period.close-rejected` | The close is rejected and the period is `OPEN` again | As `closing-started` |
+| `treasury.period.reopened` | A reopen request is approved and the period is `CLOSING` again | As `closing-started`, plus `requestId`. `actorId` is the approver. |
+| `treasury.financial-year.closed` | A financial-year close is approved; the year is locked for good | `financialYearStart`, `requestId`, `actorId` (the approver) |
+
+Dates are `YYYY-MM-DD`. Payloads hold IDs and dates only; free-text reasons stay in the database.
+
+No feature acts on these events yet. `AccountingPeriodEventHandlers` registers one acknowledging
+handler for each type above, so the outbox marks the event processed on its first delivery instead of
+retrying and parking it. This covers the events of onboarding and of the V17 backfill too.
+
+**Where the history lives.** `accounting_period_event` is the lasting record. Its row is written in the
+same transaction as the event and is append-only. The processed outbox row also stays, because nothing
+deletes outbox rows today, but do not rely on that.
+
+**Adding a consumer later** (SOC-30 for `coverage-low`, SOC-40 for its audit chain):
+
+1. Add an `OutboxEventHandler` for the type with its own handler key. It runs beside the acknowledging
+   one, which can stay.
+2. It receives only events that are dispatched after it is deployed. The outbox does not deliver
+   processed events again. Read earlier changes from `accounting_period_event`. For example, a low-coverage
+   warning is written once for each end date, so SOC-30 must also look for existing `COVERAGE_LOW` rows
+   whose `covered_until` is not past.
+
+**Adding an event type:** add a bean to `AccountingPeriodEventHandlers`, or a real handler, in the same
+change. Without one the event is parked. Part 2B's five types (`treasury.period.closing-started`,
+`.closed`, `.close-rejected`, `.reopened` and `treasury.financial-year.closed`) are registered there, and
+`AccountingPeriodOutboxIT.everyPeriodEventTypeIsProcessedAndNotParked` proves that none of the types is
+parked.
+
+`treasury.payout.*` events are not covered and still park after ten attempts. They must not be
+acknowledged this way: `treasury.payout.submitted` is the hand-off to the payment aggregator, and
+acknowledging it would lose the payout.
+
+`POST /api/v1/ledger/adjustments` writes no event: it changes no period, and the append-only journal itself
+records who posted it, when and why.
+
+## `gate.visit.logged`
+
+Emitted through the transactional outbox for each newly accepted gate check-in. Exact
+replays do not emit another event. The tenant is supplied by the outbox envelope.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `visitId` | UUID string | Visit identifier |
+| `unitId` | UUID string | SOC-14 flat targeted by the check-in |
+| `operationId` | String | Original device operation ID for replay tracking |
+| `firstCheckIn` | Boolean | True for the first accepted check-in for the visit |
+
+The first check-in queues a notification for each still-approved occupant in the visit’s recipient snapshot. The payload omits the visitor name and
+device credential.

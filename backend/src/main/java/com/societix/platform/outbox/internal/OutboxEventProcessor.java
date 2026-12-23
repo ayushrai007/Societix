@@ -1,5 +1,8 @@
 package com.societix.platform.outbox.internal;
 
+import com.societix.platform.outbox.EventTypeDeclaration;
+import com.societix.platform.outbox.EventTypeDeclaration.Delivery;
+import com.societix.platform.outbox.EventTypeRegistry;
 import com.societix.platform.outbox.OutboxEventHandler;
 import com.societix.platform.outbox.OutboxMessage;
 import java.sql.ResultSet;
@@ -7,7 +10,9 @@ import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -21,12 +26,17 @@ public class OutboxEventProcessor {
 
     private final JdbcTemplate jdbcTemplate;
     private final JsonMapper objectMapper;
+    private final EventTypeRegistry eventTypes;
     private final Map<String, List<OutboxEventHandler>> handlersByEventType;
 
     public OutboxEventProcessor(
-            JdbcTemplate jdbcTemplate, JsonMapper objectMapper, List<OutboxEventHandler> handlers) {
+            JdbcTemplate jdbcTemplate,
+            JsonMapper objectMapper,
+            EventTypeRegistry eventTypes,
+            List<OutboxEventHandler> handlers) {
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
+        this.eventTypes = eventTypes;
         this.handlersByEventType = indexHandlers(handlers);
     }
 
@@ -52,9 +62,26 @@ public class OutboxEventProcessor {
         }
 
         OutboxMessage message = dueEvents.getFirst();
+        Delivery delivery = eventTypes.find(message.eventType())
+                .map(EventTypeDeclaration::delivery)
+                .orElseThrow(() -> new IllegalStateException(
+                        "Outbox event type " + message.eventType() + " is not registered"));
         List<OutboxEventHandler> handlers = handlersByEventType.getOrDefault(message.eventType(), List.of());
-        if (handlers.isEmpty()) {
+        if (handlers.isEmpty() && delivery != Delivery.AUDIT_ONLY) {
+            // AWAITING_CONSUMER, or a consumer missing from this deployment: retry, then park for replay.
             throw new IllegalStateException("No handler registered for outbox event type " + message.eventType());
+        }
+        if (delivery == Delivery.CONSUMED) {
+            // Every declared consumer must be installed. Otherwise the missing one would be skipped for good
+            // once the event is marked processed; retry and park instead, before any handler runs.
+            Set<String> installed = handlers.stream().map(OutboxEventHandler::handlerKey).collect(Collectors.toSet());
+            List<String> missing = eventTypes.find(message.eventType()).orElseThrow().consumers().stream()
+                    .filter(consumer -> !installed.contains(consumer))
+                    .toList();
+            if (!missing.isEmpty()) {
+                throw new IllegalStateException("Declared consumer " + String.join(", ", missing)
+                        + " is not installed for outbox event type " + message.eventType());
+            }
         }
 
         for (OutboxEventHandler handler : handlers) {
@@ -101,6 +128,16 @@ public class OutboxEventProcessor {
             }
             if (handler.handlerKey() == null || handler.handlerKey().isBlank()) {
                 throw new IllegalStateException("Outbox handler handlerKey must not be blank");
+            }
+            EventTypeDeclaration declaration = eventTypes.find(handler.eventType())
+                    .orElseThrow(() -> new IllegalStateException(
+                            "Outbox handler " + handler.handlerKey() + " consumes unregistered event type "
+                                    + handler.eventType()));
+            if (declaration.delivery() != Delivery.CONSUMED
+                    || !declaration.consumers().contains(handler.handlerKey())) {
+                throw new IllegalStateException(
+                        "Outbox handler " + handler.handlerKey() + " is not a declared consumer of "
+                                + handler.eventType() + "; update its EventTypeDeclarations");
             }
             indexed.computeIfAbsent(handler.eventType(), ignored -> new java.util.ArrayList<>()).add(handler);
         }

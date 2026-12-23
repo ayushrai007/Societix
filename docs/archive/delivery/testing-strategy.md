@@ -13,6 +13,8 @@ the architecture in [`../01-architecture.md`](../01-architecture.md) and the acc
 
 ## 1. Test pyramid
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 flowchart TB
     E2E["E2E - few: Playwright web, Detox/Maestro RN"] 
