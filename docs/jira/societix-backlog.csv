@@ -231,7 +231,7 @@ Story,,M1 Treasury (Money),"[SOC-109] Manual vouchers with types, series and mak
 - voucher numbers are unique per (tenant, type, financial year)
 - a voucher can never be deleted; it is corrected by a reversing voucher
 - posting follows the SOC-100 part 2 period rules
-- a voucher can carry attachmentIds from the private file service (SOC-52), checked to belong to the same society",3,Medium,"phase-1,m1,treasury,nbh-review",Treasury,Backlog,Aditya,To Do
+- a voucher can carry attachmentIds from the private file service (SOC-52), checked to belong to the same society",3,Medium,"phase-1,m1,treasury,nbh-review",Treasury,Backlog,Aditya,In Progress
 Story,,M1 Treasury (Money),[SOC-110] Statutory report pack and fiscal-year statements,"Only trial balance, P&L and balance sheet exist. Add, in order: member statement of account, general ledger with running balance, cash and bank book, receivables ageing, receipt and bill registers, TDS payable by section and PAN, GST output and input summary, and day book. Rename the user-facing P&L to Income & Expenditure (keep the path), add a fiscal-year trial balance with opening and closing per account, and comparative columns. Follow-up of SOC-105.","- each listed report is available, read-only and tenant-scoped, with roles recorded in docs/api/reports.md
 - GET /api/v1/ledger/trial-balance?financialYear=2026-27 returns openingBalanceMinor and closingBalanceMinor per account with balanced and asOf
 - balance sheet and income & expenditure show previous-year comparatives
