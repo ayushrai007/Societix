@@ -156,8 +156,10 @@ public class UnitAdministrationRepository {
     }
 
     /**
-     * Whether the member lives in, looks after or owns any unit of the society today, in the society's
-     * calendar: a stay that has started and not ended, or an ownership row in effect today.
+     * Whether the member keeps a relationship with any unit of the society, in the society's calendar:
+     * a stay that has started and not ended, or an ownership that has not ended. A scheduled ownership
+     * that starts later counts, so a member who moves out before it takes effect stays approved and
+     * holds the unit's access from its start date without a separate reactivation (SOC-17).
      */
     public boolean hasActiveRelationship(UUID tenantId, UUID membershipId) {
         Boolean any = jdbc.queryForObject(
@@ -167,7 +169,6 @@ public class UnitAdministrationRepository {
                                  AND moved_in_on <= (now() AT TIME ZONE 'Asia/Kolkata')::date)
                     OR EXISTS (SELECT 1 FROM unit_ownership
                                WHERE tenant_id = :tenantId AND membership_id = :membershipId
-                                 AND starts_on <= (now() AT TIME ZONE 'Asia/Kolkata')::date
                                  AND (ends_on IS NULL OR ends_on > (now() AT TIME ZONE 'Asia/Kolkata')::date))
                 """,
                 Map.of("tenantId", tenantId, "membershipId", membershipId),

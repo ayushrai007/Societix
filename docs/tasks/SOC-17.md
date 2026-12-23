@@ -20,7 +20,8 @@ Stacked on SOC-50 (#50); migration V27.
 - **Household members:** `POST /household-members` onboards a pending `FAMILY` or `CARETAKER`
   membership whose request matches the unit and relationship, approving it with the given roles.
 - **Vacating** ends residence only. A member is suspended only when they no longer live in, look
-  after or own any unit.
+  after or own any unit. An ownership scheduled to start later still counts, so a buyer who moves out
+  of their old flat first keeps their membership.
 - **Endpoints:** `GET /api/v1/units/{id}/owners`, `GET /api/v1/units/{id}/residents`,
   `POST /api/v1/units/{id}/owners`, `PUT /api/v1/units/{id}/owners/shares`,
   `POST /api/v1/units/{id}/household-members`.
@@ -30,7 +31,7 @@ Stacked on SOC-50 (#50); migration V27.
 | Criterion | Test |
 |---|---|
 | An owner can hold two units; co-owners' active shares sum to at most 10000 | `UnitAdministrationIT.anOwnerCanHoldTwoUnitsAndCoOwnersShareAtMostTheWhole` (approving a co-owner leaves 6000 and an unknown share; the Secretary records 6000/4000, then 5000/3000/2000 for a third owner; wrong owner sets, totals, duplicates and dates are refused) |
-| Vacating ends residence only; ownership and membership remain; a tenant is suspended only when no other active relationship exists | `vacatingEndsResidenceButOwnersKeepOwnershipAndMembership`, `aTenantWhoStillLivesElsewhereIsNotSuspended` |
+| Vacating ends residence only; ownership and membership remain; a tenant is suspended only when no other active relationship exists | `vacatingEndsResidenceButOwnersKeepOwnershipAndMembership`, `aTenantWhoStillLivesElsewhereIsNotSuspended`, `aScheduledOwnerWhoMovesOutBeforeTheOwnershipStartsKeepsTheirMembership` |
 | Owners, residents and household-members endpoints work (including a pending `FAMILY` membership) and are tenant-isolated | `householdMembersJoinAnExistingUnitAndOwnershipEndpointsAreTenantIsolated` (a pending `FAMILY` member is onboarded with roles and a move-in date; a mismatched relationship leaves it pending; another society's Secretary gets `404` on all three) |
 | Move dates are calendar dates and existing occupancy rows are migrated without loss | `UnitResidenceMigrationIT` (eight stays kept, seven ownership rows, overlapping owners unknown, sole owners 10000, no day above 10000, Kolkata dates, run as a non-superuser) |
 | `docs/api/units.md` and `docs/tasks/SOC-14.md` describe the new model | Both updated |

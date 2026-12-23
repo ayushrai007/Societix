@@ -228,6 +228,40 @@ class UnitAdministrationIT {
     }
 
     @Test
+    void aScheduledOwnerWhoMovesOutBeforeTheOwnershipStartsKeepsTheirMembership() throws Exception {
+        UUID societyId = createSociety();
+        String secretaryUid = "scheduled-owner-secretary-" + UUID.randomUUID();
+        MembershipResponse secretary = requestResident(societyId, secretaryUid, "SO-SECRETARY");
+        memberships.approve(societyId, secretary.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        MembershipResponse tenant = requestTenant(societyId, "scheduled-owner-" + UUID.randomUUID(), "SO-101");
+        memberships.approve(societyId, tenant.membershipId(), Set.of(Role.TENANT), secretaryUid);
+        MembershipResponse renter = requestTenant(societyId, "scheduled-owner-renter-" + UUID.randomUUID(), "SO-102");
+        memberships.approve(societyId, renter.membershipId(), Set.of(Role.TENANT), secretaryUid);
+        UUID currentHome = unitIdByLabel(societyId, "SO-101");
+        // A rented flat with no recorded owner, which the tenant buys from tomorrow.
+        UUID boughtUnit = unitIdByLabel(societyId, "SO-102");
+        java.time.LocalDate tomorrow = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).plusDays(1);
+        RequestPostProcessor token = secretaryToken(societyId, secretaryUid, secretary.membershipId());
+
+        mockMvc.perform(post("/api/v1/units/{unitId}/owners", boughtUnit)
+                        .with(token)
+                        .contentType("application/json")
+                        .content("{\"membershipId\":\"" + tenant.membershipId()
+                                + "\",\"shareBasisPoints\":10000,\"startsOn\":\"" + tomorrow + "\"}"))
+                .andExpect(status().isOk());
+        units.updateLifecycle(societyId, currentHome, UnitLifecycleState.VACANT, version(societyId, currentHome));
+
+        // The member's last stay ended today, but their ownership of the bought unit starts tomorrow.
+        assertThat(memberships.getMembership(societyId, tenant.membershipId()).status())
+                .isEqualTo(MembershipStatus.APPROVED);
+        assertThat(units.owners(societyId, boughtUnit).items())
+                .anySatisfy(owner -> {
+                    assertThat(owner.membershipId()).isEqualTo(tenant.membershipId());
+                    assertThat(owner.startsOn()).isEqualTo(tomorrow);
+                });
+    }
+
+    @Test
     void anOwnerCanHoldTwoUnitsAndCoOwnersShareAtMostTheWhole() throws Exception {
         UUID societyId = createSociety();
         String secretaryUid = "co-owner-secretary-" + UUID.randomUUID();
