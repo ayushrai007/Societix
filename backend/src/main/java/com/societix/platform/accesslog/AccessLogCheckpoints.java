@@ -21,8 +21,12 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Seals each finished day of the access log (SOC-144). The day's rows are hashed in ID order
  * ({@code access_log_day_digest}); the digest is stored in {@code access_log_checkpoint}, and an
  * {@code ACCESS_LOG_CHECKPOINT} audit entry whose operation ID is the digest's first 16 bytes puts it
- * into the tamper-evident audit chain. A day is sealed only once it ended at least {@link #GRACE} ago,
- * so a transaction still open at midnight cannot add a row to a sealed day.
+ * into the tamper-evident audit chain. A day is sealed only once it ended at least {@link #GRACE} ago.
+ *
+ * <p>Writers and the sealer share one advisory lock per society: {@link AccessLog#record} takes it in
+ * shared mode before inserting, and the sealer takes it exclusively. So the sealer waits for every write
+ * already under way, however long its transaction stays open, and a write that starts afterwards stamps
+ * {@code recorded_at} after the sealed day. No committed row can be left out of its day's checkpoint.
  */
 @Component
 public class AccessLogCheckpoints implements DueWorkJob {
@@ -72,7 +76,7 @@ public class AccessLogCheckpoints implements DueWorkJob {
 
     private int sealTenant(UUID tenant, Instant before) {
         jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, tenant.toString());
-        // One sealer per society at a time.
+        // One sealer per society at a time, and no access-log write of the society in flight (see the class note).
         jdbc.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended('societix.access-log:' || ?, 0))::text",
                 String.class, tenant.toString());
         List<LocalDate> days = jdbc.queryForList("""

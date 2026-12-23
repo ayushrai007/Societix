@@ -45,6 +45,10 @@ public class AccessLog {
         if (purpose == null || purpose.isBlank()) {
             throw new IllegalArgumentException("An access needs a purpose");
         }
+        // Shared form of the sealer's lock: a day is sealed only once every write already under way has
+        // committed, and a write that starts later gets a recorded_at after the sealed day.
+        jdbc.queryForObject("SELECT pg_advisory_xact_lock_shared(hashtextextended('societix.access-log:' || ?, 0))::text",
+                String.class, tenantId.toString());
         jdbc.update("""
                 INSERT INTO access_log
                     (tenant_id, kind, actor_identity_id, actor_membership_id, subject_type, subject_id, purpose, trace_id)

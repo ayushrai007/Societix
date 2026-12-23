@@ -197,6 +197,51 @@ class AccessLogIT {
                 .andExpect(jsonPath("$.valid").value(true));
     }
 
+    /**
+     * A write that is still uncommitted when its day is sealed is not left out: the sealer waits for it,
+     * then the checkpoint counts it.
+     */
+    @Test
+    void aDayIsNotSealedWhileAWriteForItIsStillUncommitted() throws Exception {
+        UUID tenant = society();
+        Member secretary = member(tenant, "SECRETARY");
+        inTenant(tenant, () -> {
+            accessLog.record(tenant, secretary.identity(), AccessLog.Kind.DIRECTORY_SEARCH, null, null, "Committed");
+            return null;
+        });
+        java.util.concurrent.CountDownLatch written = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch commit = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Future<?> slowWrite = pool.submit(() -> inTenant(tenant, () -> {
+                accessLog.record(tenant, secretary.identity(), AccessLog.Kind.PHONE_REVEAL, null, null, "Still open");
+                written.countDown();
+                try {
+                    commit.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+                return null;
+            }));
+            assertThat(written.await(30, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+
+            java.util.concurrent.Future<Integer> sealing =
+                    pool.submit(() -> checkpoints.sealFinishedDays(Instant.now().plus(Duration.ofDays(2))));
+            Thread.sleep(1_000);
+            assertThat(sealing.isDone()).as("the sealer waits for the open write").isFalse();
+
+            commit.countDown();
+            slowWrite.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(sealing.get(30, java.util.concurrent.TimeUnit.SECONDS)).isGreaterThanOrEqualTo(1);
+        } finally {
+            commit.countDown();
+            pool.shutdownNow();
+        }
+        assertThat(inTenant(tenant, () -> jdbc.queryForObject(
+                        "SELECT entry_count FROM access_log_checkpoint", Integer.class)))
+                .isEqualTo(2);
+    }
+
     private record Member(UUID identity, UUID membership, RequestPostProcessor token) {}
 
     private Member member(UUID tenant, String role) {
