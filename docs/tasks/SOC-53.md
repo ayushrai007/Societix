@@ -46,8 +46,18 @@ See [society settings](../api/society-settings.md) for the initial registry and 
   the SOC-101/107 prompts. Include it in both implementing PR descriptions.
 - Before SOC-101 consumes the note approval threshold, agree how changes to that policy are independently authorized.
 - Gate retention remains owned by the merged gate policy, and notification quiet hours remain owned by SOC-33. The registry does not duplicate those domain settings. SOC-240 defines per-amenity booking policies.
-- V36 follows the outstanding V23–V35 reservations. Merge after they land or their reservations are
-  coordinated under the migration reservation-lapse rule. The V36 audit trigger includes SOC-42
-  resource metadata when available. Preserve the new audit action during audit integration.
-- After PR #50 lands, reconcile the shared stale-version exception and global validation handler
-  against its implementation before merging SOC-53.
+
+## Before merging SOC-53
+
+- [ ] Wait for the [reserved migrations](../database-migrations.md#order-of-the-reserved-versions)
+      through V35 (V33 is unused). Keep V36 off shared databases until then.
+- [ ] Integrate master after #50. Keep its single `StaleVersionException` and global handlers with
+      `ProblemCode` and `traceId`. In `SettingKey` and `SocietySettingController`, pass `null` for the
+      optional `BadRequestException` suffix so the shared handler emits `SOC-400-VALIDATION` once.
+      Preserve the accounting advice at order 0 for period close and ledger adjustments as well
+      as period and request controllers.
+- [ ] After V26, supply the required `display_name` in the `SocietySettingsIT` membership fixture.
+- [ ] Once #61 supplies V32, write `society_setting` and the revision ID unconditionally in
+      `audit_society_setting()`. Remove the pre-V32 fallback and the test's temporary audit columns.
+      Verify the resource and actor against the migrated audit log.
+- [ ] Run `./mvnw verify` in `backend/` on the integrated branch before requesting approval.

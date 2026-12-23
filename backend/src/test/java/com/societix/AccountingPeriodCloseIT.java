@@ -267,6 +267,10 @@ class AccountingPeriodCloseIT {
 
         refused(send(reject, f.society, f.secretary, "SECRETARY", "too-early", reason), "not closing");
         step(f, april, "start-close", f.treasurer, "TREASURER").andExpect(status().isOk());
+        // A malformed close request belongs to the accounting advice, ahead of the global fallback.
+        send(reject, f.society, f.secretary, "SECRETARY", "malformed", "{")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("SOC-400-ACCOUNTING-PERIOD"));
         send(reject, f.society, f.secretary, "SECRETARY", "blank", "{\"reason\":\" \"}")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
