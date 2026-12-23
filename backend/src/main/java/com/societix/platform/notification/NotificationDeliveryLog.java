@@ -48,10 +48,11 @@ public class NotificationDeliveryLog {
                 connection -> {
                     var statement = connection.prepareStatement(
                             """
-                            SELECT id, %s AS state
+                            SELECT outbox.id, %s AS state
                             FROM outbox
-                            WHERE tenant_id = ? AND id = ANY (?)
-                            """.formatted(NotificationDispatch.OUTBOX_STATE_SQL));
+                            %s
+                            WHERE outbox.tenant_id = ? AND outbox.id = ANY (?)
+                            """.formatted(NotificationDispatch.OUTBOX_STATE_SQL, NotificationDispatch.FALLBACK_JOIN_SQL));
                     statement.setObject(1, societyId);
                     statement.setArray(2, connection.createArrayOf("uuid", ids));
                     return statement;

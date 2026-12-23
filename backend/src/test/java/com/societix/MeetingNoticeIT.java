@@ -569,6 +569,38 @@ class MeetingNoticeIT {
         assertThat(count(society, "outbox", "event_type = 'notification.requested'")).isEqualTo(2);
     }
 
+    @Test
+    void noticeProofTracksTheSmsFallbackOutboxRow() throws Exception {
+        UUID society = society();
+        UUID secretary = member(society, "RESIDENT", "APPROVED");
+        UUID resident = member(society, "RESIDENT", "APPROVED");
+        setPreference(society, resident, "whatsapp");
+        confirmPolicy(society, secretary, 14);
+        UUID meetingId = scheduledMeeting(society, secretary, daysFromNow(20));
+        mockMvc.perform(post("/api/v1/meetings/{id}/notices", meetingId).with(actor(society, secretary, "SECRETARY")))
+                .andExpect(status().isCreated());
+        UUID event = eventsByResident(society).get(resident);
+        assertThat(processor.process(society, event)).isTrue();
+
+        UUID fallback = UUID.randomUUID();
+        inTenant(society, () -> {
+            jdbcTemplate.update("update notification_delivery_attempt set status = 'FAILED' where event_id = ?", event);
+            return jdbcTemplate.update("""
+                    insert into outbox (id, tenant_id, event_type, payload)
+                    values (?, ?, 'notification.sms-fallback.requested', jsonb_build_object('notificationEventId', ?::text))
+                    """, fallback, society, event);
+        });
+
+        JsonNode queued = proof(society, secretary, "SECRETARY", meetingId);
+        assertThat(recipient(queued, resident).get("outcome").asText()).isEqualTo("PENDING");
+        assertThat(queued.get("summary").get("FAILED").intValue()).isZero();
+        inTenant(society, () -> jdbcTemplate.update("update outbox set failed_at = now() where id = ?", fallback));
+
+        JsonNode parked = proof(society, secretary, "SECRETARY", meetingId);
+        assertThat(recipient(parked, resident).get("outcome").asText()).isEqualTo("FAILED");
+        assertThat(parked.get("summary").get("FAILED").intValue()).isEqualTo(1);
+    }
+
     /** AC3: a resident sets only their own preference; the default applies until they do. */
     @Test
     void residentSetsOwnPreferenceAndGetsTheDefaultUntilThen() throws Exception {

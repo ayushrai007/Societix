@@ -14,10 +14,11 @@ See [society settings](../api/society-settings.md) for the initial registry and 
 
 ## Verification
 
-- JDK 25, Maven wrapper: `./mvnw -B verify` passed (176 unit/slice tests and 260 integration tests, zero failures or errors).
+- JDK 25, Maven wrapper: `./mvnw -B verify` passed (204 unit/slice tests and 264 integration tests, zero failures or errors).
 - The generated ERD was refreshed using `SOCIETIX_ERD_WRITE=true` with `ErdDiagramIT`.
+  The full verification on master `7664655` passed with normal read-only ERD checking.
 - RLS, tenant-qualified foreign keys, concurrent version checks, idempotent retries, direct SQL audit enforcement, and authorization rechecks were verified using real PostgreSQL in Testcontainers. The accounting-period error-response regression test also passes with the module handler taking precedence over the shared validation handler.
-- Status: implementation complete on the feature branch, awaiting PR review and merge.
+- Status: implementation verified against current master, awaiting the reserved migration stack and re-review.
 
 ## Acceptance criteria
 
