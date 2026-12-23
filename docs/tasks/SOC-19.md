@@ -19,6 +19,8 @@ Stacked on SOC-17 (#55), which it needs for dated ownership and residence. No mi
 | Criterion | Test |
 |---|---|
 | `UnitAccessPolicy` answers `VIEW_DUES`, `PAY`, `APPROVE_VISITOR`, `RAISE_TICKET`, `BOOK` and `VOTE` from dated ownership and residence | `UnitScopeIT.eachRelationshipGetsItsPurposes` (including the ex-tenant before, on and after the move-out date) |
+| Ownership inferred from old residence records gives no vote until the Secretary confirms it | `ownershipInferredFromOldRecordsGivesNoVoteUntilTheSecretaryConfirmsIt` (dues, payment and tickets only, `UNVERIFIED_OWNER`; after confirmation, the vote too) |
+| Owner access starts and ends on the ownership's dates | `ownershipAccessStartsAndEndsOnItsEffectiveDates` (a hand-over: the outgoing owner has every owner purpose the day before and none on the date; the incoming owner the reverse) |
 | A unit the caller cannot see returns `404`, not `403` | `aUnitTheMemberCannotUseIsNotFoundNotForbidden`, `meUnitsShowsOnlyTheCallersOwnUnits`, `anotherSocietysUnitIsNotFound` |
 | A reusable `UnitScopeIT` fixture covers owner, tenant, ex-tenant after end date, co-owner, unrelated resident and guard | `UnitScopeFixture` |
 | `docs/api/authorization.md` documents the purpose x relationship matrix | The page |

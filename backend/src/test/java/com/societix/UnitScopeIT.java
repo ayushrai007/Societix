@@ -47,6 +47,9 @@ class UnitScopeIT {
     @Autowired
     private MockMvc mockMvc;
 
+    @Autowired
+    private com.societix.platform.identity.internal.UnitAdministrationService unitAdministration;
+
     private UnitScopeFixture fixture;
 
     @BeforeEach
@@ -70,6 +73,66 @@ class UnitScopeIT {
         assertThat(policy.access(fixture.society, fixture.owner.membershipId(), fixture.unit, MID_2026).orElseThrow()
                         .relationships())
                 .containsExactlyInAnyOrder(UnitRelationshipKind.OWNER, UnitRelationshipKind.OWNER_RESIDENT);
+    }
+
+    @Test
+    void ownershipInferredFromOldRecordsGivesNoVoteUntilTheSecretaryConfirmsIt() {
+        // The co-owner's row as V27 back-fills it from an owner's stay.
+        inTenant(() -> {
+            jdbc.update("UPDATE unit_ownership SET ends_on = starts_on WHERE unit_id = ? AND membership_id = ?",
+                    fixture.unit, fixture.coOwner.membershipId());
+            return jdbc.update("INSERT INTO unit_ownership (id, tenant_id, unit_id, membership_id, share_basis_points, "
+                            + "starts_on, origin) VALUES (gen_random_uuid(), ?, ?, ?, 4000, DATE '2026-01-01', 'LEGACY_RESIDENCE')",
+                    fixture.society, fixture.unit, fixture.coOwner.membershipId());
+        });
+
+        assertThat(purposes(fixture.coOwner, MID_2026)).as("unverified: dues, payment and tickets, no vote")
+                .containsExactlyInAnyOrder(UnitPurpose.VIEW_DUES, UnitPurpose.PAY, UnitPurpose.RAISE_TICKET);
+        assertThat(policy.allows(fixture.society, fixture.coOwner.membershipId(), fixture.unit, UnitPurpose.VOTE, MID_2026))
+                .isFalse();
+        assertThat(policy.access(fixture.society, fixture.coOwner.membershipId(), fixture.unit, MID_2026).orElseThrow()
+                        .relationships())
+                .containsExactly(UnitRelationshipKind.UNVERIFIED_OWNER);
+
+        unitAdministration.confirmOwnership(fixture.society, fixture.unit, fixture.coOwner.membershipId(), "secretary");
+
+        assertThat(purposes(fixture.coOwner, MID_2026)).as("confirmed")
+                .containsExactlyInAnyOrder(UnitPurpose.VIEW_DUES, UnitPurpose.PAY, UnitPurpose.RAISE_TICKET, UnitPurpose.VOTE);
+    }
+
+    @Test
+    void ownershipAccessStartsAndEndsOnItsEffectiveDates() {
+        // A scheduled hand-over: the co-owner's 40% passes to the neighbour on 1 September 2026.
+        LocalDate handOver = LocalDate.of(2026, 9, 1);
+        inTenant(() -> {
+            jdbc.update("UPDATE unit_ownership SET ends_on = ? WHERE unit_id = ? AND membership_id = ?",
+                    handOver, fixture.unit, fixture.coOwner.membershipId());
+            jdbc.update("INSERT INTO unit_ownership (id, tenant_id, unit_id, membership_id, share_basis_points, starts_on) "
+                            + "VALUES (gen_random_uuid(), ?, ?, ?, 4000, ?)",
+                    fixture.society, fixture.unit, fixture.unrelated.membershipId(), handOver);
+            return null;
+        });
+        Set<UnitPurpose> ownerOnly = EnumSet.of(UnitPurpose.VIEW_DUES, UnitPurpose.PAY, UnitPurpose.RAISE_TICKET, UnitPurpose.VOTE);
+
+        LocalDate dayBefore = handOver.minusDays(1);
+        assertThat(purposes(fixture.coOwner, dayBefore)).as("the outgoing owner, the day before").isEqualTo(ownerOnly);
+        assertThat(purposes(fixture.unrelated, dayBefore)).as("the incoming owner, the day before").isEmpty();
+        assertThat(policy.allows(fixture.society, fixture.unrelated.membershipId(), fixture.unit, UnitPurpose.VOTE, dayBefore))
+                .isFalse();
+
+        assertThat(purposes(fixture.coOwner, handOver)).as("the outgoing owner, from the date").isEmpty();
+        assertThat(purposes(fixture.unrelated, handOver)).as("the incoming owner, from the date").isEqualTo(ownerOnly);
+        assertThat(policy.allows(fixture.society, fixture.coOwner.membershipId(), fixture.unit, UnitPurpose.VOTE, handOver))
+                .isFalse();
+        // The neighbour's own flat is untouched.
+        assertThat(policy.access(fixture.society, fixture.unrelated.membershipId(), fixture.otherUnit, handOver)).isPresent();
+    }
+
+    private void inTenant(java.util.function.Supplier<Object> work) {
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, fixture.society.toString());
+            work.get();
+        });
     }
 
     /** Called directly on the injected bean with no surrounding transaction, as another module would. */

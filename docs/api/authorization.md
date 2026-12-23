@@ -19,14 +19,22 @@ A member's relationships to a unit on a date come from `unit_ownership` (`starts
 ends_on`) and `unit_occupancy` (`moved_in_on <= day < moved_out_on`). The membership must be an
 approved resident membership. A purpose is allowed when any of the member's relationships allows it.
 
-| Purpose | Owner (`unit_ownership`) | `OWNER_RESIDENT` | `TENANT` | `FAMILY` | `CARETAKER` |
-|---|---|---|---|---|---|
-| `VIEW_DUES` | yes | | | | |
-| `PAY` | yes | | | | |
-| `APPROVE_VISITOR` | | yes | yes | yes | yes |
-| `RAISE_TICKET` | yes | yes | yes | yes | |
-| `BOOK` | | yes | yes | yes | |
-| `VOTE` | yes | | | | |
+| Purpose | `OWNER` | `UNVERIFIED_OWNER` | `OWNER_RESIDENT` | `TENANT` | `FAMILY` | `CARETAKER` |
+|---|---|---|---|---|---|---|
+| `VIEW_DUES` | yes | yes | | | | |
+| `PAY` | yes | yes | | | | |
+| `APPROVE_VISITOR` | | | yes | yes | yes | yes |
+| `RAISE_TICKET` | yes | yes | yes | yes | yes | |
+| `BOOK` | | | yes | yes | yes | |
+| `VOTE` | yes | | | | | |
+
+`OWNER` and `UNVERIFIED_OWNER` come from `unit_ownership`. Ownership is `UNVERIFIED_OWNER` when SOC-17's
+V27 inferred it from an owner's stay before SOC-17 (`origin` `LEGACY_RESIDENCE`) and the Secretary has
+not confirmed it yet (`POST /units/{unitId}/owners/{membershipId}/confirmation`, see
+[units](units.md)). It keeps what owners had before SOC-17, dues, payment and tickets, but gives no vote,
+because its dates and shares were never checked. Recorded ownership and confirmed ownership are `OWNER`.
+Ownership counts on `[starts_on, ends_on)`: a scheduled change gives the outgoing owner every owner
+purpose until the day before and none from the date, and the incoming owner none until the date.
 
 So an owner who lives in the flat may do everything; a co-owner who lives elsewhere may see dues,
 pay, vote and raise tickets but not approve visitors or book; a tenant may approve visitors, raise

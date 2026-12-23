@@ -88,7 +88,10 @@ public class UnitAccessPolicy {
                 """
                 SELECT r.unit_id, su.unit_label, r.kind
                 FROM (
-                    SELECT unit_id, 'OWNER' AS kind FROM unit_ownership
+                    SELECT unit_id,
+                           CASE WHEN origin = 'LEGACY_RESIDENCE' AND confirmed_at IS NULL
+                                THEN 'UNVERIFIED_OWNER' ELSE 'OWNER' END AS kind
+                    FROM unit_ownership
                     WHERE tenant_id = :tenantId AND membership_id = :membershipId
                       AND starts_on <= :on AND (ends_on IS NULL OR :on < ends_on)
                     UNION
@@ -130,6 +133,10 @@ public class UnitAccessPolicy {
         // An owner who does not live there: dues, payment, voting and tickets, but not the gate or bookings.
         matrix.put(UnitRelationshipKind.OWNER, EnumSet.of(
                 UnitPurpose.VIEW_DUES, UnitPurpose.PAY, UnitPurpose.RAISE_TICKET, UnitPurpose.VOTE));
+        // Ownership inferred from old residence records keeps what owners had before SOC-17 (dues, payment,
+        // tickets) but gives no vote until the Secretary confirms it.
+        matrix.put(UnitRelationshipKind.UNVERIFIED_OWNER, EnumSet.of(
+                UnitPurpose.VIEW_DUES, UnitPurpose.PAY, UnitPurpose.RAISE_TICKET));
         matrix.put(UnitRelationshipKind.OWNER_RESIDENT, EnumSet.of(
                 UnitPurpose.APPROVE_VISITOR, UnitPurpose.RAISE_TICKET, UnitPurpose.BOOK));
         // A tenant must not see the landlord's arrears or vote; they may pay what is billed to them later.
