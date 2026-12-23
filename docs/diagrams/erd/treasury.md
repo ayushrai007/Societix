@@ -135,8 +135,8 @@ erDiagram
         timestamptz acted_at
     }
     payout_provider_event {
-        int8 id PK
-        uuid tenant_id FK
+        int8 id PK, UK
+        uuid tenant_id FK, UK
         varchar provider UK
         varchar merchant_ref UK
         varchar event_id UK
@@ -287,7 +287,7 @@ erDiagram
     payout_provider_event }o--|| vendor_payout : "tenant_id, payout_id"
     payout_provider_submission }o--|| society : "tenant_id"
     payout_provider_submission }o--|| vendor_payout : "tenant_id, payout_id"
-    payout_reconciliation_case }o--|| payout_provider_event : "provider_event_id"
+    payout_reconciliation_case }o--|| payout_provider_event : "tenant_id, provider_event_id"
     payout_reconciliation_case }o--|| society : "tenant_id"
     payout_reconciliation_case }o--|| vendor_payout : "tenant_id, payout_id"
     vendor }o--o| identity_account : "created_by"
