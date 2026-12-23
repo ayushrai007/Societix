@@ -28,7 +28,10 @@ backend/src/main/resources/db/migration/
 ├── V18__create_gate_operations.sql    # Gate device, operation log and visit recipients
 ├── V19__create_meeting_notices_and_channel_preferences.sql # SOC-160 meeting notices, recipients, notice policy, resident channel preference
 ├── V20__create_committee_handover.sql  # SOC-164 contracts, signatories, committee terms, handover packs, tickets
-└── V22__guard_accounting_period_close.sql # SOC-100 part 2B close, reopen and year-close guards
+├── V22__guard_accounting_period_close.sql # SOC-100 part 2B close, reopen and year-close guards
+├── V38__create_gate_visit_hold.sql     # SOC-141 incident holds on gate visits
+├── V39__create_vehicle_register.sql    # SOC-126 vehicles and access tags
+└── V40__create_parking.sql             # SOC-127 parking areas, slots and allotments
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -52,6 +55,9 @@ Recent and reserved versions:
 | V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39), merged) | `V20__create_committee_handover.sql`: vendor contracts, bank signatories, committee terms, handover packs, tickets; adds the two SOC-164 audit actions |
 | V21 | SOC-180 (no PR yet) | Proposed, not firmly reserved: pgvector and the knowledge index |
 | V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), open) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close, and the idempotency key of a close step |
+| V38 | SOC-141 | `V38__create_gate_visit_hold.sql`: incident holds with forced tenant RLS, and a trigger that keeps a held visitor name. V23 to V37 are held by open pull requests (SOC-52 holds V37), so this must merge after them or be renumbered |
+| V39 | SOC-126 | `V39__create_vehicle_register.sql`: vehicles per unit with one active registration number per society, and hashed access tags. Same PR as V38 |
+| V40 | SOC-127 | `V40__create_parking.sql`: parking areas, slots and allotments with an exclusion constraint against overlap. Needs V39. Same PR as V38 |
 
 ### Order of the reserved versions
 
