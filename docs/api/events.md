@@ -63,6 +63,9 @@ collects them, and:
 | `treasury.payout.requested` | 1 | `treasury` | `PayoutService` | None | `AUDIT_ONLY` |
 | `treasury.payout.returned` | 1 | `treasury` | `PayoutLifecycleService` | None | `AUDIT_ONLY` |
 | `treasury.payout.submitted` | 1 | `treasury` | `PayoutService` | The hand-off to the payment aggregator, SOC-111 (`treasury-payout-provider-v1`) | `CONSUMED` |
+| `treasury.vendor-bill.approved` | 1 | `treasury` | `VendorBillService` | None; the bill and its journal are the record | `AUDIT_ONLY` |
+| `treasury.vendor-bill.cancelled` | 1 | `treasury` | `VendorBillService` | None | `AUDIT_ONLY` |
+| `treasury.vendor-bill.recorded` | 1 | `treasury` | `VendorBillService` | None | `AUDIT_ONLY` |
 
 What each delivery means:
 
@@ -256,6 +259,10 @@ chain are the record.
 | `treasury.payout.cancelled` | The maker withdrew the request before approval (SOC-111). |
 | `treasury.payout.failed` | The PA reported a failure; a posted journal was reversed (SOC-111). |
 | `treasury.payout.returned` | The money came back after execution; the journal was reversed (SOC-111). |
+
+Vendor bills (SOC-113) write `treasury.vendor-bill.recorded`, `.approved` (the accrual journal was
+posted) and `.cancelled` (with `reversalTransactionId` when an approved bill was reversed). See
+[vendor bills](vendor-bills.md).
 
 A parked `treasury.payout.submitted` is not redelivered; the replay job works from payouts in status
 `SUBMITTED` without a hand-off instead. The closing events also carry `reversalTransactionId` (or

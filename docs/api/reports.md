@@ -26,6 +26,12 @@ They are synchronous and read-only, and return amounts in paise.
 | Income & Expenditure (path says P&L) | treasury | `GET /api/v1/ledger/reports/pnl` | `TREASURER`, `SECRETARY`, `AUDITOR` | `from`, `to` | none | No |
 | Balance sheet | treasury | `GET /api/v1/ledger/reports/balance-sheet` | `TREASURER`, `SECRETARY`, `AUDITOR` | `from`, `to` | none | No |
 
+SOC-113 adds the vendor ageing report, documented in [vendor bills](vendor-bills.md#outstanding-and-ageing):
+
+| Report | Owner module | Endpoint | Roles | Parameters | Personal-data class | Resident own slice? |
+|---|---|---|---|---|---|---|
+| Vendor ageing | treasury | `GET /api/v1/ledger/reports/vendor-ageing` | `TREASURER`, `SECRETARY`, `COMMITTEE_MEMBER`, `AUDITOR` | `asOf` | financial | No |
+
 These statements show account totals for the society. When member receivables are kept per unit
 (Planned, SOC-101), the statements still show only the account total, never a per-unit line.
 
@@ -43,7 +49,6 @@ the same PR.
 | Receipt register and bill register | treasury | Planned (SOC-110) | `TREASURER`, `SECRETARY`, `AUDITOR` | `from`, `to`, `cursor` | financial | No |
 | TDS payable by section and PAN | treasury | Planned (SOC-110; needs SOC-112) | `TREASURER`, `AUDITOR` | `from`, `to` | financial | No |
 | GST output and input summary | treasury | Planned (SOC-110) | `TREASURER`, `AUDITOR` | `from`, `to` | none | No |
-| Vendor ageing | treasury | `GET /api/v1/ledger/reports/vendor-ageing` (Planned, SOC-113) | `TREASURER`, `SECRETARY`, `AUDITOR` | `asOf` | financial | No |
 | Bank reconciliation (matched, unmatched and suspense) | treasury | Planned (SOC-108), from `/api/v1/bank-statements` | `TREASURER`, `AUDITOR` | `bankAccountId`, `asOf` | financial | No |
 | Arrears and interest per unit | treasury | `GET /api/v1/billing/arrears?asOf&minAmountMinor&cursor` (Planned, SOC-104) | `TREASURER`, `SECRETARY`, `AUDITOR` | `asOf`, `minAmountMinor`, `cursor` | financial | No (residents see their own dues, SOC-101) |
 | Day book | treasury | Planned (SOC-110) | `TREASURER`, `SECRETARY`, `AUDITOR` | `date` | financial | No |

@@ -250,7 +250,7 @@ Story,,M1 Treasury (Money),[SOC-112] Vendor master with approved bank revisions,
 Story,,M1 Treasury (Money),[SOC-113] Vendor bills and payment against bills,"A payout is a standalone amount with no underlying bill, partial payment or advance. Add vendor_bill (unique per vendor invoice number) whose approval posts expense, input tax, TDS payable and vendor payable, and payout_allocation so payouts settle bills.","- POST /api/v1/vendor-bills and POST /api/v1/vendor-bills/{id}/approve work; a duplicate vendor invoice number is rejected
 - approval posts a balanced accrual journal; a payout against bills debits vendor payable and credits bank
 - GET /api/v1/vendors/{id}/outstanding and the vendor ageing report work
-- docs/api/payouts.md shows payouts referencing bills",5,Medium,"phase-2,m1,treasury,vendors,nbh-review",Treasury,Backlog,Aditya,To Do
+- docs/api/payouts.md shows payouts referencing bills",5,Medium,"phase-2,m1,treasury,vendors,nbh-review",Treasury,Backlog,Aditya,In Progress
 Story,,M1 Treasury (Money),[SOC-114] Reusable approval chains and an approvals inbox,"Approvals are hard-coded per workflow. Add versioned approval policies with levels, thresholds and required approvals; pin the policy version on each approval round; reject stale decisions; and give committee members one inbox of everything waiting for them. Migrate SOC-106 payouts to it first with the same default behaviour.","- approval_policy, approval_level, approval_round and approval_decision exist; the maker can never approve
 - an amount above a policy threshold adds a level; a changed subject reopens approval
 - GET /api/v1/approvals/inbox lists pending items for the caller across modules
