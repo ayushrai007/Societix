@@ -30,7 +30,8 @@ backend/src/main/resources/db/migration/
 ├── V20__create_committee_handover.sql  # SOC-164 contracts, signatories, committee terms, handover packs, tickets
 ├── V22__guard_accounting_period_close.sql # SOC-100 part 2B close, reopen and year-close guards
 ├── V23__create_vendor_master.sql      # SOC-112 vendor master, bank revisions, payouts by vendor_id
-└── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
+├── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
+└── V41__add_committee_posts_and_delegations.sql # SOC-169 seat post titles and leave-cover delegations
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)

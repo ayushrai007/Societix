@@ -24,15 +24,23 @@ public record CommitteeTerm(
         seats = List.copyOf(seats);
     }
 
-    /** One committee role held by one membership. A member may hold several seats. */
-    public record Seat(UUID membershipId, Role role) {}
+    /**
+     * One committee role held by one membership. A member may hold several seats. {@code postTitle},
+     * such as Chairman, is what members call the seat; only the role decides access (SOC-169).
+     */
+    public record Seat(UUID membershipId, Role role, String postTitle) {
+
+        public Seat(UUID membershipId, Role role) {
+            this(membershipId, role, null);
+        }
+    }
 
     public boolean seats(UUID membershipId) {
         return seats.stream().anyMatch(seat -> seat.membershipId().equals(membershipId));
     }
 
     public boolean seats(UUID membershipId, Role role) {
-        return seats.contains(new Seat(membershipId, role));
+        return seats.stream().anyMatch(seat -> seat.membershipId().equals(membershipId) && seat.role() == role);
     }
 
     /** Each member's committee roles in this term. */

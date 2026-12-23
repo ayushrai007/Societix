@@ -112,7 +112,7 @@ public class CommitteeTermService {
         if (seats == null || seats.isEmpty()) {
             throw GovernanceException.invalid("A committee needs at least one seat");
         }
-        if (Set.copyOf(seats).size() != seats.size()) {
+        if (seats.stream().map(seat -> seat.membershipId() + ":" + seat.role()).distinct().count() != seats.size()) {
             throw GovernanceException.invalid("A committee seat is listed twice");
         }
         if (seats.stream().anyMatch(seat -> !seat.role().isCommitteeRole())) {

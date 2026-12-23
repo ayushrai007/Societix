@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @Order(0)
 @RestControllerAdvice(assignableTypes = {
         MeetingController.class, NoticePolicyController.class, ReceivedNoticeController.class,
-        CommitteeTermController.class, CommitteeHandoverController.class})
+        CommitteeTermController.class, CommitteeHandoverController.class, CommitteeController.class})
 public class GovernanceExceptionHandler {
 
     @ExceptionHandler(GovernanceException.class)

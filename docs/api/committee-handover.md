@@ -43,11 +43,49 @@ Committee roles are `SECRETARY`, `TREASURER` and `COMMITTEE_MEMBER` (SOC-12).
 
 ```json
 { "electedOn": "2025-03-15", "startsOn": "2025-04-01",
-  "seats": [ { "membershipId": "uuid", "role": "SECRETARY" }, { "membershipId": "uuid", "role": "TREASURER" } ] }
+  "seats": [ { "membershipId": "uuid", "role": "SECRETARY", "postTitle": "Honorary Secretary" },
+             { "membershipId": "uuid", "role": "TREASURER" } ] }
 ```
 
 A term is `PROPOSED` → `ACTIVE` → `ENDED`, or `PROPOSED` → `WITHDRAWN`. Every committee needs a
-secretary, and every member must be an approved resident.
+secretary, and every member must be an approved resident. A seat may carry a `postTitle` (up to 80
+characters, such as Chairman or Joint Secretary, SOC-169). It is what members call the seat; only
+the `role` decides access. Handover seats take a `postTitle` the same way.
+
+## Committee roster and leave cover (SOC-169)
+
+| Method | Path | Role | Result |
+|---|---|---|---|
+| `GET` | `/api/v1/committee` | any resident, committee or `AUDITOR` (not `GUARD`) | the sitting committee's seats and today's cover |
+| `POST` | `/api/v1/committee/delegations` | `SECRETARY` of the sitting committee | `201`; needs `Idempotency-Key` |
+| `GET` | `/api/v1/committee/delegations` | committee or `AUDITOR` | the sitting committee's cover, newest first, with reasons |
+| `GET` | `/api/v1/committee/delegations/{id}` | committee or `AUDITOR` | one cover |
+| `POST` | `/api/v1/committee/delegations/{id}/revoke` | `SECRETARY` of that committee | ends it early; again is a no-op |
+
+```json
+{ "delegatorMembershipId": "uuid", "delegateMembershipId": "uuid", "role": "TREASURER",
+  "startsOn": "2026-12-24", "endsOn": "2026-12-31", "reason": "Treasurer travelling" }
+```
+
+Leave cover gives the delegate the delegator's seat role from `startsOn` to `endsOn`, both days
+included (Asia/Kolkata dates). The delegator keeps their own seat and access. The delegator must hold
+that role in the sitting committee, the delegate must be another approved resident member, the
+period starts today or later and lasts at most 366 days, and a reason is required (`400` otherwise).
+Only the sitting committee's Secretary records or revokes cover (`403`), and with no sitting
+committee recorded the request is refused (`409`). Each delegation and revocation appends
+`COMMITTEE_DELEGATION_GRANTED` or `COMMITTEE_DELEGATION_REVOKED` to the audit chain.
+
+The role is given on the first day, at once for cover that starts today, and taken away after the
+last day or on revocation by the daily `governance.committee-delegations` job. Each change gives the
+member a new authorization version and syncs their token claims, so tokens from before it stop
+working. A role is taken away only if the cover gave it, no other running cover gives it, and the
+delegate does not hold that seat. A handover ends the term, and its access transfer resets
+committee access, so cover of an ended term is closed without further changes.
+
+`GET /api/v1/committee` returns `termId`, `startsOn`, `seats` (`membershipId`, `role`, `postTitle`)
+and `coverToday` (`delegatorMembershipId`, `delegateMembershipId`, `role`, `endsOn`), without the
+reason. Cover responses carry `status`: `SCHEDULED`, `ACTIVE`, `ENDED` or `REVOKED` as of today.
+Names come with SOC-16's member display name.
 
 ## Handovers and packs
 

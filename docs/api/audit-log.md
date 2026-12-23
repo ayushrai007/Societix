@@ -45,7 +45,9 @@ The response is a page of entries in chain order ([API conventions](conventions.
 
 Action codes are `LEDGER_POSTED`, `PAYOUT_REQUESTED`, `PAYOUT_APPROVED`, `PAYOUT_SUBMITTED`,
 `PAYOUT_EXECUTED`, and (SOC-112) `PAYOUT_APPROVAL_REVOKED`, `VENDOR_BANK_REVISION_PROPOSED` and
-`VENDOR_BANK_REVISION_APPROVED`. `VOTE_RECORDED` and `DATA_DELETED` are reserved for later callers.
+`VENDOR_BANK_REVISION_APPROVED`, and (SOC-169) `COMMITTEE_DELEGATION_GRANTED` and
+`COMMITTEE_DELEGATION_REVOKED`, whose operation ID is the leave cover's ID. `VOTE_RECORDED` and
+`DATA_DELETED` are reserved for later callers.
 
 The operation ID is the payout or bank revision ID. A payout can be approved again after a bank
 account change revoked its approval; that revocation and the new approval use an operation ID
