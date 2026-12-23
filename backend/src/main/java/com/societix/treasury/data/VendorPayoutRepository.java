@@ -128,6 +128,29 @@ public class VendorPayoutRepository {
                 idempotencyKey));
     }
 
+    /**
+     * Whether this key approved, or repeated, the payout's current approval: an {@code APPROVED} or
+     * {@code APPROVAL_REPEATED} row no older than the latest {@code APPROVED} row.
+     */
+    public boolean acceptedForCurrentApproval(UUID payoutId, String idempotencyKey) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM payout_action
+                    WHERE payout_id = ? AND idempotency_key = ? AND action IN ('APPROVED', 'APPROVAL_REPEATED')
+                      AND id >= (SELECT max(id) FROM payout_action WHERE payout_id = ? AND action = 'APPROVED'))
+                """,
+                Boolean.class,
+                payoutId,
+                idempotencyKey,
+                payoutId));
+    }
+
+    /** Whether this key was ever accepted for an approval of the payout, current or revoked. */
+    public boolean acceptedForAnyApproval(UUID payoutId, String idempotencyKey) {
+        return hasAction(payoutId, "APPROVED", idempotencyKey) || hasAction(payoutId, "APPROVAL_REPEATED", idempotencyKey);
+    }
+
     public void appendAction(VendorPayout payout, String action, UUID actorId, String idempotencyKey, Instant actedAt) {
         jdbcTemplate.update(
                 """

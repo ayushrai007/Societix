@@ -147,16 +147,23 @@ public class PayoutService {
         String key = idempotencyKey(idempotencyKey);
         VendorPayout current = lockVendorThenPayout(payoutId);
         if (current.status() != PayoutStatus.REQUESTED) {
-            if (checkerId.equals(current.checkerId())) {
+            if (!checkerId.equals(current.checkerId())) {
+                throw new PayoutConflictException("The payout was already approved by another checker");
+            }
+            if (payouts.acceptedForCurrentApproval(payoutId, key)) {
                 return current;
             }
-            throw new PayoutConflictException("The payout was already approved by another checker");
+            if (payouts.acceptedForAnyApproval(payoutId, key)) {
+                throw revokedKey();
+            }
+            // The same checker repeats the decision under a new key. Record the key against this
+            // approval, so a bank-account change that revokes it also retires this key.
+            payouts.appendAction(current, "APPROVAL_REPEATED", checkerId, key, Instant.now());
+            return current;
         }
 
-        if (payouts.hasAction(payoutId, "APPROVED", key)) {
-            throw new PayoutConflictException(
-                    "This Idempotency-Key approved the payout before a bank account change revoked that approval; "
-                            + "approve again with a new key");
+        if (payouts.acceptedForAnyApproval(payoutId, key)) {
+            throw revokedKey();
         }
         VendorBankRevision bankAccount = bankRevisions.findCurrent(current.vendorId())
                 .orElseThrow(() -> new PayoutConflictException("The vendor has no approved bank account"));
@@ -167,6 +174,12 @@ public class PayoutService {
         payouts.appendAction(approved, "APPROVED", checkerId, key, now);
         outbox.append(new OutboxEvent(tenantId, TreasuryEventTypes.PAYOUT_APPROVED, event(approved)));
         return approved;
+    }
+
+    private static PayoutConflictException revokedKey() {
+        return new PayoutConflictException(
+                "This Idempotency-Key was used for an approval that a bank account change revoked; "
+                        + "approve again with a new key");
     }
 
     /**

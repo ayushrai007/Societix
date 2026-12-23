@@ -46,8 +46,12 @@ Request body for `POST /api/v1/vendors`:
   SOC-409-CONFLICT`).
 - `category` is a code in capital letters and underscores, such as `HOUSEKEEPING` or `LIFT_AMC`.
 - `payableAccountId`, when given, must be an active `LIABILITY` account of the society's ledger.
-- The PAN is stored only as AES-GCM ciphertext (`SOCIETIX_VENDOR_ENCRYPTION_KEY`, falling back to
-  the phone key). It is never returned; responses carry `panOnFile`.
+- The `pan` field is stored only as AES-GCM ciphertext (`SOCIETIX_VENDOR_ENCRYPTION_KEY`, falling
+  back to the phone key). It is never returned; responses carry `panOnFile`.
+- A GSTIN contains the holder's PAN (characters 3 to 12). A GSTIN is a public identifier: it is
+  printed on every tax invoice and anyone can look it up on the GST portal. So `gstin` is stored and
+  returned in full, and for a vendor with a GSTIN its PAN is visible through it. Only a PAN given
+  without a GSTIN stays confidential.
 - Replaying the same `Idempotency-Key` with the same body returns the first vendor with `201`; the
   same key with another body returns `409 SOC-409-IDEMPOTENCY-CONFLICT`. A replay is matched against
   the create request as first sent (kept as `create_request_sha256` and `create_pan_enc`, which the
