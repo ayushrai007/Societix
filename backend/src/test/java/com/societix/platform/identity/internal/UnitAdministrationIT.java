@@ -417,7 +417,17 @@ class UnitAdministrationIT {
                                 thirdOwner.membershipId(), 1000, other.membershipId(), 5000)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("SOC-409-STALE-VERSION"));
+        // Today's allocation stays listed until the later one starts; the replaced plan for that date,
+        // which never took effect, is not.
         assertThat(units.owners(societyId, secondUnit).items())
+                .filteredOn(item -> item.endsOn() != null)
+                .extracting(UnitOwnerResponse::shareBasisPoints, UnitOwnerResponse::endsOn)
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple(5000, java.time.LocalDate.parse(later)),
+                        org.assertj.core.groups.Tuple.tuple(3000, java.time.LocalDate.parse(later)),
+                        org.assertj.core.groups.Tuple.tuple(2000, java.time.LocalDate.parse(later)));
+        assertThat(units.owners(societyId, secondUnit).items())
+                .filteredOn(item -> item.endsOn() == null)
                 .extracting(UnitOwnerResponse::membershipId, UnitOwnerResponse::shareBasisPoints)
                 .containsExactlyInAnyOrder(
                         org.assertj.core.groups.Tuple.tuple(owner.membershipId(), 3000),
@@ -553,6 +563,142 @@ class UnitAdministrationIT {
                 .andExpect(status().isBadRequest());
         assertThat(units.residents(societyId, secretaryUnit))
                 .noneSatisfy(resident -> assertThat(resident.membershipId()).isEqualTo(tenant.membershipId()));
+    }
+
+    @Test
+    void twoTransactionsCannotTogetherAllocateMoreThanTheWholeUnit() throws Exception {
+        UUID societyId = createSociety();
+        String secretaryUid = "race-shares-secretary-" + UUID.randomUUID();
+        MembershipResponse secretary = requestResident(societyId, secretaryUid, "RS-SECRETARY");
+        memberships.approve(societyId, secretary.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        MembershipResponse renter = requestTenant(societyId, "race-shares-renter-" + UUID.randomUUID(), "RS-101");
+        memberships.approve(societyId, renter.membershipId(), Set.of(Role.TENANT), secretaryUid);
+        MembershipResponse buyer = requestTenant(societyId, "race-shares-buyer-" + UUID.randomUUID(), "RS-102");
+        memberships.approve(societyId, buyer.membershipId(), Set.of(Role.TENANT), secretaryUid);
+        UUID unit = unitIdByLabel(societyId, "RS-101");
+
+        // Each transaction alone stays within 10000; together they would record 12000. The first holds
+        // its insert open, so the second can only pass if the check ignores the uncommitted row.
+        var firstInserted = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var first = executor.submit(() -> transactions.executeWithoutResult(status -> {
+                insertShare(societyId, unit, renter.membershipId(), 6000);
+                firstInserted.countDown();
+                try {
+                    release.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+            assertThat(firstInserted.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            var second = executor.submit(() -> transactions.executeWithoutResult(
+                    status -> insertShare(societyId, unit, buyer.membershipId(), 6000)));
+            Thread.sleep(500);
+            assertThat(second.isDone()).as("the second check waits for the first transaction").isFalse();
+            release.countDown();
+            first.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertThatThrownBy(() -> second.get(10, java.util.concurrent.TimeUnit.SECONDS))
+                    .hasRootCauseInstanceOf(java.sql.SQLException.class)
+                    .rootCause()
+                    .extracting(cause -> ((java.sql.SQLException) cause).getSQLState())
+                    .isEqualTo("23514");
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+
+        assertThat(ownershipRows(societyId, unit)).isEqualTo(1);
+    }
+
+    @Test
+    void aScheduledShareChangeLeavesTodaysOwnersInEffectUntilItsDate() throws Exception {
+        UUID societyId = createSociety();
+        String secretaryUid = "scheduled-shares-secretary-" + UUID.randomUUID();
+        MembershipResponse secretary = requestResident(societyId, secretaryUid, "SS-SECRETARY");
+        memberships.approve(societyId, secretary.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        MembershipResponse first = requestTenant(societyId, "scheduled-shares-a-" + UUID.randomUUID(), "SS-101");
+        memberships.approve(societyId, first.membershipId(), Set.of(Role.TENANT), secretaryUid);
+        MembershipResponse second = requestTenant(societyId, "scheduled-shares-b-" + UUID.randomUUID(), "SS-102");
+        memberships.approve(societyId, second.membershipId(), Set.of(Role.TENANT), secretaryUid);
+        UUID unit = unitIdByLabel(societyId, "SS-101");
+        RequestPostProcessor token = secretaryToken(societyId, secretaryUid, secretary.membershipId());
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
+        java.time.LocalDate changeOn = today.plusDays(10);
+        for (Object[] owner : new Object[][] {{first.membershipId(), 6000}, {second.membershipId(), 4000}}) {
+            mockMvc.perform(post("/api/v1/units/{unitId}/owners", unit)
+                            .with(token)
+                            .contentType("application/json")
+                            .content("{\"membershipId\":\"" + owner[0] + "\",\"shareBasisPoints\":" + owner[1] + "}"))
+                    .andExpect(status().isOk());
+        }
+
+        mockMvc.perform(put("/api/v1/units/{unitId}/owners/shares", unit)
+                        .with(token)
+                        .contentType("application/json")
+                        .content(shares(societyId, unit, changeOn.toString(),
+                                first.membershipId(), 5000, second.membershipId(), 5000)))
+                .andExpect(status().isOk());
+
+        // Until the change starts, today's 60/40 split stays in effect and is listed with its end date,
+        // next to the 50/50 split that follows it.
+        List<UnitOwnerResponse> owners = units.owners(societyId, unit).items();
+        assertThat(owners).hasSize(4);
+        assertThat(owners)
+                .filteredOn(owner -> !owner.startsOn().isAfter(today))
+                .extracting(UnitOwnerResponse::membershipId, UnitOwnerResponse::shareBasisPoints, UnitOwnerResponse::endsOn)
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple(first.membershipId(), 6000, changeOn),
+                        org.assertj.core.groups.Tuple.tuple(second.membershipId(), 4000, changeOn));
+        assertThat(owners)
+                .filteredOn(owner -> owner.startsOn().equals(changeOn))
+                .extracting(UnitOwnerResponse::shareBasisPoints, UnitOwnerResponse::endsOn)
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple(5000, null), org.assertj.core.groups.Tuple.tuple(5000, null));
+        mockMvc.perform(get("/api/v1/units/{unitId}/owners", unit).with(token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(4))
+                .andExpect(jsonPath("$.items[0].endsOn").value(changeOn.toString()))
+                .andExpect(jsonPath("$.items[0].origin").value("RECORDED"));
+
+        // Each owner still holds a relationship with the unit today, so vacating their homes keeps them.
+        units.updateLifecycle(societyId, unitIdByLabel(societyId, "SS-102"), UnitLifecycleState.VACANT,
+                version(societyId, unitIdByLabel(societyId, "SS-102")));
+        assertThat(memberships.getMembership(societyId, second.membershipId()).status())
+                .isEqualTo(MembershipStatus.APPROVED);
+    }
+
+    @Test
+    void ownershipInferredFromOldResidenceRecordsIsMarkedAsSuch() throws Exception {
+        UUID societyId = createSociety();
+        String secretaryUid = "legacy-owner-secretary-" + UUID.randomUUID();
+        MembershipResponse secretary = requestResident(societyId, secretaryUid, "LO-SECRETARY");
+        memberships.approve(societyId, secretary.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        MembershipResponse member = requestTenant(societyId, "legacy-owner-" + UUID.randomUUID(), "LO-101");
+        memberships.approve(societyId, member.membershipId(), Set.of(Role.TENANT), secretaryUid);
+        UUID unit = unitIdByLabel(societyId, "LO-101");
+        // The shape V27 back-fills: the owner's stay dates, origin LEGACY_RESIDENCE.
+        transactions.executeWithoutResult(status -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
+            jdbc.update("INSERT INTO unit_ownership (id, tenant_id, unit_id, membership_id, share_basis_points, "
+                            + "starts_on, origin) VALUES (?, ?, ?, ?, 10000, DATE '2024-01-01', 'LEGACY_RESIDENCE')",
+                    UUID.randomUUID(), societyId, unit, member.membershipId());
+        });
+
+        mockMvc.perform(get("/api/v1/units/{unitId}/owners", unit)
+                        .with(secretaryToken(societyId, secretaryUid, secretary.membershipId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].membershipId").value(member.membershipId().toString()))
+                .andExpect(jsonPath("$.items[0].origin").value("LEGACY_RESIDENCE"))
+                .andExpect(jsonPath("$.items[0].startsOn").value("2024-01-01"));
+    }
+
+    private void insertShare(UUID societyId, UUID unit, UUID membershipId, int share) {
+        jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
+        jdbc.update("INSERT INTO unit_ownership (id, tenant_id, unit_id, membership_id, share_basis_points, starts_on) "
+                        + "VALUES (?, ?, ?, ?, ?, DATE '2026-01-01')",
+                UUID.randomUUID(), societyId, unit, membershipId, share);
     }
 
     private Integer ownershipRows(UUID societyId, UUID unitId) {

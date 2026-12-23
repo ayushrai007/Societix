@@ -31,6 +31,10 @@ CREATE FUNCTION unit_ownership_shares_within_whole() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 DECLARE over_on DATE; total BIGINT;
 BEGIN
+    -- One check per unit at a time: two transactions that each add a share cannot both pass on totals
+    -- that leave out the other's uncommitted row. Under READ COMMITTED the query below then sees the
+    -- other's committed rows.
+    PERFORM pg_advisory_xact_lock(hashtextextended('societix.unit-ownership:' || NEW.tenant_id || ':' || NEW.unit_id, 0));
     SELECT day, day_total INTO over_on, total
     FROM (
         SELECT boundary.day,

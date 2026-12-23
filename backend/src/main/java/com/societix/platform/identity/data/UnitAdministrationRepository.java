@@ -209,19 +209,24 @@ public class UnitAdministrationRepository {
     }
 
     /**
-     * The unit's current owners and the allocation's version, read in one statement so both come from
-     * the same snapshot: a concurrent change can never pair old shares with a newer version.
+     * The unit's ownerships that have not ended (those in effect today and any scheduled to start) and
+     * the allocation's version, read in one statement so both come from the same snapshot: a concurrent
+     * change can never pair old shares with a newer version. An ownership a scheduled change ends stays
+     * listed, with its end date, until that date.
      */
     public com.societix.platform.identity.api.UnitOwnersResponse findOwnersWithVersion(UUID tenantId, UUID unitId) {
         List<UnitOwnerResponse> owners = new java.util.ArrayList<>();
         long[] version = {0};
         jdbc.query(
                 """
-                SELECT allocation.version, owner.membership_id, owner.share_basis_points, owner.starts_on
+                SELECT allocation.version, owner.membership_id, owner.share_basis_points, owner.starts_on,
+                       owner.ends_on, owner.origin
                 FROM (SELECT count(*) AS version FROM unit_ownership
                       WHERE tenant_id = :tenantId AND unit_id = :unitId) allocation
                 LEFT JOIN unit_ownership owner
-                    ON owner.tenant_id = :tenantId AND owner.unit_id = :unitId AND owner.ends_on IS NULL
+                    ON owner.tenant_id = :tenantId AND owner.unit_id = :unitId
+                   AND (owner.ends_on IS NULL
+                        OR (owner.ends_on > (now() AT TIME ZONE 'Asia/Kolkata')::date AND owner.ends_on > owner.starts_on))
                 ORDER BY owner.starts_on, owner.membership_id
                 """,
                 Map.of("tenantId", tenantId, "unitId", unitId),
@@ -232,7 +237,9 @@ public class UnitAdministrationRepository {
                         owners.add(new UnitOwnerResponse(
                                 membershipId,
                                 rs.getObject("share_basis_points", Integer.class),
-                                rs.getObject("starts_on", java.time.LocalDate.class)));
+                                rs.getObject("starts_on", java.time.LocalDate.class),
+                                rs.getObject("ends_on", java.time.LocalDate.class),
+                                rs.getString("origin")));
                     }
                 });
         return new com.societix.platform.identity.api.UnitOwnersResponse(owners, null, version[0]);
@@ -241,7 +248,7 @@ public class UnitAdministrationRepository {
     public List<UnitOwnerResponse> findActiveOwners(UUID tenantId, UUID unitId) {
         return jdbc.query(
                 """
-                SELECT membership_id, share_basis_points, starts_on FROM unit_ownership
+                SELECT membership_id, share_basis_points, starts_on, ends_on, origin FROM unit_ownership
                 WHERE tenant_id = :tenantId AND unit_id = :unitId AND ends_on IS NULL
                 ORDER BY starts_on, membership_id
                 """,
@@ -249,7 +256,9 @@ public class UnitAdministrationRepository {
                 (rs, row) -> new UnitOwnerResponse(
                         rs.getObject("membership_id", UUID.class),
                         rs.getObject("share_basis_points", Integer.class),
-                        rs.getObject("starts_on", java.time.LocalDate.class)));
+                        rs.getObject("starts_on", java.time.LocalDate.class),
+                        rs.getObject("ends_on", java.time.LocalDate.class),
+                        rs.getString("origin")));
     }
 
     public List<UnitResidentResponse> findActiveResidents(UUID tenantId, UUID unitId) {

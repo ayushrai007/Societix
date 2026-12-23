@@ -69,8 +69,12 @@ owner who lived in the unit shows as `OWNER_RESIDENT`, not `OWNER`.
 Owning a unit, living in it and being a member are separate. A member may own several units, a unit
 may have co-owners, and a member may live in or look after more than one unit.
 
-- `GET /api/v1/units/{unitId}/owners` returns `{"items":[{"membershipId","shareBasisPoints","startsOn"}],"nextCursor":null,"version":7}`:
-  the current owners. Shares are basis points; co-owners' known active shares add up to at most 10000.
+- `GET /api/v1/units/{unitId}/owners` returns `{"items":[{"membershipId","shareBasisPoints","startsOn","endsOn","origin"}],"nextCursor":null,"version":7}`:
+  every ownership that has not ended, in effect from `startsOn` until the day before `endsOn` (`null`
+  when no end is scheduled). That is today's owners and any allocation scheduled to start later.
+  Shares are basis points; co-owners' known shares in effect on any day add up to at most 10000.
+  `origin` is `RECORDED` for ownership the Secretary or an approval recorded, and `LEGACY_RESIDENCE`
+  for ownership inferred from an owner's stay before SOC-17, whose dates are not verified (see below).
   `shareBasisPoints` is `null` when the share is unknown (see below); billing and voting must not
   assume a split for such a unit.
 - `GET /api/v1/units/{unitId}/residents` returns `{"items":[{"membershipId","relationship","movedInOn"}],"nextCursor":null}`:
@@ -87,11 +91,13 @@ may have co-owners, and a member may live in or look after more than one unit.
   and together they add up to at most 10000 (otherwise `400`). The current rows end on `effectiveFrom`
   and new rows start that day, so earlier shares, known or unknown, stay as history. Sending the shares
   already in force (a retry) changes nothing and adds no history. `effectiveFrom` may be in the future;
-  until then the earlier shares stay in force, and `GET /owners` shows the latest allocation.
+  until then the earlier shares stay in force: `GET /owners` lists them with `endsOn` set to that day,
+  next to the scheduled shares, and those owners keep their membership if they move out meanwhile.
 - An ownership change (`PUT /owners/shares`, or `POST /owners`'s `startsOn`) cannot start before the
   unit's latest ownership row (`409`), so it never slips under an allocation recorded or scheduled for
   a later day. The database also refuses any row that would take the known shares in effect on any day
-  above 10000.
+  above 10000. It checks one change per unit at a time, so two transactions that each fit cannot
+  together take the unit above 10000: the second waits for the first and is then refused.
 - `POST /api/v1/units/{unitId}/household-members` with `{"membershipId","relationship","movedInOn","roles"}`
   adds a member as `FAMILY` or `CARETAKER`. `movedInOn` defaults to today and cannot be in the future
   (`400`), because a scheduled move-in is not supported yet; a vacant unit becomes active.
@@ -114,7 +120,9 @@ already has owners, the new owner's share is unknown until the Secretary records
 ### Ownership history from before SOC-17
 
 V27 turned each owner's stay into an ownership row with the stay's dates (`origin` `LEGACY_RESIDENCE`;
-the stay's end may not be when the ownership ended). The old records hold no shares:
+the stay's end may not be when the ownership ended, for instance when an owner moved out and kept the
+unit). `GET /owners` returns that `origin`, so clients can show such an ownership as inferred until the
+Secretary confirms it. The old records hold no shares:
 
 - An owner whose stay overlapped no other owner's stay of the unit held it alone: `10000`.
 - Where owners' stays overlapped, the split is unknown and the share is `null`, so no past or present
