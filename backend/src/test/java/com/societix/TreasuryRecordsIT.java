@@ -124,19 +124,27 @@ class TreasuryRecordsIT {
     @Test
     void vendorContractsRecordTermsRenewalAndLinkToPayouts() throws Exception {
         Society society = society();
-        JsonNode created = json(perform(post("/api/v1/vendor-contracts"), society.treasurer(), contract("vendor-security"))
+        UUID security = vendor(society, "Guard Force");
+        // Another vendor with the same display name: its payouts must not count towards the contract.
+        UUID lookalike = vendor(society, "Guard Force");
+        JsonNode created = json(perform(post("/api/v1/vendor-contracts"), society.treasurer(), contract(security))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.vendorId").value(security.toString()))
+                .andExpect(jsonPath("$.vendorReference").value("Guard Force"))
                 .andExpect(jsonPath("$.renewalType").value("RENEW_ON_NOTICE"))
                 .andExpect(jsonPath("$.createdByMembershipId").value(society.treasurer().membershipId().toString())));
         UUID contractId = UUID.fromString(created.get("id").asString());
-        perform(post("/api/v1/vendor-contracts"), society.secretary(), contract("vendor-garden")).andExpect(status().isCreated());
-        payouts.request(society.tenant(), society.treasurer().userId(), "vendor-security", LocalDate.parse("2026-10-01"),
+        perform(post("/api/v1/vendor-contracts"), society.secretary(), contract(vendor(society, "Green Gardens")))
+                .andExpect(status().isCreated());
+        payouts.request(society.tenant(), society.treasurer().userId(), security, LocalDate.parse("2026-10-01"),
                 10_000, 0, 0, "security-october");
+        payouts.request(society.tenant(), society.treasurer().userId(), lookalike, LocalDate.parse("2026-10-01"),
+                20_000, 0, 0, "lookalike-october");
 
         perform(get("/api/v1/vendor-contracts/{id}", contractId), society.auditor())
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.vendorName").value("Guard Force Pvt Ltd"))
+                .andExpect(jsonPath("$.vendorName").value("Guard Force Private Limited"))
                 .andExpect(jsonPath("$.contractValueMinor").value(2_400_000))
                 .andExpect(jsonPath("$.pendingPayoutCount").value(1))
                 .andExpect(jsonPath("$.executedPayoutCount").value(0));
@@ -167,25 +175,34 @@ class TreasuryRecordsIT {
     @Test
     void vendorContractInputIsValidatedAndRoleChecked() throws Exception {
         Society society = society();
-        Map<String, Object> endsBeforeStart = new HashMap<>(contract("vendor-x"));
+        UUID vendorX = vendor(society, "Vendor X");
+        Map<String, Object> endsBeforeStart = new HashMap<>(contract(vendorX));
         endsBeforeStart.put("endsOn", "2025-01-01");
         perform(post("/api/v1/vendor-contracts"), society.treasurer(), endsBeforeStart)
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentType("application/problem+json"))
                 .andExpect(jsonPath("$.detail").value("The contract cannot end before it starts"));
-        Map<String, Object> noticeWithoutRenewal = new HashMap<>(contract("vendor-x"));
+        Map<String, Object> noticeWithoutRenewal = new HashMap<>(contract(vendorX));
         noticeWithoutRenewal.put("renewalType", "NONE");
         perform(post("/api/v1/vendor-contracts"), society.treasurer(), noticeWithoutRenewal)
                 .andExpect(status().isBadRequest());
-        Map<String, Object> negativeValue = new HashMap<>(contract("vendor-x"));
+        Map<String, Object> negativeValue = new HashMap<>(contract(vendorX));
         negativeValue.put("contractValueMinor", -1);
         perform(post("/api/v1/vendor-contracts"), society.treasurer(), negativeValue)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
-        perform(post("/api/v1/vendor-contracts"), society.owner(), contract("vendor-x")).andExpect(status().isForbidden());
-        perform(post("/api/v1/vendor-contracts"), society.committeeMember(), contract("vendor-x"))
+        perform(post("/api/v1/vendor-contracts"), society.owner(), contract(vendorX)).andExpect(status().isForbidden());
+        perform(post("/api/v1/vendor-contracts"), society.committeeMember(), contract(vendorX))
                 .andExpect(status().isForbidden());
         perform(get("/api/v1/vendor-contracts"), society.owner()).andExpect(status().isForbidden());
+        perform(post("/api/v1/vendor-contracts"), society.treasurer(), contract(UUID.randomUUID()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("The vendor does not exist"));
+        fixtures.inTenant(society.tenant(), () -> jdbcTemplate.update(
+                "update vendor set status = 'INACTIVE' where id = ?", vendorX));
+        perform(post("/api/v1/vendor-contracts"), society.treasurer(), contract(vendorX))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("The vendor is inactive"));
         assertThat(fixtures.count(society.tenant(), "vendor_contract", "true")).isZero();
     }
 
@@ -284,8 +301,9 @@ class TreasuryRecordsIT {
     void treasuryRecordTablesIsolateSocietiesAndFailClosed() throws Exception {
         Society societyA = society();
         Society societyB = society();
+        UUID vendorB = vendor(societyB, "B Security");
         UUID contractB = UUID.fromString(json(perform(post("/api/v1/vendor-contracts"), societyB.treasurer(),
-                                contract("vendor-b"))
+                                contract(vendorB))
                         .andExpect(status().isCreated()))
                 .get("id")
                 .asString());
@@ -294,7 +312,12 @@ class TreasuryRecordsIT {
                         .andExpect(status().isCreated()))
                 .get("id")
                 .asString());
-        perform(post("/api/v1/vendor-contracts"), societyA.treasurer(), contract("vendor-a")).andExpect(status().isCreated());
+        perform(post("/api/v1/vendor-contracts"), societyA.treasurer(), contract(vendor(societyA, "A Security")))
+                .andExpect(status().isCreated());
+        // A contract can only name a vendor of its own society.
+        perform(post("/api/v1/vendor-contracts"), societyA.treasurer(), contract(vendorB))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("The vendor does not exist"));
         perform(post("/api/v1/bank-accounts"), societyA.treasurer(), account(societyA, "Operating"))
                 .andExpect(status().isCreated());
 
@@ -356,10 +379,14 @@ class TreasuryRecordsIT {
                 fixtures.member(tenant, "OWNER"));
     }
 
-    private Map<String, Object> contract(String vendorReference) {
+    private UUID vendor(Society society, String displayName) {
+        return fixtures.inTenant(society.tenant(),
+                () -> VendorTestData.vendorWithBankAccount(jdbcTemplate, society.tenant(), displayName));
+    }
+
+    private Map<String, Object> contract(UUID vendorId) {
         return Map.of(
-                "vendorReference", vendorReference,
-                "vendorName", "Guard Force Pvt Ltd",
+                "vendorId", vendorId.toString(),
                 "scope", "24x7 security for all gates",
                 "contractValueMinor", 2_400_000,
                 "startsOn", "2026-04-01",

@@ -39,6 +39,7 @@ public interface TreasuryHandoverRecords {
 
     record ContractRecord(
             UUID contractId,
+            UUID vendorId,
             String vendorReference,
             String vendorName,
             String scope,

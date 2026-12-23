@@ -36,8 +36,7 @@ public class VendorContractController {
                 RequestTenantContext.require(),
                 RequestActor.userId(jwt),
                 new VendorContractService.NewContract(
-                        request.vendorReference(),
-                        request.vendorName(),
+                        request.vendorId(),
                         request.scope(),
                         request.contractValueMinor(),
                         request.startsOn(),

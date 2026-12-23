@@ -18,10 +18,10 @@ public class VendorContractRepository {
 
     /**
      * A contract with its payout link: executed payouts dated inside the contract's covered period,
-     * and payouts still in flight for the same vendor reference.
+     * and payouts still in flight, all for the contract's vendor.
      */
     private static final String SELECT_WITH_PAYOUTS = """
-            SELECT c.id, c.tenant_id, c.vendor_reference, c.vendor_name, c.scope, c.contract_value_minor,
+            SELECT c.id, c.tenant_id, c.vendor_id, c.vendor_reference, c.vendor_name, c.scope, c.contract_value_minor,
                    c.starts_on, c.ends_on, c.renewal_type, c.renewal_notice_days, c.document_reference,
                    c.status, c.terminated_on, c.created_by_membership_id, c.created_at,
                    coalesce(p.executed_net_minor, 0) AS executed_net_minor,
@@ -40,7 +40,7 @@ public class VendorContractRepository {
                        count(*) FILTER (WHERE vp.status IN ('REQUESTED', 'APPROVED', 'SUBMITTED'))
                            AS pending_count
                 FROM vendor_payout vp
-                WHERE vp.tenant_id = c.tenant_id AND vp.vendor_reference = c.vendor_reference
+                WHERE vp.tenant_id = c.tenant_id AND vp.vendor_id = c.vendor_id
             ) p ON true
             """;
 
@@ -54,13 +54,14 @@ public class VendorContractRepository {
         jdbcTemplate.update(
                 """
                 INSERT INTO vendor_contract(
-                    id, tenant_id, vendor_reference, vendor_name, scope, contract_value_minor, starts_on,
-                    ends_on, renewal_type, renewal_notice_days, document_reference,
+                    id, tenant_id, vendor_id, vendor_reference, vendor_name, scope, contract_value_minor,
+                    starts_on, ends_on, renewal_type, renewal_notice_days, document_reference,
                     created_by_membership_id, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 contract.id(),
                 contract.tenantId(),
+                contract.vendorId(),
                 contract.vendorReference(),
                 contract.vendorName(),
                 contract.scope(),
@@ -110,6 +111,7 @@ public class VendorContractRepository {
         return new VendorContract(
                 rs.getObject("id", UUID.class),
                 rs.getObject("tenant_id", UUID.class),
+                rs.getObject("vendor_id", UUID.class),
                 rs.getString("vendor_reference"),
                 rs.getString("vendor_name"),
                 rs.getString("scope"),

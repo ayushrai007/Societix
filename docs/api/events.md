@@ -257,7 +257,7 @@ reconciliation.
 
 | Event | When | Payload |
 |---|---|---|
-| `treasury.contract.recorded` | A vendor contract is recorded. | `contractId`, `vendorReference` |
+| `treasury.contract.recorded` | A vendor contract is recorded. | `contractId`, `vendorId`, `vendorReference` |
 | `treasury.contract.terminated` | A contract is ended early. | `contractId`, `terminatedOn` |
 | `treasury.bank-account.recorded` | A bank account is recorded. | `bankAccountId` |
 | `treasury.bank-signatories.changed` | An account's signatories change, at creation, directly, or through a committee handover. | `changeId`, `bankAccountId`, `effectiveFrom`, `changeReference`, `signatoryMembershipIds` |

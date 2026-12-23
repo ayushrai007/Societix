@@ -120,13 +120,16 @@ effective date returns `409`; an identical set on that date remains an idempoten
 | `POST` | `/api/v1/vendor-contracts/{id}/termination` | `TREASURER` or `SECRETARY` | `200`; same date again is a no-op, another date `409` |
 
 ```json
-{ "vendorReference": "vendor-lift", "vendorName": "Lift Care Services", "scope": "Annual maintenance",
+{ "vendorId": "6f1c0a52-3d0e-4c3e-9b1e-2f4a7d9c8b11", "scope": "Annual maintenance",
   "contractValueMinor": 1200000, "startsOn": "2025-04-01", "endsOn": "2027-03-31",
   "renewalType": "AUTO_RENEW", "renewalNoticeDays": 30, "documentReference": "contracts/2025/lift-amc.pdf" }
 ```
 
 `renewalType` is `NONE`, `AUTO_RENEW` or `RENEW_ON_NOTICE`; a renewing contract needs `endsOn` and
-`renewalNoticeDays`. `vendorReference` matches the SOC-106 payout `vendorReference`.
+`renewalNoticeDays`. `vendorId` is a vendor of the same society from the SOC-112 vendor master
+([vendors](vendors.md)); an unknown vendor returns `400` and an inactive one `409`. The contract
+finds its payouts through that vendor. Responses carry `vendorId`, plus `vendorReference` (the
+vendor's display name) and `vendorName` (its legal name) as recorded when the contract was made.
 
 ## Bank accounts and signatories
 

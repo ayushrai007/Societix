@@ -209,9 +209,9 @@ class CommitteeHandoverIT {
     @Test
     void handoverPackIncludesContractsSignatoriesAndOpenTickets() throws Exception {
         Scenario scenario = scenario();
+        UUID liftVendor = vendor(scenario, "Lift Care Services");
         UUID contract = uuid(perform(post("/api/v1/vendor-contracts"), scenario.treasurer(), Map.of(
-                        "vendorReference", "vendor-lift",
-                        "vendorName", "Lift Care Services",
+                        "vendorId", liftVendor.toString(),
                         "scope", "Annual maintenance of both lifts",
                         "contractValueMinor", 1_200_000,
                         "startsOn", "2025-04-01",
@@ -221,8 +221,7 @@ class CommitteeHandoverIT {
                         "documentReference", "contracts/2025/lift-amc.pdf"))
                 .andExpect(status().isCreated()));
         UUID terminated = uuid(perform(post("/api/v1/vendor-contracts"), scenario.treasurer(), Map.of(
-                        "vendorReference", "vendor-old",
-                        "vendorName", "Old Cleaning Co",
+                        "vendorId", vendor(scenario, "Old Cleaning Co").toString(),
                         "scope", "Common area cleaning",
                         "contractValueMinor", 50_000,
                         "startsOn", "2024-04-01",
@@ -231,8 +230,8 @@ class CommitteeHandoverIT {
         perform(post("/api/v1/vendor-contracts/{id}/termination", terminated), scenario.secretary(),
                         Map.of("terminatedOn", "2025-03-31"))
                 .andExpect(status().isOk());
-        executedPayout(scenario, "vendor-lift", "executed-lift");
-        payouts.request(scenario.tenant(), scenario.treasurer().userId(), "vendor-lift", LocalDate.parse("2026-11-30"),
+        executedPayout(scenario, liftVendor, "executed-lift");
+        payouts.request(scenario.tenant(), scenario.treasurer().userId(), liftVendor, LocalDate.parse("2026-11-30"),
                 50_000, 9_000, 1_000, "pending-lift");
 
         UUID openTicket = raiseTicket(scenario.resident(), "Lift B stops between floors");
@@ -254,7 +253,8 @@ class CommitteeHandoverIT {
         assertThat(contracts).hasSize(1);
         JsonNode lift = contracts.get(0);
         assertThat(lift.get("contractId").asString()).isEqualTo(contract.toString());
-        assertThat(lift.get("vendorReference").asString()).isEqualTo("vendor-lift");
+        assertThat(lift.get("vendorId").asString()).isEqualTo(liftVendor.toString());
+        assertThat(lift.get("vendorReference").asString()).isEqualTo("Lift Care Services");
         assertThat(lift.get("contractValueMinor").asLong()).isEqualTo(1_200_000);
         assertThat(lift.get("endsOn").asString()).isEqualTo("2027-03-31");
         assertThat(lift.get("renewalType").asString()).isEqualTo("AUTO_RENEW");
@@ -941,14 +941,19 @@ class CommitteeHandoverIT {
                         seat(scenario.committeeMember(), "COMMITTEE_MEMBER")));
     }
 
-    private void executedPayout(Scenario scenario, String vendorReference, String key) {
+    private UUID vendor(Scenario scenario, String displayName) {
+        return fixtures.inTenant(scenario.tenant(),
+                () -> VendorTestData.vendorWithBankAccount(jdbcTemplate, scenario.tenant(), displayName));
+    }
+
+    private void executedPayout(Scenario scenario, UUID vendorId, String key) {
         // Onboarding generates the society's accounting periods (SOC-100); add one only where none covers the date.
         fixtures.inTenant(scenario.tenant(), () -> jdbcTemplate.update(
                 "insert into accounting_period(tenant_id, starts_on, ends_on) select ?, '2026-04-01', '2027-03-31' "
                         + "where not exists (select 1 from accounting_period where tenant_id = ? "
                         + "and date '2026-11-23' between starts_on and ends_on)",
                 scenario.tenant(), scenario.tenant()));
-        UUID payout = payouts.request(scenario.tenant(), scenario.treasurer().userId(), vendorReference,
+        UUID payout = payouts.request(scenario.tenant(), scenario.treasurer().userId(), vendorId,
                         LocalDate.parse("2026-11-23"), 100_000, 18_000, 2_000, key)
                 .id();
         payouts.approve(scenario.tenant(), scenario.committeeMember().userId(), payout, key + "-approve");

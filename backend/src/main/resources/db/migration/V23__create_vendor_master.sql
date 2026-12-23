@@ -138,6 +138,13 @@ ALTER TABLE vendor_payout
         CHECK (status <> 'REQUESTED' OR vendor_bank_revision_id IS NULL);
 CREATE INDEX ix_vendor_payout_vendor ON vendor_payout(tenant_id, vendor_id, status, payout_date);
 
+-- Contracts (SOC-164) point at the vendor too, so a contract finds its payouts through vendor_id
+-- rather than by matching free text. vendor_reference stays as the display copy.
+ALTER TABLE vendor_contract
+    ADD COLUMN vendor_id UUID,
+    ADD CONSTRAINT vendor_contract_vendor_fk
+        FOREIGN KEY (tenant_id, vendor_id) REFERENCES vendor(tenant_id, id);
+
 -- Backfill: one vendor per distinct free-text reference in each society. The function runs as the
 -- BYPASSRLS queue reader so forced RLS stays on for the runtime role; the grants are revoked below.
 CREATE FUNCTION backfill_vendor_master() RETURNS void
@@ -149,7 +156,9 @@ AS $$
     SELECT gen_random_uuid(), references_by_society.tenant_id,
            left(references_by_society.reference, 200), left(references_by_society.reference, 120),
            'UNCATEGORISED'
-    FROM (SELECT DISTINCT tenant_id, btrim(vendor_reference) AS reference FROM public.vendor_payout)
+    FROM (SELECT tenant_id, btrim(vendor_reference) AS reference FROM public.vendor_payout
+          UNION
+          SELECT tenant_id, btrim(vendor_reference) FROM public.vendor_contract)
         AS references_by_society;
     UPDATE public.vendor_payout AS payout
     SET vendor_id = vendor.id
@@ -157,11 +166,18 @@ AS $$
     WHERE vendor.tenant_id = payout.tenant_id
       AND vendor.created_by IS NULL
       AND vendor.legal_name = left(btrim(payout.vendor_reference), 200);
+    UPDATE public.vendor_contract AS contract
+    SET vendor_id = vendor.id
+    FROM public.vendor AS vendor
+    WHERE vendor.tenant_id = contract.tenant_id
+      AND vendor.created_by IS NULL
+      AND vendor.legal_name = left(btrim(contract.vendor_reference), 200);
 $$;
 REVOKE ALL ON FUNCTION backfill_vendor_master() FROM PUBLIC;
 GRANT USAGE, CREATE ON SCHEMA public TO societix_outbox_queue_reader;
 GRANT SELECT, INSERT ON vendor TO societix_outbox_queue_reader;
 GRANT SELECT, UPDATE (vendor_id) ON vendor_payout TO societix_outbox_queue_reader;
+GRANT SELECT, UPDATE (vendor_id) ON vendor_contract TO societix_outbox_queue_reader;
 ALTER FUNCTION backfill_vendor_master() OWNER TO societix_outbox_queue_reader;
 REVOKE CREATE ON SCHEMA public FROM societix_outbox_queue_reader;
 DO $$ BEGIN
@@ -175,8 +191,12 @@ DROP FUNCTION backfill_vendor_master();
 REVOKE SELECT, INSERT ON vendor FROM societix_outbox_queue_reader;
 REVOKE SELECT, UPDATE (vendor_id) ON vendor_payout FROM societix_outbox_queue_reader;
 REVOKE SELECT ON vendor_payout FROM societix_outbox_queue_reader;
+REVOKE SELECT, UPDATE (vendor_id) ON vendor_contract FROM societix_outbox_queue_reader;
+REVOKE SELECT ON vendor_contract FROM societix_outbox_queue_reader;
 
 ALTER TABLE vendor_payout ALTER COLUMN vendor_id SET NOT NULL;
+ALTER TABLE vendor_contract ALTER COLUMN vendor_id SET NOT NULL;
+CREATE INDEX ix_vendor_contract_vendor_id ON vendor_contract(tenant_id, vendor_id);
 GRANT UPDATE (vendor_bank_revision_id) ON vendor_payout TO "${app_runtime_role}";
 
 -- Replaces SOC-106's transition check. New rules: the vendor is immutable, approval snapshots the
@@ -262,7 +282,9 @@ ALTER TABLE audit_log DROP CONSTRAINT audit_log_action_check;
 ALTER TABLE audit_log ADD CONSTRAINT audit_log_action_check CHECK (action IN (
     'LEDGER_POSTED', 'PAYOUT_REQUESTED', 'PAYOUT_APPROVED', 'PAYOUT_APPROVAL_REVOKED',
     'PAYOUT_SUBMITTED', 'PAYOUT_EXECUTED', 'VENDOR_BANK_REVISION_PROPOSED',
-    'VENDOR_BANK_REVISION_APPROVED', 'VOTE_RECORDED', 'DATA_DELETED'
+    'VENDOR_BANK_REVISION_APPROVED', 'VOTE_RECORDED', 'DATA_DELETED',
+    -- SOC-164 (V20)
+    'COMMITTEE_ACCESS_TRANSFERRED', 'BANK_SIGNATORIES_CHANGED'
 ));
 
 -- audit_log keeps one row per (action, operation_id). A revocation and a re-approval of the same

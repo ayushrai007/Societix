@@ -5,12 +5,14 @@ import java.time.LocalDate;
 import java.util.UUID;
 
 /**
- * A society's contract with a vendor. {@code vendorReference} is the same reference vendor payouts
- * carry (SOC-106), which links a contract to the payouts made under it.
+ * A society's contract with a vendor in the vendor master (SOC-112). {@code vendorId} links the
+ * contract to the payouts made to the same vendor; {@code vendorReference} (the vendor's display name)
+ * and {@code vendorName} (its legal name) are copies kept as they were when the contract was recorded.
  */
 public record VendorContract(
         UUID id,
         UUID tenantId,
+        UUID vendorId,
         String vendorReference,
         String vendorName,
         String scope,
@@ -26,7 +28,7 @@ public record VendorContract(
         Instant createdAt,
         PayoutLink payouts) {
 
-    /** The payouts recorded against the contract's vendor reference while the contract runs. */
+    /** The payouts made to the contract's vendor while the contract runs. */
     public record PayoutLink(long executedNetMinor, int executedCount, int pendingCount) {}
 
     /** The last day the contract covers: its termination date, else its end date, else open. */
