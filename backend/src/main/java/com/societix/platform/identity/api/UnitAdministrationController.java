@@ -8,6 +8,8 @@ import jakarta.validation.constraints.Min;
 import com.societix.platform.paging.CursorPage;
 import java.util.UUID;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -59,8 +61,8 @@ public class UnitAdministrationController {
 
     /** The unit's current owners and shares. A small list, so one page with no cursor (SOC-17). */
     @GetMapping("/{unitId}/owners")
-    public CursorPage<UnitOwnerResponse> owners(@PathVariable UUID unitId) {
-        return new CursorPage<>(units.owners(requestTenant(), unitId), null);
+    public UnitOwnersResponse owners(@PathVariable UUID unitId) {
+        return units.owners(requestTenant(), unitId);
     }
 
     /** Who currently lives in or looks after the unit (SOC-17). */
@@ -70,15 +72,31 @@ public class UnitAdministrationController {
     }
 
     @PostMapping("/{unitId}/owners")
-    public CursorPage<UnitOwnerResponse> addOwner(
+    public UnitOwnersResponse addOwner(
             @PathVariable UUID unitId, @Valid @RequestBody AddUnitOwnerRequest request) {
-        return new CursorPage<>(units.addOwner(requestTenant(), unitId, request), null);
+        return units.addOwner(requestTenant(), unitId, request);
+    }
+
+    /** The Secretary confirms an ownership inferred from old residence records, keeping its dates (SOC-17). */
+    @PostMapping("/{unitId}/owners/{membershipId}/confirmation")
+    public UnitOwnersResponse confirmOwnership(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable UUID unitId, @PathVariable UUID membershipId) {
+        return units.confirmOwnership(requestTenant(), unitId, membershipId, jwt.getSubject());
+    }
+
+    /** The Secretary records explicit shares for the unit's current owners (SOC-17). */
+    @PutMapping("/{unitId}/owners/shares")
+    public UnitOwnersResponse setOwnershipShares(
+            @PathVariable UUID unitId, @Valid @RequestBody OwnershipSharesRequest request) {
+        return units.setOwnershipShares(requestTenant(), unitId, request);
     }
 
     @PostMapping("/{unitId}/household-members")
     public CursorPage<UnitResidentResponse> addHouseholdMember(
-            @PathVariable UUID unitId, @Valid @RequestBody HouseholdMemberRequest request) {
-        return new CursorPage<>(units.addHouseholdMember(requestTenant(), unitId, request), null);
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID unitId,
+            @Valid @RequestBody HouseholdMemberRequest request) {
+        return new CursorPage<>(units.addHouseholdMember(requestTenant(), unitId, request, jwt.getSubject()), null);
     }
 
     private static UUID requestTenant() {

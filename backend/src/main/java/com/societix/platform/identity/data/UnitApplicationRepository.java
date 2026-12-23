@@ -134,60 +134,43 @@ public class UnitApplicationRepository {
     }
 
     public void createOccupancy(UUID tenantId, UUID unitId, UUID membershipId, ResidenceRelationship relationship) {
+        createOccupancy(tenantId, unitId, membershipId, relationship, null);
+    }
+
+    /** A stay from {@code movedInOn}, or from today in the society's calendar when it is {@code null}. */
+    public void createOccupancy(
+            UUID tenantId, UUID unitId, UUID membershipId, ResidenceRelationship relationship, java.time.LocalDate movedInOn) {
         jdbc.update(
                 """
-                INSERT INTO unit_occupancy(id, tenant_id, unit_id, membership_id, relationship)
-                VALUES (:id, :tenantId, :unitId, :membershipId, :relationship)
-                """,
-                Map.of(
-                        "id", UUID.randomUUID(),
-                        "tenantId", tenantId,
-                        "unitId", unitId,
-                        "membershipId", membershipId,
-                        "relationship", relationship.name()));
+                INSERT INTO unit_occupancy(id, tenant_id, unit_id, membership_id, relationship, moved_in_on)
+                VALUES (:id, :tenantId, :unitId, :membershipId, :relationship,
+                        COALESCE(CAST(:movedInOn AS date), %s))
+                """.formatted(TODAY),
+                new MapSqlParameterSource()
+                        .addValue("id", UUID.randomUUID())
+                        .addValue("tenantId", tenantId)
+                        .addValue("unitId", unitId)
+                        .addValue("membershipId", membershipId)
+                        .addValue("relationship", relationship.name())
+                        .addValue("movedInOn", movedInOn));
     }
 
     /**
-     * Records an approved owner (SOC-17). The new owner takes whatever share of the unit is not yet owned.
-     * When the active owners already hold all of it, such as a co-owner applying for the same flat, the
-     * shares are split equally from today: the current rows end today and new rows start today, so the
-     * earlier shares stay as history. One owner takes any remainder of the split.
+     * Records an approved owner (SOC-17). A unit with no current owner becomes theirs outright. Where the
+     * unit already has owners, approving a membership never changes their shares: the new owner's share
+     * is unknown until the Secretary records the allocation with {@code PUT /units/{id}/owners/shares}.
      */
     public void createOwnership(UUID tenantId, UUID unitId, UUID membershipId) {
-        Map<String, Object> keys = Map.of("tenantId", tenantId, "unitId", unitId, "membershipId", membershipId);
-        int inserted = jdbc.update(
+        jdbc.update(
                 """
                 INSERT INTO unit_ownership (id, tenant_id, unit_id, membership_id, share_basis_points, starts_on)
-                SELECT gen_random_uuid(), :tenantId, :unitId, :membershipId, 10000 - owned, %s
-                FROM (SELECT COALESCE(sum(share_basis_points), 0) AS owned FROM unit_ownership
-                      WHERE tenant_id = :tenantId AND unit_id = :unitId AND ends_on IS NULL) shares
-                WHERE owned < 10000
+                SELECT gen_random_uuid(), :tenantId, :unitId, :membershipId,
+                       CASE WHEN EXISTS (SELECT 1 FROM unit_ownership
+                                         WHERE tenant_id = :tenantId AND unit_id = :unitId AND ends_on IS NULL)
+                            THEN NULL ELSE 10000 END,
+                       %s
                 """.formatted(TODAY),
-                keys);
-        if (inserted == 1) {
-            return;
-        }
-        List<UUID> owners = jdbc.queryForList(
-                """
-                UPDATE unit_ownership SET ends_on = %s
-                WHERE tenant_id = :tenantId AND unit_id = :unitId AND ends_on IS NULL
-                RETURNING membership_id
-                """.formatted(TODAY),
-                keys,
-                UUID.class);
-        List<UUID> all = new java.util.ArrayList<>(owners);
-        all.add(membershipId);
-        int share = 10000 / all.size();
-        int remainder = 10000 % all.size();
-        for (int i = 0; i < all.size(); i++) {
-            jdbc.update(
-                    """
-                    INSERT INTO unit_ownership (id, tenant_id, unit_id, membership_id, share_basis_points, starts_on)
-                    VALUES (gen_random_uuid(), :tenantId, :unitId, :membershipId, :share, %s)
-                    """.formatted(TODAY),
-                    Map.of("tenantId", tenantId, "unitId", unitId, "membershipId", all.get(i),
-                            "share", share + (i == 0 ? remainder : 0)));
-        }
+                Map.of("tenantId", tenantId, "unitId", unitId, "membershipId", membershipId));
     }
 
     /** Today in the society's calendar. Every society so far is in Asia/Kolkata. */
