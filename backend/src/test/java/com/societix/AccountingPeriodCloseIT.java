@@ -916,7 +916,8 @@ class AccountingPeriodCloseIT {
     }
 
     private UUID approvedPayout(Fixture f, LocalDate date) throws Exception {
-        String body = "{\"vendorReference\":\"vendor-42\",\"payoutDate\":\"" + date
+        UUID vendor = inSociety(f.society, () -> VendorTestData.vendorWithBankAccount(jdbc, f.society, "Vendor 42"));
+        String body = "{\"vendorId\":\"" + vendor + "\",\"payoutDate\":\"" + date
                 + "\",\"baseAmountMinor\":100000,\"gstInputTaxMinor\":18000,\"tdsWithheldMinor\":2000}";
         String id = read(send("/api/v1/payouts", f.society, f.treasurer, "TREASURER", "payout", body)
                         .andExpect(status().isCreated()))
