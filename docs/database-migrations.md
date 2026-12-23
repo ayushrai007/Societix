@@ -30,7 +30,8 @@ backend/src/main/resources/db/migration/
 ├── V20__create_committee_handover.sql  # SOC-164 contracts, signatories, committee terms, handover packs, tickets
 ├── V22__guard_accounting_period_close.sql # SOC-100 part 2B close, reopen and year-close guards
 ├── V23__create_vendor_master.sql      # SOC-112 vendor master, bank revisions, payouts by vendor_id
-└── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
+├── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
+└── V43__create_ledger_vouchers.sql   # SOC-109 manual vouchers, number series, voucher fields on journals
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -67,6 +68,7 @@ Recent and reserved versions:
 | V33 | SOC-51 (PR to follow) | Facility-manager and accountant roles |
 | V34 | SOC-144 (PR to follow) | Append-only access log |
 | V35 | SOC-142 (PR to follow, stacked on SOC-144) | Directory consent choices |
+| V43 | SOC-109 (PR to follow, stacked on #50) | `V43__create_ledger_vouchers.sql`: `ledger_voucher`, `ledger_voucher_line` and `ledger_voucher_series`; `voucher_type`, `voucher_financial_year` and `voucher_number` on `ledger_transaction`, unique per society, type and financial year |
 
 ### Order of the reserved versions
 
