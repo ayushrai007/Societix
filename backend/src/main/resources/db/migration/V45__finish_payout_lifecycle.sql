@@ -181,6 +181,7 @@ CREATE TABLE payout_provider_event (
     detail VARCHAR(500),
     received_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (provider, merchant_ref, event_id),
+    UNIQUE (tenant_id, id),
     FOREIGN KEY (tenant_id, payout_id) REFERENCES vendor_payout(tenant_id, id)
 );
 CREATE INDEX ix_payout_provider_event_payout ON payout_provider_event(tenant_id, payout_id, received_at);
@@ -191,7 +192,7 @@ CREATE TABLE payout_reconciliation_case (
     id UUID PRIMARY KEY,
     tenant_id UUID NOT NULL REFERENCES society(id),
     payout_id UUID NOT NULL,
-    provider_event_id BIGINT NOT NULL REFERENCES payout_provider_event(id),
+    provider_event_id BIGINT NOT NULL,
     provider_reference VARCHAR(200) NOT NULL,
     amount_minor BIGINT NOT NULL CHECK (amount_minor > 0),
     reason VARCHAR(500) NOT NULL CHECK (length(btrim(reason)) > 0),
@@ -199,7 +200,8 @@ CREATE TABLE payout_reconciliation_case (
     opened_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (tenant_id, id),
     UNIQUE (tenant_id, payout_id, provider_reference),
-    FOREIGN KEY (tenant_id, payout_id) REFERENCES vendor_payout(tenant_id, id)
+    FOREIGN KEY (tenant_id, payout_id) REFERENCES vendor_payout(tenant_id, id),
+    FOREIGN KEY (tenant_id, provider_event_id) REFERENCES payout_provider_event(tenant_id, id)
 );
 
 -- 4. Hand-off to the provider -------------------------------------------------------------------------

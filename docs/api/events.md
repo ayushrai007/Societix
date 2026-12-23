@@ -62,7 +62,7 @@ collects them, and:
 | `treasury.payout.rejected` | 1 | `treasury` | `PayoutLifecycleService` | None | `AUDIT_ONLY` |
 | `treasury.payout.requested` | 1 | `treasury` | `PayoutService` | None | `AUDIT_ONLY` |
 | `treasury.payout.returned` | 1 | `treasury` | `PayoutLifecycleService` | None | `AUDIT_ONLY` |
-| `treasury.payout.submitted` | 1 | `treasury` | `PayoutService` | `treasury-payout-provider-v1`, the hand-off to the payment aggregator (SOC-111) | `CONSUMED` |
+| `treasury.payout.submitted` | 1 | `treasury` | `PayoutService` | The hand-off to the payment aggregator, SOC-111 (`treasury-payout-provider-v1`) | `CONSUMED` |
 
 What each delivery means:
 

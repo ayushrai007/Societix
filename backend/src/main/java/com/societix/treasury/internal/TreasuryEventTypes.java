@@ -17,6 +17,10 @@ class TreasuryEventTypes implements EventTypeDeclarations {
     static final String PAYOUT_APPROVED = "treasury.payout.approved";
     static final String PAYOUT_SUBMITTED = "treasury.payout.submitted";
     static final String PAYOUT_EXECUTED = "treasury.payout.executed";
+    static final String PAYOUT_REJECTED = "treasury.payout.rejected";
+    static final String PAYOUT_CANCELLED = "treasury.payout.cancelled";
+    static final String PAYOUT_FAILED = "treasury.payout.failed";
+    static final String PAYOUT_RETURNED = "treasury.payout.returned";
     /** Waits for the notification consumer, so no reminder is lost before one exists. */
     static final String CONTRACT_RENEWAL_DUE = "treasury.contract.renewal-due";
     /** Acknowledged by {@link AccountingPeriodEventHandlers}; the history row is the lasting record. */
@@ -31,10 +35,10 @@ class TreasuryEventTypes implements EventTypeDeclarations {
                 EventTypeDeclaration.auditOnly(PAYOUT_APPROVED, 1, "treasury"),
                 EventTypeDeclaration.consumed(PAYOUT_SUBMITTED, 1, "treasury", PayoutHandOffs.HANDLER_KEY),
                 EventTypeDeclaration.auditOnly(PAYOUT_EXECUTED, 1, "treasury"),
-                EventTypeDeclaration.auditOnly("treasury.payout.rejected", 1, "treasury"),
-                EventTypeDeclaration.auditOnly("treasury.payout.cancelled", 1, "treasury"),
-                EventTypeDeclaration.auditOnly("treasury.payout.failed", 1, "treasury"),
-                EventTypeDeclaration.auditOnly("treasury.payout.returned", 1, "treasury"),
+                EventTypeDeclaration.auditOnly(PAYOUT_REJECTED, 1, "treasury"),
+                EventTypeDeclaration.auditOnly(PAYOUT_CANCELLED, 1, "treasury"),
+                EventTypeDeclaration.auditOnly(PAYOUT_FAILED, 1, "treasury"),
+                EventTypeDeclaration.auditOnly(PAYOUT_RETURNED, 1, "treasury"),
                 EventTypeDeclaration.consumed("treasury.period.created", 1, "treasury", PERIOD_HISTORY_CONSUMER),
                 EventTypeDeclaration.consumed("treasury.period.request-raised", 1, "treasury", PERIOD_HISTORY_CONSUMER),
                 EventTypeDeclaration.consumed("treasury.period.request-decided", 1, "treasury", PERIOD_HISTORY_CONSUMER),

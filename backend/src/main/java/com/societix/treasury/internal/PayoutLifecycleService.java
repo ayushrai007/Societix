@@ -128,7 +128,10 @@ public class PayoutLifecycleService {
             throw new PayoutConflictException(PayoutConflictException.Kind.MAKER_CHECKER,
                     "The treasurer who requested the payout cannot reject it; cancel it instead");
         }
-        return close(current, PayoutStatus.REJECTED, checkerId, reason(reason), null, idempotencyKey, checkerId);
+        VendorPayout rejected = close(current, PayoutStatus.REJECTED, checkerId, reason(reason), null, idempotencyKey,
+                checkerId);
+        outbox.append(new OutboxEvent(tenantId, TreasuryEventTypes.PAYOUT_REJECTED, payload(rejected, null)));
+        return rejected;
     }
 
     /** The maker withdraws a payout before it is approved. */
@@ -142,7 +145,9 @@ public class PayoutLifecycleService {
                     "Only the treasurer who requested the payout can cancel it");
         }
         String text = reason == null || reason.isBlank() ? "Cancelled by the treasurer who requested it" : reason(reason);
-        return close(current, PayoutStatus.CANCELLED, makerId, text, null, idempotencyKey, makerId);
+        VendorPayout cancelled = close(current, PayoutStatus.CANCELLED, makerId, text, null, idempotencyKey, makerId);
+        outbox.append(new OutboxEvent(tenantId, TreasuryEventTypes.PAYOUT_CANCELLED, payload(cancelled, null)));
+        return cancelled;
     }
 
     private VendorPayout requested(UUID payoutId, long expectedVersion) {
@@ -369,7 +374,12 @@ public class PayoutLifecycleService {
             reversal = ledger.reverse(current, period, "payment-aggregator:" + event.provider() + ":" + event.eventId(),
                     reason);
         }
-        close(current, closing, null, reason, reversal, event.provider() + ":" + event.eventId(), null);
+        VendorPayout closed = close(current, closing, null, reason, reversal, event.provider() + ":" + event.eventId(), null);
+        if (closing == PayoutStatus.FAILED) {
+            outbox.append(new OutboxEvent(current.tenantId(), TreasuryEventTypes.PAYOUT_FAILED, payload(closed, reversal)));
+        } else {
+            outbox.append(new OutboxEvent(current.tenantId(), TreasuryEventTypes.PAYOUT_RETURNED, payload(closed, reversal)));
+        }
     }
 
     private VendorPayout close(VendorPayout current, PayoutStatus closing, UUID closedBy, String reason,
@@ -380,14 +390,16 @@ public class PayoutLifecycleService {
             throw new PayoutConflictException("The payout changed while it was being closed");
         }
         payouts.appendAction(closed, closing.name(), actor, key, now);
-        outbox.append(new OutboxEvent(current.tenantId(), "treasury.payout." + closing.name().toLowerCase(),
-                jsonMapper.createObjectNode()
-                        .put("payoutId", current.id().toString())
-                        .put("status", closing.name())
-                        .put("vendorId", current.vendorId().toString())
-                        .put("netAmountMinor", current.netAmountMinor())
-                        .put("reversalTransactionId", reversal == null ? null : reversal.toString())));
         return payouts.findById(current.id()).orElseThrow();
+    }
+
+    private tools.jackson.databind.node.ObjectNode payload(VendorPayout payout, UUID reversal) {
+        return jsonMapper.createObjectNode()
+                .put("payoutId", payout.id().toString())
+                .put("status", payout.status().name())
+                .put("vendorId", payout.vendorId().toString())
+                .put("netAmountMinor", payout.netAmountMinor())
+                .put("reversalTransactionId", reversal == null ? null : reversal.toString());
     }
 
     private static UUID payoutId(String merchantRef) {
