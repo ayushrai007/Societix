@@ -19,6 +19,13 @@ Open `index.html` in any modern browser (double-click, or `open index.html` on m
 Fonts load from Google Fonts over CDN; everything else is local, so the page still works offline
 with system-font fallbacks.
 
+## Societix apps
+
+Both apps use Node.js 26. See their setup instructions to install dependencies and start the local dev servers.
+
+- [Committee web dashboard](frontend/web/README.md)
+- [Resident mobile app](frontend/mobile/README.md)
+
 ## Project documentation
 
 See the [project documentation](docs/README.md) for product, architecture, development, and
