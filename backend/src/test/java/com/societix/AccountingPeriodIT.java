@@ -25,6 +25,7 @@ import com.societix.treasury.internal.AccountingPeriodJob;
 import com.societix.treasury.internal.AccountingPeriodService;
 import com.societix.treasury.internal.PayoutService;
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
@@ -48,6 +49,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -74,6 +76,7 @@ class AccountingPeriodIT {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired DataSource dataSource;
+    @Autowired PostgreSQLContainer postgres;
     @Autowired JsonMapper jsonMapper;
     @Autowired PlatformTransactionManager transactionManager;
     @Autowired SocietyOnboardingService onboarding;
@@ -414,7 +417,7 @@ class AccountingPeriodIT {
         sqlFails(society, "23514", header(society, firstPeriod(society), YEAR, "ORDINARY", "unexpected", "reason"));
     }
 
-    /** The shared method and the trigger. Part 2B adds test 9 through the adjustments endpoint. */
+    /** The shared method and the trigger. {@code AccountingPeriodCloseIT} has test 9 through the endpoints. */
     @Test
     void sharedMethodAndTriggerAllowOnlyAdjustmentsWhileClosing() {
         UUID society = society("MONTHLY");
@@ -561,7 +564,7 @@ class AccountingPeriodIT {
         assertThat(periods(society)).doesNotHaveDuplicates().startsWith(range(twoYearsBack, twoYearsBack.plusMonths(1).minusDays(1)));
     }
 
-    // ---- Lifecycle guards that part 2B relies on ---------------------------------------------------
+    // ---- V17's lifecycle guards; AccountingPeriodCloseIT covers V22's ---------------------------------
 
     @Test
     void databaseGuardsTheLifecycleAndKeepsHistoryAppendOnly() {
@@ -581,10 +584,6 @@ class AccountingPeriodIT {
         setStatus(society, period, "CLOSED");
         sqlFails(society, "23514", update + "status = 'OPEN', closing_started_by = null, closing_started_at = null, "
                 + "closed_by = null, closed_at = null" + where);
-
-        inSociety(society, () -> jdbc.update("update accounting_financial_year set status = 'CLOSED', "
-                + "closed_by = gen_random_uuid(), closed_at = now()"));
-        sqlFails(society, "23514", update + "status = 'CLOSING', closed_by = null, closed_at = null" + where);
 
         sqlFails(society, "42501", "update accounting_period_event set reason = 'changed'");
         for (String table : TABLES) {
@@ -728,10 +727,7 @@ class AccountingPeriodIT {
         send(REQUESTS, f, f.secretary(), "SECRETARY", "wrong-role", modeChange("ANNUAL"))
                 .andExpect(status().isForbidden());
 
-        // Part 2B's request kinds exist in the schema but are not operations yet.
-        for (String kind : List.of("REOPEN", "FINANCIAL_YEAR_CLOSE")) {
-            raiseRejected(f, "{\"kind\":\"" + kind + "\"}", 400, "unsupported value");
-        }
+        raiseRejected(f, "{\"kind\":\"SPLIT\"}", 400, "unsupported value");
         raiseRejected(f, "{\"kind\":\"MODE_CHANGE\"}", 400, "needs mode");
         // A fraction must not be cut down to the ID of a real period.
         raiseRejected(f, manualEdit(firstPeriod(f.society()), YEAR.plusDays(5)).replace(",\"endsOn", ".9,\"endsOn"),
@@ -893,19 +889,23 @@ class AccountingPeriodIT {
         return inSociety(society, () -> periodService.resolveForPosting(society, date, kind, source));
     }
 
-    /** Fixture for the statuses that part 2B's endpoints will set. The actors differ, as the guard requires. */
+    /**
+     * Puts a period straight into a status. It skips the triggers as the owner, because a real close needs a
+     * period that has ended; {@code AccountingPeriodCloseIT} closes periods through the API.
+     */
     private void setStatus(UUID society, long period, String status) {
-        inSociety(society, () -> {
-            if ("OPEN".equals(text(society, "select status from accounting_period where id = " + period))) {
-                jdbc.update("update accounting_period set status = 'CLOSING', closing_started_by = gen_random_uuid(), "
-                        + "closing_started_at = now() where id = ?", period);
-            }
-            if ("CLOSED".equals(status)) {
-                jdbc.update("update accounting_period set status = 'CLOSED', closed_by = gen_random_uuid(), "
-                        + "closed_at = now() where id = ?", period);
-            }
-            return null;
-        });
+        try (Connection owner = DriverManager.getConnection(
+                        postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                var sql = owner.createStatement()) {
+            sql.execute("set session_replication_role = replica");
+            sql.execute("update accounting_period set status = '" + status + "', "
+                    + "closing_started_by = coalesce(closing_started_by, gen_random_uuid()), "
+                    + "closing_started_at = coalesce(closing_started_at, now())"
+                    + (status.equals("CLOSED") ? ", closed_by = gen_random_uuid(), closed_at = now()" : "")
+                    + " where tenant_id = '" + society + "' and id = " + period);
+        } catch (SQLException exception) {
+            throw new IllegalStateException(exception);
+        }
     }
 
     private UUID post(UUID society, long period, LocalDate date, String kind, String key) {

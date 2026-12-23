@@ -156,11 +156,30 @@ The proposal and list endpoints return the `revision` object alone.
 - Proposals, approvals and payout approval revocations are written to the audit chain
   ([audit log](audit-log.md)).
 
+## Rolling deploys
+
+V23 makes `vendor_id` required on payouts and contracts. An instance still running the pre-V23 app,
+during a rolling deploy or after an app-only rollback, inserts both without it. A `BEFORE INSERT`
+trigger links such a row to the society's vendor whose legal or display name is the free-text
+reference, or to a new `UNCATEGORISED` vendor, the way the back-fill does
+(`VendorRolloutCompatibilityIT`). The current app always sends `vendor_id`, so the trigger does
+nothing for it. A later migration drops it once no pre-V23 instance can run. Approving a payout
+from the pre-V23 app still fails, because that app does not snapshot a bank account; the payout
+waits as `REQUESTED` for an updated instance.
+
+## Contract renewal reminders
+
+`vendor_contract.renewal_reminder_on` is `ends_on` less `renewal_notice_days` (a stored generated
+column; none without both), and contract responses return it as `renewalReminderOn`. The daily
+due-work job `treasury.contract-renewal-reminders` claims each active contract's reminder once in
+`vendor_contract_renewal_reminder` (one row per contract and reminder date) when the date has come and
+the contract has not ended, and writes `treasury.contract.renewal-due` in the same transaction. A
+repeated, concurrent or late run announces nothing twice. SOC-23's `job_run` ledger is not on this
+branch, so the claim table is the record.
+
 ## Not built yet
 
-- Vendor contracts (PR #39, `vendor_contract`) still use a free-text vendor and document reference.
-  The contract criteria of SOC-112 (`vendor_contract.vendor_id`, a stored-file id from SOC-52,
-  `renewal_reminder_on` with one reminder claimed per contract and date in `job_run` from SOC-23,
-  and linking contracts to payouts by `vendor_id` and date range) apply once PR #39 merges.
+- Vendor contracts keep a free-text `document_reference` until SOC-52 adds stored files.
+- `treasury.contract.renewal-due` waits for the notification consumer; nobody is told yet.
 - A proposal cannot be withdrawn or rejected; an unapproved proposal simply stays `PROPOSED`.
 - No `treasury.vendor.*` events are written; the audit chain records bank changes.

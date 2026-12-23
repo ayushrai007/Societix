@@ -59,6 +59,8 @@ public class MeetingNoticeService {
     private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 200;
     static final int MAX_RECEIVED_NOTICES = 100;
 
+    private static final int HANDOVER_RECIPIENT_PAGE = 500;
+
     private final TenantSql tenantSql;
     private final MeetingRepository meetings;
     private final MeetingNoticeRepository notices;
@@ -316,6 +318,44 @@ public class MeetingNoticeService {
                 .filter(issued -> notices.wasSentTo(tenantId, issued.id(), residentId))
                 .orElseThrow(() -> new MeetingNotFoundException("The meeting notice was not found"));
         return new ReceivedNotice(meeting(tenantId, meetingId), notice);
+    }
+
+    /** A notice as the committee handover pack records it: totals and every recipient's proof. */
+    record HandoverNotice(
+            Meeting meeting,
+            MeetingNotice notice,
+            Map<DeliveryProof.DeliveryOutcome, Integer> summary,
+            List<RecipientProof> recipients,
+            Map<UUID, UUID> recipientMemberships) {}
+
+    /**
+     * Every notice issued at or after {@code since}, oldest first, with its delivery totals and each
+     * recipient's proof. Runs in the caller's transaction, so the pack reads notices on the same
+     * snapshot as its other sections.
+     */
+    List<HandoverNotice> handoverNotices(UUID tenantId, Instant since) {
+        return notices.meetingIdsNoticedSince(tenantId, since).stream()
+                .map(meetingId -> {
+                    MeetingNotice notice = notices.findByMeeting(tenantId, meetingId).orElseThrow();
+                    return new HandoverNotice(
+                            meeting(tenantId, meetingId),
+                            notice,
+                            deliveryTotals(tenantId, notice),
+                            allRecipientProofs(tenantId, notice),
+                            notices.recipientMemberships(tenantId, notice.id()));
+                })
+                .toList();
+    }
+
+    private List<RecipientProof> allRecipientProofs(UUID tenantId, MeetingNotice notice) {
+        List<RecipientProof> proofs = new java.util.ArrayList<>();
+        for (long offset = 0; ; offset += HANDOVER_RECIPIENT_PAGE) {
+            List<NoticeRecipient> page = notices.recipientPage(tenantId, notice.id(), HANDOVER_RECIPIENT_PAGE, offset);
+            proofs.addAll(recipientProofs(tenantId, page));
+            if (page.size() < HANDOVER_RECIPIENT_PAGE) {
+                return proofs;
+            }
+        }
     }
 
     private Meeting meeting(UUID tenantId, UUID meetingId) {

@@ -176,6 +176,15 @@ class VendorIT {
                 .andExpect(header().string("Idempotent-Replayed", "true"))
                 .andExpect(header().string("Location", "/api/v1/vendors/" + first))).get("id"));
         assertThat(replay).isEqualTo(first);
+        // An edit after the create does not turn a replay of the original request into a conflict.
+        patchVendor(fixture, first, "{\"expectedVersion\": 0, \"displayName\": \"Sparkle Services\", \"pan\": \"ZYXWV9876K\"}")
+                .andExpect(status().isOk());
+        createVendor(fixture, "idem-vendor", vendorBody("Sparkle Housekeeping LLP"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(first.toString()));
+        createVendor(fixture, "idem-vendor", vendorBody("Sparkle Housekeeping LLP").replace("\"Sparkle\"", "\"Sparkle Services\""))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-IDEMPOTENCY-CONFLICT"));
         createVendor(fixture, "idem-vendor", vendorBody("Another Vendor LLP"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("SOC-409-IDEMPOTENCY-CONFLICT"));

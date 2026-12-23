@@ -19,11 +19,17 @@ CREATE TABLE vendor (
     -- NULL only for vendors that this migration creates from existing payouts.
     created_by UUID REFERENCES identity_account(id),
     idempotency_key TEXT CHECK (length(btrim(idempotency_key)) BETWEEN 1 AND 200),
+    -- The create request as first sent, so a replay of it still matches after the vendor is edited.
+    -- The runtime role cannot update either column. The PAN stays encrypted, so it is kept apart.
+    create_request_sha256 CHAR(64) CHECK (create_request_sha256 ~ '^[0-9a-f]{64}$'),
+    create_pan_enc BYTEA CHECK (create_pan_enc IS NULL OR octet_length(create_pan_enc) > 12),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (tenant_id, id),
     UNIQUE (tenant_id, idempotency_key),
     CHECK ((created_by IS NULL) = (idempotency_key IS NULL)),
+    CHECK (create_request_sha256 IS NOT NULL OR create_pan_enc IS NULL),
+    CHECK (create_request_sha256 IS NULL OR idempotency_key IS NOT NULL),
     FOREIGN KEY (tenant_id, payable_account_id) REFERENCES ledger_account(tenant_id, id)
 );
 CREATE UNIQUE INDEX ux_vendor_gstin ON vendor(tenant_id, gstin) WHERE gstin IS NOT NULL;
@@ -138,6 +144,13 @@ ALTER TABLE vendor_payout
         CHECK (status <> 'REQUESTED' OR vendor_bank_revision_id IS NULL);
 CREATE INDEX ix_vendor_payout_vendor ON vendor_payout(tenant_id, vendor_id, status, payout_date);
 
+-- Contracts (SOC-164) point at the vendor too, so a contract finds its payouts through vendor_id
+-- rather than by matching free text. vendor_reference stays as the display copy.
+ALTER TABLE vendor_contract
+    ADD COLUMN vendor_id UUID,
+    ADD CONSTRAINT vendor_contract_vendor_fk
+        FOREIGN KEY (tenant_id, vendor_id) REFERENCES vendor(tenant_id, id);
+
 -- Backfill: one vendor per distinct free-text reference in each society. The function runs as the
 -- BYPASSRLS queue reader so forced RLS stays on for the runtime role; the grants are revoked below.
 CREATE FUNCTION backfill_vendor_master() RETURNS void
@@ -149,7 +162,9 @@ AS $$
     SELECT gen_random_uuid(), references_by_society.tenant_id,
            left(references_by_society.reference, 200), left(references_by_society.reference, 120),
            'UNCATEGORISED'
-    FROM (SELECT DISTINCT tenant_id, btrim(vendor_reference) AS reference FROM public.vendor_payout)
+    FROM (SELECT tenant_id, btrim(vendor_reference) AS reference FROM public.vendor_payout
+          UNION
+          SELECT tenant_id, btrim(vendor_reference) FROM public.vendor_contract)
         AS references_by_society;
     UPDATE public.vendor_payout AS payout
     SET vendor_id = vendor.id
@@ -157,11 +172,18 @@ AS $$
     WHERE vendor.tenant_id = payout.tenant_id
       AND vendor.created_by IS NULL
       AND vendor.legal_name = left(btrim(payout.vendor_reference), 200);
+    UPDATE public.vendor_contract AS contract
+    SET vendor_id = vendor.id
+    FROM public.vendor AS vendor
+    WHERE vendor.tenant_id = contract.tenant_id
+      AND vendor.created_by IS NULL
+      AND vendor.legal_name = left(btrim(contract.vendor_reference), 200);
 $$;
 REVOKE ALL ON FUNCTION backfill_vendor_master() FROM PUBLIC;
 GRANT USAGE, CREATE ON SCHEMA public TO societix_outbox_queue_reader;
 GRANT SELECT, INSERT ON vendor TO societix_outbox_queue_reader;
 GRANT SELECT, UPDATE (vendor_id) ON vendor_payout TO societix_outbox_queue_reader;
+GRANT SELECT, UPDATE (vendor_id) ON vendor_contract TO societix_outbox_queue_reader;
 ALTER FUNCTION backfill_vendor_master() OWNER TO societix_outbox_queue_reader;
 REVOKE CREATE ON SCHEMA public FROM societix_outbox_queue_reader;
 DO $$ BEGIN
@@ -175,8 +197,46 @@ DROP FUNCTION backfill_vendor_master();
 REVOKE SELECT, INSERT ON vendor FROM societix_outbox_queue_reader;
 REVOKE SELECT, UPDATE (vendor_id) ON vendor_payout FROM societix_outbox_queue_reader;
 REVOKE SELECT ON vendor_payout FROM societix_outbox_queue_reader;
+REVOKE SELECT, UPDATE (vendor_id) ON vendor_contract FROM societix_outbox_queue_reader;
+REVOKE SELECT ON vendor_contract FROM societix_outbox_queue_reader;
 
 ALTER TABLE vendor_payout ALTER COLUMN vendor_id SET NOT NULL;
+ALTER TABLE vendor_contract ALTER COLUMN vendor_id SET NOT NULL;
+
+-- Rollout compatibility: an instance still running the pre-V23 app (during a rolling deploy, or after
+-- an app-only rollback) inserts payouts and contracts with a free-text vendor_reference and no
+-- vendor_id. This trigger links such a row the way the backfill did: to the society's vendor whose
+-- legal or display name is that reference, or to a new UNCATEGORISED vendor. The current app always
+-- sends vendor_id, so the trigger does nothing for it. Drop it in a later migration once no pre-V23
+-- instance can run.
+CREATE FUNCTION link_vendor_for_pre_v23_write() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+DECLARE
+    reference TEXT := left(btrim(NEW.vendor_reference), 200);
+    linked UUID;
+BEGIN
+    IF NEW.vendor_id IS NOT NULL OR reference IS NULL OR reference = '' THEN
+        RETURN NEW;
+    END IF;
+    -- Two such writes for a new name at once must not create the vendor twice.
+    PERFORM pg_advisory_xact_lock(hashtextextended('societix.vendor-pre-v23:' || NEW.tenant_id || ':' || reference, 0));
+    SELECT id INTO linked FROM vendor
+    WHERE tenant_id = NEW.tenant_id AND (legal_name = reference OR display_name = left(reference, 120))
+    ORDER BY status = 'ACTIVE' DESC, legal_name = reference DESC, created_at, id
+    LIMIT 1;
+    IF linked IS NULL THEN
+        INSERT INTO vendor(id, tenant_id, legal_name, display_name, category)
+        VALUES (gen_random_uuid(), NEW.tenant_id, reference, left(reference, 120), 'UNCATEGORISED')
+        RETURNING id INTO linked;
+    END IF;
+    NEW.vendor_id := linked;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER vendor_payout_pre_v23_vendor BEFORE INSERT ON vendor_payout
+    FOR EACH ROW EXECUTE FUNCTION link_vendor_for_pre_v23_write();
+CREATE TRIGGER vendor_contract_pre_v23_vendor BEFORE INSERT ON vendor_contract
+    FOR EACH ROW EXECUTE FUNCTION link_vendor_for_pre_v23_write();
+CREATE INDEX ix_vendor_contract_vendor_id ON vendor_contract(tenant_id, vendor_id);
 GRANT UPDATE (vendor_bank_revision_id) ON vendor_payout TO "${app_runtime_role}";
 
 -- Replaces SOC-106's transition check. New rules: the vendor is immutable, approval snapshots the
@@ -262,7 +322,9 @@ ALTER TABLE audit_log DROP CONSTRAINT audit_log_action_check;
 ALTER TABLE audit_log ADD CONSTRAINT audit_log_action_check CHECK (action IN (
     'LEDGER_POSTED', 'PAYOUT_REQUESTED', 'PAYOUT_APPROVED', 'PAYOUT_APPROVAL_REVOKED',
     'PAYOUT_SUBMITTED', 'PAYOUT_EXECUTED', 'VENDOR_BANK_REVISION_PROPOSED',
-    'VENDOR_BANK_REVISION_APPROVED', 'VOTE_RECORDED', 'DATA_DELETED'
+    'VENDOR_BANK_REVISION_APPROVED', 'VOTE_RECORDED', 'DATA_DELETED',
+    -- SOC-164 (V20)
+    'COMMITTEE_ACCESS_TRANSFERRED', 'BANK_SIGNATORIES_CHANGED'
 ));
 
 -- audit_log keeps one row per (action, operation_id). A revocation and a re-approval of the same
@@ -309,3 +371,34 @@ BEGIN
 END $$;
 CREATE TRIGGER vendor_bank_revision_audit AFTER INSERT OR UPDATE OF status ON vendor_bank_revision
     FOR EACH ROW EXECUTE FUNCTION audit_vendor_bank_revision();
+
+-- Contract renewal reminders (SOC-112, now that SOC-164 has merged). A contract with an end date and a
+-- renewal notice period is due for a reminder on ends_on minus the notice days. The daily due-work job
+-- claims one reminder per contract and date here before it announces it, so a repeated or concurrent
+-- run never announces the same reminder twice, and a changed end date gives a new reminder.
+ALTER TABLE vendor_contract ADD COLUMN renewal_reminder_on DATE GENERATED ALWAYS AS (
+    CASE WHEN ends_on IS NOT NULL AND renewal_notice_days IS NOT NULL THEN ends_on - renewal_notice_days END
+) STORED;
+CREATE INDEX ix_vendor_contract_renewal_due ON vendor_contract(tenant_id, renewal_reminder_on)
+    WHERE status = 'ACTIVE' AND renewal_reminder_on IS NOT NULL;
+
+CREATE TABLE vendor_contract_renewal_reminder (
+    tenant_id UUID NOT NULL,
+    contract_id UUID NOT NULL,
+    reminder_on DATE NOT NULL,
+    claimed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id, contract_id, reminder_on),
+    FOREIGN KEY (tenant_id, contract_id) REFERENCES vendor_contract(tenant_id, id)
+);
+ALTER TABLE vendor_contract_renewal_reminder ENABLE ROW LEVEL SECURITY;
+ALTER TABLE vendor_contract_renewal_reminder FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON vendor_contract_renewal_reminder USING (
+    tenant_id = CASE
+        WHEN current_setting('app.tenant_id', true) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        THEN current_setting('app.tenant_id', true)::uuid ELSE NULL::uuid END
+) WITH CHECK (
+    tenant_id = CASE
+        WHEN current_setting('app.tenant_id', true) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        THEN current_setting('app.tenant_id', true)::uuid ELSE NULL::uuid END
+);
+GRANT SELECT, INSERT ON vendor_contract_renewal_reminder TO "${app_runtime_role}";

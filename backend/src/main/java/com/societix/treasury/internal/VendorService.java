@@ -107,7 +107,7 @@ public class VendorService {
                 key,
                 now,
                 now);
-        if (!vendors.insert(vendor)) {
+        if (!vendors.insert(vendor, createFingerprint(actorId, fields))) {
             Vendor concurrent = vendors.findByIdempotencyKey(key)
                     .orElseThrow(() -> VendorException.conflict("The vendor could not be created"));
             return matchingCreate(concurrent, actorId, fields);
@@ -313,17 +313,23 @@ public class VendorService {
         return revisions.find(vendorId, revisionId).orElseThrow(VendorException::revisionNotFound);
     }
 
+    /**
+     * A replay matches the create request as it was first sent, not the vendor as it is now, so a
+     * retry after a later edit still gets the created vendor back (SOC-50 idempotency).
+     */
     private Vendor matchingCreate(Vendor existing, UUID actorId, Normalized fields) {
-        boolean same = actorId.equals(existing.createdBy())
-                && existing.legalName().equals(fields.legalName())
-                && existing.displayName().equals(fields.displayName())
-                && Objects.equals(existing.gstin(), fields.gstin())
-                && Objects.equals(existing.tdsSectionDefault(), fields.tdsSectionDefault())
-                && Objects.equals(existing.msmeUdyam(), fields.msmeUdyam())
-                && existing.category().equals(fields.category())
-                && Objects.equals(existing.payableAccountId(), fields.payableAccountId())
+        // A vendor written without a recorded request (test data, or a row from before it was kept) is
+        // matched against its current fields instead.
+        VendorRepository.CreateRequest original = vendors.createRequest(existing.id())
+                .orElseGet(() -> new VendorRepository.CreateRequest(
+                        createFingerprint(existing.createdBy(), new Normalized(
+                                existing.legalName(), existing.displayName(), existing.gstin(), null,
+                                existing.tdsSectionDefault(), existing.msmeUdyam(), existing.category(),
+                                existing.payableAccountId())),
+                        existing.panEncrypted()));
+        boolean same = original.sha256().equals(createFingerprint(actorId, fields))
                 && Objects.equals(
-                        existing.panEncrypted() == null ? null : protector.decrypt(Kind.PAN, existing.panEncrypted()),
+                        original.panEncrypted() == null ? null : protector.decrypt(Kind.PAN, original.panEncrypted()),
                         fields.pan());
         if (!same) {
             throw VendorException.idempotencyConflict();
@@ -347,6 +353,22 @@ public class VendorService {
             throw VendorException.idempotencyConflict();
         }
         return existing;
+    }
+
+    /** SHA-256 of who sent a create and its fields other than the PAN, which is kept encrypted instead. */
+    private static String createFingerprint(UUID actorId, Normalized fields) {
+        StringBuilder canonical = new StringBuilder("vendor-create.v1");
+        for (Object part : new Object[] {
+                actorId, fields.legalName(), fields.displayName(), fields.gstin(), fields.tdsSectionDefault(),
+                fields.msmeUdyam(), fields.category(), fields.payableAccountId()}) {
+            canonical.append('\u001f').append(part == null ? "\u0000" : part.toString());
+        }
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
     }
 
     private record Normalized(

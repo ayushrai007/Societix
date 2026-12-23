@@ -30,6 +30,9 @@ spring:
       # SOC-50: a request field the endpoint does not define is rejected with 400 SOC-400-VALIDATION
       # (docs/api/conventions.md section 8). Webhook payloads are read as JsonNode and are not affected.
       fail-on-unknown-properties: true
+      # Money is sent in whole minor units (paise). A JSON decimal such as 10.9 is refused with 400
+      # instead of being truncated to 10, which would change a ledger amount without telling anyone.
+      accept-float-as-int: false
 
 logging:
   structured:

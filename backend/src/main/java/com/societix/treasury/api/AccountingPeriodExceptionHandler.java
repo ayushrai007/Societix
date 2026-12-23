@@ -17,7 +17,12 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 /** Accounting-period failures as catalogue codes with the {@code ACCOUNTING-PERIOD} suffix (SOC-50). */
 @Order(0)
 @RestControllerAdvice(
-        assignableTypes = {AccountingPeriodController.class, AccountingPeriodRequestController.class})
+        assignableTypes = {
+            AccountingPeriodController.class,
+            AccountingPeriodCloseController.class,
+            AccountingPeriodRequestController.class,
+            LedgerAdjustmentController.class
+        })
 public class AccountingPeriodExceptionHandler {
 
     private static final String SUFFIX = "ACCOUNTING-PERIOD";
