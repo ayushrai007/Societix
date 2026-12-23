@@ -2,11 +2,11 @@ package com.societix.treasury.api;
 
 import com.societix.platform.tenancy.RequestTenantContext;
 import com.societix.treasury.internal.AccountingPeriodRequestService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -39,7 +39,7 @@ public class AccountingPeriodRequestController {
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody RaiseAccountingPeriodRequest body) {
         AccountingPeriodRequestResponse raised = AccountingPeriodRequestResponse.from(requests.raise(
-                RequestTenantContext.require(), userId(jwt), body.toChange(), body.reason(), idempotencyKey));
+                RequestTenantContext.require(), TreasuryUser.id(jwt), body.toChange(), body.reason(), idempotencyKey));
         return ResponseEntity.created(URI.create("/api/v1/accounting-period-requests/" + raised.id()))
                 .body(raised);
     }
@@ -53,31 +53,34 @@ public class AccountingPeriodRequestController {
     }
 
     @PostMapping("/{requestId}/approve")
-    @PreAuthorize("hasRole(T(com.societix.platform.identity.domain.Role).SECRETARY.name())")
+    @PreAuthorize("hasAnyRole(T(com.societix.platform.identity.domain.Role).SECRETARY.name(), "
+            + "T(com.societix.platform.identity.domain.Role).AUDITOR.name())")
     public AccountingPeriodRequestResponse approve(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID requestId,
-            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            HttpServletRequest request) {
         return AccountingPeriodRequestResponse.from(requests.approve(
-                RequestTenantContext.require(), userId(jwt), requestId, idempotencyKey));
+                RequestTenantContext.require(), TreasuryUser.id(jwt), isSecretary(request), requestId,
+                idempotencyKey));
     }
 
     @PostMapping("/{requestId}/reject")
-    @PreAuthorize("hasRole(T(com.societix.platform.identity.domain.Role).SECRETARY.name())")
+    @PreAuthorize("hasAnyRole(T(com.societix.platform.identity.domain.Role).SECRETARY.name(), "
+            + "T(com.societix.platform.identity.domain.Role).AUDITOR.name())")
     public AccountingPeriodRequestResponse reject(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID requestId,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
-            @Valid @RequestBody RejectAccountingPeriodRequest body) {
+            @Valid @RequestBody RejectAccountingPeriodRequest body,
+            HttpServletRequest request) {
         return AccountingPeriodRequestResponse.from(requests.reject(
-                RequestTenantContext.require(), userId(jwt), requestId, body.reason(), idempotencyKey));
+                RequestTenantContext.require(), TreasuryUser.id(jwt), isSecretary(request), requestId,
+                body.reason(), idempotencyKey));
     }
 
-    private static UUID userId(Jwt jwt) {
-        try {
-            return UUID.fromString(jwt.getClaimAsString("userId"));
-        } catch (IllegalArgumentException | NullPointerException exception) {
-            throw new AccessDeniedException("A valid society user is required");
-        }
+    /** An auditor may decide only some kinds; the service checks that once it knows the request. */
+    private static boolean isSecretary(HttpServletRequest request) {
+        return request.isUserInRole("SECRETARY");
     }
 }

@@ -27,7 +27,8 @@ backend/src/main/resources/db/migration/
 ├── V17__create_accounting_period_lifecycle.sql # SOC-100 part 2 period modes, generation, posting rule, journal sealing
 ├── V18__create_gate_operations.sql    # Gate device, operation log and visit recipients
 ├── V19__create_meeting_notices_and_channel_preferences.sql # SOC-160 meeting notices, recipients, notice policy, resident channel preference
-└── V20__create_committee_handover.sql  # SOC-164 contracts, signatories, committee terms, handover packs, tickets
+├── V20__create_committee_handover.sql  # SOC-164 contracts, signatories, committee terms, handover packs, tickets
+└── V22__guard_accounting_period_close.sql # SOC-100 part 2B close, reopen and year-close guards
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -48,9 +49,9 @@ Recent and reserved versions:
 | V17 | SOC-100 part 2A ([#43](https://github.com/ayushrai007/Societix/pull/43), merged) | `V17__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle, posting trigger and journal sealing ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
 | V18 | SOC-120/121/122 ([#32](https://github.com/ayushrai007/Societix/pull/32), merged) | `V18__create_gate_operations.sql`: entry points, shifts, policy, visits, operations, and recipient snapshots |
 | V19 | SOC-160 ([#38](https://github.com/ayushrai007/Societix/pull/38), merged) | `V19__create_meeting_notices_and_channel_preferences.sql`: meeting notices with proof of delivery, confirmed notice policy, and resident channel preferences |
-| V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39), open) | `V20__create_committee_handover.sql`: vendor contracts, bank signatories, committee terms, handover packs, tickets; adds the two SOC-164 audit actions |
+| V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39), merged) | `V20__create_committee_handover.sql`: vendor contracts, bank signatories, committee terms, handover packs, tickets; adds the two SOC-164 audit actions |
 | V21 | SOC-180 (no PR yet) | Proposed, not firmly reserved: pgvector and the knowledge index |
-| V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), open) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close |
+| V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), open) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close, and the idempotency key of a close step |
 
 ### Order of the reserved versions
 
@@ -190,6 +191,11 @@ can install it.
 V17 gives every society without periods the `MONTHLY` mode and the current financial year. A society
 that already has periods becomes `MANUAL` and keeps its rows. If existing periods overlap or cross
 31 March, V17 stops with a message and changes nothing; correct those rows, then start again.
+
+V22 (SOC-100 part 2B) adds a nullable column, one partial unique index and two guard triggers. It adds no
+table, grants no privilege, and rewrites no row. Like every migration, it must reach a database after the
+lower versions: if V22 is applied first, Flyway refuses V18 to V21 afterwards. If it is ready to merge before
+them, renumber whichever merges later.
 
 Creating a `BYPASSRLS` role requires a PostgreSQL superuser; `CREATEROLE` alone is not enough.
 The local Compose owner is the PostgreSQL bootstrap superuser. Production must run this callback

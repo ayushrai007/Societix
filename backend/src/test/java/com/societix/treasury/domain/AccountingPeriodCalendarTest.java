@@ -55,23 +55,36 @@ class AccountingPeriodCalendarTest {
 
     @Test
     void eachRequestKindTakesOnlyItsOwnFields() {
-        new PeriodChange(PeriodRequestKind.MODE_CHANGE, AccountingPeriodMode.ANNUAL, null, null, null);
-        new PeriodChange(PeriodRequestKind.MANUAL_CREATE, null, null, date("2026-04-01"), date("2026-06-30"));
-        new PeriodChange(PeriodRequestKind.MANUAL_EDIT, null, 7L, null, date("2026-06-30"));
+        LocalDate year = date("2026-04-01");
+        new PeriodChange(PeriodRequestKind.MODE_CHANGE, AccountingPeriodMode.ANNUAL, null, null, null, null);
+        new PeriodChange(PeriodRequestKind.MANUAL_CREATE, null, null, year, date("2026-06-30"), null);
+        new PeriodChange(PeriodRequestKind.MANUAL_EDIT, null, 7L, null, date("2026-06-30"), null);
+        new PeriodChange(PeriodRequestKind.REOPEN, null, 7L, null, null, null);
+        new PeriodChange(PeriodRequestKind.FINANCIAL_YEAR_CLOSE, null, null, null, null, year);
 
-        assertInvalid(PeriodRequestKind.MODE_CHANGE, null, null, null, null);
-        assertInvalid(PeriodRequestKind.MODE_CHANGE, AccountingPeriodMode.ANNUAL, 7L, null, null);
-        assertInvalid(PeriodRequestKind.MANUAL_CREATE, null, null, "2026-04-01", null);
-        assertInvalid(PeriodRequestKind.MANUAL_CREATE, null, null, "2026-04-02", "2026-04-01");
-        assertInvalid(PeriodRequestKind.MANUAL_CREATE, null, null, "2027-03-01", "2027-04-01");
-        assertInvalid(PeriodRequestKind.MANUAL_EDIT, null, 7L, "2026-04-01", "2026-04-30");
+        assertInvalid(PeriodRequestKind.MODE_CHANGE, null, null, null, null, null);
+        assertInvalid(PeriodRequestKind.MODE_CHANGE, AccountingPeriodMode.ANNUAL, 7L, null, null, null);
+        assertInvalid(PeriodRequestKind.MANUAL_CREATE, null, null, "2026-04-01", null, null);
+        assertInvalid(PeriodRequestKind.MANUAL_CREATE, null, null, "2026-04-02", "2026-04-01", null);
+        assertInvalid(PeriodRequestKind.MANUAL_CREATE, null, null, "2027-03-01", "2027-04-01", null);
+        assertInvalid(PeriodRequestKind.MANUAL_EDIT, null, 7L, "2026-04-01", "2026-04-30", null);
+        assertInvalid(PeriodRequestKind.REOPEN, null, null, null, null, null);
+        assertInvalid(PeriodRequestKind.REOPEN, null, 7L, null, "2026-04-30", null);
+        assertInvalid(PeriodRequestKind.FINANCIAL_YEAR_CLOSE, null, null, null, null, null);
+        assertInvalid(PeriodRequestKind.FINANCIAL_YEAR_CLOSE, null, 7L, null, null, "2026-04-01");
     }
 
     private static void assertInvalid(
-            PeriodRequestKind kind, AccountingPeriodMode mode, Long periodId, String startsOn, String endsOn) {
-        assertThatThrownBy(() -> new PeriodChange(kind, mode, periodId,
-                        startsOn == null ? null : date(startsOn), endsOn == null ? null : date(endsOn)))
+            PeriodRequestKind kind, AccountingPeriodMode mode, Long periodId, String startsOn, String endsOn,
+            String financialYearStart) {
+        assertThatThrownBy(() -> new PeriodChange(
+                        kind, mode, periodId, nullableDate(startsOn), nullableDate(endsOn),
+                        nullableDate(financialYearStart)))
                 .isInstanceOf(AccountingPeriodRequestException.class);
+    }
+
+    private static LocalDate nullableDate(String value) {
+        return value == null ? null : date(value);
     }
 
     private static LocalDate todayAt(String instant) {

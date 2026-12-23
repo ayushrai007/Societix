@@ -39,6 +39,7 @@ erDiagram
         text reason
         date covered_until
         timestamptz occurred_at
+        text idempotency_key
     }
     accounting_period_policy {
         int8 id PK

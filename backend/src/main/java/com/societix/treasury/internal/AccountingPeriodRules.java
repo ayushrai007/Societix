@@ -2,7 +2,11 @@ package com.societix.treasury.internal;
 
 import com.societix.treasury.domain.AccountingCalendar;
 import com.societix.treasury.domain.AccountingPeriod;
+import com.societix.treasury.domain.AccountingPeriodRequestException;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 
 final class AccountingPeriodRules {
@@ -19,5 +23,17 @@ final class AccountingPeriodRules {
         }
         LocalDate next = latest.get().endsOn().plusDays(1);
         return next.equals(AccountingCalendar.financialYearStart(next)) ? Optional.of(next) : Optional.empty();
+    }
+
+    /** PostgreSQL keeps microseconds, so a replayed response is identical to the first one. */
+    static Instant now(Clock clock) {
+        return clock.instant().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    static String requireKey(String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 200) {
+            throw new AccountingPeriodRequestException("Idempotency-Key must contain between 1 and 200 characters");
+        }
+        return idempotencyKey.trim();
     }
 }

@@ -49,7 +49,7 @@ public class AccountingPeriodRequestRepository {
                         change.periodId(),
                         change.startsOn(),
                         change.endsOn(),
-                        request.effectiveFrom(),
+                        request.financialYearStart(),
                         request.reason(),
                         request.makerId(),
                         idempotencyKey,
@@ -76,6 +76,24 @@ public class AccountingPeriodRequestRepository {
                 idempotencyKey);
     }
 
+    /** Whether the society has a pending request, other than {@code ignored} if that is not null. */
+    public boolean hasPendingOtherThan(UUID ignored) {
+        return jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM accounting_period_request "
+                        + "WHERE status = 'PENDING' AND id IS DISTINCT FROM ?::uuid)",
+                Boolean.class,
+                ignored);
+    }
+
+    /** Whether the period was ever reopened, which means it was closed at least once. */
+    public boolean wasReopened(long periodId) {
+        return jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM accounting_period_request "
+                        + "WHERE period_id = ? AND kind = 'REOPEN' AND status = 'APPROVED')",
+                Boolean.class,
+                periodId);
+    }
+
     public void saveDecision(AccountingPeriodRequest request) {
         jdbc.update(
                 """
@@ -86,7 +104,7 @@ public class AccountingPeriodRequestRepository {
                 """,
                 request.status().name(),
                 request.periodId(),
-                request.effectiveFrom(),
+                request.financialYearStart(),
                 request.checkerId(),
                 request.decisionReason(),
                 request.decisionIdempotencyKey(),
@@ -102,16 +120,19 @@ public class AccountingPeriodRequestRepository {
         PeriodRequestKind kind = PeriodRequestKind.valueOf(result.getString("kind"));
         String mode = result.getString("requested_mode");
         Long periodId = result.getObject("period_id", Long.class);
+        LocalDate financialYearStart = result.getObject("financial_year_start", LocalDate.class);
         return new AccountingPeriodRequest(
                 result.getObject("id", UUID.class),
                 new PeriodChange(
                         kind,
                         mode == null ? null : AccountingPeriodMode.valueOf(mode),
-                        kind == PeriodRequestKind.MANUAL_EDIT ? periodId : null,
+                        // A creation learns its period, and a mode change its year, only from the decision.
+                        kind == PeriodRequestKind.MANUAL_CREATE ? null : periodId,
                         result.getObject("starts_on", LocalDate.class),
-                        result.getObject("ends_on", LocalDate.class)),
+                        result.getObject("ends_on", LocalDate.class),
+                        kind == PeriodRequestKind.MODE_CHANGE ? null : financialYearStart),
                 periodId,
-                result.getObject("financial_year_start", LocalDate.class),
+                financialYearStart,
                 result.getString("reason"),
                 PeriodRequestStatus.valueOf(result.getString("status")),
                 result.getObject("maker_id", UUID.class),
