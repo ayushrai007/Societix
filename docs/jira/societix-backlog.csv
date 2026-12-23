@@ -370,7 +370,7 @@ Story,,M2 Governance & e-AGM,[SOC-166] General notices and circulars,"A notice e
 Story,,M2 Governance & e-AGM,[SOC-167] Non-binding polls,"Committees run many small opinion checks, and the SOC-162 machinery is wrong for them. Add polls with options, audience, one response per member or unit, open and close times and result visibility, each labelled non-binding in the API and UI.","- POST /api/v1/polls, POST /api/v1/polls/{id}/responses and GET /api/v1/polls/{id}/results work
 - a second response by the same respondent key is rejected
 - every poll is labelled non-binding and can never be used as a resolution
-- results_visibility is LIVE, AFTER_CLOSE or COMMITTEE_ONLY, and one_response_per is MEMBER or UNIT",3,Medium,"phase-2,m2,governance,nbh-review",Governance,Backlog,Aditya,To Do
+- results_visibility is LIVE, AFTER_CLOSE or COMMITTEE_ONLY, and one_response_per is MEMBER or UNIT",3,Medium,"phase-2,m2,governance,nbh-review",Governance,Backlog,Aditya,In Progress
 Story,,M2 Governance & e-AGM,[SOC-168] Minutes as versioned records,"SOC-183 drafts minutes 'editable before saving', but there is nowhere to save them. Add minutes per meeting with revisions and DRAFT, CIRCULATED and CONFIRMED states; circulate through the notice model and freeze a PDF in the document repository on confirmation.","- minutes are stored per meeting with revisions
 - confirmation at a later meeting freezes the text and stores a PDF in the document repository
 - an AI draft from SOC-183 lands as a DRAFT revision that a person edits and approves",2,Medium,"phase-2,m2,governance,nbh-review",Governance,Backlog,Aditya,To Do

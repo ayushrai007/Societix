@@ -31,7 +31,8 @@ backend/src/main/resources/db/migration/
 ├── V22__guard_accounting_period_close.sql # SOC-100 part 2B close, reopen and year-close guards
 ├── V23__create_vendor_master.sql      # SOC-112 vendor master, bank revisions, payouts by vendor_id
 ├── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
-└── V27__separate_unit_ownership_and_residence.sql # SOC-17 unit ownership, wider residence, move dates
+├── V27__separate_unit_ownership_and_residence.sql # SOC-17 unit ownership, wider residence, move dates
+└── V47__create_polls.sql              # SOC-167 non-binding polls and their responses
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -68,6 +69,7 @@ Recent and reserved versions:
 | V33 | SOC-51 (PR to follow) | Facility-manager and accountant roles |
 | V34 | SOC-144 (PR to follow) | Append-only access log |
 | V35 | SOC-142 (PR to follow, stacked on SOC-144) | Directory consent choices |
+| V47 | SOC-167 (PR to follow, stacked on SOC-17) | `V47__create_polls.sql`: `poll` (never binding, never changed except to close once, never deleted) and `poll_response` (one per member or unit key, written only while the poll is open) |
 
 ### Order of the reserved versions
 

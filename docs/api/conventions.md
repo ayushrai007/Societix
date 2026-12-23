@@ -162,7 +162,8 @@ Codes changed in SOC-50:
 | `SOC-503-REQUEST` | Other `503` from `ResponseStatusException` | `SOC-503-SERVICE-UNAVAILABLE` |
 
 The vendor endpoints (SOC-112) use `SOC-400-VALIDATION-VENDOR`, `SOC-404-NOT-FOUND-VENDOR`,
-`SOC-409-INVALID-TRANSITION-VENDOR` and the shared codes.
+`SOC-409-INVALID-TRANSITION-VENDOR` and the shared codes. The poll endpoints (SOC-167) use
+`SOC-400-VALIDATION-POLL`, `SOC-404-NOT-FOUND-POLL`, `SOC-409-INVALID-TRANSITION-POLL` and the shared codes.
 
 New codes are added to `ProblemCode` and this table in the same PR that introduces them.
 
