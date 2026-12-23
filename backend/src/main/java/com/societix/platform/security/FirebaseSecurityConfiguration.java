@@ -46,6 +46,8 @@ public class FirebaseSecurityConfiguration {
                     // a Firebase user token. The controller rejects unsigned or invalid callbacks.
                     authorize.requestMatchers("/webhooks/whatsapp").permitAll();
                     authorize.requestMatchers(HttpMethod.POST, "/webhooks/twilio/**").permitAll();
+                    // The payment aggregator signs its payout callbacks (SOC-111); the controller checks it.
+                    authorize.requestMatchers(HttpMethod.POST, "/webhooks/payouts/*").permitAll();
                     // Metrics have their own flag, independent of society creation (PLT-17).
                     if (metricsEnabled) {
                         authorize.requestMatchers("/actuator/metrics", "/actuator/metrics/**")
