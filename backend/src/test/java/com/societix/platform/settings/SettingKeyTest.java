@@ -27,12 +27,12 @@ class SettingKeyTest {
         invalid(SettingKey.BILLING_VACANCY_POLICY, "true");
         invalid(SettingKey.BILLING_START_ON, "\"2027-02-29\"");
         invalid(SettingKey.BILLING_NOTE_APPROVAL_THRESHOLD, "-1");
-        invalid(SettingKey.GATE_RETENTION_DAYS, "31");
-        invalid(SettingKey.NOTIFICATION_QUIET_HOURS, "{\"start\":\"22:00\",\"end\":\"22:00\"}");
-        invalid(SettingKey.NOTIFICATION_QUIET_HOURS, "{\"start\":\"24:00\",\"end\":\"07:00\"}");
-        invalid(SettingKey.NOTIFICATION_QUIET_HOURS, "{\"start\":\"22:00\",\"end\":\"07:00\",\"extra\":true}");
         invalid(SettingKey.AMENITY_ADVANCE_DAYS, "-1");
         assertThatThrownBy(() -> SettingKey.fromKey("unregistered"))
+                .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> SettingKey.fromKey("gate.visitor_retention_days"))
+                .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> SettingKey.fromKey("notifications.quiet_hours"))
                 .isInstanceOf(BadRequestException.class);
     }
 

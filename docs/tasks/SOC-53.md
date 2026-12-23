@@ -14,7 +14,7 @@ See [society settings](../api/society-settings.md) for the initial registry and 
 
 ## Verification
 
-- JDK 25, Maven wrapper: `./mvnw -B verify` passed (122 unit/slice tests and 174 integration tests, zero failures or errors).
+- JDK 25, Maven wrapper: `./mvnw -B verify` passed (176 unit/slice tests and 260 integration tests, zero failures or errors).
 - The generated ERD was refreshed using `SOCIETIX_ERD_WRITE=true` with `ErdDiagramIT`.
 - RLS, tenant-qualified foreign keys, concurrent version checks, idempotent retries, direct SQL audit enforcement, and authorization rechecks were verified using real PostgreSQL in Testcontainers. The accounting-period error-response regression test also passes with the module handler taking precedence over the shared validation handler.
 - Status: implementation complete on the feature branch, awaiting PR review and merge.
@@ -27,6 +27,8 @@ See [society settings](../api/society-settings.md) for the initial registry and 
 | Values outside the schema or range return 400 | `SettingKeyTest.refusesWrongTypesRangesAndUnknownKeys`, `SocietySettingsIT.validationAndPerKeyRolesAreEnforced` |
 | Every actual change increments the version and writes an audit entry | `SocietySettingsIT.changesAreVersionedAuditedAndIdempotentAndHistoricalVersionsRemainReadable` |
 | Retry and concurrent update safety | Same test and `concurrentChangesFromTheSameVersionCanCommitOnlyOneRevision` |
+| SOC-42 resource metadata is included when its schema is available | `SocietySettingsIT.settingsRevisionNamesItsResourceWhenAuditMetadataIsAvailable` |
+| Missing or malformed identity claims return 403 | `SocietySettingsIT.settingsEndpointsRejectMissingOrMalformedIdentityClaims` |
 | Direct SQL cannot skip a revision or omit the audit entry | `SocietySettingsIT.databaseEnforcesContiguousVersionsAndAuditsEveryRevision` |
 | Role changes while a settings update is waiting are enforced | `SocietySettingsIT.authorizationIsRecheckedWhenTheSettingLockBecomesAvailable` |
 | Malformed request bodies return the validation problem code | `SocietySettingsIT.malformedRequestBodiesUseTheStandardValidationError` |
@@ -43,7 +45,9 @@ See [society settings](../api/society-settings.md) for the initial registry and 
 - The approved paid-credit policy is recorded in [the billing contract](../api/billing.md) and
   the SOC-101/107 prompts. Include it in both implementing PR descriptions.
 - Before SOC-101 consumes the note approval threshold, agree how changes to that policy are independently authorized.
-- SOC-33 and SOC-141 integrate their operational settings with this registry. SOC-240 defines
-  per-amenity booking policies.
-- V36 is reserved above the open migration numbers. Check the merge order before applying it,
-  and preserve the new audit action when integrating pending audit migrations.
+- Gate retention remains owned by the merged gate policy, and notification quiet hours remain owned by SOC-33. The registry does not duplicate those domain settings. SOC-240 defines per-amenity booking policies.
+- V36 follows the outstanding V23–V35 reservations. Merge after they land or their reservations are
+  coordinated under the migration reservation-lapse rule. The V36 audit trigger includes SOC-42
+  resource metadata when available. Preserve the new audit action during audit integration.
+- After PR #50 lands, reconcile the shared stale-version exception and global validation handler
+  against its implementation before merging SOC-53.

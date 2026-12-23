@@ -22,7 +22,8 @@ public interface AuditLog {
     Verification verify(UUID tenantId, Checkpoint checkpoint);
 
     enum Action { LEDGER_POSTED, PAYOUT_REQUESTED, PAYOUT_APPROVED, PAYOUT_SUBMITTED,
-        PAYOUT_EXECUTED, VOTE_RECORDED, DATA_DELETED, SOCIETY_SETTING_CHANGED }
+        PAYOUT_EXECUTED, VOTE_RECORDED, DATA_DELETED, COMMITTEE_ACCESS_TRANSFERRED,
+        BANK_SIGNATORIES_CHANGED, SOCIETY_SETTING_CHANGED }
 
     record Entry(long position, String action, UUID operationId, OffsetDateTime recordedAt,
                  String previousHash, String entryHash) {}

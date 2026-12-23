@@ -24,7 +24,12 @@ backend/src/main/resources/db/migration/
 ├── V14__create_notification_delivery_attempts.sql # SOC-31 channel attempts and delivery timestamps
 ├── V15__create_audit_log.sql           # SOC-40 tenant audit chains and triggers
 ├── V16__create_units_and_occupancy.sql # SOC-14 tenant-scoped unit and occupancy records
-└── V17__create_accounting_period_lifecycle.sql # SOC-100 part 2 period modes, generation, posting rule, journal sealing
+├── V17__create_accounting_period_lifecycle.sql # SOC-100 part 2 period modes, generation, posting rule, journal sealing
+├── V18__create_gate_operations.sql    # Gate device, operation log and visit recipients
+├── V19__create_meeting_notices_and_channel_preferences.sql # SOC-160 meeting notices, recipients, notice policy, resident channel preference
+├── V20__create_committee_handover.sql  # SOC-164 contracts, signatories, committee terms, handover packs, tickets
+├── V22__guard_accounting_period_close.sql # SOC-100 part 2B close, reopen and year-close guards
+└── V36__create_society_setting.sql # SOC-53 versioned settings and audit action
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -43,18 +48,31 @@ Recent and reserved versions:
 | V15 | SOC-40 ([#30](https://github.com/ayushrai007/Societix/pull/30)) | Audit log and chain |
 | V16 | SOC-14 | `V16__create_units_and_occupancy.sql`: tenant-scoped unit applications, unit master, and occupancy history |
 | V17 | SOC-100 part 2A ([#43](https://github.com/ayushrai007/Societix/pull/43), merged) | `V17__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle, posting trigger and journal sealing ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
-| V18 | SOC-120/121/122 ([#32](https://github.com/ayushrai007/Societix/pull/32), open) | `V18__create_gate_operations.sql`: gate devices, gate operations addressed to a unit, and visit recipients |
-| V19 | SOC-160 ([#38](https://github.com/ayushrai007/Societix/pull/38), open) | Meeting notices, notice recipients, notice policy and channel preferences |
-| V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39), open) | Committee terms and seats, handover packs, vendor contracts, bank signatories and tickets |
-| V21 | SOC-180 (no PR yet) | Proposed, not firmly reserved: pgvector and the knowledge index |
-| V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), open) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close |
-| V36 | SOC-53 (in progress) | `V36__create_society_setting.sql`: versioned settings and audit action |
+| V18 | SOC-120/121/122 ([#32](https://github.com/ayushrai007/Societix/pull/32), merged) | `V18__create_gate_operations.sql`: entry points, shifts, policy, visits, operations, and recipient snapshots |
+| V19 | SOC-160 ([#38](https://github.com/ayushrai007/Societix/pull/38), merged) | `V19__create_meeting_notices_and_channel_preferences.sql`: meeting notices with proof of delivery, confirmed notice policy, and resident channel preferences |
+| V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39), merged) | `V20__create_committee_handover.sql`: vendor contracts, bank signatories, committee terms, handover packs, tickets; adds the two SOC-164 audit actions |
+| V21 | SOC-180 | Reservation lapsed when V22 merged; use a new version for SOC-180 |
+| V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), merged) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close, and the idempotency key of a close step |
+| V23 | SOC-112 ([#48](https://github.com/ayushrai007/Societix/pull/48), open) | Vendor master |
+| V24 | SOC-50 ([#50](https://github.com/ayushrai007/Societix/pull/50), open) | API versions and idempotency records |
+| V25 | SOC-23 ([#52](https://github.com/ayushrai007/Societix/pull/52), open) | Society timezone, business calendar and job runs |
+| V26 | SOC-16 ([#54](https://github.com/ayushrai007/Societix/pull/54), open) | Member names and encrypted email |
+| V27 | SOC-17 ([#55](https://github.com/ayushrai007/Societix/pull/55), open) | Separate ownership and residence |
+| V28 | SOC-18 ([#56](https://github.com/ayushrai007/Societix/pull/56), open) | Blocks and unit attributes |
+| V29 | SOC-15 ([#58](https://github.com/ayushrai007/Societix/pull/58), open) | Membership in multiple societies |
+| V30 | SOC-32 ([#59](https://github.com/ayushrai007/Societix/pull/59), open) | Notification read state |
+| V31 | SOC-33 ([#60](https://github.com/ayushrai007/Societix/pull/60), open) | Notification quiet hours |
+| V32 | SOC-42 ([#61](https://github.com/ayushrai007/Societix/pull/61), open) | Audit log resource and actor filters |
+| V33 | SOC-51 ([#62](https://github.com/ayushrai007/Societix/pull/62)) | Unused; SOC-51 has no migration |
+| V34 | SOC-144 ([#63](https://github.com/ayushrai007/Societix/pull/63), open) | Access log |
+| V35 | SOC-142 ([#64](https://github.com/ayushrai007/Societix/pull/64), open) | Member consent |
+| V36 | SOC-53 ([#65](https://github.com/ayushrai007/Societix/pull/65), open) | `V36__create_society_setting.sql`: versioned settings and audit action |
 
 ### Order of the reserved versions
 
 Versions must reach every shared database in ascending order:
 
-**V17 ([#43](https://github.com/ayushrai007/Societix/pull/43)) → V18 ([#32](https://github.com/ayushrai007/Societix/pull/32)) → V19 ([#38](https://github.com/ayushrai007/Societix/pull/38)) → V20 ([#39](https://github.com/ayushrai007/Societix/pull/39)) → V21 (proposed, SOC-180) → V22 ([#44](https://github.com/ayushrai007/Societix/pull/44))**
+Master contains migrations through V22. The pending reservations are **V23 → V24 → V25 → V26 → V27 → V28 → V29 → V30 → V31 → V32 → V34 → V35 → V36**. V33 is unused.
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then
@@ -81,16 +99,14 @@ V21, every one of those still waiting takes a new number.
 whatever order they merged in. Whoever merges a migration must check this table first.
 
 **Other merge constraints:**
-- #39 rebases onto #38 after it merges, with one unified `GovernanceExceptionHandler`.
-- SOC-180 is free to take a different number. If #44 is ready first, SOC-180 gives up V21.
+- SOC-180 must use a new migration version because V22 has merged.
 
-**V36 follows the open V23–V35 reservations.** If the settings migration lands ahead of earlier pending work, apply the reservation-lapse rule and preserve `SOCIETY_SETTING_CHANGED` in any subsequent audit allowlist migration.
+**V36 follows the open V23–V35 reservations.** Merge it after those migrations land or after their reservations have been coordinated and renumbered under the reservation-lapse rule. The V36 audit trigger includes SOC-42 resource metadata when its V32 columns exist. Preserve `SOCIETY_SETTING_CHANGED` in any subsequent audit allowlist migration.
 
-**New work takes V23 or later.** This includes the follow-up tickets added by the
+**New work takes V37 or later.** This includes the follow-up tickets added by the
 [NoBrokerHood comparison review](reviews/nobrokerhood-comparison-changes.md), for example SOC-15 to
 SOC-19, SOC-23, SOC-111, SOC-112 and SOC-126. They take the next free number when their PR is opened.
-Changes the review asks for in the open PRs #32, #38 and #39 stay inside their unmerged migrations.
-Once a migration is merged, a change to its schema is always a new migration.
+V18, V19 and V20 are merged. Changes to their schema must use a new migration.
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were
@@ -190,6 +206,11 @@ can install it.
 V17 gives every society without periods the `MONTHLY` mode and the current financial year. A society
 that already has periods becomes `MANUAL` and keeps its rows. If existing periods overlap or cross
 31 March, V17 stops with a message and changes nothing; correct those rows, then start again.
+
+V22 (SOC-100 part 2B) adds a nullable column, one partial unique index and two guard triggers. It adds no
+table, grants no privilege, and rewrites no row. Like every migration, it must reach a database after the
+lower versions: if V22 is applied first, Flyway refuses V18 to V21 afterwards. If it is ready to merge before
+them, renumber whichever merges later.
 
 Creating a `BYPASSRLS` role requires a PostgreSQL superuser; `CREATEROLE` alone is not enough.
 The local Compose owner is the PostgreSQL bootstrap superuser. Production must run this callback

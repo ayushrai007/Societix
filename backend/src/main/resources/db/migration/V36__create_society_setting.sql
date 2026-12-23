@@ -65,8 +65,16 @@ CREATE TRIGGER society_setting_version BEFORE INSERT ON society_setting
 CREATE FUNCTION audit_society_setting() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, public AS $$
 BEGIN
-    INSERT INTO public.audit_log (tenant_id, action, operation_id)
-    VALUES (NEW.tenant_id, 'SOCIETY_SETTING_CHANGED', NEW.id);
+    -- V32 (SOC-42) supplies resource metadata and includes it in the v2 audit hash. This branch is
+    -- also verified against master before V32 lands.
+    IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.audit_log'::regclass
+               AND attname IN ('resource_type', 'resource_id') AND NOT attisdropped) THEN
+        INSERT INTO public.audit_log (tenant_id, action, operation_id, resource_type, resource_id)
+        VALUES (NEW.tenant_id, 'SOCIETY_SETTING_CHANGED', NEW.id, 'society_setting', NEW.id);
+    ELSE
+        INSERT INTO public.audit_log (tenant_id, action, operation_id)
+        VALUES (NEW.tenant_id, 'SOCIETY_SETTING_CHANGED', NEW.id);
+    END IF;
     RETURN NEW;
 END $$;
 CREATE TRIGGER society_setting_audit AFTER INSERT ON society_setting

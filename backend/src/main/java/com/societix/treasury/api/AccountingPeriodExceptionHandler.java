@@ -18,7 +18,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestControllerAdvice(
-        assignableTypes = {AccountingPeriodController.class, AccountingPeriodRequestController.class})
+        assignableTypes = {
+            AccountingPeriodController.class,
+            AccountingPeriodCloseController.class,
+            AccountingPeriodRequestController.class,
+            LedgerAdjustmentController.class
+        })
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class AccountingPeriodExceptionHandler {
 

@@ -25,6 +25,11 @@ spring:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+  jackson:
+    deserialization:
+      # Money is sent in whole minor units (paise). A JSON decimal such as 10.9 is refused with 400
+      # instead of being truncated to 10, which would change a ledger amount without telling anyone.
+      accept-float-as-int: false
 
 logging:
   structured:

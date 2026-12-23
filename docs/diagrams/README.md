@@ -18,7 +18,8 @@ and are labelled so.
 The ERD is generated from the Flyway migrations, one file per module, in [`erd/`](erd/):
 [identity and units](erd/platform-identity.md), [society](erd/platform-society.md),
 [outbox and jobs](erd/platform-outbox-and-jobs.md), [notifications](erd/platform-notification.md),
-[audit](erd/platform-audit.md) and [treasury](erd/treasury.md).
+[audit](erd/platform-audit.md), [gate](erd/gate.md), [governance](erd/governance.md), [helpdesk](erd/helpdesk.md) and
+[treasury](erd/treasury.md).
 
 `backend/src/test/java/com/societix/ErdDiagramIT.java` runs every migration on an empty PostgreSQL,
 reads tables, columns and keys from the catalog, and compares the result with these files. CI fails

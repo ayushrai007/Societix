@@ -204,6 +204,30 @@ class FlywayMigrationTest {
     }
 
     @Test
+    void committeeHandoverMigrationCreatesForcedRlsTablesAndAuditActions() {
+        appliedMigration("20", "V20__create_committee_handover.sql");
+        var tables = java.util.List.of("vendor_contract", "bank_account", "bank_signatory", "committee_term",
+                "committee_term_seat", "committee_handover", "committee_handover_signatory_plan",
+                "committee_handover_pack", "committee_access_change", "committee_handover_acknowledgement",
+                "ticket", "ticket_event");
+        for (String table : tables) {
+            assertThat(jdbcTemplate.queryForObject(
+                            "select relrowsecurity and relforcerowsecurity from pg_class where oid = ?::regclass",
+                            Boolean.class, table))
+                    .as("forced RLS on %s", table)
+                    .isTrue();
+            assertThat(jdbcTemplate.queryForObject(
+                            "select has_table_privilege('societix_app', ?, 'DELETE')", Boolean.class, table))
+                    .as("no DELETE on %s", table)
+                    .isFalse();
+        }
+        assertThat(jdbcTemplate.queryForObject(
+                        "select pg_get_constraintdef(oid) from pg_constraint where conname = 'audit_log_action_check'",
+                        String.class))
+                .contains("COMMITTEE_ACCESS_TRANSFERRED", "BANK_SIGNATORIES_CHANGED");
+    }
+
+    @Test
     void notificationDeliveryAttemptMigrationCreatesForcedRlsAndUniqueEventChannelKey() {
         appliedMigration("14", "V14__create_notification_delivery_attempts.sql");
         assertThat(jdbcTemplate.queryForObject(
@@ -232,6 +256,75 @@ class FlywayMigrationTest {
                                 + "and conrelid = 'notification_delivery_attempt'::regclass",
                         Integer.class))
                 .isEqualTo(1);
+    }
+
+    /** SOC-160: every new society-owned table has forced RLS, and issued notices are append-only. */
+    @Test
+    void meetingNoticeMigrationCreatesForcedRlsTablesAndAppendOnlyNotices() {
+        appliedMigration("19", "V19__create_meeting_notices_and_channel_preferences.sql");
+        for (String table : List.of(
+                "resident_notification_preference",
+                "governance_notice_policy",
+                "governance_meeting",
+                "governance_meeting_notice",
+                "governance_notice_recipient")) {
+            assertThat(jdbcTemplate.queryForObject(
+                            "select relrowsecurity and relforcerowsecurity from pg_class where oid = ?::regclass",
+                            Boolean.class,
+                            table))
+                    .as(table)
+                    .isTrue();
+            assertThat(jdbcTemplate.queryForObject(
+                            "select count(*) from pg_policies where tablename = ? and policyname = ?",
+                            Integer.class,
+                            table,
+                            table + "_tenant_isolation"))
+                    .as(table)
+                    .isEqualTo(1);
+            assertThat(jdbcTemplate.queryForObject(
+                            "select has_table_privilege('societix_app', ?, 'SELECT') "
+                                    + "and has_table_privilege('societix_app', ?, 'INSERT') "
+                                    + "and not has_table_privilege('societix_app', ?, 'DELETE')",
+                            Boolean.class,
+                            table,
+                            table,
+                            table))
+                    .as(table)
+                    .isTrue();
+        }
+        for (String appendOnly : List.of("governance_meeting_notice", "governance_notice_recipient")) {
+            assertThat(jdbcTemplate.queryForObject(
+                            "select has_table_privilege('societix_app', ?, 'UPDATE')", Boolean.class, appendOnly))
+                    .as(appendOnly)
+                    .isFalse();
+            assertThat(jdbcTemplate.queryForObject(
+                            "select count(*) from pg_trigger where tgrelid = ?::regclass and tgname = ?",
+                            Integer.class,
+                            appendOnly,
+                            appendOnly + "_immutable"))
+                    .as(appendOnly)
+                    .isEqualTo(1);
+        }
+        assertThat(jdbcTemplate.queryForObject(
+                        "select count(*) from pg_constraint where conname = 'governance_notice_recipient_pk' "
+                                + "and conrelid = 'governance_notice_recipient'::regclass",
+                        Integer.class))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void gateMigrationCreatesForcedRlsAndPoliciesForEveryTable() {
+        appliedMigration("18", "V18__create_gate_operations.sql");
+        for (String table : List.of("gate_entry_point", "gate_device", "gate_guard_shift", "gate_policy",
+                "gate_visit", "gate_operation", "gate_visit_recipient", "gate_delivery_preference", "gate_parcel")) {
+            assertThat(jdbcTemplate.queryForObject("""
+                    SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = to_regclass(?)
+                    """, Boolean.class, table)).isTrue();
+            assertThat(jdbcTemplate.queryForObject("""
+                    SELECT count(*) FROM pg_policies
+                    WHERE schemaname = current_schema() AND tablename = ? AND policyname = ?
+                    """, Integer.class, table, table + "_tenant")).isEqualTo(1);
+        }
     }
 
     @Test
@@ -269,6 +362,20 @@ class FlywayMigrationTest {
                                 + "and not has_table_privilege('societix_outbox_queue_reader', 'accounting_period', 'SELECT') "
                                 + "and not has_table_privilege('societix_outbox_queue_reader', 'outbox', 'INSERT') "
                                 + "and not has_schema_privilege('societix_outbox_queue_reader', 'public', 'CREATE')",
+                        Boolean.class))
+                .isTrue();
+    }
+
+    @Test
+    void accountingPeriodCloseMigrationAddsGuardsWithoutWideningPrivileges() {
+        appliedMigration("22", "V22__guard_accounting_period_close.sql");
+        assertThat(jdbcTemplate.queryForList(
+                        "select tgname from pg_trigger where tgname like 'accounting_%_transition_guard' "
+                                + "and tgenabled = 'O' order by tgname",
+                        String.class))
+                .containsExactly("accounting_financial_year_transition_guard", "accounting_period_transition_guard");
+        assertThat(jdbcTemplate.queryForObject(
+                        "select not has_any_column_privilege('societix_app', 'accounting_period_event', 'UPDATE')",
                         Boolean.class))
                 .isTrue();
     }

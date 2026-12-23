@@ -54,8 +54,8 @@ erDiagram
         timestamptz created_at
     }
     unit_occupancy {
-        uuid id PK
-        uuid tenant_id FK
+        uuid id PK, UK
+        uuid tenant_id FK, UK
         uuid unit_id FK
         uuid membership_id FK
         varchar relationship

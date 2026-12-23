@@ -34,17 +34,18 @@ is finite, so this collection is bounded.
 | billing.start_on | null | ISO local date or null | Treasurer |
 | billing.vacancy_policy | EXEMPT | EXEMPT, CHARGE | Treasurer |
 | billing.note_approval_threshold_minor | 0 | Nonnegative integer paise | Treasurer |
-| gate.visitor_retention_days | 30 | Whole number, 1–30 | Secretary |
-| notifications.quiet_hours | 22:00–07:00 | Object with distinct `start` and `end` times in HH:mm | Secretary |
 | amenity.default_advance_days | null | Nonnegative integer days or null | Secretary |
 
 The note threshold defaults to requiring approval for any positive note. A null start date leaves
 billing unconfigured. SOC-101 will enforce the complete billing activation, scheduling, tax and
 calendar rules. Before SOC-101 uses the note threshold as an approval boundary, establish independent
 authorization for changes to that policy so the note maker cannot raise their own approval limit.
-The quiet-hours and gate keys are available for their respective module integrations;
-their consumers remain responsible for applying their own operational rules. SOC-240 owns the
-per-amenity policy. A null amenity default leaves its booking window to that policy.
+Gate retention is owned by SOC-120–122's `gate_policy.retention_days`. Its policy API and
+retention job enforce the 30-day ceiling and monotonic shortening, including offline tablet sync.
+Notification quiet hours are owned by SOC-33's `society.quiet_hours_start` and `quiet_hours_end`
+settings and dispatch logic. Those domain-owned values have no duplicate editable keys in this
+registry. SOC-240 owns the per-amenity policy; a null amenity default leaves the booking window
+to that policy.
 
 ## Version and audit semantics
 
@@ -52,6 +53,7 @@ An unchanged setting has virtual version 0 and no audit row. Registered defaults
 are stable. Every actual change creates an immutable `society_setting` revision and a
 `SOCIETY_SETTING_CHANGED` audit entry with the revision ID as its operation ID, in the same
 transaction. The new revision has the next version, a timestamp and the acting membership ID.
+With SOC-42 audit metadata, the entry has resource type `society_setting` and the revision ID as its resource ID.
 A repeat of the same update by the original actor returns the committed result; concurrent updates
 based on the same version cannot both change it. Requests for an already-current value cause no
 additional revision.

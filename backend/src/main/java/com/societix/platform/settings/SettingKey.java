@@ -23,11 +23,6 @@ public enum SettingKey {
             value -> value.isString() && (value.asString().equals("EXEMPT") || value.asString().equals("CHARGE"))),
     BILLING_NOTE_APPROVAL_THRESHOLD("billing.note_approval_threshold_minor", "nonnegative integer paise",
             number(0), Role.TREASURER, value -> integerBetween(value, 0, Long.MAX_VALUE)),
-    GATE_RETENTION_DAYS("gate.visitor_retention_days", "integer 1–30", number(30), Role.SECRETARY,
-            value -> integerBetween(value, 1, 30)),
-    NOTIFICATION_QUIET_HOURS("notifications.quiet_hours", "object {start:HH:mm,end:HH:mm}",
-            JsonNodeFactory.instance.objectNode().put("start", "22:00").put("end", "07:00"),
-            Role.SECRETARY, SettingKey::quietHours),
     AMENITY_ADVANCE_DAYS("amenity.default_advance_days", "nonnegative integer days or null",
             absent(), Role.SECRETARY, value -> value.isNull() || integerBetween(value, 0, Integer.MAX_VALUE));
 
@@ -92,15 +87,6 @@ public enum SettingKey {
         } catch (DateTimeParseException exception) {
             return false;
         }
-    }
-
-    private static boolean quietHours(JsonNode value) {
-        return value.isObject() && value.size() == 2 && isTime(value.path("start"))
-                && isTime(value.path("end")) && !value.path("start").equals(value.path("end"));
-    }
-
-    private static boolean isTime(JsonNode value) {
-        return value.isString() && value.asString().matches("(?:[01][0-9]|2[0-3]):[0-5][0-9]");
     }
 
     private static JsonNode text(String value) {

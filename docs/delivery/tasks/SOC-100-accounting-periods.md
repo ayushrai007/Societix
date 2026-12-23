@@ -1,7 +1,8 @@
 # SOC-100 part 2 — Accounting periods
 
-**Status:** in review, not merged. Part 2A is built in PR #43 (V17) ([what was built](SOC-100.md#part-2a--accounting-periods-built)).
-Part 2B (close, reject, reopen, financial-year close, adjustments endpoint) is in PR #44 (V22).
+**Status:** in review, not merged. [Part 2A](SOC-100.md#part-2a--accounting-periods-built) (periods,
+requests and the posting rule) is built in PR #43 (V17). [Part 2B](SOC-100.md#part-2b--closing-built)
+(close, reject, reopen, the financial-year close and the adjustments endpoint) is built in PR #44 (V22).
 **Owner:** Aditya (`Adityarajkishan`). **Reviewer for this plan:** Aditya (`Adityarajkishan`).
 **Codegen prompt:** [`SOC-100-part-2-accounting-periods.md`](../../codegen/prompts/backend/SOC-100-part-2-accounting-periods.md).
 **Part 1 record:** [`SOC-100.md`](SOC-100.md) (ledger tables, merged in PR #17).
@@ -186,6 +187,18 @@ This was written before the build. Part 2A differs from it in these points:
 - Reads also include one period by ID, and filters by status and date with keyset paging, added in plan
   review.
 
+Part 2B differs from it in these points:
+
+- It needed its own migration, V22. The close steps need somewhere to keep their `Idempotency-Key`, and the
+  rules that depend on other rows (date order, the second person, the approved request) are now enforced by
+  the database as well as the service.
+- A reopened period cannot be returned to `OPEN` by rejecting its close. Otherwise one person could turn an
+  approved reopen into an `OPEN` period, against R6.3.
+- A financial year can close only if its periods cover every day from 1 April to 31 March. Reaching
+  31 March is not enough: a society's first period may have started later, or a gap may predate V17. A
+  closed year accepts no new period, so closing a partly covered year would leave dates that can never be
+  covered.
+
 **Migration `V17__create_accounting_period_lifecycle.sql` (reserved).** It follows SOC-31's applied
 V14, SOC-40's V15, and SOC-14's V16. If V17 is taken when the implementation is ready, use the next free version.
 It contains:
@@ -333,8 +346,8 @@ code.
 
 ## Open questions for review
 
-Answers used by part 2A: (1) yes, onboarding takes an optional `accountingPeriodMode`; (2) `CLOSING`,
-built in part 2B; (3) past months start `OPEN`; (4) yes, recorded in
+Answers used: (1) yes, onboarding takes an optional `accountingPeriodMode`; (2) `CLOSING`, built in
+part 2B and still open to objection in its review; (3) past months start `OPEN`; (4) yes, recorded in
 [`database-migrations.md`](../../database-migrations.md); (5) the redirect rule applies.
 
 1. Should the onboarding API take `accountingPeriodMode` (R1.4), or should onboarding stay

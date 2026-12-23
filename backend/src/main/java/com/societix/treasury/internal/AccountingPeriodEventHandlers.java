@@ -45,6 +45,31 @@ public class AccountingPeriodEventHandlers {
         return new HistoryOnly("treasury.period.coverage-low");
     }
 
+    @Bean
+    OutboxEventHandler periodClosingStartedHistory() {
+        return new HistoryOnly("treasury.period.closing-started");
+    }
+
+    @Bean
+    OutboxEventHandler periodClosedHistory() {
+        return new HistoryOnly("treasury.period.closed");
+    }
+
+    @Bean
+    OutboxEventHandler periodCloseRejectedHistory() {
+        return new HistoryOnly("treasury.period.close-rejected");
+    }
+
+    @Bean
+    OutboxEventHandler periodReopenedHistory() {
+        return new HistoryOnly("treasury.period.reopened");
+    }
+
+    @Bean
+    OutboxEventHandler financialYearClosedHistory() {
+        return new HistoryOnly("treasury.financial-year.closed");
+    }
+
     private record HistoryOnly(String eventType) implements OutboxEventHandler {
 
         @Override
