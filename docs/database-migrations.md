@@ -30,7 +30,8 @@ backend/src/main/resources/db/migration/
 ├── V20__create_committee_handover.sql  # SOC-164 contracts, signatories, committee terms, handover packs, tickets
 ├── V22__guard_accounting_period_close.sql # SOC-100 part 2B close, reopen and year-close guards
 ├── V23__create_vendor_master.sql      # SOC-112 vendor master, bank revisions, payouts by vendor_id
-└── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
+├── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
+└── V44__add_ledger_account_book.sql   # SOC-110 cash and bank book marks on ledger accounts, report indexes
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -67,6 +68,7 @@ Recent and reserved versions:
 | V33 | SOC-51 (PR to follow) | Facility-manager and accountant roles |
 | V34 | SOC-144 (PR to follow) | Append-only access log |
 | V35 | SOC-142 (PR to follow, stacked on SOC-144) | Directory consent choices |
+| V44 | SOC-110 (PR to follow, stacked on #50) | `V44__add_ledger_account_book.sql`: `ledger_account.book` (`CASH` or `BANK`, assets only; account `1000` is `BANK`), and indexes for the ledger reports |
 
 ### Order of the reserved versions
 

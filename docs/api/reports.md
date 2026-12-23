@@ -23,8 +23,21 @@ They are synchronous and read-only, and return amounts in paise.
 | Report | Owner module | Endpoint | Roles | Parameters | Personal-data class | Resident own slice? |
 |---|---|---|---|---|---|---|
 | Trial balance | treasury | `GET /api/v1/ledger/trial-balance` | `TREASURER`, `SECRETARY`, `AUDITOR` | `from`, `to` (inclusive dates) | none | No |
-| Income & Expenditure (path says P&L) | treasury | `GET /api/v1/ledger/reports/pnl` | `TREASURER`, `SECRETARY`, `AUDITOR` | `from`, `to` | none | No |
+| Income & Expenditure (path says P&L; `statement` is `INCOME_AND_EXPENDITURE` since SOC-110) | treasury | `GET /api/v1/ledger/reports/pnl` | `TREASURER`, `SECRETARY`, `AUDITOR` | `from`, `to` | none | No |
 | Balance sheet | treasury | `GET /api/v1/ledger/reports/balance-sheet` | `TREASURER`, `SECRETARY`, `AUDITOR` | `from`, `to` | none | No |
+
+SOC-110 adds these, documented in [ledger reports](ledger-reports.md) and
+[financial statements](financial-statements.md):
+
+| Report | Owner module | Endpoint | Roles | Parameters | Personal-data class | Resident own slice? |
+|---|---|---|---|---|---|---|
+| Fiscal-year trial balance with opening and closing | treasury | `GET /api/v1/ledger/trial-balance?financialYear=2026-27` | `TREASURER`, `SECRETARY`, `AUDITOR` | `financialYear` | none | No |
+| Previous-year comparatives on Income & Expenditure and balance sheet | treasury | `previousYear` on `pnl` and `balance-sheet` | as the statement | as the statement | none | No |
+| General ledger for one account, with running balance | treasury | `GET /api/v1/ledger/reports/general-ledger` | `TREASURER`, `SECRETARY`, `AUDITOR` | `accountCode`, `from`, `to`, `cursor`, `size` | financial | No |
+| Cash book and bank book | treasury | `GET /api/v1/ledger/reports/cash-book`, `GET /api/v1/ledger/reports/bank-book` | `TREASURER`, `SECRETARY`, `AUDITOR` | `from`, `to` (at most 366 days) | financial | No |
+| Day book | treasury | `GET /api/v1/ledger/reports/day-book` | `TREASURER`, `SECRETARY`, `AUDITOR` | `date` | financial | No |
+| TDS payable by section and PAN | treasury | `GET /api/v1/ledger/reports/tds-payable` | `TREASURER`, `AUDITOR` | `from`, `to` (at most 366 days) | financial | No |
+| GST output and input summary | treasury | `GET /api/v1/ledger/reports/gst-summary` | `TREASURER`, `AUDITOR` | `from`, `to` (at most 366 days) | none | No |
 
 These statements show account totals for the society. When member receivables are kept per unit
 (Planned, SOC-101), the statements still show only the account total, never a per-unit line.
@@ -37,17 +50,11 @@ the same PR.
 | Report | Owner module | Endpoint | Roles (proposed) | Parameters | Personal-data class | Resident own slice? |
 |---|---|---|---|---|---|---|
 | Member statement of account | treasury | Committee: Planned (SOC-110). Resident: `GET /api/v1/me/units/{unitId}/statement` (Planned, SOC-103; see [billing](billing.md)) | `TREASURER`, `SECRETARY`, `AUDITOR`; resident for own unit | `unitId`, `from`, `to` | financial | Yes |
-| General ledger for one account, with running balance | treasury | Planned (SOC-110) | `TREASURER`, `SECRETARY`, `AUDITOR` | `accountCode`, `from`, `to`, `cursor` | financial | No |
-| Cash book and bank book | treasury | Planned (SOC-110) | `TREASURER`, `SECRETARY`, `AUDITOR` | `from`, `to`, `cursor` | financial | No |
 | Receivables ageing (0–30, 31–90, 91–180, over 180 days) | treasury | Planned (SOC-110) | `TREASURER`, `SECRETARY`, `AUDITOR` | `asOf` | financial | No |
 | Receipt register and bill register | treasury | Planned (SOC-110) | `TREASURER`, `SECRETARY`, `AUDITOR` | `from`, `to`, `cursor` | financial | No |
-| TDS payable by section and PAN | treasury | Planned (SOC-110; needs SOC-112) | `TREASURER`, `AUDITOR` | `from`, `to` | financial | No |
-| GST output and input summary | treasury | Planned (SOC-110) | `TREASURER`, `AUDITOR` | `from`, `to` | none | No |
 | Vendor ageing | treasury | `GET /api/v1/ledger/reports/vendor-ageing` (Planned, SOC-113) | `TREASURER`, `SECRETARY`, `AUDITOR` | `asOf` | financial | No |
 | Bank reconciliation (matched, unmatched and suspense) | treasury | Planned (SOC-108), from `/api/v1/bank-statements` | `TREASURER`, `AUDITOR` | `bankAccountId`, `asOf` | financial | No |
 | Arrears and interest per unit | treasury | `GET /api/v1/billing/arrears?asOf&minAmountMinor&cursor` (Planned, SOC-104) | `TREASURER`, `SECRETARY`, `AUDITOR` | `asOf`, `minAmountMinor`, `cursor` | financial | No (residents see their own dues, SOC-101) |
-| Day book | treasury | Planned (SOC-110) | `TREASURER`, `SECRETARY`, `AUDITOR` | `date` | financial | No |
-| Fiscal-year trial balance with opening and closing | treasury | `GET /api/v1/ledger/trial-balance?financialYear=2026-27` (Planned, SOC-110) | `TREASURER`, `SECRETARY`, `AUDITOR` | `financialYear` | none | No |
 | Asynchronous report runs (any report above, large ranges, exports) | platform | `POST /api/v1/report-runs` (`202`), `GET /api/v1/report-runs/{id}`, `GET /api/v1/report-runs/{id}/download` (Planned, SOC-25, RPT-01) | The roles of the report being run, checked again at download | Report type and its parameters, fixed when the run is created | As the report | As the report |
 | Committee dashboard summary | platform | `GET /api/v1/dashboard/summary` (Planned, SOC-55, RPT-03) | Committee roles; counts filtered by role | none; every figure carries `asOf` | none (counts and totals only) | No |
 | Scheduled report delivery | platform | Parked (RPT-04, no ticket) | Committee roles only as recipients | Schedule rule and timezone | As the report | No |

@@ -693,7 +693,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-110 — Statutory report pack and fiscal-year statements
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,reports,nbh-review`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,reports,nbh-review`
 
 **Description:** Only trial balance, P&L and balance sheet exist. Add, in order: member statement of account, general ledger with running balance, cash and bank book, receivables ageing, receipt and bill registers, TDS payable by section and PAN, GST output and input summary, and day book. Rename the user-facing P&L to Income & Expenditure (keep the path), add a fiscal-year trial balance with opening and closing per account, and comparative columns. Follow-up of SOC-105. (Review items: FIN-09, RPT-05.)
 

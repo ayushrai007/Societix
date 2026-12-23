@@ -100,7 +100,7 @@ class FinancialStatementIT {
 
         mockMvc.perform(statementGet("/api/v1/ledger/reports/pnl", treasurer))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.statement").value("PROFIT_AND_LOSS"))
+                .andExpect(jsonPath("$.statement").value("INCOME_AND_EXPENDITURE"))
                 .andExpect(jsonPath("$.income").isEmpty())
                 .andExpect(jsonPath("$.expenses[0].code").value("5000"))
                 .andExpect(jsonPath("$.totalIncomeMinor").value(0))
