@@ -31,6 +31,11 @@ public record VendorContract(
     /** The payouts made to the contract's vendor while the contract runs. */
     public record PayoutLink(long executedNetMinor, int executedCount, int pendingCount) {}
 
+    /** When the renewal reminder is due: the end date less the notice days, or none without both. */
+    public LocalDate renewalReminderOn() {
+        return endsOn == null || renewalNoticeDays == null ? null : endsOn.minusDays(renewalNoticeDays);
+    }
+
     /** The last day the contract covers: its termination date, else its end date, else open. */
     public LocalDate coveredUntil() {
         return terminatedOn != null ? terminatedOn : endsOn;

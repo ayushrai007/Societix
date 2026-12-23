@@ -15,6 +15,11 @@ import com.societix.SocietyFixtures.Member;
 import com.societix.platform.society.internal.SocietyOnboardingService;
 import com.societix.treasury.internal.BankAccountService;
 import com.societix.treasury.internal.PayoutService;
+import com.societix.platform.identity.domain.TenantSql;
+import com.societix.platform.outbox.OutboxWriter;
+import com.societix.treasury.data.AccountingPeriodRepository;
+import com.societix.treasury.data.VendorContractRepository;
+import com.societix.treasury.internal.VendorContractRenewalReminderJob;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -47,6 +52,7 @@ class TreasuryRecordsIT {
     private final JdbcTemplate jdbcTemplate;
     private final PayoutService payouts;
     private final BankAccountService bankAccounts;
+    private final java.util.function.Function<LocalDate, VendorContractRenewalReminderJob> reminderJobOn;
 
     @Autowired
     TreasuryRecordsIT(
@@ -56,12 +62,56 @@ class TreasuryRecordsIT {
             JsonMapper jsonMapper,
             PlatformTransactionManager transactionManager,
             PayoutService payouts,
-            BankAccountService bankAccounts) {
+            BankAccountService bankAccounts,
+            TenantSql tenantSql,
+            AccountingPeriodRepository societies,
+            VendorContractRepository contracts,
+            OutboxWriter outbox) {
         this.mockMvc = mockMvc;
         this.jdbcTemplate = jdbcTemplate;
         this.payouts = payouts;
         this.bankAccounts = bankAccounts;
         this.fixtures = new SocietyFixtures(onboarding, jdbcTemplate, jsonMapper, transactionManager);
+        this.reminderJobOn = day -> new VendorContractRenewalReminderJob(tenantSql, societies, contracts, outbox,
+                jsonMapper, transactionManager,
+                java.time.Clock.fixed(day.atTime(9, 0).atZone(java.time.ZoneId.of("Asia/Kolkata")).toInstant(),
+                        ZoneOffset.UTC));
+    }
+
+    @Test
+    void aContractsRenewalReminderIsAnnouncedOnceWhenItFallsDue() throws Exception {
+        Society society = society();
+        // Ends 31 March 2027 with 60 days' notice: the reminder is due on 30 January 2027.
+        UUID contractId = UUID.fromString(json(perform(post("/api/v1/vendor-contracts"), society.treasurer(),
+                        contract(vendor(society, "Lift Care")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.renewalReminderOn").value("2027-01-30"))).get("id").asString());
+        UUID terminated = UUID.fromString(json(perform(post("/api/v1/vendor-contracts"), society.treasurer(),
+                        contract(vendor(society, "Pest Control")))
+                .andExpect(status().isCreated())).get("id").asString());
+        perform(post("/api/v1/vendor-contracts/{id}/termination", terminated), society.secretary(),
+                        Map.of("terminatedOn", "2026-12-31"))
+                .andExpect(status().isOk());
+        Map<String, Object> noRenewal = new HashMap<>(contract(vendor(society, "Painters")));
+        noRenewal.put("renewalType", "NONE");
+        noRenewal.remove("renewalNoticeDays");
+        perform(post("/api/v1/vendor-contracts"), society.treasurer(), noRenewal)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.renewalReminderOn").doesNotExist());
+        String due = "event_type = 'treasury.contract.renewal-due'";
+
+        reminderJobOn.apply(LocalDate.parse("2027-01-29")).runDueWork();
+        assertThat(fixtures.count(society.tenant(), "outbox", due)).as("the day before").isZero();
+
+        reminderJobOn.apply(LocalDate.parse("2027-01-30")).runDueWork();
+        reminderJobOn.apply(LocalDate.parse("2027-01-30")).runDueWork();
+        reminderJobOn.apply(LocalDate.parse("2027-02-15")).runDueWork();
+        assertThat(fixtures.count(society.tenant(), "outbox", due)).as("once, however often the job runs").isEqualTo(1);
+        assertThat(fixtures.count(society.tenant(), "outbox",
+                        due + " AND payload->>'contractId' = ? AND payload->>'reminderOn' = '2027-01-30'",
+                        contractId.toString()))
+                .isEqualTo(1);
+        assertThat(fixtures.count(society.tenant(), "vendor_contract_renewal_reminder", "true")).isEqualTo(1);
     }
 
     @Test
@@ -141,6 +191,9 @@ class TreasuryRecordsIT {
                 10_000, 0, 0, "security-october");
         payouts.request(society.tenant(), society.treasurer().userId(), lookalike, LocalDate.parse("2026-10-01"),
                 20_000, 0, 0, "lookalike-october");
+        // The same vendor's pending payout from before the contract's period belongs to no contract here.
+        payouts.request(society.tenant(), society.treasurer().userId(), security, LocalDate.parse("2026-03-15"),
+                5_000, 0, 0, "security-before-contract");
 
         perform(get("/api/v1/vendor-contracts/{id}", contractId), society.auditor())
                 .andExpect(status().isOk())
