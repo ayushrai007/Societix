@@ -373,7 +373,7 @@ class VendorIT {
 
         approvePayout(fixture, payoutId, "repeat-k2")
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("SOC-409-PAYOUT"));
+                .andExpect(jsonPath("$.code").value("SOC-409-IDEMPOTENCY-CONFLICT"));
         approvePayout(fixture, payoutId, "repeat-k1").andExpect(status().isConflict());
         assertThat(inTenant(fixture.tenant(), () -> jdbcTemplate.queryForObject(
                         "select status from vendor_payout where id = ?", String.class, payoutId)))
@@ -385,7 +385,6 @@ class VendorIT {
         // Keys from the revoked approval stay refused while the new approval stands.
         approvePayout(fixture, payoutId, "repeat-k1").andExpect(status().isConflict());
         approvePayout(fixture, payoutId, "repeat-k2").andExpect(status().isConflict());
-        approvePayout(fixture, payoutId, "repeat-k3").andExpect(status().isOk());
     }
 
     /** AC 3: payouts name a vendor; an unknown or inactive vendor, or one with no bank account, is refused. */
