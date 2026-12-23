@@ -2,6 +2,7 @@ package com.societix.treasury.data;
 
 import com.societix.platform.society.domain.AccountingPeriodMode;
 import com.societix.treasury.domain.AccountingPeriod;
+import com.societix.treasury.domain.FinancialYearStatus;
 import com.societix.treasury.domain.PeriodOrigin;
 import com.societix.treasury.domain.PeriodStatus;
 import java.sql.ResultSet;
@@ -9,6 +10,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -75,6 +77,84 @@ public class AccountingPeriodRepository {
     /** Locks the period until the posting commits, so its status cannot change underneath it. */
     public Optional<AccountingPeriod> lockForPosting(LocalDate date) {
         return one("WHERE ? BETWEEN starts_on AND ends_on FOR SHARE", date);
+    }
+
+    /** Waits for postings in progress in the period, then keeps new ones out until the transaction ends. */
+    public Optional<AccountingPeriod> lockForTransition(long id) {
+        return one("WHERE id = ? FOR UPDATE", id);
+    }
+
+    public Optional<AccountingPeriod> findFirstUnclosedBefore(LocalDate startsOn) {
+        return one("WHERE starts_on < ? AND status <> 'CLOSED' ORDER BY starts_on LIMIT 1", startsOn);
+    }
+
+    public Optional<AccountingPeriod> findFirstClosingOrClosedAfter(LocalDate startsOn) {
+        return one("WHERE starts_on > ? AND status <> 'OPEN' ORDER BY starts_on LIMIT 1", startsOn);
+    }
+
+    public Optional<AccountingPeriod> findFirstUnclosedInYear(LocalDate yearStart) {
+        return one("WHERE financial_year_start = ? AND status <> 'CLOSED' ORDER BY starts_on LIMIT 1", yearStart);
+    }
+
+    /**
+     * Whether the year's periods cover every day from 1 April to 31 March. Periods never overlap (V17), so
+     * they do exactly when they start on the first day, end on the last and their days add up to the year.
+     */
+    public boolean coversWholeYear(LocalDate yearStart) {
+        LocalDate nextYear = yearStart.plusYears(1);
+        Boolean covered = jdbc.queryForObject(
+                """
+                SELECT coalesce(min(starts_on) = ? AND max(ends_on) = ? AND sum(ends_on - starts_on + 1) = ?, false)
+                FROM accounting_period
+                WHERE financial_year_start = ?
+                """,
+                Boolean.class,
+                yearStart,
+                nextYear.minusDays(1),
+                ChronoUnit.DAYS.between(yearStart, nextYear),
+                yearStart);
+        return Boolean.TRUE.equals(covered);
+    }
+
+    /** Whether the period's total debits equal its total credits. */
+    public boolean isBalanced(UUID tenantId, long periodId) {
+        return jdbc.queryForObject(
+                "SELECT accounting_period_is_balanced(?, ?)", Boolean.class, tenantId, periodId);
+    }
+
+    /** Saves the status with its actors and times. The database checks the transition again. */
+    public void saveStatus(AccountingPeriod period) {
+        jdbc.update(
+                """
+                UPDATE accounting_period
+                SET status = ?, closing_started_by = ?, closing_started_at = ?, closed_by = ?, closed_at = ?
+                WHERE id = ?
+                """,
+                period.status().name(),
+                period.closingStartedBy(),
+                timestamp(period.closingStartedAt()),
+                period.closedBy(),
+                timestamp(period.closedAt()),
+                period.id());
+    }
+
+    /** Empty if the society has no periods in that year. */
+    public Optional<FinancialYearStatus> findFinancialYearStatus(LocalDate yearStart) {
+        return jdbc.query(
+                        "SELECT status FROM accounting_financial_year WHERE starts_on = ?",
+                        (result, rowNumber) -> FinancialYearStatus.valueOf(result.getString("status")),
+                        yearStart)
+                .stream()
+                .findFirst();
+    }
+
+    public void closeFinancialYear(LocalDate yearStart, UUID closedBy, Instant closedAt) {
+        jdbc.update(
+                "UPDATE accounting_financial_year SET status = 'CLOSED', closed_by = ?, closed_at = ? "
+                        + "WHERE starts_on = ?",
+                closedBy,
+                timestamp(closedAt),
+                yearStart);
     }
 
     /** Locks a period and the one after it, waiting for postings that are still in progress in either. */
@@ -145,11 +225,16 @@ public class AccountingPeriodRepository {
             String fromStatus, String toStatus, String reason) {}
 
     public void appendEvent(UUID tenantId, Event event) {
+        appendEvent(tenantId, event, null);
+    }
+
+    /** {@code idempotencyKey} is for a step that has no request row to hold it: start, confirm and reject. */
+    public void appendEvent(UUID tenantId, Event event, String idempotencyKey) {
         jdbc.update(
                 """
                 INSERT INTO accounting_period_event(tenant_id, action, actor_id, period_id, request_id,
-                    financial_year_start, from_status, to_status, reason)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    financial_year_start, from_status, to_status, reason, idempotency_key)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 tenantId,
                 event.action(),
@@ -159,7 +244,25 @@ public class AccountingPeriodRepository {
                 event.financialYearStart(),
                 event.fromStatus(),
                 event.toStatus(),
-                event.reason());
+                event.reason(),
+                idempotencyKey);
+    }
+
+    /** What a close step asked for, to recognise a repeat of it. */
+    public record CloseStep(String action, UUID actorId, long periodId, String reason) {}
+
+    public Optional<CloseStep> findCloseStep(String idempotencyKey) {
+        return jdbc.query(
+                        "SELECT action, actor_id, period_id, reason FROM accounting_period_event "
+                                + "WHERE idempotency_key = ?",
+                        (result, rowNumber) -> new CloseStep(
+                                result.getString("action"),
+                                result.getObject("actor_id", UUID.class),
+                                result.getLong("period_id"),
+                                result.getString("reason")),
+                        idempotencyKey)
+                .stream()
+                .findFirst();
     }
 
     /** Records the low-coverage warning; false if this end date was already warned about. */
@@ -201,6 +304,10 @@ public class AccountingPeriodRepository {
                 instant(result, "closing_started_at"),
                 result.getObject("closed_by", UUID.class),
                 instant(result, "closed_at"));
+    }
+
+    private static Timestamp timestamp(Instant value) {
+        return value == null ? null : Timestamp.from(value);
     }
 
     static Instant instant(ResultSet result, String column) throws SQLException {

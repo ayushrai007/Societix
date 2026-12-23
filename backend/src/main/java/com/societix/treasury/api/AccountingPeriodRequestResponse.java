@@ -2,18 +2,21 @@ package com.societix.treasury.api;
 
 import com.societix.platform.society.domain.AccountingPeriodMode;
 import com.societix.treasury.domain.AccountingPeriodRequest;
+import com.societix.treasury.domain.PeriodChange;
 import com.societix.treasury.domain.PeriodRequestKind;
 import com.societix.treasury.domain.PeriodRequestStatus;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 
+/** {@code effectiveFrom} is set for a mode change, {@code financialYearStart} for a financial-year close. */
 public record AccountingPeriodRequestResponse(
         UUID id,
         PeriodRequestKind kind,
         PeriodRequestStatus status,
         AccountingPeriodMode mode,
         LocalDate effectiveFrom,
+        LocalDate financialYearStart,
         Long periodId,
         LocalDate startsOn,
         LocalDate endsOn,
@@ -25,15 +28,17 @@ public record AccountingPeriodRequestResponse(
         Instant decidedAt) {
 
     static AccountingPeriodRequestResponse from(AccountingPeriodRequest request) {
+        PeriodChange change = request.change();
         return new AccountingPeriodRequestResponse(
                 request.id(),
-                request.change().kind(),
+                change.kind(),
                 request.status(),
-                request.change().mode(),
-                request.effectiveFrom(),
+                change.mode(),
+                change.mode() == null ? null : request.financialYearStart(),
+                change.financialYearStart(),
                 request.periodId(),
-                request.change().startsOn(),
-                request.change().endsOn(),
+                change.startsOn(),
+                change.endsOn(),
                 request.reason(),
                 request.makerId(),
                 request.requestedAt(),

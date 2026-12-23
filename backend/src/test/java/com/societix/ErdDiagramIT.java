@@ -59,11 +59,15 @@ class ErdDiagramIT {
         modules.put("platform-audit", List.of("audit_log"));
         modules.put("governance", List.of(
                 "governance_meeting", "governance_meeting_notice", "governance_notice_policy",
-                "governance_notice_recipient"));
+                "governance_notice_recipient",
+                "committee_term", "committee_term_seat", "committee_handover", "committee_handover_pack",
+                "committee_handover_acknowledgement", "committee_handover_signatory_plan", "committee_access_change"));
+        modules.put("helpdesk", List.of("ticket", "ticket_event"));
         modules.put("treasury", List.of(
                 "accounting_financial_year", "accounting_period", "accounting_period_event",
                 "accounting_period_policy", "accounting_period_request", "ledger_account", "ledger_transaction", "ledger_entry",
-                "vendor", "vendor_bank_revision", "vendor_payout", "payout_action"));
+                "vendor", "vendor_bank_revision", "vendor_payout", "payout_action", "vendor_contract", "bank_account",
+                "bank_signatory"));
         modules.put("gate", List.of("gate_entry_point", "gate_device", "gate_guard_shift", "gate_policy",
                 "gate_visit", "gate_operation", "gate_visit_recipient", "gate_delivery_preference", "gate_parcel"));
         return modules;
