@@ -72,7 +72,7 @@ Story,,Foundations: Auth & Tenancy,"[SOC-17] Separate unit ownership, residence 
 - vacating a unit ends residence only; ownership and membership remain, and a tenant is suspended only when no other active relationship exists
 - GET /api/v1/units/{id}/owners, GET /api/v1/units/{id}/residents and POST /api/v1/units/{id}/household-members (pending FAMILY membership) work and are tenant-isolated
 - move dates are calendar dates (DATE), and existing occupancy rows are migrated without loss
-- docs/api/units.md and docs/tasks/SOC-14.md describe the new model",5,Highest,"phase-1,tenancy,nbh-review",Platform,Backlog,Aditya,To Do
+- docs/api/units.md and docs/tasks/SOC-14.md describe the new model",5,Highest,"phase-1,tenancy,nbh-review",Platform,Backlog,Aditya,In Progress
 Story,,Foundations: Auth & Tenancy,"[SOC-18] Blocks/wings in unit identity, and unit billing attributes","Unit labels are unique per society while the wing is free text, so two towers cannot both have flat 101 and imports cannot reconcile. Add society_block and society_unit.block_id with UNIQUE NULLS NOT DISTINCT (tenant_id, block_id, unit_label), keep a label history for bills, and add the attributes billing formulas read (unit type, super built-up area, bedrooms, intercom extension, billing address, utility meters). Follow-up of SOC-14.","- two blocks can each hold a unit labelled 101; a villa society with no blocks still works
 - GET/POST /api/v1/blocks and GET /api/v1/blocks/{id}/units work and are tenant-isolated
 - a renamed unit keeps its earlier label in unit_label_history so issued bills keep the printed label
