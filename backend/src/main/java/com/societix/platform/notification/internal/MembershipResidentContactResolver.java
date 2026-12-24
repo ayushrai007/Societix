@@ -25,9 +25,12 @@ public class MembershipResidentContactResolver implements ResidentContactResolve
      * The {@code residentId} is SOC-11's identity ID (the JWT {@code userId} claim). The caller
      * must already be in the outbox processor's transaction with {@code app.tenant_id} bound to
      * {@code societyId}.
+     * A lookup rejection does not mark that transaction rollback-only, so the handler can
+     * record a failed attempt or fall back to another channel.
      */
     @Override
-    @Transactional(readOnly = true, propagation = Propagation.MANDATORY)
+    @Transactional(readOnly = true, propagation = Propagation.MANDATORY,
+            noRollbackFor = {IllegalStateException.class, IllegalArgumentException.class})
     public String resolveWhatsAppNumber(UUID societyId, UUID residentId) {
         UUID activeTenant = activeTenant();
         if (!activeTenant.equals(societyId)) {

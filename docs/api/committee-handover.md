@@ -94,7 +94,7 @@ Names come with SOC-16's member display name.
 | `POST` | `/api/v1/committee-handovers` | `SECRETARY` | sitting secretary | `201`, `DRAFT`; one draft per society |
 | `GET` | `/api/v1/committee-handovers[/{id}]` | committee or `AUDITOR` | | handover with both terms |
 | `POST` | `/api/v1/committee-handovers/{id}/packs` | committee | outgoing seat, `DRAFT` only | `201`, next version |
-| `GET` | `/api/v1/committee-handovers/{id}/packs` | resident, committee or `AUDITOR` | see below | versions without content |
+| `GET` | `/api/v1/committee-handovers/{id}/packs` | resident, committee or `AUDITOR` | see below | `{items, nextCursor: null}`, versions without content |
 | `GET` | `/api/v1/committee-handovers/{id}/packs/latest` or `/{version}` | resident, committee or `AUDITOR` | see below | one version with content |
 | `POST` | `/api/v1/committee-handovers/{id}/transfer` | any member | outgoing secretary for a `DRAFT`; see below for a retry | `200`, `TRANSFERRED`; retry is a no-op |
 | `POST` | `/api/v1/committee-handovers/{id}/cancel` | `SECRETARY` | outgoing secretary, `DRAFT` only | `200`, `CANCELLED` |
@@ -155,7 +155,7 @@ effective date returns `409`; an identical set on that date remains an idempoten
 |---|---|---|---|
 | `POST` | `/api/v1/vendor-contracts` | `TREASURER` or `SECRETARY` | `201` |
 | `GET` | `/api/v1/vendor-contracts[/{id}]` | committee or `AUDITOR` | with payout link |
-| `POST` | `/api/v1/vendor-contracts/{id}/termination` | `TREASURER` or `SECRETARY` | `200`; same date again is a no-op, another date `409` |
+| `POST` | `/api/v1/vendor-contracts/{id}/termination` `{terminatedOn, expectedVersion}` | `TREASURER` or `SECRETARY` | `200`; same date again is a no-op, another date `409` |
 
 ```json
 { "vendorId": "6f1c0a52-3d0e-4c3e-9b1e-2f4a7d9c8b11", "scope": "Annual maintenance",
@@ -175,7 +175,7 @@ vendor's display name) and `vendorName` (its legal name) as recorded when the co
 |---|---|---|---|
 | `POST` | `/api/v1/bank-accounts` | `TREASURER` or `SECRETARY` | `201`; label unique per society |
 | `GET` | `/api/v1/bank-accounts[/{id}]` | committee or `AUDITOR` | with full signatory history |
-| `PUT` | `/api/v1/bank-accounts/{id}/signatories` | `TREASURER` or `SECRETARY` | `200`; the same set again is a no-op |
+| `PUT` | `/api/v1/bank-accounts/{id}/signatories` `{signatoryMembershipIds, effectiveFrom, expectedVersion}` | `TREASURER` or `SECRETARY` | `200`; the same set again is a no-op |
 
 ```json
 { "accountLabel": "Maintenance collections", "bankName": "State Bank of India", "ifsc": "SBIN0001234",
@@ -188,6 +188,13 @@ ones; they cannot take effect before the latest change, and each appends a
 later (UTC); an earlier `effectiveFrom` returns `400`, so a direct change never rewrites who could sign
 on a past day. `signatoriesEffectiveFrom` at creation may be in the past, because it records an
 account the society already has.
+
+Bank accounts and vendor contracts return a `version` (SOC-50). `PUT .../signatories` and
+`POST .../termination` take the `expectedVersion` the caller read: a missing one returns `400`, a
+different one `409 SOC-409-STALE-VERSION` and changes nothing. Every signatory change advances the
+account's version, including one made by a completed handover, so a list read before the handover
+cannot replace the one it set. A retry after a successful change is therefore stale; read the
+account again first.
 
 ## Tickets
 

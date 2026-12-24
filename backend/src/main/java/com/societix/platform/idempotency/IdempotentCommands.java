@@ -66,6 +66,24 @@ public class IdempotentCommands {
             List<?> request,
             Class<T> bodyType,
             Supplier<ResponseEntity<T>> command) {
+        return run(tenantId, scope, idempotencyKey, request, bodyType, () -> {}, command);
+    }
+
+    /**
+     * As {@link #run(UUID, String, String, List, Class, Supplier)}, with a check that runs under the key's
+     * lock before a stored response is replayed. The check throws when the stored response no longer
+     * holds, such as an approval that a later change revoked, so the caller gets that error, not the
+     * old success.
+     */
+    @Transactional
+    public <T> ResponseEntity<T> run(
+            UUID tenantId,
+            String scope,
+            String idempotencyKey,
+            List<?> request,
+            Class<T> bodyType,
+            Runnable beforeReplay,
+            Supplier<ResponseEntity<T>> command) {
         String key = key(idempotencyKey);
         tenantSql.setTenant(tenantId);
         byte[] hash = hash(scope, request);
@@ -88,6 +106,7 @@ public class IdempotentCommands {
             if (!MessageDigest.isEqual(original.hash(), hash)) {
                 throw new ConflictException();
             }
+            beforeReplay.run();
             ResponseEntity.BodyBuilder replay = ResponseEntity.status(original.status()).header(REPLAYED_HEADER, "true");
             if (original.location() != null) {
                 replay.location(URI.create(original.location()));
