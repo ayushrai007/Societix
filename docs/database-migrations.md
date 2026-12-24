@@ -24,6 +24,11 @@ backend/src/main/resources/db/migration/
 ├── V14__create_notification_delivery_attempts.sql # SOC-31 channel attempts and delivery timestamps
 ├── V15__create_audit_log.sql           # SOC-40 tenant audit chains and triggers
 ├── V16__create_units_and_occupancy.sql # SOC-14 tenant-scoped unit and occupancy records
+├── V17__create_accounting_period_lifecycle.sql # SOC-100 part 2 period modes, generation, posting rule, journal sealing
+├── V18__create_gate_operations.sql    # Gate device, operation log and visit recipients
+├── V19__create_meeting_notices_and_channel_preferences.sql # SOC-160 meeting notices, recipients, notice policy, resident channel preference
+├── V20__create_committee_handover.sql  # SOC-164 contracts, signatories, committee terms, handover packs, tickets
+├── V22__guard_accounting_period_close.sql # SOC-100 part 2B close, reopen and year-close guards
 ├── V23__create_vendor_master.sql      # SOC-112 vendor master, bank revisions, payouts by vendor_id
 ├── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
 └── V27__separate_unit_ownership_and_residence.sql # SOC-17 unit ownership, wider residence, move dates
@@ -44,12 +49,12 @@ Recent and reserved versions:
 | V14 | SOC-31 ([#29](https://github.com/ayushrai007/Societix/pull/29)) | `V14__create_notification_delivery_attempts.sql`: tenant-scoped delivery attempt status and timestamps |
 | V15 | SOC-40 ([#30](https://github.com/ayushrai007/Societix/pull/30)) | Audit log and chain |
 | V16 | SOC-14 | `V16__create_units_and_occupancy.sql`: tenant-scoped unit applications, unit master, and occupancy history |
-| V17 | SOC-100 part 2A ([#43](https://github.com/ayushrai007/Societix/pull/43), open) | `V17__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle and posting trigger ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
-| V18 | SOC-120/121/122 ([#32](https://github.com/ayushrai007/Societix/pull/32), open) | `V18__create_gate_operations.sql`: gate devices, gate operations addressed to a unit, and visit recipients |
-| V19 | SOC-160 ([#38](https://github.com/ayushrai007/Societix/pull/38), open) | Meeting notices, notice recipients, notice policy and channel preferences |
-| V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39), open) | Committee terms and seats, handover packs, vendor contracts, bank signatories and tickets |
+| V17 | SOC-100 part 2A ([#43](https://github.com/ayushrai007/Societix/pull/43), merged) | `V17__create_accounting_period_lifecycle.sql`: period modes, generation and backfill, lifecycle, posting trigger and journal sealing ([plan](delivery/tasks/SOC-100-accounting-periods.md)) |
+| V18 | SOC-120/121/122 ([#32](https://github.com/ayushrai007/Societix/pull/32), merged) | `V18__create_gate_operations.sql`: entry points, shifts, policy, visits, operations, and recipient snapshots |
+| V19 | SOC-160 ([#38](https://github.com/ayushrai007/Societix/pull/38), merged) | `V19__create_meeting_notices_and_channel_preferences.sql`: meeting notices with proof of delivery, confirmed notice policy, and resident channel preferences |
+| V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39), merged) | `V20__create_committee_handover.sql`: vendor contracts, bank signatories, committee terms, handover packs, tickets; adds the two SOC-164 audit actions |
 | V21 | SOC-180 (no PR yet) | Proposed, not firmly reserved: pgvector and the knowledge index |
-| V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), open, stacked on #43) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close |
+| V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), merged) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close, and the idempotency key of a close step |
 | V23 | SOC-112 ([#48](https://github.com/ayushrai007/Societix/pull/48), open) | `V23__create_vendor_master.sql`: vendor master, maker-checker bank revisions, `vendor_payout.vendor_id` with a back-fill from `vendor_reference`, bank snapshot at approval, approval revocation on a bank change |
 | V24 | SOC-50 ([#50](https://github.com/ayushrai007/Societix/pull/50), open, stacked on #48) | `V24__add_versions_and_idempotency_records.sql`: `version` on payouts, bank revisions and units with a trigger that raises it on every update, and `idempotency_record` for Idempotency-Key replay |
 | V25 | SOC-23 (PR to follow) | Society time zone, holidays and the `job_run` ledger |
@@ -156,7 +161,8 @@ Examples: `V2__create_society_table.sql`, `V3__add_unit_number_index.sql`.
   include `tenant_id` (for example `FOREIGN KEY (tenant_id, unit_id) REFERENCES society_unit (tenant_id, id)`,
   as V16 does). Row-level security stops cross-tenant reads, but a single-column key would let a bug link
   tenant A's row to tenant B's row without an error. Only the global tables (`identity_account`,
-  `society`) may be referenced by `id` alone. An automated check is planned in SOC-44 (review item PLT-23).
+  `society`) may be referenced by `id` alone. `TenantForeignKeyTest` (SOC-44, review item PLT-23) reads every
+  foreign key from `pg_constraint` after all migrations and fails the build on one that leaves `tenant_id` out.
 - No personal data in migrations (no seed rows with real names, phones, or emails).
 
 ## Running the backend against a local database
@@ -167,7 +173,7 @@ The backend uses three database roles on `jdbc:postgresql://localhost:5432/socie
 |---|---|---|
 | `societix` (owner) | Flyway, to run migrations; owns the schema and tables | `SPRING_FLYWAY_USER`, `SPRING_FLYWAY_PASSWORD` |
 | `societix_app` (runtime) | The application's own queries | `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` |
-| `societix_outbox_queue_reader` | Owns narrowly scoped `SECURITY DEFINER` functions for RLS-bypassing maintenance | Provisioned by Flyway's `beforeMigrate.sql` callback; `NOLOGIN`, `NOSUPERUSER`, `BYPASSRLS`, normally `SELECT` on `outbox` only |
+| `societix_outbox_queue_reader` | Owns narrowly scoped `SECURITY DEFINER` functions for RLS-bypassing maintenance | Provisioned by Flyway's `beforeMigrate.sql` callback; `NOLOGIN`, `NOSUPERUSER`, `BYPASSRLS`; permanently `SELECT` on `outbox` and on `society(id)` only |
 
 The runtime role is not a superuser, cannot bypass row-level security and owns no tables, so the
 tenant RLS policies apply to every query the application makes; a query without a valid
@@ -187,6 +193,31 @@ SOC-100 temporarily grants the queue reader only the society and ledger privileg
 security-definer fund backfill (including `CREATE` on schema `public`, so the migration role must own
 the schema or database), then drops the helper and revokes those grants. It does not make the
 application runtime or Flyway migration role a `BYPASSRLS` role.
+
+V17 (SOC-100 part 2) uses the queue reader in two ways:
+
+- **Permanent: `SELECT (id)` on `society`.** The daily accounting-period job must know which societies
+  exist. `accounting_period_tenants(after, limit)` returns society IDs only, and only the runtime role
+  may call it. The job then handles each society in its own transaction under that `app.tenant_id`. Do
+  not `REVOKE SELECT ON society` from the queue reader in a later migration, as V11 does after its
+  backfill: a table-level revoke also removes this column grant, and the job would fail. If a
+  migration needs a wider temporary grant, grant the column again afterwards.
+- **Temporary: the backfill.** `SELECT` and `INSERT` on the period tables, `UPDATE` on
+  `accounting_financial_year`, `INSERT` on `outbox` and `CREATE` on schema `public` are revoked in the
+  same migration, and the helper is dropped. The migration role must own the schema or database.
+
+V17 creates the `btree_gist` extension, which the no-overlap constraint needs. PostgreSQL marks it
+[trusted](https://www.postgresql.org/docs/18/btree-gist.html), so a database owner without superuser
+can install it.
+
+V17 gives every society without periods the `MONTHLY` mode and the current financial year. A society
+that already has periods becomes `MANUAL` and keeps its rows. If existing periods overlap or cross
+31 March, V17 stops with a message and changes nothing; correct those rows, then start again.
+
+V22 (SOC-100 part 2B) adds a nullable column, one partial unique index and two guard triggers. It adds no
+table, grants no privilege, and rewrites no row. Like every migration, it must reach a database after the
+lower versions: if V22 is applied first, Flyway refuses V18 to V21 afterwards. If it is ready to merge before
+them, renumber whichever merges later.
 
 Creating a `BYPASSRLS` role requires a PostgreSQL superuser; `CREATEROLE` alone is not enough.
 The local Compose owner is the PostgreSQL bootstrap superuser. Production must run this callback

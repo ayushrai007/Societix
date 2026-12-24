@@ -58,6 +58,13 @@ public class VendorPayoutRepository {
         return one("SELECT " + SELECT_COLUMNS + " FROM vendor_payout WHERE idempotency_key = ?", idempotencyKey);
     }
 
+    /** The payout's vendor, read without a lock so the caller can lock the vendor first. */
+    public Optional<UUID> vendorIdOf(UUID payoutId) {
+        return jdbcTemplate.queryForList("SELECT vendor_id FROM vendor_payout WHERE id = ?", UUID.class, payoutId)
+                .stream()
+                .findFirst();
+    }
+
     public Optional<VendorPayout> findForUpdate(UUID payoutId) {
         return one("SELECT " + SELECT_COLUMNS + " FROM vendor_payout WHERE id = ? FOR UPDATE", payoutId);
     }
@@ -121,6 +128,29 @@ public class VendorPayoutRepository {
                 idempotencyKey));
     }
 
+    /**
+     * Whether this key approved, or repeated, the payout's current approval: an {@code APPROVED} or
+     * {@code APPROVAL_REPEATED} row no older than the latest {@code APPROVED} row.
+     */
+    public boolean acceptedForCurrentApproval(UUID payoutId, String idempotencyKey) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM payout_action
+                    WHERE payout_id = ? AND idempotency_key = ? AND action IN ('APPROVED', 'APPROVAL_REPEATED')
+                      AND id >= (SELECT max(id) FROM payout_action WHERE payout_id = ? AND action = 'APPROVED'))
+                """,
+                Boolean.class,
+                payoutId,
+                idempotencyKey,
+                payoutId));
+    }
+
+    /** Whether this key was ever accepted for an approval of the payout, current or revoked. */
+    public boolean acceptedForAnyApproval(UUID payoutId, String idempotencyKey) {
+        return hasAction(payoutId, "APPROVED", idempotencyKey) || hasAction(payoutId, "APPROVAL_REPEATED", idempotencyKey);
+    }
+
     public void appendAction(VendorPayout payout, String action, UUID actorId, String idempotencyKey, Instant actedAt) {
         jdbcTemplate.update(
                 """
@@ -133,6 +163,13 @@ public class VendorPayoutRepository {
                 actorId,
                 idempotencyKey,
                 timestamp(actedAt));
+    }
+
+    /** Payouts requested, approved or submitted but not yet executed, oldest first. */
+    public List<VendorPayout> notExecuted() {
+        return jdbcTemplate.query(
+                "SELECT " + SELECT_COLUMNS + " FROM vendor_payout WHERE status <> 'EXECUTED' ORDER BY requested_at, id",
+                rowMapper);
     }
 
     private Optional<VendorPayout> one(String sql, Object argument) {
