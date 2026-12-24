@@ -18,9 +18,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class NotificationRequestedHandler implements OutboxEventHandler {
 
-    private static final String HANDLER_KEY = "platform-notification-requested-v1";
-    private static final List<String> ESCALATION_ORDER =
-            List.of(NotificationChannel.IN_APP, NotificationChannel.WHATSAPP, NotificationChannel.SMS);
+    static final String HANDLER_KEY = "platform-notification-requested-v1";
     private final Map<String, NotificationChannel> channelsByKey;
     private final NotificationDeliveryAttemptStore attempts;
 
@@ -55,17 +53,17 @@ public class NotificationRequestedHandler implements OutboxEventHandler {
         UUID residentId = UUID.fromString(message.payload().required("residentId").stringValue());
         String title = message.payload().required("title").stringValue();
         String body = message.payload().required("body").stringValue();
+        String summary = message.payload().has("summary") ? message.payload().get("summary").stringValue() : null;
         DeepLink link = message.payload().hasNonNull("resourceType")
                 ? new DeepLink(
                         message.payload().required("resourceType").stringValue(),
                         UUID.fromString(message.payload().required("resourceId").stringValue()))
                 : null;
-        int preferredIndex = ESCALATION_ORDER.indexOf(channelKey);
-        if (preferredIndex < 0 || !channelsByKey.containsKey(channelKey)) {
+        if (!NotificationChannel.ESCALATION_ORDER.contains(channelKey) || !channelsByKey.containsKey(channelKey)) {
             throw new IllegalArgumentException("Unknown notification channel in outbox event");
         }
 
-        List<String> route = ESCALATION_ORDER.subList(preferredIndex, ESCALATION_ORDER.size());
+        List<String> route = NotificationChannel.routeFrom(channelKey);
         for (String nextChannel : route) {
             NotificationDeliveryAttemptStore.Decision decision =
                     attempts.begin(message.societyId(), message.id(), nextChannel);
@@ -81,11 +79,13 @@ public class NotificationRequestedHandler implements OutboxEventHandler {
             }
 
             try {
+                // In-app shows the full text; other channels get the short summary when the producer gave one.
+                String channelBody = summary == null || NotificationChannel.IN_APP.equals(nextChannel) ? body : summary;
                 NotificationChannel channel = channelsByKey.get(nextChannel);
                 if (link == null) {
-                    channel.send(message.societyId(), residentId, title, body, message.id());
+                    channel.send(message.societyId(), residentId, title, channelBody, message.id());
                 } else {
-                    channel.send(message.societyId(), residentId, title, body, message.id(), link);
+                    channel.send(message.societyId(), residentId, title, channelBody, message.id(), link);
                 }
             } catch (NotificationDeliveryException failure) {
                 if (failure.outcomeUnknown()) {

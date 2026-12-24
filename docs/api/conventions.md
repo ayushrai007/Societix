@@ -26,8 +26,8 @@ Item ids such as PLT-01 point to the NoBrokerHood comparison register,
   | Path | Purpose | Access |
   |---|---|---|
   | `GET /health` | Overall health: `200` when up, otherwise `503` | Public |
-  | `GET /actuator/health` | Spring Boot health, status only | Public |
-  | `GET /actuator/metrics/**` | Metrics | `PLATFORM_ADMIN`, and only while `SOCIETIX_SOCIETY_CREATION_ENABLED` is on; otherwise denied |
+  | `GET /actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` | Spring Boot health; details for `PLATFORM_ADMIN` only | Public |
+  | `GET /actuator/metrics/**` | Metrics | `PLATFORM_ADMIN`, and only while `SOCIETIX_METRICS_ENABLED` is on; otherwise denied |
   | `GET` and `POST /webhooks/whatsapp` | Meta's setup check and delivery callbacks. Exists only when WhatsApp is enabled. | No user token: `GET` needs the verify token, `POST` needs Meta's `X-Hub-Signature-256` |
 
   All other `/actuator/**` paths are denied.
@@ -84,7 +84,12 @@ Item ids such as PLT-01 point to the NoBrokerHood comparison register,
 Rules:
 
 - **Current (SOC-50).** No list endpoint returns a bare JSON array. A bare array cannot add paging
-  later without a breaking change.
+  later without a breaking change. Short lists that are not paged yet, such as gate entry points,
+  a member's meeting notices and a handover's pack versions, are `{items, nextCursor}` with
+  `nextCursor` always `null`. `ApiConventionsIT.noGetRouteReturnsABareArray` checks every `GET`
+  route. The one exception is `GET /api/v1/gate/sync`, the gate device feed, whose position is the
+  last operation's `cursor` that the tablet stores ([gate](gate.md)); changing it needs a gate app
+  release, tracked under "Not done" in [SOC-50](../tasks/SOC-50.md).
 - **Current.** Cursors are opaque. Clients must not parse them. The server orders by a stable key
   with the record ID as tie-breaker, and the cursor holds the key of the last item returned. A
   `nextCursor` of `null` means there are no more items. A cursor that the server did not issue
@@ -140,8 +145,12 @@ Clients match on the shared slug. `type` is `https://errors.societix.dev/<slug>`
 | `SOC-500-INTERNAL` | 500 | Unexpected fault. |
 | `SOC-503-SERVICE-UNAVAILABLE` | 503 | A required dependency is down and the request fails closed. |
 
-A status with no catalogue entry keeps its real status and the code `SOC-<status>-REQUEST`. None is
-known to be returned today.
+A status with no catalogue entry keeps its real status and the code `SOC-<status>-REQUEST`.
+
+Not yet on the catalogue: the gate codes (`SOC-404-GATE-VISIT`, `SOC-409-GATE-DECISION`) and the
+meeting codes (`SOC-404-MEETING`, `SOC-409-MEETING`, `SOC-422-NOTICE-PERIOD`,
+`SOC-422-NOTICE-POLICY-REQUIRED`), which merged before this convention. Their handlers already send a
+`traceId`; moving them to catalogue codes, including the two `422`s, is a follow-up for their owners.
 
 Status choices: field validation is `400`, not `422`. Maker equals checker is `409`, not `422`.
 
@@ -178,6 +187,8 @@ New codes are added to `ProblemCode` and this table in the same PR that introduc
 | `POST /api/v1/vendors/{id}/bank-revisions/{rid}/approve` | `If-Match`: the revision's `version` |
 | `PATCH /api/v1/vendors/{id}`, `POST /api/v1/vendors/{id}/deactivate` | `expectedVersion`: the vendor's `version` |
 | `PUT /api/v1/units/{id}`, `PUT /api/v1/units/{id}/lifecycle` | `expectedVersion`: the unit's `version` |
+| `PUT /api/v1/bank-accounts/{id}/signatories` | `expectedVersion`: the account's `version` (a handover's signatory change advances it too) |
+| `POST /api/v1/vendor-contracts/{id}/termination` | `expectedVersion`: the contract's `version` |
 | `POST /api/v1/membership-requests/{id}/approve`, `PUT /api/v1/memberships/{id}/roles`, `PUT /api/v1/memberships/{id}/suspension` | `expectedVersion`: the membership's `authorizationVersion` |
 | `POST /api/v1/membership-requests/{id}/reject`, `POST /api/v1/societies/{sid}/membership-requests/{id}/appoint-first-secretary` | `If-Match`: the membership's `authorizationVersion` |
 
@@ -196,9 +207,10 @@ markers `POST /api/v1/me/notifications/{id}/read` and `POST /api/v1/me/notificat
   characters). A missing key returns `400 SOC-400-VALIDATION`.
 - **Current.** The first successful response is stored in `idempotency_record` (V24), in the same
   transaction as the business change, with a SHA-256 hash of the caller, the path variables and the
-  body, and the original status and body. Records are per society.
-- **Current.** Same key, same caller and same request: the original status and body are returned
-  with `Idempotent-Replayed: true`, and nothing happens twice. A replayed approval returns the
+  body, and the original status, body and `Location` header. Records are per society.
+- **Current.** Same key, same caller and same request: the original status, body and `Location`
+  are returned with `Idempotent-Replayed: true`, so a client that lost a `201` can still follow the
+  resource URL, and nothing happens twice. A replayed approval returns the
   approval's response even after the payout has moved on.
 - **Current.** Same key with a different request or another caller:
   `409 SOC-409-IDEMPOTENCY-CONFLICT`.

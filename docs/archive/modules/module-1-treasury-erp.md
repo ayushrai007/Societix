@@ -71,6 +71,8 @@ double-entry lines), **PaymentReceipt** (from PA webhook), **PayoutRequest** (ma
 policies) is in [`../03-data-model.md`](../03-data-model.md) and
 [dd-01](../deep-dives/dd-01-double-entry-ledger.md).
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 classDiagram
     class Unit {
@@ -129,6 +131,8 @@ classDiagram
 
 ### 4.1 Zero-touch payment → ledger allocation (FR-1.2, FR-1.4)
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 sequenceDiagram
     participant PA as Payment Aggregator
@@ -155,6 +159,8 @@ The webhook handler and ledger posting share one DB transaction with the **trans
 [Architecture §5](../01-architecture.md#5-event-driven-topology)).
 
 ### 4.2 Defaulter cadence state machine (FR-1.3)
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 stateDiagram-v2
