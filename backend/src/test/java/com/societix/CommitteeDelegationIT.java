@@ -39,6 +39,7 @@ class CommitteeDelegationIT {
     private final MockMvc mockMvc;
     private final SocietyFixtures fixtures;
     private final CommitteeDelegationService delegations;
+    private final JdbcTemplate jdbcTemplate;
 
     @Autowired
     CommitteeDelegationIT(
@@ -51,6 +52,7 @@ class CommitteeDelegationIT {
         this.mockMvc = mockMvc;
         this.fixtures = new SocietyFixtures(onboarding, jdbcTemplate, jsonMapper, transactionManager);
         this.delegations = delegations;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     private record Committee(UUID tenant, Member secretary, Member treasurer, Member member, Member owner, Member guard) {}
@@ -144,6 +146,40 @@ class CommitteeDelegationIT {
         assertThat(fixtures.rolesOf(c.owner())).containsExactly("OWNER");
         delegations.reconcile(c.tenant(), later);
         assertThat(fixtures.rolesOf(c.owner())).containsExactlyInAnyOrder("OWNER", "TREASURER");
+    }
+
+    /**
+     * Review of #71: a delegate suspended after their cover was approved gets nothing when it starts,
+     * and does not stop another member's expired cover from being taken away in the same run.
+     */
+    @Test
+    void aSuspendedDelegateDoesNotHoldUpOtherCover() throws Exception {
+        Committee c = committee();
+        Member secondOwner = fixtures.member(c.tenant(), "OWNER");
+        delegate(c, "ending", cover(c.treasurer(), c.owner(), "TREASURER", TODAY, TODAY)).andExpect(status().isCreated());
+        assertThat(fixtures.rolesOf(c.owner())).containsExactlyInAnyOrder("OWNER", "TREASURER");
+        String starting = id(delegate(c, "starting",
+                        cover(c.secretary(), secondOwner, "SECRETARY", TODAY.plusDays(1), TODAY.plusDays(3)))
+                .andExpect(status().isCreated()));
+        setStatus(secondOwner, "SUSPENDED");
+
+        delegations.reconcile(c.tenant(), TODAY.plusDays(1));
+        assertThat(fixtures.rolesOf(c.owner())).as("the expired cover is taken away").containsExactly("OWNER");
+        assertThat(fixtures.rolesOf(secondOwner)).as("the suspended delegate gets nothing").containsExactly("OWNER");
+        assertThat(fixtures.count(c.tenant(), "committee_delegation",
+                        "id = ? AND applied_at IS NULL AND lifted_at IS NULL", UUID.fromString(starting)))
+                .as("the cover stays open, unapplied, to be tried again")
+                .isEqualTo(1);
+
+        // Reinstated while the cover still runs: the next run gives the role.
+        setStatus(secondOwner, "APPROVED");
+        delegations.reconcile(c.tenant(), TODAY.plusDays(2));
+        assertThat(fixtures.rolesOf(secondOwner)).containsExactlyInAnyOrder("OWNER", "SECRETARY");
+    }
+
+    private void setStatus(Member member, String status) {
+        fixtures.inTenant(member.tenant(), () -> jdbcTemplate.update(
+                "UPDATE society_membership SET status = ? WHERE id = ?", status, member.membershipId()));
     }
 
     @Test

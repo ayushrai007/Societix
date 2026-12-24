@@ -216,9 +216,15 @@ public class CommitteeDelegationService {
                 // The handover has already reset committee access; only the record is closed.
                 delegations.markLifted(delegation.id());
             } else if (delegation.coversOn(today) && delegation.appliedAt() == null) {
-                boolean added = memberships.grantCommitteeRole(
+                MembershipAccess.CommitteeGrant grant = memberships.grantCommitteeRole(
                         societyId, delegation.delegateMembershipId(), delegation.role());
-                delegations.markApplied(delegation.id(), added);
+                if (grant == MembershipAccess.CommitteeGrant.NOT_ELIGIBLE) {
+                    // The delegate was suspended or left after the cover was approved. The cover gives
+                    // nothing now; it is tried again on the next run (the delegate may be reinstated)
+                    // and is closed once it is over. Other cover and expiries are not held up.
+                    continue;
+                }
+                delegations.markApplied(delegation.id(), grant == MembershipAccess.CommitteeGrant.ADDED);
             }
         }
         if (sitting.isEmpty()) {

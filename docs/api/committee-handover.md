@@ -81,6 +81,9 @@ member a new authorization version and syncs their token claims, so tokens from 
 working. A role is taken away only if the cover gave it, no other running cover gives it, and the
 delegate does not hold that seat. A handover ends the term, and its access transfer resets
 committee access, so cover of an ended term is closed without further changes.
+If the delegate is no longer an approved resident when the cover starts (suspended after it was
+recorded, for example), the cover gives nothing that day and is tried again on each run until it is
+over; the rest of the society's cover, and expired roles, are still handled in that run.
 
 `GET /api/v1/committee` returns `termId`, `startsOn`, `seats` (`membershipId`, `role`, `postTitle`)
 and `coverToday` (`delegatorMembershipId`, `delegateMembershipId`, `role`, `endsOn`), without the

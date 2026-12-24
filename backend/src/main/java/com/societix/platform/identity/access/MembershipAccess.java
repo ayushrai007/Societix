@@ -43,13 +43,19 @@ public interface MembershipAccess {
     /**
      * Gives an approved resident membership one committee role, in the caller's transaction (SOC-169
      * leave cover). A membership that already holds it is left as it is. A change gets a new
-     * authorization version and a claims-sync outbox event, as a transfer does.
+     * authorization version and a claims-sync outbox event, as a transfer does. A membership that is
+     * not an approved resident, for example one suspended since the cover was approved, is left as it
+     * is and the answer says so; nothing is thrown, so the caller's other work in the same transaction
+     * still commits.
      *
-     * @return true if the role was added, so the caller knows to take it away again later
-     * @throws MembershipAccessException if the membership is not an approved resident or the role is
-     *     not a committee role
+     * @return whether the role was added (so the caller knows to take it away again later), was
+     *     already held, or could not be given
+     * @throws MembershipAccessException if the role is not a committee role
      */
-    boolean grantCommitteeRole(UUID societyId, UUID membershipId, Role role);
+    CommitteeGrant grantCommitteeRole(UUID societyId, UUID membershipId, Role role);
+
+    /** The outcome of {@link #grantCommitteeRole}. */
+    enum CommitteeGrant { ADDED, ALREADY_HELD, NOT_ELIGIBLE }
 
     /**
      * Takes one committee role away from a membership, in the caller's transaction. A membership that

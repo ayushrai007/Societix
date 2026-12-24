@@ -147,20 +147,33 @@ class MembershipAccessService implements MembershipAccess {
     }
 
     @Override
-    public boolean grantCommitteeRole(UUID societyId, UUID membershipId, Role role) {
+    public CommitteeGrant grantCommitteeRole(UUID societyId, UUID membershipId, Role role) {
         tenantSql.setTenant(societyId);
         requireCommitteeRole(role);
         lockSociety(societyId);
-        requireApprovedResidents(societyId, List.of(membershipId));
+        // Checked after the society lock, so a suspension committed before it is seen here.
+        if (!isApprovedResident(societyId, membershipId)) {
+            return CommitteeGrant.NOT_ELIGIBLE;
+        }
         Set<Role> before = lockedRoles(societyId, membershipId);
         if (before.contains(role)) {
-            return false;
+            return CommitteeGrant.ALREADY_HELD;
         }
         Set<Role> after = EnumSet.noneOf(Role.class);
         after.addAll(before);
         after.add(role);
         changeRoles(societyId, membershipId, after);
-        return true;
+        return CommitteeGrant.ADDED;
+    }
+
+    private boolean isApprovedResident(UUID societyId, UUID membershipId) {
+        Integer matches = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM society_membership WHERE tenant_id = ? AND id = ? "
+                        + "AND status = 'APPROVED' AND membership_type = 'RESIDENT'",
+                Integer.class,
+                societyId,
+                membershipId);
+        return matches != null && matches == 1;
     }
 
     @Override
