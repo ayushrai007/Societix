@@ -18,7 +18,7 @@ rejected, and a posted voucher is corrected by a reversing voucher that is appro
 
 ```json
 POST /api/v1/ledger/vouchers
-Idempotency-Key: 7d6b2f3e-bank-charges-dec
+Idempotency-Key: <a new key for each voucher>
 {
   "type": "JOURNAL",
   "date": "2026-12-23",

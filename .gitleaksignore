@@ -1,0 +1,2 @@
+# Example request header in the vouchers doc, not a credential (generic-api-key false positive).
+8366855d27069a98d06d3cd7f186db1b87bda155:docs/api/vouchers.md:generic-api-key:21
