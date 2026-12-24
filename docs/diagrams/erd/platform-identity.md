@@ -11,6 +11,7 @@ erDiagram
         varchar firebase_uid UK
         bytea phone_number_cipher
         timestamptz created_at
+        uuid selected_society_id FK
     }
     platform_admin_account {
         uuid identity_id PK, FK
@@ -63,6 +64,7 @@ erDiagram
         timestamptz started_at
         timestamptz ended_at
     }
+    identity_account }o--o| society : "selected_society_id"
     platform_admin_account }o--|| identity_account : "identity_id"
     society_membership }o--|| identity_account : "identity_id"
     society_membership }o--|| society : "tenant_id"
