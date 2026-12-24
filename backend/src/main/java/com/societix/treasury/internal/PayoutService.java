@@ -217,6 +217,24 @@ public class PayoutService {
         return approved;
     }
 
+    /**
+     * Throws {@link #revokedKey()} when this key was accepted for an approval of the payout that no
+     * longer stands: the payout went back to {@code REQUESTED}, or a later approval replaced it. Used
+     * before an idempotent replay, so a retried key never returns a revoked approval.
+     */
+    @Transactional
+    public void refuseRevokedApprovalKey(UUID tenantId, UUID payoutId, String idempotencyKey) {
+        tenantSql.setTenant(tenantId);
+        String key = idempotencyKey(idempotencyKey);
+        if (!payouts.acceptedForAnyApproval(payoutId, key)) {
+            return;
+        }
+        VendorPayout current = payouts.findForUpdate(payoutId).orElseThrow(PayoutNotFoundException::new);
+        if (current.status() == PayoutStatus.REQUESTED || !payouts.acceptedForCurrentApproval(payoutId, key)) {
+            throw revokedKey();
+        }
+    }
+
     private static PayoutConflictException revokedKey() {
         return new PayoutConflictException(
                 PayoutConflictException.Kind.IDEMPOTENCY_CONFLICT,

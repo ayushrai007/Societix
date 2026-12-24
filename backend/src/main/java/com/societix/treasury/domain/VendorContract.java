@@ -26,7 +26,8 @@ public record VendorContract(
         LocalDate terminatedOn,
         UUID createdByMembershipId,
         Instant createdAt,
-        PayoutLink payouts) {
+        PayoutLink payouts,
+        long version) {
 
     /** The payouts made to the contract's vendor while the contract runs. */
     public record PayoutLink(long executedNetMinor, int executedCount, int pendingCount) {}

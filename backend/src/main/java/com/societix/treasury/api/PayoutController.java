@@ -96,6 +96,9 @@ public class PayoutController {
         long expectedVersion = ExpectedVersion.fromIfMatch(ifMatch);
         return idempotent.run(tenant, "POST /api/v1/payouts/{id}/approve", idempotencyKey,
                 List.of(checker, payoutId, expectedVersion), PayoutResponse.class,
+                // A stored approval is replayed only while it stands: a key whose approval a bank
+                // account change revoked gets 409, as a fresh call with it would.
+                () -> payouts.refuseRevokedApprovalKey(tenant, payoutId, idempotencyKey),
                 () -> ResponseEntity.ok(PayoutResponse.from(
                         payouts.approve(tenant, checker, payoutId, expectedVersion, idempotencyKey))));
     }

@@ -503,10 +503,16 @@ class PayoutIT {
         Fixture fixture = fixture();
         UUID payoutId = uuid(request(fixture.tenant(), fixture.maker(), "database-guard").get("id"));
 
-        assertThatThrownBy(() -> inTenant(fixture.tenant(), () -> jdbcTemplate.update(
-                        "update vendor_payout set status = 'APPROVED', checker_id = ?, approved_at = now() where id = ?",
-                        fixture.maker(),
-                        payoutId)))
+        // Marked as the upgraded app, so the maker-checker rule itself refuses this.
+        assertThatThrownBy(() -> inTenant(fixture.tenant(), () -> {
+                    jdbcTemplate.queryForObject("SELECT set_config('societix.payout_writer', 'v23', true)", String.class);
+                    return jdbcTemplate.update(
+                            "update vendor_payout set status = 'APPROVED', checker_id = ?, approved_at = now(), "
+                                    + "vendor_bank_revision_id = (select id from vendor_bank_revision "
+                                    + "where vendor_id = vendor_payout.vendor_id and upper_inf(valid_during)) where id = ?",
+                            fixture.maker(),
+                            payoutId);
+                }))
                 .rootCause()
                 .isInstanceOf(SQLException.class)
                 .extracting(error -> ((SQLException) error).getSQLState())
