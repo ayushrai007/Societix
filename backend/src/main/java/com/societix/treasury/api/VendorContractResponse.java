@@ -25,7 +25,8 @@ public record VendorContractResponse(
         Instant createdAt,
         long executedPayoutsNetMinor,
         int executedPayoutCount,
-        int pendingPayoutCount) {
+        int pendingPayoutCount,
+        long version) {
 
     static VendorContractResponse from(VendorContract contract) {
         return new VendorContractResponse(
@@ -47,6 +48,7 @@ public record VendorContractResponse(
                 contract.createdAt(),
                 contract.payouts().executedNetMinor(),
                 contract.payouts().executedCount(),
-                contract.payouts().pendingCount());
+                contract.payouts().pendingCount(),
+                contract.version());
     }
 }
