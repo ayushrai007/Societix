@@ -142,10 +142,12 @@ public class PayoutService {
     }
 
     @Transactional
-    public VendorPayout approve(UUID tenantId, UUID checkerId, UUID payoutId, String idempotencyKey) {
+    public VendorPayout approve(
+            UUID tenantId, UUID checkerId, UUID payoutId, long expectedVersion, String idempotencyKey) {
         tenantSql.setTenant(tenantId);
         String key = idempotencyKey(idempotencyKey);
         VendorPayout current = lockVendorThenPayout(payoutId);
+        requireVersion(current, expectedVersion);
         if (current.status() != PayoutStatus.REQUESTED) {
             if (!checkerId.equals(current.checkerId())) {
                 throw new PayoutConflictException("The payout was already approved by another checker");
@@ -176,8 +178,27 @@ public class PayoutService {
         return approved;
     }
 
+    /**
+     * Throws {@link #revokedKey()} when this key was accepted for an approval of the payout that no
+     * longer stands: the payout went back to {@code REQUESTED}, or a later approval replaced it. Used
+     * before an idempotent replay, so a retried key never returns a revoked approval.
+     */
+    @Transactional
+    public void refuseRevokedApprovalKey(UUID tenantId, UUID payoutId, String idempotencyKey) {
+        tenantSql.setTenant(tenantId);
+        String key = idempotencyKey(idempotencyKey);
+        if (!payouts.acceptedForAnyApproval(payoutId, key)) {
+            return;
+        }
+        VendorPayout current = payouts.findForUpdate(payoutId).orElseThrow(PayoutNotFoundException::new);
+        if (current.status() == PayoutStatus.REQUESTED || !payouts.acceptedForCurrentApproval(payoutId, key)) {
+            throw revokedKey();
+        }
+    }
+
     private static PayoutConflictException revokedKey() {
         return new PayoutConflictException(
+                PayoutConflictException.Kind.IDEMPOTENCY_CONFLICT,
                 "This Idempotency-Key was used for an approval that a bank account change revoked; "
                         + "approve again with a new key");
     }
@@ -205,10 +226,12 @@ public class PayoutService {
      * until {@link #confirmProviderExecution} records verified provider success.
      */
     @Transactional
-    public VendorPayout submitForExecution(UUID tenantId, UUID actorId, UUID payoutId, String idempotencyKey) {
+    public VendorPayout submitForExecution(
+            UUID tenantId, UUID actorId, UUID payoutId, long expectedVersion, String idempotencyKey) {
         tenantSql.setTenant(tenantId);
         String key = idempotencyKey(idempotencyKey);
         VendorPayout current = lockVendorThenPayout(payoutId);
+        requireVersion(current, expectedVersion);
         if (current.status() == PayoutStatus.SUBMITTED || current.status() == PayoutStatus.EXECUTED) {
             return current;
         }
@@ -306,9 +329,19 @@ public class PayoutService {
                 gstInputTaxMinor,
                 tdsWithheldMinor,
                 makerId)) {
-            throw new PayoutConflictException("The idempotency key is already used for another payout request");
+            throw new PayoutConflictException(
+                    PayoutConflictException.Kind.IDEMPOTENCY_CONFLICT,
+                    "The idempotency key is already used for another payout request");
         }
         return existing;
+    }
+
+    private static void requireVersion(VendorPayout current, long expectedVersion) {
+        if (current.version() != expectedVersion) {
+            throw new PayoutConflictException(
+                    PayoutConflictException.Kind.STALE_VERSION,
+                    "The payout has changed; its current version is " + current.version());
+        }
     }
 
     private String idempotencyKey(String value) {

@@ -26,6 +26,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -142,7 +143,8 @@ class VendorIT {
                 .andExpect(status().isNotFound());
         propose(societyB, vendorA, "isolation-b-bank").andExpect(status().isNotFound());
         mockMvc.perform(post("/api/v1/vendors/{id}/bank-revisions/{rid}/approve", vendorA, revisionA)
-                        .with(actor(societyB.tenant(), societyB.checker(), "COMMITTEE_MEMBER")))
+                        .with(actor(societyB.tenant(), societyB.checker(), "COMMITTEE_MEMBER"))
+                        .header("If-Match", "0"))
                 .andExpect(status().isNotFound());
 
         assertThat(inTenant(societyB.tenant(), () -> jdbcTemplate.queryForObject(
@@ -166,9 +168,13 @@ class VendorIT {
     void creatingAVendorAndProposingABankAccountAreIdempotent() throws Exception {
         Fixture fixture = fixture();
         UUID first = uuid(json(createVendor(fixture, "idem-vendor", vendorBody("Sparkle Housekeeping LLP"))
-                .andExpect(status().isCreated())).get("id"));
+                .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"))).get("id"));
+        // A client retrying after losing the first response gets the same resource URL back.
         UUID replay = uuid(json(createVendor(fixture, "idem-vendor", vendorBody("Sparkle Housekeeping LLP"))
-                .andExpect(status().isCreated())).get("id"));
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(header().string("Location", "/api/v1/vendors/" + first))).get("id"));
         assertThat(replay).isEqualTo(first);
         // An edit after the create does not turn a replay of the original request into a conflict.
         patchVendor(fixture, first, "{\"expectedVersion\": 0, \"displayName\": \"Sparkle Services\", \"pan\": \"ZYXWV9876K\"}")
@@ -183,8 +189,15 @@ class VendorIT {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("SOC-409-IDEMPOTENCY-CONFLICT"));
 
-        UUID revision = proposed(fixture, first, "idem-bank");
-        assertThat(proposed(fixture, first, "idem-bank")).isEqualTo(revision);
+        MvcResult proposal = propose(fixture, first, "idem-bank").andExpect(status().isCreated()).andReturn();
+        UUID revision = uuid(jsonMapper.readTree(proposal.getResponse().getContentAsString()).get("id"));
+        String revisionLocation = proposal.getResponse().getHeader("Location");
+        assertThat(revisionLocation).isNotBlank().contains(revision.toString());
+        propose(fixture, first, "idem-bank")
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(header().string("Location", revisionLocation))
+                .andExpect(jsonPath("$.id").value(revision.toString()));
         propose(fixture, first, "idem-bank", "50100999999999")
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("SOC-409-IDEMPOTENCY-CONFLICT"));
@@ -322,7 +335,7 @@ class VendorIT {
                 .andExpect(jsonPath("$.detail").value("An unapproved payout cannot execute"));
         approvePayout(fixture, payoutId, "rebank-approve")
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("SOC-409-PAYOUT"));
+                .andExpect(jsonPath("$.code").value("SOC-409-IDEMPOTENCY-CONFLICT"));
         approvePayout(fixture, payoutId, "rebank-approve-again")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("APPROVED"))
@@ -360,7 +373,7 @@ class VendorIT {
 
         approvePayout(fixture, payoutId, "repeat-k2")
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("SOC-409-PAYOUT"));
+                .andExpect(jsonPath("$.code").value("SOC-409-IDEMPOTENCY-CONFLICT"));
         approvePayout(fixture, payoutId, "repeat-k1").andExpect(status().isConflict());
         assertThat(inTenant(fixture.tenant(), () -> jdbcTemplate.queryForObject(
                         "select status from vendor_payout where id = ?", String.class, payoutId)))
@@ -372,7 +385,50 @@ class VendorIT {
         // Keys from the revoked approval stay refused while the new approval stands.
         approvePayout(fixture, payoutId, "repeat-k1").andExpect(status().isConflict());
         approvePayout(fixture, payoutId, "repeat-k2").andExpect(status().isConflict());
-        approvePayout(fixture, payoutId, "repeat-k3").andExpect(status().isOk());
+    }
+
+    /**
+     * SOC-50 review: a client that retries exactly what it sent, same key and same If-Match, gets 409
+     * once a bank account change has revoked the approval, not the stored 200.
+     */
+    @Test
+    void anExactRetryOfARevokedApprovalIsRefused() throws Exception {
+        Fixture fixture = fixture();
+        UUID vendorId = createdVendor(fixture, "retry");
+        approvedAccount(fixture, vendorId, "retry-first", ACCOUNT);
+        UUID payoutId = uuid(json(requestPayout(fixture, vendorId, "retry-payout")
+                .andExpect(status().isCreated())).get("id"));
+        String k1Version = version(fixture.tenant(), "vendor_payout", payoutId);
+        approvePayoutAt(fixture, payoutId, "retry-k1", k1Version).andExpect(status().isOk());
+        String k2Version = version(fixture.tenant(), "vendor_payout", payoutId);
+        approvePayoutAt(fixture, payoutId, "retry-k2", k2Version).andExpect(status().isOk());
+        // Before any change, an exact retry still replays the stored approval.
+        approvePayoutAt(fixture, payoutId, "retry-k1", k1Version)
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"));
+
+        UUID secondAccount = proposed(fixture, vendorId, "retry-second", "50100111122223333");
+        approveBank(fixture, vendorId, secondAccount, fixture.checker()).andExpect(status().isOk());
+
+        approvePayoutAt(fixture, payoutId, "retry-k1", k1Version)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-IDEMPOTENCY-CONFLICT"));
+        approvePayoutAt(fixture, payoutId, "retry-k2", k2Version)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-IDEMPOTENCY-CONFLICT"));
+        assertThat(inTenant(fixture.tenant(), () -> jdbcTemplate.queryForObject(
+                        "select status from vendor_payout where id = ?", String.class, payoutId)))
+                .isEqualTo("REQUESTED");
+
+        String k3Version = version(fixture.tenant(), "vendor_payout", payoutId);
+        approvePayoutAt(fixture, payoutId, "retry-k3", k3Version)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vendorBankRevisionId").value(secondAccount.toString()));
+        approvePayoutAt(fixture, payoutId, "retry-k1", k1Version).andExpect(status().isConflict());
+        approvePayoutAt(fixture, payoutId, "retry-k3", k3Version)
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.vendorBankRevisionId").value(secondAccount.toString()));
     }
 
     /** AC 3: payouts name a vendor; an unknown or inactive vendor, or one with no bank account, is refused. */
@@ -427,7 +483,8 @@ class VendorIT {
         UUID vendorId = createdVendor(fixture, "roles");
         UUID revision = proposed(fixture, vendorId, "roles-bank");
         mockMvc.perform(post("/api/v1/vendors/{id}/bank-revisions/{rid}/approve", vendorId, revision)
-                        .with(actor(fixture.tenant(), fixture.checker(), "TREASURER")))
+                        .with(actor(fixture.tenant(), fixture.checker(), "TREASURER"))
+                        .header("If-Match", "0"))
                 .andExpect(status().isForbidden());
     }
 
@@ -481,7 +538,8 @@ class VendorIT {
 
     private ResultActions approveBank(Fixture fixture, UUID vendorId, UUID revision, UUID approver) throws Exception {
         return mockMvc.perform(post("/api/v1/vendors/{id}/bank-revisions/{rid}/approve", vendorId, revision)
-                .with(actor(fixture.tenant(), approver, "COMMITTEE_MEMBER")));
+                .with(actor(fixture.tenant(), approver, "COMMITTEE_MEMBER"))
+                .header("If-Match", version(fixture.tenant(), "vendor_bank_revision", revision)));
     }
 
     private ResultActions requestPayout(Fixture fixture, UUID vendorId, String key) throws Exception {
@@ -498,13 +556,23 @@ class VendorIT {
     private ResultActions approvePayout(Fixture fixture, UUID payoutId, String key) throws Exception {
         return mockMvc.perform(post("/api/v1/payouts/{id}/approve", payoutId)
                 .with(actor(fixture.tenant(), fixture.third(), "COMMITTEE_MEMBER"))
-                .header("Idempotency-Key", key));
+                .header("Idempotency-Key", key)
+                .header("If-Match", version(fixture.tenant(), "vendor_payout", payoutId)));
+    }
+
+    private ResultActions approvePayoutAt(Fixture fixture, UUID payoutId, String key, String ifMatch)
+            throws Exception {
+        return mockMvc.perform(post("/api/v1/payouts/{id}/approve", payoutId)
+                .with(actor(fixture.tenant(), fixture.third(), "COMMITTEE_MEMBER"))
+                .header("Idempotency-Key", key)
+                .header("If-Match", ifMatch));
     }
 
     private ResultActions executePayout(Fixture fixture, UUID payoutId, String key) throws Exception {
         return mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutId)
                 .with(actor(fixture.tenant(), fixture.maker(), "TREASURER"))
-                .header("Idempotency-Key", key));
+                .header("Idempotency-Key", key)
+                .header("If-Match", version(fixture.tenant(), "vendor_payout", payoutId)));
     }
 
     private static String vendorBody(String legalName) {
@@ -578,6 +646,13 @@ class VendorIT {
     private int count(UUID tenantId, String table, String predicate) {
         return inTenant(tenantId, () -> jdbcTemplate.queryForObject(
                 "select count(*) from " + table + " where " + predicate, Integer.class));
+    }
+
+    /** A row's current version for If-Match, or 0 when this society cannot see it. */
+    private String version(UUID tenantId, String table, UUID id) {
+        return Long.toString(inTenant(tenantId, () -> jdbcTemplate.queryForList(
+                        "select version from " + table + " where id = ?", Long.class, id))
+                .stream().findFirst().orElse(0L));
     }
 
     private static UUID uuid(JsonNode node) {

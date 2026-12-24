@@ -2,6 +2,7 @@ package com.societix.governance.api;
 
 import com.societix.governance.internal.CommitteeHandoverService;
 import com.societix.platform.identity.domain.Role;
+import com.societix.platform.paging.CursorPage;
 import com.societix.platform.tenancy.RequestTenantContext;
 import jakarta.validation.Valid;
 import java.net.URI;
@@ -79,16 +80,17 @@ public class CommitteeHandoverController {
 
     @GetMapping("/{handoverId}/packs")
     @PreAuthorize(GovernanceRequest.RESIDENTS_COMMITTEE_OR_AUDITOR)
-    public List<HandoverPackResponse> packVersions(
+    public CursorPage<HandoverPackResponse> packVersions(
             @AuthenticationPrincipal Jwt jwt, Authentication authentication, @PathVariable UUID handoverId) {
-        return handovers.packVersions(
+        // A handover has few pack versions, so they come in one page.
+        return new CursorPage<>(handovers.packVersions(
                         RequestTenantContext.require(),
                         GovernanceRequest.userId(jwt),
                         handoverId,
                         GovernanceRequest.has(authentication, Role.AUDITOR))
                 .stream()
                 .map(HandoverPackResponse::from)
-                .toList();
+                .toList(), null);
     }
 
     @GetMapping("/{handoverId}/packs/latest")

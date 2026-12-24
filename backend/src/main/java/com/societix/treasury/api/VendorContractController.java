@@ -69,6 +69,7 @@ public class VendorContractController {
             @PathVariable UUID contractId,
             @Valid @RequestBody TerminateVendorContractRequest request) {
         return VendorContractResponse.from(contracts.terminate(
-                RequestTenantContext.require(), RequestActor.userId(jwt), contractId, request.terminatedOn()));
+                RequestTenantContext.require(), RequestActor.userId(jwt), contractId, request.terminatedOn(),
+                request.expectedVersion()));
     }
 }

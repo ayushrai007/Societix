@@ -114,6 +114,13 @@ final class SocietyFixtures {
                 "select authorization_version from society_membership where id = ?", Long.class, member.membershipId()));
     }
 
+    /** The row's current SOC-50 version, or 0 when this society cannot see the row. */
+    long rowVersion(Object tenant, String table, UUID id) {
+        return inTenant(tenant, () -> jdbcTemplate.queryForList(
+                        "select version from " + table + " where id = ?", Long.class, id)
+                .stream().findFirst().orElse(0L));
+    }
+
     int count(Object tenant, String table, String predicate, Object... arguments) {
         return inTenant(tenant, () -> jdbcTemplate.queryForObject(
                 "select count(*) from " + table + " where " + predicate, Integer.class, arguments));

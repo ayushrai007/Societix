@@ -5,6 +5,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.societix.platform.identity.domain.PhoneNumberProtector;
@@ -147,8 +148,9 @@ class RequestTenantIsolationIT {
         mockMvc.perform(put("/api/v1/memberships/{membershipId}/suspension", secretaryB.membershipId())
                         .with(secretaryToken(secretaryA))
                         .contentType("application/json")
-                        .content("{\"suspended\":true}"))
-                .andExpect(status().is4xxClientError());
+                        .content("{\"suspended\":true,\"expectedVersion\":1}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("SOC-404-NOT-FOUND"));
 
         assertThat(membershipStatus(societyB, secretaryB.membershipId())).isEqualTo("APPROVED");
     }

@@ -25,7 +25,8 @@ public record VendorPayout(
         Instant approvedAt,
         Instant submittedAt,
         String providerReference,
-        Instant executedAt) {
+        Instant executedAt,
+        long version) {
 
     public VendorPayout {
         Objects.requireNonNull(id, "id must not be null");
@@ -84,7 +85,8 @@ public record VendorPayout(
                 null,
                 null,
                 null,
-                null);
+                null,
+                0);
     }
 
     public VendorPayout approve(UUID checker, UUID bankRevision, Instant approved) {
@@ -95,7 +97,8 @@ public record VendorPayout(
             throw new PayoutConflictException("Only a requested payout can be approved");
         }
         if (makerId.equals(checker)) {
-            throw new PayoutConflictException("The payout checker must differ from the maker");
+            throw new PayoutConflictException(
+                    PayoutConflictException.Kind.MAKER_CHECKER, "The payout checker must differ from the maker");
         }
         return new VendorPayout(
                 id,
@@ -117,7 +120,8 @@ public record VendorPayout(
                 approved,
                 null,
                 null,
-                null);
+                null,
+                version + 1);
     }
 
     /** Hands an approved payout to the payment aggregator; no money has moved yet. */
@@ -146,7 +150,8 @@ public record VendorPayout(
                 approvedAt,
                 submitted,
                 null,
-                null);
+                null,
+                version + 1);
     }
 
     /** Records verified payment-aggregator success for a submitted payout. */
@@ -177,7 +182,8 @@ public record VendorPayout(
                 approvedAt,
                 submittedAt,
                 provider,
-                executed);
+                executed,
+                version + 1);
     }
 
     public boolean matchesRequest(

@@ -1,6 +1,8 @@
 package com.societix.treasury.api;
 
+import com.societix.platform.idempotency.IdempotentCommands;
 import com.societix.platform.tenancy.RequestTenantContext;
+import com.societix.platform.web.ExpectedVersion;
 import com.societix.treasury.api.VendorRequests.CreateVendor;
 import com.societix.treasury.api.VendorRequests.DeactivateVendor;
 import com.societix.treasury.api.VendorRequests.ProposeBankRevision;
@@ -15,7 +17,9 @@ import com.societix.treasury.domain.VendorStatus;
 import com.societix.treasury.internal.VendorService;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.util.List;
 import java.util.UUID;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -42,9 +46,11 @@ public class VendorController {
     private static final String READERS = "hasAnyRole('TREASURER', 'COMMITTEE_MEMBER', 'SECRETARY')";
 
     private final VendorService vendors;
+    private final IdempotentCommands idempotent;
 
-    public VendorController(VendorService vendors) {
+    public VendorController(VendorService vendors, IdempotentCommands idempotent) {
         this.vendors = vendors;
+        this.idempotent = idempotent;
     }
 
     @GetMapping
@@ -68,9 +74,14 @@ public class VendorController {
             @AuthenticationPrincipal Jwt jwt,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody CreateVendor request) {
-        VendorResponse response = VendorResponse.from(vendors.create(
-                RequestTenantContext.require(), userId(jwt), idempotencyKey, request.details()));
-        return ResponseEntity.created(URI.create("/api/v1/vendors/" + response.id())).body(response);
+        UUID tenant = RequestTenantContext.require();
+        UUID actor = userId(jwt);
+        return idempotent.run(tenant, "POST /api/v1/vendors", idempotencyKey, List.of(actor, request),
+                VendorResponse.class, () -> {
+                    VendorResponse response = VendorResponse.from(
+                            vendors.create(tenant, actor, idempotencyKey, request.details()));
+                    return ResponseEntity.created(URI.create("/api/v1/vendors/" + response.id())).body(response);
+                });
     }
 
     @PatchMapping("/{vendorId}")
@@ -107,25 +118,33 @@ public class VendorController {
             @PathVariable UUID vendorId,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody ProposeBankRevision request) {
-        BankRevisionResponse response = BankRevisionResponse.from(vendors.proposeBankRevision(
-                RequestTenantContext.require(),
-                userId(jwt),
-                vendorId,
-                idempotencyKey,
-                request.accountNumber(),
-                request.ifsc(),
-                request.beneficiaryName()));
-        return ResponseEntity.created(
-                        URI.create("/api/v1/vendors/" + vendorId + "/bank-revisions/" + response.id()))
-                .body(response);
+        UUID tenant = RequestTenantContext.require();
+        UUID actor = userId(jwt);
+        return idempotent.run(tenant, "POST /api/v1/vendors/{id}/bank-revisions", idempotencyKey,
+                List.of(actor, vendorId, request), BankRevisionResponse.class, () -> {
+                    BankRevisionResponse response = BankRevisionResponse.from(vendors.proposeBankRevision(
+                            tenant,
+                            actor,
+                            vendorId,
+                            idempotencyKey,
+                            request.accountNumber(),
+                            request.ifsc(),
+                            request.beneficiaryName()));
+                    return ResponseEntity.created(
+                                    URI.create("/api/v1/vendors/" + vendorId + "/bank-revisions/" + response.id()))
+                            .body(response);
+                });
     }
 
     @PostMapping("/{vendorId}/bank-revisions/{revisionId}/approve")
     @PreAuthorize("hasRole(T(com.societix.platform.identity.domain.Role).COMMITTEE_MEMBER.name())")
     public BankApprovalResponse approveBankRevision(
-            @AuthenticationPrincipal Jwt jwt, @PathVariable UUID vendorId, @PathVariable UUID revisionId) {
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID vendorId,
+            @PathVariable UUID revisionId,
+            @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatch) {
         return BankApprovalResponse.from(vendors.approveBankRevision(
-                RequestTenantContext.require(), userId(jwt), vendorId, revisionId));
+                RequestTenantContext.require(), userId(jwt), vendorId, revisionId, ExpectedVersion.fromIfMatch(ifMatch)));
     }
 
     private UUID userId(Jwt jwt) {

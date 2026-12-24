@@ -77,6 +77,7 @@ erDiagram
         text account_number_last4
         uuid created_by_membership_id FK
         timestamptz created_at
+        int8 version
     }
     bank_signatory {
         uuid id PK
@@ -169,6 +170,7 @@ erDiagram
         timestamptz approved_at
         tstzrange valid_during
         text idempotency_key UK
+        int8 version
     }
     vendor_contract {
         uuid id PK, UK
@@ -188,6 +190,7 @@ erDiagram
         timestamptz created_at
         uuid vendor_id FK
         date renewal_reminder_on
+        int8 version
     }
     vendor_contract_renewal_reminder {
         uuid tenant_id PK, FK
@@ -222,6 +225,7 @@ erDiagram
         timestamptz executed_at
         uuid vendor_id FK
         uuid vendor_bank_revision_id FK
+        int8 version
     }
     accounting_financial_year }o--|| society : "tenant_id"
     accounting_period }o--|| accounting_financial_year : "tenant_id, financial_year_start"

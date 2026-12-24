@@ -440,7 +440,7 @@ _Shared API conventions, object authorization helpers, files, settings and dashb
 
 ### SOC-50 — Align the code with the API conventions
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,api,nbh-review`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,api,nbh-review`
 
 **Description:** docs/api/conventions.md is now the single active conventions document. Bring shipped endpoints to its Target rules: no bare-array lists, one error catalogue with traceId, expectedVersion on state changes, Idempotency-Key replay returning the original status, and a recorded decision on unknown JSON fields. (Review items: PLT-01.)
 

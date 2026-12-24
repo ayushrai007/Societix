@@ -19,7 +19,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class UnitAdministrationRepository {
 
-    private static final String UNIT_COLUMNS = "id, unit_label, wing, floor_label, carpet_area_sqft, lifecycle_state";
+    private static final String UNIT_COLUMNS = "id, unit_label, wing, floor_label, carpet_area_sqft, lifecycle_state, version";
 
     private final NamedParameterJdbcTemplate jdbc;
     private final RowMapper<UnitResponse> unitMapper = this::mapUnit;
@@ -135,7 +135,8 @@ public class UnitAdministrationRepository {
                 rs.getString("wing"),
                 rs.getString("floor_label"),
                 rs.getBigDecimal("carpet_area_sqft"),
-                UnitLifecycleState.valueOf(rs.getString("lifecycle_state")));
+                UnitLifecycleState.valueOf(rs.getString("lifecycle_state")),
+                rs.getLong("version"));
     }
 
     private UnitOccupancyHistoryResponse mapOccupancy(ResultSet rs, int row) throws SQLException {

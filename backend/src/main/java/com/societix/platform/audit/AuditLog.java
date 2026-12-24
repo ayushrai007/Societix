@@ -14,7 +14,8 @@ public interface AuditLog {
     /** Joins the business transaction. Reusing the same action and opaque operation ID is a no-op. */
     void append(UUID tenantId, Action action, UUID operationId);
 
-    List<Entry> page(UUID tenantId, long after);
+    /** Up to {@code limit} entries after chain position {@code after}, in chain order. */
+    List<Entry> page(UUID tenantId, long after, int limit);
 
     /** Export during a trusted session and retain outside the database. */
     Optional<Checkpoint> checkpoint(UUID tenantId);

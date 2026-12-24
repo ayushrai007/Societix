@@ -73,7 +73,9 @@ class UnitAdministrationIT {
 
     @BeforeEach
     void configureClaimsClient() {
-        org.mockito.Mockito.when(firebaseClaims.isConfigured()).thenReturn(true);
+        // The outbox poller runs in this context and can call the mock's setCustomClaims at any moment, which
+        // confuses when(...) stubbing; doReturn stubs without calling the mock.
+        org.mockito.Mockito.doReturn(true).when(firebaseClaims).isConfigured();
     }
 
     @Test
@@ -96,8 +98,8 @@ class UnitAdministrationIT {
                         .with(secretary)
                         .contentType("application/json")
                         .content("""
-                                {"unitLabel":"A-101-R","wing":"A","floorLabel":"1","carpetAreaSqft":925.50}
-                                """))
+                                {"unitLabel":"A-101-R","wing":"A","floorLabel":"1","carpetAreaSqft":925.50,"expectedVersion":%d}
+                                """.formatted(version(societyId, unitId))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.unitLabel").value("A-101-R"));
     }
@@ -123,12 +125,12 @@ class UnitAdministrationIT {
         mockMvc.perform(put("/api/v1/units/{unitId}/lifecycle", unitId)
                         .with(secretary)
                         .contentType("application/json")
-                        .content("{\"lifecycleState\":\"INACTIVE\"}"))
+                        .content(lifecycleBody("INACTIVE", societyId, unitId)))
                 .andExpect(status().isConflict());
         mockMvc.perform(put("/api/v1/units/{unitId}/lifecycle", unitId)
                         .with(secretary)
                         .contentType("application/json")
-                        .content("{\"lifecycleState\":\"VACANT\"}"))
+                        .content(lifecycleBody("VACANT", societyId, unitId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lifecycleState").value("VACANT"));
         MembershipResponse suspendedResident = memberships.getMembership(societyId, residentPending.membershipId());
@@ -149,13 +151,13 @@ class UnitAdministrationIT {
         mockMvc.perform(put("/api/v1/units/{unitId}/lifecycle", unitId)
                         .with(secretary)
                         .contentType("application/json")
-                        .content("{\"lifecycleState\":\"INACTIVE\"}"))
+                        .content(lifecycleBody("INACTIVE", societyId, unitId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lifecycleState").value("INACTIVE"));
         mockMvc.perform(put("/api/v1/units/{unitId}/lifecycle", unitId)
                         .with(secretary)
                         .contentType("application/json")
-                        .content("{\"lifecycleState\":\"ACTIVE\"}"))
+                        .content(lifecycleBody("ACTIVE", societyId, unitId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lifecycleState").value("ACTIVE"));
     }
@@ -175,7 +177,7 @@ class UnitAdministrationIT {
                 .unitId();
         MembershipResponse suspended = memberships.setSuspended(societyId, pending.membershipId(), true);
 
-        units.updateLifecycle(societyId, unitId, UnitLifecycleState.VACANT);
+        units.updateLifecycle(societyId, unitId, UnitLifecycleState.VACANT, version(societyId, unitId));
 
         MembershipResponse afterVacating = memberships.getMembership(societyId, pending.membershipId());
         assertThat(afterVacating.status()).isEqualTo(MembershipStatus.SUSPENDED);
@@ -197,7 +199,7 @@ class UnitAdministrationIT {
         mockMvc.perform(put("/api/v1/units/{unitId}/lifecycle", secretaryUnitId)
                         .with(secretaryToken(societyId, secretaryUid, secretary.membershipId()))
                         .contentType("application/json")
-                        .content("{\"lifecycleState\":\"VACANT\"}"))
+                        .content(lifecycleBody("VACANT", societyId, secretaryUnitId)))
                 .andExpect(status().isConflict())
                 .andExpect(content().contentType("application/problem+json"))
                 .andExpect(jsonPath("$.code").value("SOC-409-CONFLICT"));
@@ -237,7 +239,7 @@ class UnitAdministrationIT {
         mockMvc.perform(put("/api/v1/units/{unitId}/lifecycle", otherUnitId)
                         .with(secretaryToken(firstSociety, secretaryUid, pending.membershipId()))
                         .contentType("application/json")
-                        .content("{\"lifecycleState\":\"VACANT\"}"))
+                        .content(lifecycleBody("VACANT", firstSociety, otherUnitId)))
                 .andExpect(status().isNotFound());
         assertThat(units.list(secondSociety, 0, 50).items().getFirst().lifecycleState())
                 .isEqualTo(UnitLifecycleState.ACTIVE);
@@ -264,8 +266,8 @@ class UnitAdministrationIT {
                         .with(secretaryToken(firstSociety, secretaryUid, secretaryPending.membershipId()))
                         .contentType("application/json")
                         .content("""
-                                {"unitLabel":"TENANT-B-HACKED","wing":"H","floorLabel":"9","carpetAreaSqft":999.00}
-                                """))
+                                {"unitLabel":"TENANT-B-HACKED","wing":"H","floorLabel":"9","carpetAreaSqft":999.00,"expectedVersion":%d}
+                                """.formatted(version(firstSociety, unitBeforeUpdate.unitId()))))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentType("application/problem+json"))
                 .andExpect(jsonPath("$.code").value("SOC-404-NOT-FOUND"));
@@ -316,6 +318,18 @@ class UnitAdministrationIT {
                     Integer.class,
                     societyId,
                     membershipId.toString());
+        });
+    }
+
+    private String lifecycleBody(String state, UUID societyId, UUID unitId) {
+        return "{\"lifecycleState\":\"" + state + "\",\"expectedVersion\":" + version(societyId, unitId) + "}";
+    }
+
+    private long version(UUID societyId, UUID unitId) {
+        return transactions.execute(status -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
+            return jdbc.queryForList("SELECT version FROM society_unit WHERE id = ?", Long.class, unitId)
+                    .stream().findFirst().orElse(0L);
         });
     }
 

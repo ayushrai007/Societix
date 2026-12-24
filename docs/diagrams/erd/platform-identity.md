@@ -40,6 +40,7 @@ erDiagram
         varchar lifecycle_state
         timestamptz created_at
         timestamptz updated_at
+        int8 version
     }
     unit_application {
         uuid id PK

@@ -63,6 +63,6 @@ public class FinancialStatementService {
         return new BadRequestException(
                 "Invalid financial statement request",
                 detail,
-                "SOC-400-FINANCIAL-STATEMENT");
+                "FINANCIAL-STATEMENT");
     }
 }

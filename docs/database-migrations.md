@@ -29,7 +29,8 @@ backend/src/main/resources/db/migration/
 ├── V19__create_meeting_notices_and_channel_preferences.sql # SOC-160 meeting notices, recipients, notice policy, resident channel preference
 ├── V20__create_committee_handover.sql  # SOC-164 contracts, signatories, committee terms, handover packs, tickets
 ├── V22__guard_accounting_period_close.sql # SOC-100 part 2B close, reopen and year-close guards
-└── V23__create_vendor_master.sql      # SOC-112 vendor master, bank revisions, payouts by vendor_id
+├── V23__create_vendor_master.sql      # SOC-112 vendor master, bank revisions, payouts by vendor_id
+└── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -54,6 +55,18 @@ Recent and reserved versions:
 | V21 | SOC-180 (no PR yet) | Proposed, not firmly reserved: pgvector and the knowledge index |
 | V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), merged) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close, and the idempotency key of a close step |
 | V23 | SOC-112 ([#48](https://github.com/ayushrai007/Societix/pull/48), open) | `V23__create_vendor_master.sql`: vendor master, maker-checker bank revisions, `vendor_payout.vendor_id` with a back-fill from `vendor_reference`, bank snapshot at approval, approval revocation on a bank change |
+| V24 | SOC-50 ([#50](https://github.com/ayushrai007/Societix/pull/50), open, stacked on #48) | `V24__add_versions_and_idempotency_records.sql`: `version` on payouts, bank revisions and units with a trigger that raises it on every update, and `idempotency_record` for Idempotency-Key replay |
+| V25 | SOC-23 (PR to follow) | Society time zone, holidays and the `job_run` ledger |
+| V26 | SOC-16 (PR to follow) | Member display name and optional encrypted email |
+| V27 | SOC-17 (PR to follow) | Unit ownership and wider residence relationships |
+| V28 | SOC-18 (PR to follow) | Blocks, unit label history and unit billing attributes |
+| V29 | SOC-15 (PR to follow) | Membership in more than one society |
+| V30 | SOC-32 (PR to follow) | Resident notification read state and deep link |
+| V31 | SOC-33 (PR to follow, stacked on SOC-23) | Message classes, quiet hours and the community digest |
+| V32 | SOC-42 (PR to follow) | Audit-log filter indexes |
+| V33 | SOC-51 (PR to follow) | Facility-manager and accountant roles |
+| V34 | SOC-144 (PR to follow) | Append-only access log |
+| V35 | SOC-142 (PR to follow, stacked on SOC-144) | Directory consent choices |
 
 ### Order of the reserved versions
 
@@ -88,10 +101,14 @@ whatever order they merged in. Whoever merges a migration must check this table 
 **Other merge constraints:**
 - #39 rebases onto #38 after it merges, with one unified `GovernanceExceptionHandler`.
 - SOC-180 is free to take a different number. If #44 is ready first, SOC-180 gives up V21.
-- V23 (SOC-112) is above every reserved number, so it should merge after V17 to V22. If it merges
-  first, the PRs still waiting take numbers above V23, as described above.
+- V23 (SOC-112) and V24 (SOC-50) are above every reserved number, so they should merge after V17
+  to V22, V23 before V24. If they merge first, the PRs still waiting take numbers above V24, as
+  described above.
+- V25 to V35 are the follow-up tickets for the closed PRs of Ayush and Shree, built on 2026-12-20
+  on top of SOC-50 (#50). They merge after V24 and in number order. A ticket that turns out to need
+  no migration leaves its number unused.
 
-**New work takes V23 or later.** This includes the follow-up tickets added by the
+**New work takes V36 or later.** This includes the follow-up tickets added by the
 [NoBrokerHood comparison review](reviews/nobrokerhood-comparison-changes.md), for example SOC-15 to
 SOC-19, SOC-23, SOC-111, SOC-112 and SOC-126. They take the next free number when their PR is opened.
 Changes the review asks for in the open PRs #32, #38 and #39 stay inside their unmerged migrations.

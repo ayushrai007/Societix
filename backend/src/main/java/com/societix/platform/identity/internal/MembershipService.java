@@ -16,6 +16,9 @@ import com.societix.platform.identity.domain.Role;
 import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.outbox.OutboxEvent;
 import com.societix.platform.outbox.OutboxWriter;
+import com.societix.platform.paging.CursorPage;
+import com.societix.platform.paging.Cursors;
+import com.societix.platform.web.StaleVersionException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.LinkedHashSet;
@@ -150,48 +153,57 @@ public class MembershipService {
         return results.getFirst();
     }
 
+    /** Pending requests in request order, {@code limit} at a time after {@code cursorKey} (SOC-50). */
     @Transactional(readOnly = true)
-    public List<PendingMembershipResponse> pendingMemberships(UUID societyId) {
+    public CursorPage<PendingMembershipResponse> pendingMemberships(UUID societyId, String cursorKey, int limit) {
         requirePhoneProtectionConfigured();
         tenantSql.setTenant(societyId);
-        var applicationDetails = unitApplications.findPendingDetails(societyId);
-        return jdbcTemplate.query(
-                """
-                SELECT sm.id, sm.membership_type, ia.phone_number_cipher, sm.requested_at
-                FROM society_membership sm
-                JOIN identity_account ia ON ia.id = sm.identity_id
-                WHERE sm.tenant_id = ? AND sm.status = 'PENDING'
-                ORDER BY sm.requested_at, sm.id
-                """,
-                (rs, rowNum) -> pendingMembershipResponse(rs, applicationDetails),
-                societyId);
+        return pending(societyId, "", cursorKey, limit);
     }
 
+    /** Approved and suspended members by type, then request order, {@code limit} at a time (SOC-50). */
     @Transactional(readOnly = true)
-    public List<ManagedMembershipResponse> approvedMemberships(UUID societyId) {
+    public CursorPage<ManagedMembershipResponse> approvedMemberships(UUID societyId, String cursorKey, int limit) {
         requirePhoneProtectionConfigured();
         tenantSql.setTenant(societyId);
-        return jdbcTemplate.query(
+        String[] after = cursorParts(cursorKey, 3);
+        List<Object> arguments = new java.util.ArrayList<>(List.of(societyId));
+        String afterClause = "";
+        if (after != null) {
+            afterClause = " AND (sm.membership_type, sm.requested_at, sm.id) > (?, ?, ?)";
+            arguments.add(after[0]);
+            arguments.add(java.sql.Timestamp.from(instant(after[1])));
+            arguments.add(uuid(after[2]));
+        }
+        arguments.add(limit + 1);
+        List<java.util.Map.Entry<String, ManagedMembershipResponse>> rows = jdbcTemplate.query(
                 """
                 SELECT sm.id, sm.membership_type, sm.status, sm.roles::text AS roles,
-                       sm.authorization_version, ia.phone_number_cipher
+                       sm.authorization_version, ia.phone_number_cipher, sm.requested_at
                 FROM society_membership sm
                 JOIN identity_account ia ON ia.id = sm.identity_id
                 WHERE sm.tenant_id = ? AND sm.status IN ('APPROVED', 'SUSPENDED')
+                """ + afterClause + """
+
                 ORDER BY sm.membership_type, sm.requested_at, sm.id
+                LIMIT ?
                 """,
-                (rs, rowNum) -> new ManagedMembershipResponse(
-                        rs.getObject("id", UUID.class),
-                        MembershipType.valueOf(rs.getString("membership_type")),
-                        MembershipStatus.valueOf(rs.getString("status")),
-                        phoneNumberProtector.decrypt(rs.getBytes("phone_number_cipher")),
-                        readRoles(rs.getString("roles")),
-                        rs.getLong("authorization_version")),
-                societyId);
+                (rs, rowNum) -> java.util.Map.entry(
+                        rs.getString("membership_type") + "|" + rs.getTimestamp("requested_at").toInstant()
+                                + "|" + rs.getObject("id", UUID.class),
+                        new ManagedMembershipResponse(
+                                rs.getObject("id", UUID.class),
+                                MembershipType.valueOf(rs.getString("membership_type")),
+                                MembershipStatus.valueOf(rs.getString("status")),
+                                phoneNumberProtector.decrypt(rs.getBytes("phone_number_cipher")),
+                                readRoles(rs.getString("roles")),
+                                rs.getLong("authorization_version"))),
+                arguments.toArray());
+        return CursorPage.of(rows, limit, java.util.Map.Entry::getKey).map(java.util.Map.Entry::getValue);
     }
 
     @Transactional(readOnly = true)
-    public List<PendingMembershipResponse> firstSecretaryCandidates(UUID societyId) {
+    public CursorPage<PendingMembershipResponse> firstSecretaryCandidates(UUID societyId, String cursorKey, int limit) {
         requirePhoneProtectionConfigured();
         tenantSql.setOperatorTenant(societyId);
         if (jdbcTemplate.queryForObject(
@@ -199,19 +211,64 @@ public class MembershipService {
                         Integer.class,
                         societyId)
                 == 0) {
-            return List.of();
+            return new CursorPage<>(List.of(), null);
         }
+        return pending(societyId, " AND sm.membership_type = 'RESIDENT'", cursorKey, limit);
+    }
+
+    private CursorPage<PendingMembershipResponse> pending(
+            UUID societyId, String typeClause, String cursorKey, int limit) {
         var applicationDetails = unitApplications.findPendingDetails(societyId);
-        return jdbcTemplate.query(
+        String[] after = cursorParts(cursorKey, 2);
+        List<Object> arguments = new java.util.ArrayList<>(List.of(societyId));
+        String afterClause = "";
+        if (after != null) {
+            afterClause = " AND (sm.requested_at, sm.id) > (?, ?)";
+            arguments.add(java.sql.Timestamp.from(instant(after[0])));
+            arguments.add(uuid(after[1]));
+        }
+        arguments.add(limit + 1);
+        List<PendingMembershipResponse> rows = jdbcTemplate.query(
                 """
-                SELECT sm.id, sm.membership_type, ia.phone_number_cipher, sm.requested_at
+                SELECT sm.id, sm.membership_type, ia.phone_number_cipher, sm.requested_at, sm.authorization_version
                 FROM society_membership sm
                 JOIN identity_account ia ON ia.id = sm.identity_id
-                WHERE sm.tenant_id = ? AND sm.status = 'PENDING' AND sm.membership_type = 'RESIDENT'
+                WHERE sm.tenant_id = ? AND sm.status = 'PENDING'
+                """ + typeClause + afterClause + """
+
                 ORDER BY sm.requested_at, sm.id
+                LIMIT ?
                 """,
                 (rs, rowNum) -> pendingMembershipResponse(rs, applicationDetails),
-                societyId);
+                arguments.toArray());
+        return CursorPage.of(rows, limit, row -> row.requestedAt() + "|" + row.membershipId());
+    }
+
+    private static String[] cursorParts(String cursorKey, int parts) {
+        if (cursorKey == null) {
+            return null;
+        }
+        String[] split = cursorKey.split("\\|", -1);
+        if (split.length != parts) {
+            throw Cursors.invalidCursor();
+        }
+        return split;
+    }
+
+    private static java.time.Instant instant(String value) {
+        try {
+            return java.time.Instant.parse(value);
+        } catch (java.time.format.DateTimeParseException exception) {
+            throw Cursors.invalidCursor();
+        }
+    }
+
+    private static UUID uuid(String value) {
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException exception) {
+            throw Cursors.invalidCursor();
+        }
     }
 
     @Transactional
@@ -388,6 +445,70 @@ public class MembershipService {
         return getMembership(societyId, membershipId);
     }
 
+    /** {@link #approve} after checking that the membership is still at {@code expectedVersion} (SOC-50). */
+    @Transactional
+    public MembershipResponse approve(
+            UUID societyId,
+            UUID membershipId,
+            Set<Role> roles,
+            String approverFirebaseUid,
+            UUID selectedUnitId,
+            long expectedVersion) {
+        tenantSql.setTenant(societyId);
+        requireVersion(societyId, membershipId, expectedVersion);
+        return approve(societyId, membershipId, roles, approverFirebaseUid, selectedUnitId);
+    }
+
+    @Transactional
+    public MembershipResponse reject(
+            UUID societyId, UUID membershipId, String approverFirebaseUid, long expectedVersion) {
+        tenantSql.setTenant(societyId);
+        requireVersion(societyId, membershipId, expectedVersion);
+        return reject(societyId, membershipId, approverFirebaseUid);
+    }
+
+    @Transactional
+    public MembershipResponse assignRoles(UUID societyId, UUID membershipId, Set<Role> roles, long expectedVersion) {
+        tenantSql.setTenant(societyId);
+        requireVersion(societyId, membershipId, expectedVersion);
+        return assignRoles(societyId, membershipId, roles);
+    }
+
+    @Transactional
+    public MembershipResponse setSuspended(
+            UUID societyId, UUID membershipId, boolean suspended, long expectedVersion) {
+        tenantSql.setTenant(societyId);
+        requireVersion(societyId, membershipId, expectedVersion);
+        return setSuspended(societyId, membershipId, suspended);
+    }
+
+    @Transactional
+    public MembershipResponse appointFirstSecretary(
+            UUID societyId, UUID membershipId, String platformAdminUid, long expectedVersion) {
+        tenantSql.setOperatorTenant(societyId);
+        requireVersion(societyId, membershipId, expectedVersion);
+        return appointFirstSecretary(societyId, membershipId, platformAdminUid);
+    }
+
+    /**
+     * A membership's version is its {@code authorization_version}, which every approval, role change
+     * and suspension raises. A membership this society cannot see is {@code 404}, as for one that does
+     * not exist (docs/api/conventions.md section 2).
+     */
+    private void requireVersion(UUID societyId, UUID membershipId, long expectedVersion) {
+        List<Long> current = jdbcTemplate.queryForList(
+                "SELECT authorization_version FROM society_membership WHERE tenant_id = ? AND id = ? FOR UPDATE",
+                Long.class,
+                societyId,
+                membershipId);
+        if (current.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Membership was not found");
+        }
+        if (current.getFirst() != expectedVersion) {
+            throw new StaleVersionException("membership", current.getFirst());
+        }
+    }
+
     @Transactional(readOnly = true)
     public MembershipResponse getMembership(UUID societyId, UUID membershipId) {
         tenantSql.setTenant(societyId);
@@ -474,7 +595,8 @@ public class MembershipService {
                 MembershipType.valueOf(rs.getString("membership_type")),
                 phoneNumberProtector.decrypt(rs.getBytes("phone_number_cipher")),
                 rs.getTimestamp("requested_at").toInstant(),
-                application);
+                application,
+                rs.getLong("authorization_version"));
     }
 
     private Set<Role> validateRoles(MembershipType membershipType, Set<Role> roles) {

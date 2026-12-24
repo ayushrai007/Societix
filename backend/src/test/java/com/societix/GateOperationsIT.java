@@ -1,5 +1,6 @@
 package com.societix;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -135,9 +136,12 @@ class GateOperationsIT {
 
         mvc.perform(get("/api/v1/gate/units").with(token(tenant, guard, "GUARD")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].unitId").value(flat.unitId().toString()))
-                .andExpect(jsonPath("$[0].routingVersion").value(flat.routingVersion()))
-                .andExpect(jsonPath("$[0].residentId").doesNotExist());
+                .andExpect(jsonPath("$.items[0].unitId").value(flat.unitId().toString()))
+                .andExpect(jsonPath("$.items[0].routingVersion").value(flat.routingVersion()))
+                .andExpect(jsonPath("$.items[0].residentId").doesNotExist())
+                .andExpect(jsonPath("$.nextCursor").value(nullValue()));
+        mvc.perform(get("/api/v1/gate/units?cursor=not-a-cursor").with(token(tenant, guard, "GUARD")))
+                .andExpect(status().isBadRequest());
         mvc.perform(get("/api/v1/gate/units").with(token(tenant, recipient, "OWNER")))
                 .andExpect(status().isForbidden());
 
@@ -582,9 +586,10 @@ class GateOperationsIT {
         mvc.perform(post(path).with(token(tenant, secretary, "SECRETARY"))
                         .contentType("application/json").content(entrance)).andExpect(status().isConflict());
         mvc.perform(get(path).with(token(tenant, guard, "GUARD")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(entryPoint.toString()));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(entryPoint.toString()))
+                .andExpect(jsonPath("$.nextCursor").value(nullValue()));
         mvc.perform(get(path).with(token(foreign, foreignGuard, "GUARD")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(0));
         var binding = json.writeValueAsString(new Device(device, deviceKey, entryPoint));
         mvc.perform(post("/api/v1/gate/shifts").with(token(foreign, foreignGuard, "GUARD"))
                         .contentType("application/json").content(binding)).andExpect(status().isBadRequest());

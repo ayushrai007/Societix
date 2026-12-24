@@ -94,8 +94,10 @@ class AccountingPeriodCloseIT {
         UUID payout = approvedPayout(f, YEAR);
         step(f, april, "start-close", f.treasurer, "TREASURER").andExpect(status().isOk());
 
-        send("/api/v1/payouts/" + payout + "/execute", f.society, f.treasurer, "TREASURER", "execute", null)
-                .andExpect(status().isConflict());
+        mvc.perform(post("/api/v1/payouts/" + payout + "/execute").with(actor(f.society, f.treasurer, "TREASURER"))
+                        .header("Idempotency-Key", "execute").header("If-Match", "\"1\""))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value(org.hamcrest.Matchers.not("SOC-409-STALE-VERSION")));
         assertThatThrownBy(() -> inSociety(f.society, () -> periodService.resolveForPosting(
                         f.society, YEAR, EntryKind.ORDINARY, PostingSource.USER)))
                 .isInstanceOf(AccountingPeriodConflictException.class);
@@ -121,7 +123,7 @@ class AccountingPeriodCloseIT {
         adjust(f, adjustment(YEAR, "Too late", 100), "too-late")
                 .andExpect(status().isConflict())
                 .andExpect(content().contentType("application/problem+json"))
-                .andExpect(jsonPath("$.code").value("SOC-409-ACCOUNTING-PERIOD"));
+                .andExpect(jsonPath("$.code").value("SOC-409-CONFLICT-ACCOUNTING-PERIOD"));
         adjust(f, adjustment(YEAR.minusDays(1), "No period", 100), "uncovered").andExpect(status().isConflict());
         assertThat(count(f.society, "ledger_transaction", "true")).isEqualTo(1);
     }
@@ -141,7 +143,7 @@ class AccountingPeriodCloseIT {
                 line("5000", 700, 0) + "," + line("9999", 0, 700))) {
             adjust(f, journal(YEAR, "Invalid", lines), "invalid")
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value("SOC-400-ACCOUNTING-PERIOD"));
+                    .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION-ACCOUNTING-PERIOD"));
         }
         adjust(f, journal(YEAR, "One line", line("5000", 700, 0)), "one-line").andExpect(status().isBadRequest());
         // Fractional paise are refused at deserialization, not truncated into a balanced 10-paise entry.
@@ -152,7 +154,7 @@ class AccountingPeriodCloseIT {
                 line("5000", 100, 0) + ",{\"accountCode\":\"1000\",\"debitMinor\":0,\"creditMinor\":100.9}")) {
             adjust(f, journal(YEAR, "Fractional", lines), "fractional-" + lines.hashCode())
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value("SOC-400-ACCOUNTING-PERIOD"));
+                    .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION-ACCOUNTING-PERIOD"));
         }
         assertThat(count(f.society, "ledger_transaction", "true")).isZero();
         mvc.perform(post(ADJUSTMENTS).with(actor(f.society, f.treasurer, "TREASURER"))
@@ -174,7 +176,7 @@ class AccountingPeriodCloseIT {
         Fixture other = fixture("ANNUAL");
         mvc.perform(get(location).with(actor(other.society, other.treasurer, "TREASURER")))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("SOC-404-ACCOUNTING-PERIOD"));
+                .andExpect(jsonPath("$.code").value("SOC-404-NOT-FOUND-ACCOUNTING-PERIOD"));
         assertThat(text(f.society, "select idempotency_key from ledger_transaction"))
                 .isEqualTo("adjustment:vendor-payout:1");
 
@@ -876,14 +878,14 @@ class AccountingPeriodCloseIT {
     private static void refused(ResultActions result, String detail) throws Exception {
         result.andExpect(status().isConflict())
                 .andExpect(content().contentType("application/problem+json"))
-                .andExpect(jsonPath("$.code").value("SOC-409-ACCOUNTING-PERIOD"))
+                .andExpect(jsonPath("$.code").value("SOC-409-CONFLICT-ACCOUNTING-PERIOD"))
                 .andExpect(jsonPath("$.detail").value(containsString(detail)));
     }
 
     private static void notFound(ResultActions result) throws Exception {
         result.andExpect(status().isNotFound())
                 .andExpect(content().contentType("application/problem+json"))
-                .andExpect(jsonPath("$.code").value("SOC-404-ACCOUNTING-PERIOD"));
+                .andExpect(jsonPath("$.code").value("SOC-404-NOT-FOUND-ACCOUNTING-PERIOD"));
     }
 
     private JsonNode read(ResultActions result) throws Exception {
@@ -922,7 +924,9 @@ class AccountingPeriodCloseIT {
         String id = read(send("/api/v1/payouts", f.society, f.treasurer, "TREASURER", "payout", body)
                         .andExpect(status().isCreated()))
                 .get("id").asText();
-        send("/api/v1/payouts/" + id + "/approve", f.society, f.secretary, "COMMITTEE_MEMBER", "approve-payout", null)
+        // SOC-50: approval names the version it approves; a new payout is at version 0.
+        mvc.perform(post("/api/v1/payouts/" + id + "/approve").with(actor(f.society, f.secretary, "COMMITTEE_MEMBER"))
+                        .header("Idempotency-Key", "approve-payout").header("If-Match", "\"0\""))
                 .andExpect(status().isOk());
         return UUID.fromString(id);
     }

@@ -1,5 +1,6 @@
 package com.societix.platform.identity.internal;
 
+import com.societix.platform.web.StaleVersionException;
 import com.societix.platform.identity.api.UnitPageResponse;
 import com.societix.platform.identity.api.UnitOccupancyHistoryPageResponse;
 import com.societix.platform.identity.api.UnitResponse;
@@ -37,7 +38,9 @@ public class UnitAdministrationService {
     @Transactional
     public UnitResponse update(UUID tenantId, UUID unitId, UnitUpdateRequest request) {
         tenantSql.setTenant(tenantId);
-        requireUnit(tenantId, unitId);
+        UnitResponse current = units.lockById(tenantId, unitId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Society unit was not found"));
+        requireVersion(current, request.expectedVersion());
         try {
             units.update(tenantId, unitId, request);
         } catch (DataIntegrityViolationException exception) {
@@ -58,10 +61,11 @@ public class UnitAdministrationService {
     }
 
     @Transactional
-    public UnitResponse updateLifecycle(UUID tenantId, UUID unitId, UnitLifecycleState target) {
+    public UnitResponse updateLifecycle(UUID tenantId, UUID unitId, UnitLifecycleState target, long expectedVersion) {
         tenantSql.setTenant(tenantId);
         UnitResponse current = units.lockById(tenantId, unitId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Society unit was not found"));
+        requireVersion(current, expectedVersion);
         if (target == current.lifecycleState()) {
             return current;
         }
@@ -77,6 +81,12 @@ public class UnitAdministrationService {
         }
         units.updateLifecycle(tenantId, unitId, target);
         return requireUnit(tenantId, unitId);
+    }
+
+    private static void requireVersion(UnitResponse current, Long expectedVersion) {
+        if (expectedVersion == null || current.version() != expectedVersion) {
+            throw new StaleVersionException("unit", current.version());
+        }
     }
 
     private UnitResponse requireUnit(UUID tenantId, UUID unitId) {

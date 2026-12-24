@@ -39,8 +39,8 @@ Item ids such as PLT-01 point to the NoBrokerHood comparison register,
 - **Proposed (reviewers to confirm).** Exception: until the first pilot society or external client uses
   the API, SOC-50 may make the breaking changes listed on this page within `v1`. After that this rule
   applies without exception.
-- **Target (SOC-50).** List endpoints take domain filters (`status`, `unitId`, `from`, `to`) plus a
-  cursor. They never take UI-table parameters such as column indexes, grid sort models or free-form
+- **Current (SOC-50).** List endpoints take domain filters (`status`, `unitId`, `from`, `to`) plus a
+  cursor or a capped page. They never take UI-table parameters such as column indexes, grid sort models or free-form
   query strings (DNC-04).
 - **Target (SOC-7).** A machine-readable OpenAPI contract and a drift check. None exists today
   (PLT-10).
@@ -55,9 +55,8 @@ Item ids such as PLT-01 point to the NoBrokerHood comparison register,
 - **Planned (SOC-15).** When one person can belong to more than one society, the selected society
   becomes a server-validated session choice. It is never a trusted request parameter (RES-01,
   DNC-06).
-- **Current.** A record from another society usually returns `404`, as if it did not exist. Membership
-  reject and suspension return `409` instead (see [request-tenancy.md](request-tenancy.md)).
-  **Target (SOC-50):** always `404`.
+- **Current (SOC-50).** A record from another society returns `404`, as if it did not exist (see
+  [request-tenancy.md](request-tenancy.md)).
 - **Target (SOC-19).** The same rule applies inside a society. A unit-scoped object that the caller
   cannot see (for example another flat's dues) returns `404`, not `403`, so the API cannot be used
   to find out which records exist (PLT-02). `403` stays for "your role may not do this action at
@@ -79,119 +78,153 @@ Item ids such as PLT-01 point to the NoBrokerHood comparison register,
 
 | Kind of list | Request | Response | Status |
 |---|---|---|---|
-| Unbounded or append-only (audit log, ledger lines, visits, tickets, notices, notifications) | `?limit=50&cursor=<opaque>`; `limit` default 50, max 100 | `{"items": [...], "nextCursor": "opaque or null"}` | Target (SOC-50) |
-| Small admin list whose page size is capped at 100 | `?page=0&size=50`; `size` max 100 | `{"items": [...], "page": 0, "size": 50, "totalElements": 123}` | Current for units and occupancy history |
+| Unbounded or append-only (audit log, memberships, ledger lines, visits, tickets, notices, notifications) | `?limit=50&cursor=<opaque>`; `limit` default 50, max 100 | `{"items": [...], "nextCursor": "opaque or null"}` | Current for the audit log and membership lists (SOC-50) |
+| Small admin list whose page size is capped at 100 | `?page=0&size=50`; `size` max 100 | `{"items": [...], "page": 0, "size": 50, "totalElements": 123}` | Current for units, occupancy history and vendors |
 
 Rules:
 
-- **Target (SOC-50).** Never return a bare JSON array from a list endpoint. A bare array cannot add
-  paging later without a breaking change.
-- Cursors are opaque. Clients must not parse them. The server orders by a stable key with the
-  record ID as tie-breaker.
+- **Current (SOC-50).** No list endpoint returns a bare JSON array. A bare array cannot add paging
+  later without a breaking change. Short lists that are not paged yet, such as gate entry points,
+  a member's meeting notices and a handover's pack versions, are `{items, nextCursor}` with
+  `nextCursor` always `null`. `ApiConventionsIT.noGetRouteReturnsABareArray` checks every `GET`
+  route. The one exception is `GET /api/v1/gate/sync`, the gate device feed, whose position is the
+  last operation's `cursor` that the tablet stores ([gate](gate.md)); changing it needs a gate app
+  release, tracked under "Not done" in [SOC-50](../tasks/SOC-50.md).
+- **Current.** Cursors are opaque. Clients must not parse them. The server orders by a stable key
+  with the record ID as tie-breaker, and the cursor holds the key of the last item returned. A
+  `nextCursor` of `null` means there are no more items. A cursor that the server did not issue
+  returns `400 SOC-400-VALIDATION`.
 
-Shipped endpoints that do not follow the target yet:
-
-| Endpoint | Today | Target |
-|---|---|---|
-| `GET /api/v1/audit-log?after=<position>` | Bare array of up to 100 entries; `after` is a chain position | `{items, nextCursor}` with `cursor` (SOC-50; filters in SOC-42) |
-| `GET /api/v1/memberships` | Bare array, no paging, phones in clear | `{items, nextCursor}` with filters and masked phones (SOC-50, SOC-142) |
-| `GET /api/v1/membership-requests/pending` | Bare array, no paging | `{items, nextCursor}` (SOC-50) |
-| `GET /api/v1/societies/{id}/first-secretary-candidates` | Bare array, no paging | `{items, nextCursor}` (SOC-50) |
+| Endpoint | Order |
+|---|---|
+| `GET /api/v1/audit-log` | Chain position |
+| `GET /api/v1/memberships` | Membership type, then request time, then ID. Phones are still in clear (SOC-142). |
+| `GET /api/v1/membership-requests/pending` | Request time, then ID |
+| `GET /api/v1/societies/{id}/first-secretary-candidates` | Request time, then ID |
 
 Open PR #39 uses a fourth list shape, `{items, page, size, hasMore}`. It should use one of the two
 shapes above before it merges.
 
 ## 5. Errors
 
-- **Current.** Every handled error returns `Content-Type: application/problem+json` (RFC 9457) with
-  the real HTTP status. A failure is never returned as `200` with a status field in the body
-  (DNC-05).
-- **Current.** The body has `type`, `title`, `status`, `detail`, `instance`, `code` and, for field
-  validation, `errors[]` with `field` and `message`.
-- **Target (SOC-50).** Add `traceId` to every problem body, so support can find the request in the
-  logs. Today `ProblemResponse` has no `traceId`.
-- **Target (SOC-50).** An unhandled exception also returns problem+json, with
-  `SOC-500-INTERNAL` and no stack trace, SQL or personal data. (Inferred: today it falls through
-  to the framework's default error body.)
+- **Current.** Every error returns `Content-Type: application/problem+json` (RFC 9457) with the
+  real HTTP status. A failure is never returned as `200` with a status field in the body (DNC-05).
+- **Current.** The body has `type`, `title`, `status`, `detail`, `instance`, `code`, `traceId` and,
+  for field validation, `errors[]` with `field` and `message`.
+- **Current (SOC-50).** `traceId` is also sent as the `X-Trace-Id` response header and is in every
+  log line of the request. A valid W3C `traceparent` header supplies it; otherwise the server makes
+  one. Support finds the request in the logs by it.
+- **Current (SOC-50).** An unhandled exception returns `500 SOC-500-INTERNAL` with a generic detail
+  and no stack trace, SQL or personal data; the cause is logged with the trace ID. Framework errors
+  (unknown path, wrong method, unparsable body, a path variable of the wrong type, a missing header)
+  keep their real status with a catalogue code.
 - Never put stack traces, SQL, phone numbers or other personal data in any member.
 
 ### Error code catalogue
 
-Codes have the form `SOC-<status>-<SLUG>`. A module may add a suffix after a shared slug to give
-detail, for example `SOC-404-NOT-FOUND-PAYOUT`. Clients match on the shared slug.
+`platform.error.ProblemCode` is the one catalogue. Codes have the form `SOC-<status>-<SLUG>`. A
+module may add a suffix after a shared slug to give detail, for example `SOC-404-NOT-FOUND-PAYOUT`.
+Clients match on the shared slug. `type` is `https://errors.societix.dev/<slug>` for the shared slug.
 
-| Shared code | Status | Current or target | Meaning |
-|---|---|---|---|
-| `SOC-400-VALIDATION` | 400 | Current | A field or parameter is invalid. `errors[]` lists the fields. |
-| `SOC-401-UNAUTHENTICATED` | 401 | Current | Missing, invalid or expired token. |
-| `SOC-403-FORBIDDEN` | 403 | Current | The caller's role may not perform this action, or the token is stale. |
-| `SOC-404-NOT-FOUND` | 404 | Current | The record does not exist or is outside the caller's scope. |
-| `SOC-409-STALE-VERSION` | 409 | Target (SOC-50) | `expectedVersion` (or `If-Match`) does not match the current version. |
-| `SOC-409-INVALID-TRANSITION` | 409 | Target (SOC-50) | The record's state does not allow this command. |
-| `SOC-409-IDEMPOTENCY-CONFLICT` | 409 | Target (SOC-50) | The `Idempotency-Key` was already used with a different request. |
-| `SOC-409-MAKER-CHECKER` | 409 | Target (SOC-50) | The checker is the same person as the maker. |
-| `SOC-409-CONFLICT` | 409 | Current | Another conflict, such as a duplicate unit label. |
-| `SOC-429-RATE-LIMITED` | 429 | Current | Too many requests. A `Retry-After` header gives the wait in seconds. |
-| `SOC-500-INTERNAL` | 500 | Target (SOC-50) | Unexpected fault. |
-| `SOC-503-SERVICE-UNAVAILABLE` | 503 | Current | A required dependency is down and the request fails closed. |
-| `SOC-503-REQUEST` | 503 | Current | Any other `503` raised as a `ResponseStatusException`. `GlobalExceptionHandler` builds `SOC-<status>-REQUEST` for statuses it has no code for. |
+| Shared code | Status | Meaning |
+|---|---|---|
+| `SOC-400-VALIDATION` | 400 | A field, parameter, header or cursor is invalid, or the body has an unknown field. `errors[]` lists the fields. |
+| `SOC-401-UNAUTHENTICATED` | 401 | Missing, invalid or expired token. |
+| `SOC-403-FORBIDDEN` | 403 | The caller's role may not perform this action, or the token is stale. |
+| `SOC-404-NOT-FOUND` | 404 | The record or path does not exist, or the record is outside the caller's scope. |
+| `SOC-405-METHOD-NOT-ALLOWED` | 405 | The path does not accept this method. |
+| `SOC-406-NOT-ACCEPTABLE` | 406 | The `Accept` header asks for a type the endpoint cannot return. |
+| `SOC-409-STALE-VERSION` | 409 | `expectedVersion` (or `If-Match`) does not match the current version. |
+| `SOC-409-INVALID-TRANSITION` | 409 | The record's state does not allow this command. |
+| `SOC-409-IDEMPOTENCY-CONFLICT` | 409 | The `Idempotency-Key` was already used with a different request or by another caller. |
+| `SOC-409-MAKER-CHECKER` | 409 | The checker is the same person as the maker. |
+| `SOC-409-CONFLICT` | 409 | Another conflict, such as a duplicate unit label. |
+| `SOC-413-PAYLOAD-TOO-LARGE` | 413 | The request body is too large. |
+| `SOC-415-UNSUPPORTED-MEDIA-TYPE` | 415 | The body is not `application/json`. |
+| `SOC-429-RATE-LIMITED` | 429 | Too many requests. A `Retry-After` header gives the wait in seconds. |
+| `SOC-500-INTERNAL` | 500 | Unexpected fault. |
+| `SOC-503-SERVICE-UNAVAILABLE` | 503 | A required dependency is down and the request fails closed. |
+
+A status with no catalogue entry keeps its real status and the code `SOC-<status>-REQUEST`.
+
+Not yet on the catalogue: the gate codes (`SOC-404-GATE-VISIT`, `SOC-409-GATE-DECISION`) and the
+meeting codes (`SOC-404-MEETING`, `SOC-409-MEETING`, `SOC-422-NOTICE-PERIOD`,
+`SOC-422-NOTICE-POLICY-REQUIRED`), which merged before this convention. Their handlers already send a
+`traceId`; moving them to catalogue codes, including the two `422`s, is a follow-up for their owners.
 
 Status choices: field validation is `400`, not `422`. Maker equals checker is `409`, not `422`.
-These match the shipped code. The archived guide said otherwise.
 
-Shipped codes that change under SOC-50:
+Codes changed in SOC-50:
 
-| Shipped code | Where | Target code |
+| Old code | Where | Code now |
 |---|---|---|
 | `SOC-400-REQUEST` | Generic `400` from `ResponseStatusException` | `SOC-400-VALIDATION` |
 | `SOC-400-PAYOUT` | Invalid payout request | `SOC-400-VALIDATION-PAYOUT` |
 | `SOC-400-FINANCIAL-STATEMENT` | Reversed date range | `SOC-400-VALIDATION-FINANCIAL-STATEMENT` |
 | `SOC-403-PAYOUT-AUTH` | Payout caller has no valid society user | `SOC-403-FORBIDDEN` |
 | `SOC-404-PAYOUT` | Payout not found | `SOC-404-NOT-FOUND-PAYOUT` |
-| `SOC-409-PAYOUT` | Every payout conflict, including maker equals checker | `SOC-409-MAKER-CHECKER`, `SOC-409-INVALID-TRANSITION-PAYOUT` or `SOC-409-IDEMPOTENCY-CONFLICT` |
-| `SOC-409-CONFLICT` | Generic conflict | Kept for conflicts with no more specific slug |
+| `SOC-409-PAYOUT` | Every payout conflict | `SOC-409-MAKER-CHECKER`, `SOC-409-INVALID-TRANSITION-PAYOUT`, `SOC-409-IDEMPOTENCY-CONFLICT` or `SOC-409-STALE-VERSION` |
+| `SOC-503-REQUEST` | Other `503` from `ResponseStatusException` | `SOC-503-SERVICE-UNAVAILABLE` |
 
-The vendor endpoints (SOC-112) already use the target codes: `SOC-400-VALIDATION-VENDOR`,
-`SOC-404-NOT-FOUND-VENDOR`, `SOC-409-STALE-VERSION`, `SOC-409-IDEMPOTENCY-CONFLICT`,
-`SOC-409-MAKER-CHECKER`, `SOC-409-INVALID-TRANSITION-VENDOR`, `SOC-409-CONFLICT` (duplicate GSTIN),
-`SOC-403-FORBIDDEN` and `SOC-503-SERVICE-UNAVAILABLE` (vendor encryption key missing).
+The vendor endpoints (SOC-112) use `SOC-400-VALIDATION-VENDOR`, `SOC-404-NOT-FOUND-VENDOR`,
+`SOC-409-INVALID-TRANSITION-VENDOR` and the shared codes.
 
-New codes are added to this table in the same PR that introduces them.
+New codes are added to `ProblemCode` and this table in the same PR that introduces them.
 
 ## 6. Concurrency
 
-- **Target (SOC-50).** Every state-changing request carries the version it was based on, either as
-  `expectedVersion` in the body or as an `If-Match` header. A mismatch returns
-  `409 SOC-409-STALE-VERSION` and changes nothing.
-- **Current.** `PATCH /api/v1/vendors/{id}` and `POST /api/v1/vendors/{id}/deactivate` take
-  `expectedVersion` (SOC-112). No other endpoint takes a version yet. Payout commands are protected
-  by their state checks only.
-  The archived `423` response for conflicts is not used.
+- **Current (SOC-50).** Every state-changing command carries the version it was based on. A command
+  with a body takes `expectedVersion` in the body; a command without a body takes an `If-Match`
+  header (`If-Match: "3"`, `3` or `W/"3"`). It is required: without it the command returns
+  `400 SOC-400-VALIDATION`. A mismatch returns `409 SOC-409-STALE-VERSION` and changes nothing.
+- **Current.** Every resource that a command changes returns its `version` (memberships return
+  `authorizationVersion`). The database raises it on every change, including changes made by
+  another path, such as a payout approval revoked by a bank account change.
+
+| Command | Version |
+|---|---|
+| `POST /api/v1/payouts/{id}/approve`, `POST /api/v1/payouts/{id}/execute` | `If-Match`: the payout's `version` |
+| `POST /api/v1/vendors/{id}/bank-revisions/{rid}/approve` | `If-Match`: the revision's `version` |
+| `PATCH /api/v1/vendors/{id}`, `POST /api/v1/vendors/{id}/deactivate` | `expectedVersion`: the vendor's `version` |
+| `PUT /api/v1/units/{id}`, `PUT /api/v1/units/{id}/lifecycle` | `expectedVersion`: the unit's `version` |
+| `PUT /api/v1/bank-accounts/{id}/signatories` | `expectedVersion`: the account's `version` (a handover's signatory change advances it too) |
+| `POST /api/v1/vendor-contracts/{id}/termination` | `expectedVersion`: the contract's `version` |
+| `POST /api/v1/membership-requests/{id}/approve`, `PUT /api/v1/memberships/{id}/roles`, `PUT /api/v1/memberships/{id}/suspension` | `expectedVersion`: the membership's `authorizationVersion` |
+| `POST /api/v1/membership-requests/{id}/reject`, `POST /api/v1/societies/{sid}/membership-requests/{id}/appoint-first-secretary` | `If-Match`: the membership's `authorizationVersion` |
+
+Not versioned, by design: creates (they take `Idempotency-Key` or are unique by nature),
+`PUT /api/v1/me/contact-phone` (it copies the verified phone from the caller's own token, so there
+is no lost update), and `POST /api/v1/audit-log/verification` (it changes nothing). The archived
+`423` response for conflicts is not used.
 
 ## 7. Idempotency
 
-- **Target (SOC-50).** Every create and every money command accepts an `Idempotency-Key` header
-  (1 to 200 characters). Money commands require it.
-- **Target (SOC-50).** The key is stored in PostgreSQL, in the same transaction as the business
-  change, with a hash of the request, the original status code and a reference to the original
-  response. Redis may be a short-lived fast path, but never the only record.
-- Same key and same request: the original status and body are returned, and nothing happens twice.
-- Same key and a different request: `409 SOC-409-IDEMPOTENCY-CONFLICT`.
-- **Current.** Only the payout endpoints, `POST /api/v1/vendors` and
-  `POST /api/v1/vendors/{id}/bank-revisions` take `Idempotency-Key`. Keys are kept by database unique
-  constraints on the payout and vendor tables, and a create replay is matched by comparing the
-  stored fields. A replay re-reads the record and returns its *current* state with the endpoint's usual status. A
-  replayed `POST /api/v1/payouts` answers `201 Created` again, even though nothing new was
-  created. No original response is stored.
+- **Current (SOC-50).** `POST /api/v1/payouts`, `POST /api/v1/payouts/{id}/approve`,
+  `POST /api/v1/payouts/{id}/execute`, `POST /api/v1/vendors` and
+  `POST /api/v1/vendors/{id}/bank-revisions` require an `Idempotency-Key` header (1 to 200
+  characters). A missing key returns `400 SOC-400-VALIDATION`.
+- **Current.** The first successful response is stored in `idempotency_record` (V24), in the same
+  transaction as the business change, with a SHA-256 hash of the caller, the path variables and the
+  body, and the original status, body and `Location` header. Records are per society.
+- **Current.** Same key, same caller and same request: the original status, body and `Location`
+  are returned with `Idempotent-Replayed: true`, so a client that lost a `201` can still follow the
+  resource URL, and nothing happens twice. A replayed approval returns the
+  approval's response even after the payout has moved on.
+- **Current.** Same key with a different request or another caller:
+  `409 SOC-409-IDEMPOTENCY-CONFLICT`.
+- **Current.** A command that fails stores nothing, so the same key can be retried after a fix.
+- **Planned.** Other creates (a society, a membership request) are unique by nature and take no key
+  yet. Stored responses are not purged yet; a retention period is open.
 - Webhooks and outbox consumers are idempotent by provider event ID or outbox event ID
   (see [events](events.md)).
 
 ## 8. Request bodies
 
-- **Current.** Unknown JSON fields are ignored (the Jackson default).
-- **Decision. Target (SOC-50).** Unknown fields are rejected with `400 SOC-400-VALIDATION`, using
-  `DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES`. A misspelt field must not be silently
-  dropped, and a client must not think it set a value that the server ignored.
+- **Decision. Current (SOC-50).** Unknown fields are rejected with `400 SOC-400-VALIDATION` and an
+  `errors[]` entry naming the field (`spring.jackson.deserialization.fail-on-unknown-properties`). A
+  misspelt field must not be silently dropped, and a client must not think it set a value that the
+  server ignored. Webhook payloads are read as raw JSON and are not affected. `ApiConventionsIT`
+  covers it.
 - **Current.** Field names are `lowerCamelCase`. Enum values are `UPPER_SNAKE` strings.
 
 ## 9. Dates, times and money
@@ -213,7 +246,7 @@ New codes are added to this table in the same PR that introduces them.
   `Location` header; `204 No Content` when there is no body.
 - **Current.** `202 Accepted` when the work is not finished, for example a membership request
   (`PENDING`) or a payout execute (`SUBMITTED`).
-- **Target (SOC-50).** A `202` response says where to check progress: a `Location` header or a
+- **Target (SOC-111, SOC-25).** A `202` response says where to check progress: a `Location` header or a
   status link to a resource that can be read. Report runs follow this (Planned, SOC-25). Today a
   payout execute has no status link, because no payout `GET` exists yet (Planned, SOC-111).
 - **Target (SOC-54).** Every `Location` header resolves to a working `GET` (PLT-09). Two do not

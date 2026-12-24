@@ -243,7 +243,8 @@ public class VendorService {
                 null,
                 null,
                 null,
-                key);
+                key,
+                0);
         if (!revisions.insert(revision)) {
             VendorBankRevision concurrent = revisions.findByIdempotencyKey(key)
                     .orElseThrow(() -> VendorException.conflict("The bank account could not be proposed"));
@@ -258,11 +259,15 @@ public class VendorService {
      * Repeating the approval as the same approver returns the approved revision.
      */
     @Transactional
-    public BankApproval approveBankRevision(UUID tenantId, UUID approverId, UUID vendorId, UUID revisionId) {
+    public BankApproval approveBankRevision(
+            UUID tenantId, UUID approverId, UUID vendorId, UUID revisionId, long expectedVersion) {
         tenantSql.setTenant(tenantId);
         vendors.findForUpdate(vendorId).orElseThrow(VendorException::vendorNotFound);
         VendorBankRevision revision = revisions.find(vendorId, revisionId)
                 .orElseThrow(VendorException::revisionNotFound);
+        if (revision.version() != expectedVersion) {
+            throw VendorException.staleVersion("bank revision", revision.version());
+        }
         if (revision.status() == BankRevisionStatus.APPROVED) {
             if (approverId.equals(revision.approvedBy())) {
                 return new BankApproval(revision, List.of());

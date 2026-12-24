@@ -9,4 +9,6 @@ import java.util.UUID;
 
 /** The complete new signatory set for an account, effective from the given date. */
 public record ChangeSignatoriesRequest(
-        @NotEmpty @Size(max = 10) Set<@NotNull UUID> signatoryMembershipIds, @NotNull LocalDate effectiveFrom) {}
+        @NotEmpty @Size(max = 10) Set<@NotNull UUID> signatoryMembershipIds,
+        @NotNull LocalDate effectiveFrom,
+        @NotNull @jakarta.validation.constraints.PositiveOrZero Long expectedVersion) {}

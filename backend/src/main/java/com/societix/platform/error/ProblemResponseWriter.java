@@ -4,7 +4,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.List;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
@@ -20,17 +19,10 @@ public class ProblemResponseWriter {
     }
 
     public void write(
-            HttpServletRequest request,
-            HttpServletResponse response,
-            HttpStatus status,
-            String type,
-            String title,
-            String detail,
-            String code)
+            HttpServletRequest request, HttpServletResponse response, ProblemCode code, String title, String detail)
             throws IOException {
-        ProblemResponse body = new ProblemResponse(
-                type, title, status.value(), detail, request.getRequestURI(), code, List.of());
-        response.setStatus(status.value());
+        ProblemResponse body = ProblemResponse.of(code, null, title, detail, request, List.of());
+        response.setStatus(code.status());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         objectMapper.writeValue(response.getOutputStream(), body);
     }

@@ -1,13 +1,12 @@
 package com.societix.treasury.api;
 
+import com.societix.platform.error.ProblemCode;
 import com.societix.platform.error.ProblemResponse;
 import com.societix.treasury.domain.AccountingPeriodConflictException;
 import com.societix.treasury.domain.AccountingPeriodNotFoundException;
 import com.societix.treasury.domain.AccountingPeriodRequestException;
 import jakarta.servlet.http.HttpServletRequest;
-import java.util.List;
-import java.util.Locale;
-import org.springframework.http.MediaType;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MissingRequestHeaderException;
@@ -15,6 +14,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+/** Accounting-period failures as catalogue codes with the {@code ACCOUNTING-PERIOD} suffix (SOC-50). */
+@Order(0)
 @RestControllerAdvice(
         assignableTypes = {
             AccountingPeriodController.class,
@@ -23,6 +24,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
             LedgerAdjustmentController.class
         })
 public class AccountingPeriodExceptionHandler {
+
+    private static final String SUFFIX = "ACCOUNTING-PERIOD";
 
     @ExceptionHandler(AccountingPeriodRequestException.class)
     ResponseEntity<ProblemResponse> badRequest(
@@ -51,31 +54,18 @@ public class AccountingPeriodExceptionHandler {
     @ExceptionHandler(AccountingPeriodNotFoundException.class)
     ResponseEntity<ProblemResponse> notFound(
             AccountingPeriodNotFoundException exception, HttpServletRequest request) {
-        return problem(404, "Not found", exception.getMessage(), "SOC-404-ACCOUNTING-PERIOD", request);
+        return ProblemResponse.entity(ProblemCode.NOT_FOUND, SUFFIX, "Not found", exception.getMessage(), request);
     }
 
     @ExceptionHandler(AccountingPeriodConflictException.class)
     ResponseEntity<ProblemResponse> conflict(
             AccountingPeriodConflictException exception, HttpServletRequest request) {
-        return problem(
-                409, "Accounting period conflict", exception.getMessage(), "SOC-409-ACCOUNTING-PERIOD", request);
+        return ProblemResponse.entity(
+                ProblemCode.CONFLICT, SUFFIX, "Accounting period conflict", exception.getMessage(), request);
     }
 
     private ResponseEntity<ProblemResponse> badRequest(String detail, HttpServletRequest request) {
-        return problem(400, "Invalid accounting period request", detail, "SOC-400-ACCOUNTING-PERIOD", request);
-    }
-
-    private ResponseEntity<ProblemResponse> problem(
-            int status, String title, String detail, String code, HttpServletRequest request) {
-        return ResponseEntity.status(status)
-                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                .body(new ProblemResponse(
-                        "https://errors.societix.dev/" + code.toLowerCase(Locale.ROOT),
-                        title,
-                        status,
-                        detail,
-                        request.getRequestURI(),
-                        code,
-                        List.of()));
+        return ProblemResponse.entity(
+                ProblemCode.VALIDATION, SUFFIX, "Invalid accounting period request", detail, request);
     }
 }

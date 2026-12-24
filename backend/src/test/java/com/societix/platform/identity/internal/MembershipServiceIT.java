@@ -192,7 +192,8 @@ class MembershipServiceIT {
         mockMvc.perform(post("/api/v1/membership-requests/{membershipId}/approve", applicant.membershipId())
                         .with(secretaryToken(secretaryUid, societyId, secretary.authorizationVersion()))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"roles\":[\"OWNER\"],\"unitId\":\"" + unitId + "\"}"))
+                        .content("{\"roles\":[\"OWNER\"],\"unitId\":\"" + unitId + "\",\"expectedVersion\":"
+                                + applicant.authorizationVersion() + "}"))
                 .andExpect(status().isOk());
         assertThat(activeUnitId(societyId, applicant.membershipId())).isEqualTo(unitId);
     }
@@ -250,7 +251,7 @@ class MembershipServiceIT {
                         .content("{\"societyId\":\"" + societyId + "\",\"membershipType\":\"RESIDENT\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-                .andExpect(jsonPath("$.code").value("SOC-400-REQUEST"));
+                .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
 
         String selectedUnit = "\"unitApplication\":{\"unitId\":\"" + unitId
                 + "\",\"relationship\":\"OWNER\"}";
@@ -259,7 +260,7 @@ class MembershipServiceIT {
                         .content("{\"societyId\":\"" + societyId + "\",\"membershipType\":\"SECURITY_GUARD\"," + selectedUnit + "}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-                .andExpect(jsonPath("$.code").value("SOC-400-REQUEST"));
+                .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
 
         String bothSelections = "\"unitApplication\":{\"unitId\":\"" + unitId
                 + "\",\"proposedUnit\":{\"unitLabel\":\"OTHER-1\"},\"relationship\":\"OWNER\"}";
@@ -268,7 +269,7 @@ class MembershipServiceIT {
                         .content("{\"societyId\":\"" + societyId + "\",\"membershipType\":\"RESIDENT\"," + bothSelections + "}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-                .andExpect(jsonPath("$.code").value("SOC-400-REQUEST"));
+                .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
     }
 
     @Test
@@ -316,9 +317,9 @@ class MembershipServiceIT {
                 .andExpect(jsonPath("$.code").value("SOC-404-NOT-FOUND"));
 
         assertThat(countMembershipApplications(societyA)).isZero();
-        assertThat(memberships.pendingMemberships(societyA)).extracting(response -> response.membershipId())
+        assertThat(memberships.pendingMemberships(societyA, null, 100).items()).extracting(response -> response.membershipId())
                 .doesNotContain(pendingB.membershipId());
-        assertThat(memberships.pendingMemberships(societyB)).extracting(response -> response.membershipId())
+        assertThat(memberships.pendingMemberships(societyB, null, 100).items()).extracting(response -> response.membershipId())
                 .contains(pendingB.membershipId());
     }
 
@@ -330,7 +331,7 @@ class MembershipServiceIT {
                 "pending-unit-" + UUID.randomUUID(), "+919876543219", societyId, MembershipType.RESIDENT,
                 new UnitApplicationRequest(unitId, null, UnitRelationship.TENANT));
 
-        var listed = memberships.pendingMemberships(societyId).stream()
+        var listed = memberships.pendingMemberships(societyId, null, 100).items().stream()
                 .filter(response -> response.membershipId().equals(pending.membershipId()))
                 .findFirst()
                 .orElseThrow();
@@ -376,7 +377,7 @@ class MembershipServiceIT {
         String firstUid = "first-secretary-" + UUID.randomUUID();
         MembershipResponse firstPending = memberships.requestMembership(
                 firstUid, "+919876543210", societyId, MembershipType.RESIDENT, residentUnitRequest());
-        assertThat(memberships.firstSecretaryCandidates(societyId))
+        assertThat(memberships.firstSecretaryCandidates(societyId, null, 100).items())
                 .extracting(candidate -> candidate.membershipId())
                 .contains(firstPending.membershipId());
 

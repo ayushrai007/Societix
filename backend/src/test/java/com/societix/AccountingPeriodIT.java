@@ -152,7 +152,7 @@ class AccountingPeriodIT {
         send(approve, f, f.treasurer(), "SECRETARY", "self", null)
                 .andExpect(status().isConflict())
                 .andExpect(content().contentType("application/problem+json"))
-                .andExpect(jsonPath("$.code").value("SOC-409-ACCOUNTING-PERIOD"));
+                .andExpect(jsonPath("$.code").value("SOC-409-CONFLICT-ACCOUNTING-PERIOD"));
         send(approve, f, member(f.society()), "TREASURER", "other-treasurer", null).andExpect(status().isForbidden());
         assertThat(periods(f.society())).isEmpty();
 
@@ -203,7 +203,7 @@ class AccountingPeriodIT {
         }
         send(reject, f, f.secretary(), "SECRETARY", "reject", "{\"reason\":\"Another reason\"}")
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("SOC-409-ACCOUNTING-PERIOD"));
+                .andExpect(jsonPath("$.code").value("SOC-409-CONFLICT-ACCOUNTING-PERIOD"));
         assertThat(text(f.society(), "select decision_reason from accounting_period_request"))
                 .isEqualTo("Use whole quarters");
         send(REQUESTS + "/" + request.get("id").asText() + "/approve", f, f.secretary(), "SECRETARY", "late", null)
@@ -455,7 +455,8 @@ class AccountingPeriodIT {
             UUID payout = approvedPayout(f, date);
             mvc.perform(MockPost.to("/api/v1/payouts/" + payout + "/execute")
                             .with(actor(f.society(), f.treasurer(), "TREASURER"))
-                            .header("Idempotency-Key", "execute-" + date))
+                            .header("Idempotency-Key", "execute-" + date)
+                            .header("If-Match", payoutVersion(f, payout)))
                     .andExpect(status().isConflict());
         }
         assertThat(count(f.society(), "ledger_transaction", "true")).isZero();
@@ -631,7 +632,7 @@ class AccountingPeriodIT {
         send(PERIODS + "/" + periodB, a.society(), a.treasurer(), "TREASURER")
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentType("application/problem+json"))
-                .andExpect(jsonPath("$.code").value("SOC-404-ACCOUNTING-PERIOD"));
+                .andExpect(jsonPath("$.code").value("SOC-404-NOT-FOUND-ACCOUNTING-PERIOD"));
         send(PERIODS, a.society(), a.treasurer(), "TREASURER")
                 .andExpect(jsonPath("$.items", hasSize(1)))
                 .andExpect(jsonPath("$.items[0].id").value(periodA));
@@ -750,7 +751,8 @@ class AccountingPeriodIT {
 
         mvc.perform(MockPost.to("/api/v1/payouts/" + payout + "/execute")
                         .with(actor(f.society(), f.treasurer(), "TREASURER"))
-                        .header("Idempotency-Key", "execute"))
+                        .header("Idempotency-Key", "execute")
+                        .header("If-Match", payoutVersion(f, payout)))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value("SUBMITTED"));
         var executed = payouts.confirmProviderExecution(
@@ -862,10 +864,19 @@ class AccountingPeriodIT {
                 + "\",\"baseAmountMinor\":100000,\"gstInputTaxMinor\":18000,\"tdsWithheldMinor\":2000}";
         JsonNode payout = read(send("/api/v1/payouts", f, f.treasurer(), "TREASURER", "payout-" + date, body)
                 .andExpect(status().isCreated()));
-        send("/api/v1/payouts/" + payout.get("id").asText() + "/approve", f, f.secretary(), "COMMITTEE_MEMBER",
-                        "approve-payout", null)
+        UUID payoutId = UUID.fromString(payout.get("id").asText());
+        mvc.perform(MockPost.to("/api/v1/payouts/" + payoutId + "/approve")
+                        .with(actor(f.society(), f.secretary(), "COMMITTEE_MEMBER"))
+                        .header("Idempotency-Key", "approve-payout-" + date)
+                        .header("If-Match", payoutVersion(f, payoutId)))
                 .andExpect(status().isOk());
-        return UUID.fromString(payout.get("id").asText());
+        return payoutId;
+    }
+
+    /** SOC-50: payout commands take the payout's current version in {@code If-Match}. */
+    private String payoutVersion(Fixture f, UUID payoutId) {
+        return Long.toString(inSociety(f.society(), () -> jdbc.queryForObject(
+                "select version from vendor_payout where id = ?", Long.class, payoutId)));
     }
 
     private void runJobAt(String instant) {

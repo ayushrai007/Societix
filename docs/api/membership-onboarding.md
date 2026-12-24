@@ -64,18 +64,27 @@ The current society `SECRETARY` can use the endpoints below. They act on the soc
 secretary's verified token only; none of them accepts a society ID. See
 [request society context](request-tenancy.md).
 
-- `GET /api/v1/membership-requests/pending`
+- `GET /api/v1/membership-requests/pending?limit=50&cursor=` (a page of `{items, nextCursor}` in
+  request order; [API conventions](conventions.md) section 4)
 - Pending resident responses include `unitApplication` details (or `null` for unitless guard requests).
-- `GET /api/v1/memberships` to list approved and suspended users with their membership IDs and
+- `GET /api/v1/memberships?limit=50&cursor=` to list approved and suspended users with their membership IDs and
   contact numbers
-- `POST /api/v1/membership-requests/{membershipId}/approve` with `{"roles":["OWNER"]}` for a
-  resident or `{"roles":["GUARD"]}` for a security guard. For a proposed unit, the Secretary may
+- `POST /api/v1/membership-requests/{membershipId}/approve` with
+  `{"roles":["OWNER"],"expectedVersion":0}` for a resident or `{"roles":["GUARD"],"expectedVersion":0}`
+  for a security guard. For a proposed unit, the Secretary may
   add `unitId` to link the application to an existing active or vacant unit, for example
-  `{"roles":["OWNER"],"unitId":"<unit UUID>"}`. This supports co-owners or an owner and tenant
+  `{"roles":["OWNER"],"unitId":"<unit UUID>","expectedVersion":0}`. This supports co-owners or an owner and tenant
   applying for the same flat before the first application is approved.
 - `POST /api/v1/membership-requests/{membershipId}/reject`
-- `PUT /api/v1/memberships/{membershipId}/roles` with the complete replacement role list
-- `PUT /api/v1/memberships/{membershipId}/suspension` with `{"suspended":true}` or `false`
+- `PUT /api/v1/memberships/{membershipId}/roles` with the complete replacement role list and
+  `expectedVersion`, for example `{"roles":["OWNER","TREASURER"],"expectedVersion":1}`
+- `PUT /api/v1/memberships/{membershipId}/suspension` with `{"suspended":true,"expectedVersion":2}`
+  or `false`
+
+Every command takes the membership's current `authorizationVersion` (shown in the lists and in each
+response): `expectedVersion` in the body, or an `If-Match` header for reject and the first-secretary
+appointment, which have no body. An older version returns `409 SOC-409-STALE-VERSION` and changes
+nothing; a membership of another society returns `404` (SOC-50).
 
 Every approval, role change, and suspension change increments `authorizationVersion` and appends a
 claims-sync event in the same Postgres transaction. Protected requests compare the signed token to
@@ -100,8 +109,6 @@ The behaviour above is what is built. These limits are known and planned to chan
   Planned (SOC-142, RES-07): masked by default, with logged, purpose-limited reveals.
 - **No display name.** Neither the identity nor the membership stores a name, so the Secretary sees
   only a phone number. Planned (SOC-16, RES-02): a display name and an optional email.
-- **Bare arrays, no paging.** The list endpoints return plain arrays. Planned (SOC-50): the list
-  shapes in [API conventions](conventions.md).
 
 ## Contact number update
 

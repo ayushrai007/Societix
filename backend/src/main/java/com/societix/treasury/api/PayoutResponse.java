@@ -24,7 +24,8 @@ public record PayoutResponse(
         Instant approvedAt,
         Instant submittedAt,
         String providerReference,
-        Instant executedAt) {
+        Instant executedAt,
+        long version) {
 
     static PayoutResponse from(VendorPayout payout) {
         return new PayoutResponse(
@@ -45,6 +46,7 @@ public record PayoutResponse(
                 payout.approvedAt(),
                 payout.submittedAt(),
                 payout.providerReference(),
-                payout.executedAt());
+                payout.executedAt(),
+                payout.version());
     }
 }

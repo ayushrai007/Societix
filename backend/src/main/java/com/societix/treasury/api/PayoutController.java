@@ -1,11 +1,15 @@
 package com.societix.treasury.api;
 
+import com.societix.platform.idempotency.IdempotentCommands;
 import com.societix.platform.tenancy.RequestTenantContext;
+import com.societix.platform.web.ExpectedVersion;
 import com.societix.treasury.domain.PayoutAuthorizationException;
 import com.societix.treasury.internal.PayoutService;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.util.List;
 import java.util.UUID;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -20,16 +24,19 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Maker-checker payout endpoints. The society is always the request's verified society (SOC-13);
  * request bodies and paths cannot choose it. The acting user still comes from the token's
- * {@code userId} claim.
+ * {@code userId} claim. A replayed Idempotency-Key returns the original status and body, and approve
+ * and execute take the payout version in {@code If-Match} (SOC-50).
  */
 @RestController
 @RequestMapping("/api/v1/payouts")
 public class PayoutController {
 
     private final PayoutService payouts;
+    private final IdempotentCommands idempotent;
 
-    public PayoutController(PayoutService payouts) {
+    public PayoutController(PayoutService payouts, IdempotentCommands idempotent) {
         this.payouts = payouts;
+        this.idempotent = idempotent;
     }
 
     @PostMapping
@@ -38,26 +45,40 @@ public class PayoutController {
             @AuthenticationPrincipal Jwt jwt,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody CreatePayoutRequest request) {
-        PayoutResponse response = PayoutResponse.from(payouts.request(
-                RequestTenantContext.require(),
-                claim(jwt, "userId"),
-                request.vendorId(),
-                request.payoutDate(),
-                request.baseAmountMinor(),
-                request.gstInputTaxMinor(),
-                request.tdsWithheldMinor(),
-                idempotencyKey));
-        return ResponseEntity.created(URI.create("/api/v1/payouts/" + response.id())).body(response);
+        UUID tenant = RequestTenantContext.require();
+        UUID maker = claim(jwt, "userId");
+        return idempotent.run(tenant, "POST /api/v1/payouts", idempotencyKey, List.of(maker, request),
+                PayoutResponse.class, () -> {
+                    PayoutResponse response = PayoutResponse.from(payouts.request(
+                            tenant,
+                            maker,
+                            request.vendorId(),
+                            request.payoutDate(),
+                            request.baseAmountMinor(),
+                            request.gstInputTaxMinor(),
+                            request.tdsWithheldMinor(),
+                            idempotencyKey));
+                    return ResponseEntity.created(URI.create("/api/v1/payouts/" + response.id())).body(response);
+                });
     }
 
     @PostMapping("/{payoutId}/approve")
     @PreAuthorize("hasRole(T(com.societix.platform.identity.domain.Role).COMMITTEE_MEMBER.name())")
-    public PayoutResponse approve(
+    public ResponseEntity<PayoutResponse> approve(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID payoutId,
-            @RequestHeader("Idempotency-Key") String idempotencyKey) {
-        return PayoutResponse.from(payouts.approve(
-                RequestTenantContext.require(), claim(jwt, "userId"), payoutId, idempotencyKey));
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatch) {
+        UUID tenant = RequestTenantContext.require();
+        UUID checker = claim(jwt, "userId");
+        long expectedVersion = ExpectedVersion.fromIfMatch(ifMatch);
+        return idempotent.run(tenant, "POST /api/v1/payouts/{id}/approve", idempotencyKey,
+                List.of(checker, payoutId, expectedVersion), PayoutResponse.class,
+                // A stored approval is replayed only while it stands: a key whose approval a bank
+                // account change revoked gets 409, as a fresh call with it would.
+                () -> payouts.refuseRevokedApprovalKey(tenant, payoutId, idempotencyKey),
+                () -> ResponseEntity.ok(PayoutResponse.from(
+                        payouts.approve(tenant, checker, payoutId, expectedVersion, idempotencyKey))));
     }
 
     @PostMapping("/{payoutId}/execute")
@@ -65,10 +86,16 @@ public class PayoutController {
     public ResponseEntity<PayoutResponse> execute(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID payoutId,
-            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatch) {
+        UUID tenant = RequestTenantContext.require();
+        UUID actor = claim(jwt, "userId");
+        long expectedVersion = ExpectedVersion.fromIfMatch(ifMatch);
         // 202: the payout is handed to the payment aggregator; EXECUTED needs provider confirmation.
-        return ResponseEntity.accepted().body(PayoutResponse.from(payouts.submitForExecution(
-                RequestTenantContext.require(), claim(jwt, "userId"), payoutId, idempotencyKey)));
+        return idempotent.run(tenant, "POST /api/v1/payouts/{id}/execute", idempotencyKey,
+                List.of(actor, payoutId, expectedVersion), PayoutResponse.class,
+                () -> ResponseEntity.accepted().body(PayoutResponse.from(
+                        payouts.submitForExecution(tenant, actor, payoutId, expectedVersion, idempotencyKey))));
     }
 
     private UUID claim(Jwt jwt, String name) {

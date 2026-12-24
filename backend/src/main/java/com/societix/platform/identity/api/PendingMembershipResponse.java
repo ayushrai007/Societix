@@ -9,4 +9,5 @@ public record PendingMembershipResponse(
         MembershipType membershipType,
         String verifiedPhoneNumber,
         Instant requestedAt,
-        UnitApplicationDetailsResponse unitApplication) {}
+        UnitApplicationDetailsResponse unitApplication,
+        long authorizationVersion) {}
