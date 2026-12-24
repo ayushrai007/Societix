@@ -84,7 +84,12 @@ Item ids such as PLT-01 point to the NoBrokerHood comparison register,
 Rules:
 
 - **Current (SOC-50).** No list endpoint returns a bare JSON array. A bare array cannot add paging
-  later without a breaking change.
+  later without a breaking change. Short lists that are not paged yet, such as gate entry points,
+  a member's meeting notices and a handover's pack versions, are `{items, nextCursor}` with
+  `nextCursor` always `null`. `ApiConventionsIT.noGetRouteReturnsABareArray` checks every `GET`
+  route. The one exception is `GET /api/v1/gate/sync`, the gate device feed, whose position is the
+  last operation's `cursor` that the tablet stores ([gate](gate.md)); changing it needs a gate app
+  release, tracked under "Not done" in [SOC-50](../tasks/SOC-50.md).
 - **Current.** Cursors are opaque. Clients must not parse them. The server orders by a stable key
   with the record ID as tie-breaker, and the cursor holds the key of the last item returned. A
   `nextCursor` of `null` means there are no more items. A cursor that the server did not issue
@@ -182,6 +187,8 @@ New codes are added to `ProblemCode` and this table in the same PR that introduc
 | `POST /api/v1/vendors/{id}/bank-revisions/{rid}/approve` | `If-Match`: the revision's `version` |
 | `PATCH /api/v1/vendors/{id}`, `POST /api/v1/vendors/{id}/deactivate` | `expectedVersion`: the vendor's `version` |
 | `PUT /api/v1/units/{id}`, `PUT /api/v1/units/{id}/lifecycle` | `expectedVersion`: the unit's `version` |
+| `PUT /api/v1/bank-accounts/{id}/signatories` | `expectedVersion`: the account's `version` (a handover's signatory change advances it too) |
+| `POST /api/v1/vendor-contracts/{id}/termination` | `expectedVersion`: the contract's `version` |
 | `POST /api/v1/membership-requests/{id}/approve`, `PUT /api/v1/memberships/{id}/roles`, `PUT /api/v1/memberships/{id}/suspension` | `expectedVersion`: the membership's `authorizationVersion` |
 | `POST /api/v1/membership-requests/{id}/reject`, `POST /api/v1/societies/{sid}/membership-requests/{id}/appoint-first-secretary` | `If-Match`: the membership's `authorizationVersion` |
 

@@ -1,5 +1,6 @@
 package com.societix;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -412,11 +413,12 @@ class MeetingNoticeIT {
         String noticeId = notice.get("id").asText();
         mockMvc.perform(get("/api/v1/me/meeting-notices").with(actor(society, whatsAppOwner, "OWNER")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].noticeId").value(noticeId))
-                .andExpect(jsonPath("$[0].meetingId").value(meetingId.toString()))
-                .andExpect(jsonPath("$[0].venue").value("Clubhouse"))
-                .andExpect(jsonPath("$[0].agenda").value("1. Adopt accounts\n2. Elect committee"));
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].noticeId").value(noticeId))
+                .andExpect(jsonPath("$.items[0].meetingId").value(meetingId.toString()))
+                .andExpect(jsonPath("$.items[0].venue").value("Clubhouse"))
+                .andExpect(jsonPath("$.items[0].agenda").value("1. Adopt accounts\n2. Elect committee"))
+                .andExpect(jsonPath("$.nextCursor").value(nullValue()));
         for (Map.Entry<UUID, String> reader : Map.of(whatsAppOwner, "OWNER", inAppTenant, "TENANT").entrySet()) {
             mockMvc.perform(get("/api/v1/me/meeting-notices/{id}", meetingId)
                             .with(actor(society, reader.getKey(), reader.getValue())))
@@ -442,7 +444,7 @@ class MeetingNoticeIT {
         // A resident who joined after the notice was issued was not sent it.
         mockMvc.perform(get("/api/v1/me/meeting-notices").with(actor(society, joinedLater, "OWNER")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(0));
+                .andExpect(jsonPath("$.items.length()").value(0));
         mockMvc.perform(get("/api/v1/me/meeting-notices/{id}", meetingId).with(actor(society, joinedLater, "OWNER")))
                 .andExpect(status().isNotFound());
 

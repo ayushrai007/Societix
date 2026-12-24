@@ -17,7 +17,8 @@ public record BankAccountResponse(
         Instant createdAt,
         List<UUID> currentSignatoryMembershipIds,
         List<Signatory> scheduledSignatories,
-        List<Signatory> signatories) {
+        List<Signatory> signatories,
+        long version) {
 
     public record Signatory(
             UUID membershipId, LocalDate effectiveFrom, LocalDate effectiveTo, String changeReference, String endedReference) {}
@@ -37,7 +38,8 @@ public record BankAccountResponse(
                         .toList(),
                 account.signatories().stream()
                         .map(BankAccountResponse::from)
-                        .toList());
+                        .toList(),
+                account.version());
     }
 
     private static Signatory from(BankAccount.Signatory signatory) {
