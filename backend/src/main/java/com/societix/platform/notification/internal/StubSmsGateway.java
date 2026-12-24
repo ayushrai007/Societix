@@ -12,4 +12,9 @@ class StubSmsGateway implements SmsGateway {
     public void send(UUID societyId, UUID residentId, String title, String body, UUID eventId) {
         throw new NotificationDeliveryException("SMS delivery is not configured", false);
     }
+
+    @Override
+    public boolean available() {
+        return false;
+    }
 }

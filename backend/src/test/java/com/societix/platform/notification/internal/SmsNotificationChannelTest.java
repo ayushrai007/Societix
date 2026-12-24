@@ -20,4 +20,14 @@ class SmsNotificationChannelTest {
                 .satisfies(error -> assertThat(((NotificationDeliveryException) error).outcomeUnknown())
                         .isFalse());
     }
+
+    @Test
+    void unconfiguredSmsChannelReportsItselfUnavailable() {
+        assertThat(new SmsNotificationChannel(new StubSmsGateway()).available()).isFalse();
+    }
+
+    @Test
+    void stubWhatsAppChannelReportsItselfUnavailable() {
+        assertThat(new WhatsAppNotificationChannel(new StubWhatsAppGateway()).available()).isFalse();
+    }
 }

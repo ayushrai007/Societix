@@ -7,3 +7,6 @@ societix:
         enabled: false
     phone-encryption-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
     vendor-encryption-key: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
+  # Tests run without Firebase Admin on purpose; ReadinessIT turns the requirement back on.
+  health:
+    firebase-admin-required: false
