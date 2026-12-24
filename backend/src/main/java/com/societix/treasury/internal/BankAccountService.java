@@ -82,7 +82,8 @@ public class BankAccountService {
                 request.accountNumberLast4(),
                 membershipId,
                 Instant.now(),
-                List.of());
+                List.of(),
+                0);
         if (!accounts.insert(account)) {
             throw TreasuryRecordException.conflict("The society already has a bank account with this label");
         }
@@ -114,10 +115,18 @@ public class BankAccountService {
      */
     @Transactional
     public BankAccount changeSignatories(
-            UUID societyId, UUID userId, UUID accountId, Set<UUID> membershipIds, LocalDate effectiveFrom) {
+            UUID societyId, UUID userId, UUID accountId, Set<UUID> membershipIds, LocalDate effectiveFrom,
+            long expectedVersion) {
         tenantSql.setTenant(societyId);
         UUID membershipId = actor(societyId, userId);
-        get(societyId, accountId);
+        if (!accounts.lock(accountId)) {
+            throw new TreasuryRecordNotFoundException("Bank account was not found");
+        }
+        BankAccount current = get(societyId, accountId);
+        // The set replaces the whole list, so it must come from the list as it stands now.
+        if (current.version() != expectedVersion) {
+            throw TreasuryRecordException.staleVersion("bank account", current.version());
+        }
         if (effectiveFrom.isBefore(LocalDate.now(ZoneOffset.UTC))) {
             throw TreasuryRecordException.invalid("A signatory change cannot take effect before today");
         }
@@ -160,6 +169,7 @@ public class BankAccountService {
                 accounts.addSignatory(societyId, accountId, joining, effectiveFrom, changeReference);
             }
         }
+        accounts.advanceVersion(accountId);
         signatoriesChangedEvent(societyId, accountId, next, effectiveFrom, changeReference);
     }
 
