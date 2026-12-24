@@ -46,8 +46,12 @@ Request body for `POST /api/v1/vendors`:
   SOC-409-CONFLICT`).
 - `category` is a code in capital letters and underscores, such as `HOUSEKEEPING` or `LIFT_AMC`.
 - `payableAccountId`, when given, must be an active `LIABILITY` account of the society's ledger.
-- The PAN is stored only as AES-GCM ciphertext (`SOCIETIX_VENDOR_ENCRYPTION_KEY`, falling back to
-  the phone key). It is never returned; responses carry `panOnFile`.
+- The `pan` field is stored only as AES-GCM ciphertext (`SOCIETIX_VENDOR_ENCRYPTION_KEY`, falling
+  back to the phone key). It is never returned; responses carry `panOnFile`.
+- A GSTIN contains the holder's PAN (characters 3 to 12). A GSTIN is a public identifier: it is
+  printed on every tax invoice and anyone can look it up on the GST portal. So `gstin` is stored and
+  returned in full, and for a vendor with a GSTIN its PAN is visible through it. Only a PAN given
+  without a GSTIN stays confidential.
 - Replaying the same `Idempotency-Key` with the same body returns the original `201` response with
   `Idempotent-Replayed: true` (SOC-50); the same key with another body or caller returns
   `409 SOC-409-IDEMPOTENCY-CONFLICT`. Proposing a bank account works the same way.
@@ -160,12 +164,16 @@ The proposal and list endpoints return the `revision` object alone.
 
 V23 makes `vendor_id` required on payouts and contracts. An instance still running the pre-V23 app,
 during a rolling deploy or after an app-only rollback, inserts both without it. A `BEFORE INSERT`
-trigger links such a row to the society's vendor whose legal or display name is the free-text
-reference, or to a new `UNCATEGORISED` vendor, the way the back-fill does
+trigger links such a row only through `vendor_legacy_reference`, the map of references the back-fill
+saw. Any other reference gets a new `UNCATEGORISED` vendor with no bank account
 (`VendorRolloutCompatibilityIT`). The current app always sends `vendor_id`, so the trigger does
-nothing for it. A later migration drops it once no pre-V23 instance can run. Approving a payout
-from the pre-V23 app still fails, because that app does not snapshot a bank account; the payout
-waits as `REQUESTED` for an updated instance.
+nothing for it. A later migration drops it once no pre-V23 instance can run.
+
+Payout approval and submission run only on upgraded instances. The upgraded app marks those two
+statements, and V23's transition trigger refuses them without the mark, so a pre-V23 instance cannot
+approve or submit a payout. A payout approved before V23 has no snapshot and cannot be submitted;
+approving the vendor's first bank account revokes it for a new approval. See
+[SOC-112](../tasks/SOC-112.md#rollout-and-rollback).
 
 ## Contract renewal reminders
 

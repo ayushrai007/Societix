@@ -346,6 +346,47 @@ class VendorIT {
         assertThat(count(fixture.tenant(), "audit_log", "action = 'PAYOUT_APPROVED'")).isEqualTo(2);
     }
 
+    /**
+     * A second key that only repeated an approval cannot approve the payout again after a bank change
+     * revoked that approval: K1 approves, K2 repeats it, the account changes, and K2 replayed is refused.
+     */
+    @Test
+    void aRepeatedApprovalKeyCannotApproveAReplacementAccount() throws Exception {
+        Fixture fixture = fixture();
+        UUID vendorId = createdVendor(fixture, "repeat");
+        UUID firstAccount = approvedAccount(fixture, vendorId, "repeat-first", ACCOUNT);
+        UUID payoutId = uuid(json(requestPayout(fixture, vendorId, "repeat-payout")
+                .andExpect(status().isCreated())).get("id"));
+        approvePayout(fixture, payoutId, "repeat-k1")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vendorBankRevisionId").value(firstAccount.toString()));
+        approvePayout(fixture, payoutId, "repeat-k2")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vendorBankRevisionId").value(firstAccount.toString()));
+        approvePayout(fixture, payoutId, "repeat-k2").andExpect(status().isOk());
+        assertThat(count(fixture.tenant(), "payout_action",
+                        "payout_id = '" + payoutId + "' and action = 'APPROVAL_REPEATED'"))
+                .isEqualTo(1);
+
+        UUID secondAccount = proposed(fixture, vendorId, "repeat-second", "50100111122223333");
+        approveBank(fixture, vendorId, secondAccount, fixture.checker()).andExpect(status().isOk());
+
+        approvePayout(fixture, payoutId, "repeat-k2")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-IDEMPOTENCY-CONFLICT"));
+        approvePayout(fixture, payoutId, "repeat-k1").andExpect(status().isConflict());
+        assertThat(inTenant(fixture.tenant(), () -> jdbcTemplate.queryForObject(
+                        "select status from vendor_payout where id = ?", String.class, payoutId)))
+                .isEqualTo("REQUESTED");
+
+        approvePayout(fixture, payoutId, "repeat-k3")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vendorBankRevisionId").value(secondAccount.toString()));
+        // Keys from the revoked approval stay refused while the new approval stands.
+        approvePayout(fixture, payoutId, "repeat-k1").andExpect(status().isConflict());
+        approvePayout(fixture, payoutId, "repeat-k2").andExpect(status().isConflict());
+    }
+
     /** AC 3: payouts name a vendor; an unknown or inactive vendor, or one with no bank account, is refused. */
     @Test
     void payoutsUseTheVendorMaster() throws Exception {

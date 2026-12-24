@@ -45,6 +45,7 @@ public class FirebaseSecurityConfiguration {
                     // Meta authenticates this endpoint with its signed webhook payload rather than
                     // a Firebase user token. The controller rejects unsigned or invalid callbacks.
                     authorize.requestMatchers("/webhooks/whatsapp").permitAll();
+                    authorize.requestMatchers(HttpMethod.POST, "/webhooks/twilio/**").permitAll();
                     // Metrics have their own flag, independent of society creation (PLT-17).
                     if (metricsEnabled) {
                         authorize.requestMatchers("/actuator/metrics", "/actuator/metrics/**")

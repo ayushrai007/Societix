@@ -212,10 +212,11 @@ public class MeetingNoticeRepository {
                     FROM governance_notice_recipient recipient
                     JOIN outbox ON outbox.id = recipient.notification_event_id
                                AND outbox.tenant_id = recipient.tenant_id
+                    %s
                     WHERE recipient.tenant_id = ? AND recipient.notice_id = ?
                 ) facts
                 GROUP BY first_channel, state, attempts
-                """.formatted(NotificationDispatch.OUTBOX_STATE_SQL),
+                """.formatted(NotificationDispatch.OUTBOX_STATE_SQL, NotificationDispatch.FALLBACK_JOIN_SQL),
                 (row, index) -> new DeliveryGroup(
                         row.getString("first_channel"),
                         NotificationDispatch.OutboxState.valueOf(row.getString("state")),
