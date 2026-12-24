@@ -137,7 +137,9 @@ the same key with another body returns `409`. The answer's `outcome` is:
 - `REFUSED`: the result does not fit the payout, such as a wrong amount or a return before execution.
   It is stored, so a redelivery is still a no-op.
 
-A bad signature returns `401`; an unknown or disabled provider, or an unknown payout, `404`.
+A bad signature returns `401`; an unknown or disabled provider, or an unknown payout, `404`. An
+`amountMinor` that is not a whole number, or does not fit a signed 64-bit integer, returns `400`
+and is not stored.
 
 `PAYOUT_FAILED` on a `SUBMITTED` payout makes it `FAILED` with no journal. `PAYOUT_FAILED` or
 `PAYOUT_RETURNED` on an `EXECUTED` payout posts a reversal journal (`source_type`

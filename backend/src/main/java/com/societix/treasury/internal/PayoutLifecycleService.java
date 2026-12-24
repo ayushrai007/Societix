@@ -228,8 +228,9 @@ public class PayoutLifecycleService {
             throw new PayoutRequestException("type must be PAYOUT_SUCCESS, PAYOUT_FAILED or PAYOUT_RETURNED");
         }
         tools.jackson.databind.JsonNode amount = json.get("amountMinor");
-        if (amount != null && !amount.isNull() && !amount.canConvertToExactIntegral()) {
-            throw new PayoutRequestException("amountMinor must be a whole number of paise");
+        // asLong() keeps only the low 64 bits of a larger integer, so a huge amount could pass as the right one.
+        if (amount != null && !amount.isNull() && !(amount.canConvertToExactIntegral() && amount.canConvertToLong())) {
+            throw new PayoutRequestException("amountMinor must be a whole number of paise within the signed 64-bit range");
         }
         return apply(new ProviderEvent(gateway.name(), text(json, "eventId", true), type, text(json, "merchantRef", true),
                 text(json, "providerReference", false), amount == null || amount.isNull() ? null : amount.asLong(),
