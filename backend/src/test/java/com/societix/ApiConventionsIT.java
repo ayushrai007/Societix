@@ -151,15 +151,19 @@ class ApiConventionsIT {
     void aReplayedCommandReturnsTheOriginalStatusAndBody() throws Exception {
         Fixture fixture = fixture();
         MvcResult created = requestPayout(fixture, "replay-create").andExpect(status().isCreated()).andReturn();
+        String location = created.getResponse().getHeader("Location");
+        assertThat(location).startsWith("/api/v1/payouts/");
         MvcResult replayed = requestPayout(fixture, "replay-create")
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(header().string("Location", location))
                 .andReturn();
         assertThat(json(replayed)).isEqualTo(json(created));
         UUID payoutId = UUID.fromString(json(created).get("id").asText());
 
         JsonNode approved = json(approve(fixture, payoutId, "replay-approve", "0")
                 .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Location"))
                 .andExpect(jsonPath("$.status").value("APPROVED"))
                 .andExpect(jsonPath("$.version").value(1)));
         execute(fixture, payoutId, "replay-execute", "1").andExpect(status().isAccepted());
@@ -287,9 +291,11 @@ class ApiConventionsIT {
         Society society = onboarding.onboard(new CreateSocietyRequest(
                 "Conventions Test Society " + UUID.randomUUID(), "1 Test Road, Pune", "MH"));
         UUID tenant = society.getId();
+        // Onboarding generates the society's accounting periods (SOC-100); add one only if it made none.
         inTenant(tenant, () -> jdbcTemplate.update(
-                "insert into accounting_period(tenant_id, starts_on, ends_on) values (?, '2026-04-01', '2027-03-31')",
-                tenant));
+                "insert into accounting_period(tenant_id, starts_on, ends_on) select ?, '2026-04-01', '2027-03-31' "
+                        + "where not exists (select 1 from accounting_period where tenant_id = ?)",
+                tenant, tenant));
         UUID vendor = inTenant(tenant, () -> VendorTestData.vendorWithBankAccount(jdbcTemplate, tenant, "Sparkle"));
         UUID maker = UUID.randomUUID();
         UUID checker = UUID.randomUUID();

@@ -35,6 +35,8 @@ CREATE TABLE idempotency_record (
     request_hash BYTEA NOT NULL CHECK (octet_length(request_hash) = 32),
     response_status SMALLINT NOT NULL CHECK (response_status BETWEEN 200 AND 299),
     response_body JSONB NOT NULL,
+    -- The original Location header, so a replayed creation points at the same resource.
+    response_location VARCHAR(2000),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (tenant_id, scope, idempotency_key)
 );

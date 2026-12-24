@@ -125,7 +125,7 @@ class BusinessCalendarIT {
 
     private UUID society(String timezone) {
         return onboarding.onboard(new CreateSocietyRequest(
-                        "Calendar Test " + UUID.randomUUID(), "1 Calendar Road, Pune", "MH", timezone))
+                        "Calendar Test " + UUID.randomUUID(), "1 Calendar Road, Pune", "MH", null, timezone))
                 .getId();
     }
 

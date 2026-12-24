@@ -208,10 +208,12 @@ deliberate, smaller modules, built only on top of the shared records (units, own
   to several societies; ownership, residence and who pays are kept apart; blocks/wings are part of a
   flat's identity; move-in/move-out and ownership transfers are dated requests, so an owner who lets
   out a flat keeps their membership and vote, and old arrears never move to a buyer.
-- **Helpdesk** *(Planned, SOC-220..222)*: residents raise complaints for their flat or a common
-  area; tickets have a reference, priority, category, assignee, SLA timers and up to three
-  escalation levels. The ticket tables that PR #39 starts inside governance move to their own
-  `helpdesk` module, which the handover pack reads.
+- **Helpdesk** *(Built, SOC-220; Planned, SOC-221/222)*: an operations module. Residents raise
+  complaints for their flat or a common area. The `helpdesk` module owns the ticket tables and
+  `/api/v1/tickets` (moved out of governance inside PR #39), and the handover pack reads open
+  tickets only through its `open-tickets` interface. Tickets can be raised, assigned and moved
+  through open, in progress, resolved and closed. Still planned: richer complaint tickets
+  (SOC-221), and assignment rules, SLA timers and up to three escalation levels (SOC-222).
 - **Amenities** *(Planned, SOC-240..242)*: booking the clubhouse, courts or guest rooms by slot,
   with optional approval, fees and refundable deposits. **Scope decision:** not in the first paid
   release; built after billing and receipts, because paid bookings need receipts and deposits.

@@ -312,8 +312,9 @@ owner; who else may see a unit's dues is settled in SOC-19.
 
 `billing.invoice.raised` is already named in the backlog. Further events (receipt recorded,
 receipt bounced, invoice cancelled, note posted) are written to the outbox in the same transaction
-as the journal. Under SOC-24, each event type needs a registered consumer, or an explicit "no
-consumer" marker, before it ships.
+as the journal. Since SOC-24, `OutboxWriter` refuses a type that is not registered, so each type is
+declared in billing's `EventTypeDeclarations` (`CONSUMED`, `AUDIT_ONLY` or `AWAITING_CONSUMER`) and in
+[`events.md`](events.md#event-types-and-consumers) before it ships.
 
 ## Do-not-copy rules
 

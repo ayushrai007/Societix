@@ -52,7 +52,7 @@ ticket that decides it. Do not build from the archive text in those rows.
 | Migration versions | Timestamps, `V20261027__…` (`standards/git-workflow.md` §6) | Whole numbers from a reservation table | The next free whole number. A timestamp version would block every later whole number. | [`../database-migrations.md`](../database-migrations.md) |
 | API conventions | `standards/api-guidelines.md`, `04-api-specification.md` §1 | Shipped code differs | See the active conventions page | [`../api/conventions.md`](../api/conventions.md) |
 
-**Diagrams.** Every diagram in this archive is historical, unless an active document links to it as
-current. Several show tables, services or flows that do not exist. Current diagrams are planned in
-SOC-8.
+**Diagrams.** Every diagram in this archive is historical, and each one is labelled so. Several show
+tables, services or flows that do not exist. The current diagrams are in
+[`../diagrams/`](../diagrams/README.md) (SOC-8).
 
