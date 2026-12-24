@@ -4,9 +4,11 @@ import com.societix.platform.identity.api.ProposedUnitDetails;
 import com.societix.platform.identity.api.UnitApplicationRequest;
 import com.societix.platform.identity.domain.UnitApplicationDetails;
 import com.societix.platform.identity.domain.UnitLifecycleState;
+import com.societix.platform.identity.domain.ResidenceRelationship;
 import com.societix.platform.identity.domain.UnitRelationship;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -131,19 +133,48 @@ public class UnitApplicationRepository {
         return unitId;
     }
 
-    public void createOccupancy(UUID tenantId, UUID unitId, UUID membershipId, UnitRelationship relationship) {
+    public void createOccupancy(UUID tenantId, UUID unitId, UUID membershipId, ResidenceRelationship relationship) {
+        createOccupancy(tenantId, unitId, membershipId, relationship, null);
+    }
+
+    /** A stay from {@code movedInOn}, or from today in the society's calendar when it is {@code null}. */
+    public void createOccupancy(
+            UUID tenantId, UUID unitId, UUID membershipId, ResidenceRelationship relationship, java.time.LocalDate movedInOn) {
         jdbc.update(
                 """
-                INSERT INTO unit_occupancy(id, tenant_id, unit_id, membership_id, relationship)
-                VALUES (:id, :tenantId, :unitId, :membershipId, :relationship)
-                """,
-                Map.of(
-                        "id", UUID.randomUUID(),
-                        "tenantId", tenantId,
-                        "unitId", unitId,
-                        "membershipId", membershipId,
-                        "relationship", relationship.name()));
+                INSERT INTO unit_occupancy(id, tenant_id, unit_id, membership_id, relationship, moved_in_on)
+                VALUES (:id, :tenantId, :unitId, :membershipId, :relationship,
+                        COALESCE(CAST(:movedInOn AS date), %s))
+                """.formatted(TODAY),
+                new MapSqlParameterSource()
+                        .addValue("id", UUID.randomUUID())
+                        .addValue("tenantId", tenantId)
+                        .addValue("unitId", unitId)
+                        .addValue("membershipId", membershipId)
+                        .addValue("relationship", relationship.name())
+                        .addValue("movedInOn", movedInOn));
     }
+
+    /**
+     * Records an approved owner (SOC-17). A unit with no current owner becomes theirs outright. Where the
+     * unit already has owners, approving a membership never changes their shares: the new owner's share
+     * is unknown until the Secretary records the allocation with {@code PUT /units/{id}/owners/shares}.
+     */
+    public void createOwnership(UUID tenantId, UUID unitId, UUID membershipId) {
+        jdbc.update(
+                """
+                INSERT INTO unit_ownership (id, tenant_id, unit_id, membership_id, share_basis_points, starts_on)
+                SELECT gen_random_uuid(), :tenantId, :unitId, :membershipId,
+                       CASE WHEN EXISTS (SELECT 1 FROM unit_ownership
+                                         WHERE tenant_id = :tenantId AND unit_id = :unitId AND ends_on IS NULL)
+                            THEN NULL ELSE 10000 END,
+                       %s
+                """.formatted(TODAY),
+                Map.of("tenantId", tenantId, "unitId", unitId, "membershipId", membershipId));
+    }
+
+    /** Today in the society's calendar. Every society so far is in Asia/Kolkata. */
+    private static final String TODAY = "(now() AT TIME ZONE 'Asia/Kolkata')::date";
 
     private UnitApplicationDetails mapDetails(ResultSet rs, int row) throws SQLException {
         String lifecycleState = rs.getString("lifecycle_state");
