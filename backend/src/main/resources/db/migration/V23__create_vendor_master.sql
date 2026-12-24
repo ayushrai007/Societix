@@ -292,15 +292,12 @@ BEGIN
                 OR NEW.ledger_transaction_id IS NOT NULL OR NEW.executed_at IS NOT NULL THEN
             RAISE EXCEPTION 'approval requires a checker different from the maker' USING ERRCODE = '23514';
         END IF;
-        -- Rollout compatibility: the pre-V23 app approves without a bank snapshot. Take the vendor's
-        -- current approved account for it, under the same vendor lock the new app takes, so a bank
-        -- account change either finishes first (and this sees the new account) or waits for this
-        -- approval and then revokes it. With no approved account, the approval is refused below.
-        IF NEW.vendor_bank_revision_id IS NULL THEN
-            PERFORM 1 FROM vendor WHERE tenant_id = NEW.tenant_id AND id = NEW.vendor_id FOR SHARE;
-            SELECT revision.id INTO NEW.vendor_bank_revision_id FROM vendor_bank_revision revision
-            WHERE revision.tenant_id = NEW.tenant_id AND revision.vendor_id = NEW.vendor_id
-              AND revision.status = 'APPROVED' AND upper_inf(revision.valid_during);
+        -- Rollout boundary: payout decisions run only on upgraded instances. The upgraded app marks
+        -- its approval and submission statements; a pre-V23 instance cannot, and is refused here with
+        -- a clear message rather than approving without a bank snapshot or replay safeguards.
+        IF current_setting('societix.payout_writer', true) IS DISTINCT FROM 'v23' THEN
+            RAISE EXCEPTION 'payout approval runs only on upgraded instances (SOC-112 rollout boundary)'
+                USING ERRCODE = '23514';
         END IF;
         IF NOT EXISTS (
                 SELECT 1 FROM vendor_bank_revision revision
@@ -317,6 +314,10 @@ BEGIN
             RAISE EXCEPTION 'revoking an approval clears the checker and the bank snapshot' USING ERRCODE = '23514';
         END IF;
     ELSIF OLD.status = 'APPROVED' AND NEW.status = 'SUBMITTED' THEN
+        IF current_setting('societix.payout_writer', true) IS DISTINCT FROM 'v23' THEN
+            RAISE EXCEPTION 'payout submission runs only on upgraded instances (SOC-112 rollout boundary)'
+                USING ERRCODE = '23514';
+        END IF;
         IF OLD.vendor_bank_revision_id IS NULL THEN
             -- Approved before V23, when vendors had no bank accounts. Such an approval is revoked when
             -- the vendor's first bank account is approved, and must then be approved again.
