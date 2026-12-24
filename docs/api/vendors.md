@@ -19,6 +19,7 @@ revision of another society returns `404`, as for one that does not exist. Error
 | `PATCH` | `/api/v1/vendors/{id}` | `TREASURER` or `ACCOUNTANT` | `200`; needs `expectedVersion` |
 | `POST` | `/api/v1/vendors/{id}/deactivate` | `TREASURER` | `200`; needs `expectedVersion` |
 | `GET` | `/api/v1/vendors/{id}/bank-revisions` | `TREASURER`, `COMMITTEE_MEMBER`, `SECRETARY` or `ACCOUNTANT` | `200`, `{items}`, newest first, at most 100 |
+| `GET` | `/api/v1/vendors/{id}/bank-revisions/{revisionId}` | same | `200`, one revision (the proposal's `Location`); `404` for another vendor's |
 | `POST` | `/api/v1/vendors/{id}/bank-revisions` | `TREASURER` or `ACCOUNTANT` | `201`, status `PROPOSED`; needs `Idempotency-Key` |
 | `POST` | `/api/v1/vendors/{id}/bank-revisions/{revisionId}/approve` with `If-Match: "<version>"` | `COMMITTEE_MEMBER`, not the proposer | `200`, status `APPROVED` |
 
@@ -45,8 +46,12 @@ Request body for `POST /api/v1/vendors`:
   SOC-409-CONFLICT`).
 - `category` is a code in capital letters and underscores, such as `HOUSEKEEPING` or `LIFT_AMC`.
 - `payableAccountId`, when given, must be an active `LIABILITY` account of the society's ledger.
-- The PAN is stored only as AES-GCM ciphertext (`SOCIETIX_VENDOR_ENCRYPTION_KEY`, falling back to
-  the phone key). It is never returned; responses carry `panOnFile`.
+- The `pan` field is stored only as AES-GCM ciphertext (`SOCIETIX_VENDOR_ENCRYPTION_KEY`, falling
+  back to the phone key). It is never returned; responses carry `panOnFile`.
+- A GSTIN contains the holder's PAN (characters 3 to 12). A GSTIN is a public identifier: it is
+  printed on every tax invoice and anyone can look it up on the GST portal. So `gstin` is stored and
+  returned in full, and for a vendor with a GSTIN its PAN is visible through it. Only a PAN given
+  without a GSTIN stays confidential.
 - Replaying the same `Idempotency-Key` with the same body returns the original `201` response with
   `Idempotent-Replayed: true` (SOC-50); the same key with another body or caller returns
   `409 SOC-409-IDEMPOTENCY-CONFLICT`. Proposing a bank account works the same way.
@@ -107,6 +112,10 @@ otherwise). On approval:
    the new account. The response lists them in `reapprovalRequiredPayoutIds`. Payouts already
    `SUBMITTED` to the payment aggregator are not changed.
 
+Bank-account approval and payout approval or submission take the vendor's lock first and then the
+payout's, so they never interleave: a payout approval that starts during a bank-account change waits
+for it and then approves against the new account.
+
 Approving again as the same approver returns the revision with an empty list. Approval by another
 user of an already approved revision returns `409 SOC-409-INVALID-TRANSITION-VENDOR`. So does
 approving a proposal that was made before the vendor's current account was approved, so an old
@@ -151,11 +160,34 @@ The proposal and list endpoints return the `revision` object alone.
 - Proposals, approvals and payout approval revocations are written to the audit chain
   ([audit log](audit-log.md)).
 
+## Rolling deploys
+
+V23 makes `vendor_id` required on payouts and contracts. An instance still running the pre-V23 app,
+during a rolling deploy or after an app-only rollback, inserts both without it. A `BEFORE INSERT`
+trigger links such a row only through `vendor_legacy_reference`, the map of references the back-fill
+saw. Any other reference gets a new `UNCATEGORISED` vendor with no bank account
+(`VendorRolloutCompatibilityIT`). The current app always sends `vendor_id`, so the trigger does
+nothing for it. A later migration drops it once no pre-V23 instance can run.
+
+Payout approval and submission run only on upgraded instances. The upgraded app marks those two
+statements, and V23's transition trigger refuses them without the mark, so a pre-V23 instance cannot
+approve or submit a payout. A payout approved before V23 has no snapshot and cannot be submitted;
+approving the vendor's first bank account revokes it for a new approval. See
+[SOC-112](../tasks/SOC-112.md#rollout-and-rollback).
+
+## Contract renewal reminders
+
+`vendor_contract.renewal_reminder_on` is `ends_on` less `renewal_notice_days` (a stored generated
+column; none without both), and contract responses return it as `renewalReminderOn`. The daily
+due-work job `treasury.contract-renewal-reminders` claims each active contract's reminder once in
+`vendor_contract_renewal_reminder` (one row per contract and reminder date) when the date has come and
+the contract has not ended, and writes `treasury.contract.renewal-due` in the same transaction. A
+repeated, concurrent or late run announces nothing twice. SOC-23's `job_run` ledger is not on this
+branch, so the claim table is the record.
+
 ## Not built yet
 
-- Vendor contracts (PR #39, `vendor_contract`) still use a free-text vendor and document reference.
-  The contract criteria of SOC-112 (`vendor_contract.vendor_id`, a stored-file id from SOC-52,
-  `renewal_reminder_on` with one reminder claimed per contract and date in `job_run` from SOC-23,
-  and linking contracts to payouts by `vendor_id` and date range) apply once PR #39 merges.
+- Vendor contracts keep a free-text `document_reference` until SOC-52 adds stored files.
+- `treasury.contract.renewal-due` waits for the notification consumer; nobody is told yet.
 - A proposal cannot be withdrawn or rejected; an unapproved proposal simply stays `PROPOSED`.
 - No `treasury.vendor.*` events are written; the audit chain records bank changes.

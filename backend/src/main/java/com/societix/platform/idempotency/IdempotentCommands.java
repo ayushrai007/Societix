@@ -3,6 +3,7 @@ package com.societix.platform.idempotency;
 import com.societix.platform.BadRequestException;
 import com.societix.platform.error.ProblemCode;
 import com.societix.platform.identity.domain.TenantSql;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -20,8 +21,8 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code idempotency_record}, in the same transaction as the business change (SOC-50).
  *
  * <ul>
- *   <li>Same key, same caller and request: the original status and body come back, and the command
- *       does not run again. The response has {@code Idempotent-Replayed: true}.
+ *   <li>Same key, same caller and request: the original status, body and {@code Location} header come
+ *       back, and the command does not run again. The response has {@code Idempotent-Replayed: true}.
  *   <li>Same key, another caller or request: {@code 409 SOC-409-IDEMPOTENCY-CONFLICT}.
  *   <li>A command that fails stores nothing, so the key can be used again.
  * </ul>
@@ -65,6 +66,24 @@ public class IdempotentCommands {
             List<?> request,
             Class<T> bodyType,
             Supplier<ResponseEntity<T>> command) {
+        return run(tenantId, scope, idempotencyKey, request, bodyType, () -> {}, command);
+    }
+
+    /**
+     * As {@link #run(UUID, String, String, List, Class, Supplier)}, with a check that runs under the key's
+     * lock before a stored response is replayed. The check throws when the stored response no longer
+     * holds, such as an approval that a later change revoked, so the caller gets that error, not the
+     * old success.
+     */
+    @Transactional
+    public <T> ResponseEntity<T> run(
+            UUID tenantId,
+            String scope,
+            String idempotencyKey,
+            List<?> request,
+            Class<T> bodyType,
+            Runnable beforeReplay,
+            Supplier<ResponseEntity<T>> command) {
         String key = key(idempotencyKey);
         tenantSql.setTenant(tenantId);
         byte[] hash = hash(scope, request);
@@ -75,10 +94,11 @@ public class IdempotentCommands {
                 scope,
                 key);
         var stored = jdbcTemplate.query(
-                "SELECT request_hash, response_status, response_body::text AS body FROM idempotency_record "
+                "SELECT request_hash, response_status, response_body::text AS body, response_location "
+                        + "FROM idempotency_record "
                         + "WHERE scope = ? AND idempotency_key = ?",
                 (row, index) -> new Stored(row.getBytes("request_hash"), row.getInt("response_status"),
-                        row.getString("body")),
+                        row.getString("body"), row.getString("response_location")),
                 scope,
                 key);
         if (!stored.isEmpty()) {
@@ -86,26 +106,30 @@ public class IdempotentCommands {
             if (!MessageDigest.isEqual(original.hash(), hash)) {
                 throw new ConflictException();
             }
-            return ResponseEntity.status(original.status())
-                    .header(REPLAYED_HEADER, "true")
-                    .body(jsonMapper.readValue(original.body(), bodyType));
+            beforeReplay.run();
+            ResponseEntity.BodyBuilder replay = ResponseEntity.status(original.status()).header(REPLAYED_HEADER, "true");
+            if (original.location() != null) {
+                replay.location(URI.create(original.location()));
+            }
+            return replay.body(jsonMapper.readValue(original.body(), bodyType));
         }
         ResponseEntity<T> response = command.get();
         if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
             jdbcTemplate.update(
                     "INSERT INTO idempotency_record (tenant_id, scope, idempotency_key, request_hash, "
-                            + "response_status, response_body) VALUES (?, ?, ?, ?, ?, ?::jsonb)",
+                            + "response_status, response_body, response_location) VALUES (?, ?, ?, ?, ?, ?::jsonb, ?)",
                     tenantId,
                     scope,
                     key,
                     hash,
                     response.getStatusCode().value(),
-                    jsonMapper.writeValueAsString(response.getBody()));
+                    jsonMapper.writeValueAsString(response.getBody()),
+                    response.getHeaders().getLocation() == null ? null : response.getHeaders().getLocation().toString());
         }
         return response;
     }
 
-    private record Stored(byte[] hash, int status, String body) {}
+    private record Stored(byte[] hash, int status, String body, String location) {}
 
     private byte[] hash(String scope, List<?> request) {
         try {

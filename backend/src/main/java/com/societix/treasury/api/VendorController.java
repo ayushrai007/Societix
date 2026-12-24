@@ -106,6 +106,13 @@ public class VendorController {
         return BankRevisionList.from(vendors.bankRevisions(RequestTenantContext.require(), vendorId));
     }
 
+    /** The revision a proposal's {@code Location} points at. */
+    @GetMapping("/{vendorId}/bank-revisions/{revisionId}")
+    @PreAuthorize(READERS)
+    public BankRevisionResponse bankRevision(@PathVariable UUID vendorId, @PathVariable UUID revisionId) {
+        return BankRevisionResponse.from(vendors.bankRevision(RequestTenantContext.require(), vendorId, revisionId));
+    }
+
     @PostMapping("/{vendorId}/bank-revisions")
     @PreAuthorize(MAKERS)
     public ResponseEntity<BankRevisionResponse> proposeBankRevision(

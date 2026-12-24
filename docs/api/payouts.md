@@ -55,15 +55,23 @@ A payout names a vendor from the [vendor master](vendors.md) by `vendorId`. An u
 returns `400`; an `INACTIVE` vendor returns `409`. The payout stores the vendor's display name at
 request time in `vendorReference`, which is kept for display only and does not change if the vendor
 is renamed. Payouts created before V23 were linked to a vendor that V23 created from their
-free-text reference.
+free-text reference. A payout that a pre-V23 instance writes during rollout is linked through that
+same mapping only; an unmapped reference gets a new vendor with no bank account, so it cannot be
+approved until that vendor is reconciled. Approval and execution run only on upgraded instances; the
+database refuses them from a pre-V23 instance (see
+[SOC-112](../tasks/SOC-112.md#rollout-and-rollback)).
 
 Approval snapshots the vendor's **current approved bank account** in `vendorBankRevisionId`. A
 vendor with no approved account cannot have payouts approved (`409`). When a committee member
 approves a new bank account for the vendor, every `APPROVED` payout of that vendor goes back to
 `REQUESTED`: its checker and snapshot are cleared, an `APPROVAL_REVOKED` row is added to the payout
 history and a `PAYOUT_APPROVAL_REVOKED` entry to the audit chain. A checker then approves it again
-against the new account, with a **new** `Idempotency-Key` (reusing the revoked approval's key
-returns `409`). `execute` also refuses a payout whose snapshot is no longer the current account,
+against the new account, with a **new** `Idempotency-Key`. Every key accepted for the revoked
+approval returns `409` from then on: the key that approved it, and any other key the same checker
+used to repeat it (each recorded as an `APPROVAL_REPEATED` row). This holds for an exact retry
+too, with the same `If-Match` as the original call: the stored response is not replayed once its
+approval is revoked. Repeating an approval that still stands with its own key returns it unchanged
+(`200`, `Idempotent-Replayed: true`). `execute` also refuses a payout whose snapshot is no longer the current account,
 and the database enforces the same rule. A payout already `SUBMITTED` to the PA is not recalled.
 
 `execute` hands an approved payout to the PA. It returns `202 Accepted` because no money has been
@@ -125,5 +133,5 @@ The behaviour above is what is built. The NoBrokerHood comparison found these ga
 |---|---|---|
 | FIN-11 | There is no `GET` to list payouts or read one, so a checker cannot see the approval queue through the API. | Planned (SOC-111): `GET /api/v1/payouts?status&cursor` and `GET /api/v1/payouts/{id}` with action history. |
 | FIN-11 | The only statuses are `REQUESTED`, `APPROVED`, `SUBMITTED` and `EXECUTED`. A checker cannot decline, a maker cannot withdraw, and a provider failure or return has no state. | Planned (SOC-111): `REJECTED` (checker declines with a reason), `CANCELLED` (maker withdraws before approval), `FAILED` and `RETURNED` (money did not move, or came back), with reversal journals where a journal was posted. Added in a new migration, never by editing V12. |
-| FIN-11 | `treasury.payout.*` events have no registered consumer. With polling on, they retry and are then parked. | Planned (SOC-24): an event registry where each event type has a handler or an explicit "no consumer" marker, checked in CI. `treasury.payout.submitted` is never marked "no consumer": it is the hand-off to the PA, so it keeps retrying until parked, and SOC-111 replays parked or `SUBMITTED` payouts. SOC-111 adds the `payout_provider_event` provider inbox and the payout adapter. |
+| FIN-11 | `treasury.payout.*` events have no consumer yet. | SOC-24 registers `requested`, `approved` and `executed` as `AUDIT_ONLY`, so they are acknowledged and no longer parked. `treasury.payout.submitted` is `AWAITING_CONSUMER`: it is the hand-off to the PA, so it keeps retrying until parked, and SOC-111 replays parked or `SUBMITTED` payouts. SOC-111 adds the `payout_provider_event` provider inbox and the payout adapter. See [`events.md`](events.md#event-types-and-consumers). |
 | PLT-09 | `POST /api/v1/payouts` returns a `Location` header for `/api/v1/payouts/{id}`, but no `GET` exists at that path. | Planned (SOC-111 adds the `GET`; SOC-54 adds a test that follows every `201` `Location`). |

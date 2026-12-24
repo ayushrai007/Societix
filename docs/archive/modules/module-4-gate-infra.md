@@ -44,6 +44,8 @@ a device/site id and a logical clock for deterministic merge. See
 > **Historical.** The class diagram below predates PR #32 and GATE-01/02/04/07. See
 > [the M4 design](../../delivery/tasks/M4-gate-design.md#review-deltas-nobrokerhood-comparison-2026-12).
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 classDiagram
     class VisitorPass {
@@ -85,6 +87,8 @@ classDiagram
 > **Historical.** PR #32 does not use CRDT SyncOps or Lamport clocks. Its protocol is in the
 > [M4 gate design](../../delivery/tasks/M4-gate-design.md#pr-32-sync-protocol-gate-14).
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 sequenceDiagram
     participant V as Visitor
@@ -109,6 +113,8 @@ Conflict resolution (two gates, same pass, overlapping edits) is handled by the 
 derivation and the chosen CRDT type are in [dd-02](../deep-dives/dd-02-offline-gate-crdt.md).
 
 ### 4.2 Smart access rails — decision states (FR-4.3)
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 stateDiagram-v2

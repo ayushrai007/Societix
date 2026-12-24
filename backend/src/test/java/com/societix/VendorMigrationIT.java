@@ -29,7 +29,7 @@ class VendorMigrationIT {
 
     @Test
     void existingPayoutsGetOneVendorPerReferenceUnderANonSuperuserRole() throws Exception {
-        flyway(POSTGRES.getUsername(), POSTGRES.getPassword(), "16").migrate();
+        flyway(POSTGRES.getUsername(), POSTGRES.getPassword(), "22").migrate();
         try (Connection c = owner(); Statement s = c.createStatement()) {
             s.execute("CREATE ROLE " + DEPLOYER + " LOGIN PASSWORD 'deployer' NOSUPERUSER NOBYPASSRLS");
             s.execute("GRANT societix_outbox_queue_reader TO " + DEPLOYER);
@@ -50,12 +50,15 @@ class VendorMigrationIT {
             payout(s, SOCIETY_A, "  Sparkle Housekeeping ", "a-2", false);
             payout(s, SOCIETY_A, "Lift Care", "a-3", true);
             payout(s, SOCIETY_B, "Sparkle Housekeeping", "b-1", false);
+            // SOC-164 contracts: one matches a payout reference, one names a vendor with no payouts yet.
+            contract(s, SOCIETY_A, " Sparkle Housekeeping", "c-1");
+            contract(s, SOCIETY_A, "Garden Works", "c-2");
         }
 
         flyway(DEPLOYER, "deployer", "latest").migrate();
 
         try (Connection c = owner(); Statement s = c.createStatement()) {
-            assertThat(scalar(s, "select count(*) from vendor where tenant_id = '" + SOCIETY_A + "'")).isEqualTo(2L);
+            assertThat(scalar(s, "select count(*) from vendor where tenant_id = '" + SOCIETY_A + "'")).isEqualTo(3L);
             assertThat(scalar(s, "select count(*) from vendor where tenant_id = '" + SOCIETY_B + "'")).isEqualTo(1L);
             assertThat(scalar(s, "select count(*) from vendor_payout where vendor_id is null")).isEqualTo(0L);
             assertThat(scalar(s, "select count(distinct vendor_id) from vendor_payout where tenant_id = '" + SOCIETY_A
@@ -63,6 +66,13 @@ class VendorMigrationIT {
             assertThat(scalar(s, "select count(*) from vendor_payout p join vendor v "
                     + "on v.tenant_id = p.tenant_id and v.id = p.vendor_id "
                     + "where v.display_name <> btrim(p.vendor_reference)")).isEqualTo(0L);
+            assertThat(scalar(s, "select count(*) from vendor_contract where vendor_id is null")).isEqualTo(0L);
+            assertThat(scalar(s, "select count(*) from vendor_contract c join vendor_payout p "
+                    + "on p.tenant_id = c.tenant_id and p.vendor_id = c.vendor_id "
+                    + "where c.scope = 'c-1' and p.idempotency_key in ('a-1', 'a-2')")).isEqualTo(2L);
+            assertThat(scalar(s, "select v.display_name from vendor_contract c join vendor v "
+                    + "on v.tenant_id = c.tenant_id and v.id = c.vendor_id where c.scope = 'c-2'"))
+                    .isEqualTo("Garden Works");
             assertThat(scalar(s, "select vendor_reference from vendor_payout where idempotency_key = 'a-2'"))
                     .isEqualTo("  Sparkle Housekeeping ");
             assertThat(scalar(s, "select string_agg(distinct category || ':' || status, ',') from vendor"))
@@ -71,6 +81,8 @@ class VendorMigrationIT {
             assertThat(scalar(s, "select not has_table_privilege('societix_outbox_queue_reader', 'vendor', 'SELECT')"
                     + " and not has_table_privilege('societix_outbox_queue_reader', 'vendor_payout', 'SELECT')"
                     + " and not has_column_privilege('societix_outbox_queue_reader', 'vendor_payout', 'vendor_id', 'UPDATE')"
+                    + " and not has_table_privilege('societix_outbox_queue_reader', 'vendor_contract', 'SELECT')"
+                    + " and not has_column_privilege('societix_outbox_queue_reader', 'vendor_contract', 'vendor_id', 'UPDATE')"
                     + " and not has_schema_privilege('societix_outbox_queue_reader', 'public', 'CREATE')"))
                     .isEqualTo(true);
             assertThat(scalar(s, "select tgenabled::text from pg_trigger where tgname = 'vendor_payout_transition'"))
@@ -92,6 +104,19 @@ class VendorMigrationIT {
                 + "VALUES (gen_random_uuid(), '" + society + "', '" + reference + "', '2026-06-01', 100, 0, 0, "
                 + "gen_random_uuid(), '" + key + "', '" + (approved ? "APPROVED" : "REQUESTED") + "', "
                 + (approved ? "gen_random_uuid(), now()" : "NULL, NULL") + ")");
+    }
+
+    private static void contract(Statement s, String society, String reference, String scope) throws SQLException {
+        String member = java.util.UUID.randomUUID().toString();
+        String account = java.util.UUID.randomUUID().toString();
+        s.execute("INSERT INTO identity_account(id, firebase_uid, phone_number_cipher) VALUES ('" + account
+                + "', 'migration-" + account + "', '\\x01')");
+        s.execute("INSERT INTO society_membership(id, tenant_id, identity_id, membership_type, status) VALUES ('"
+                + member + "', '" + society + "', '" + account + "', 'RESIDENT', 'APPROVED')");
+        s.execute("INSERT INTO vendor_contract(id, tenant_id, vendor_reference, vendor_name, scope, "
+                + "contract_value_minor, starts_on, renewal_type, created_by_membership_id) VALUES (gen_random_uuid(), '"
+                + society + "', '" + reference + "', '" + reference + "', '" + scope + "', 100, '2026-04-01', 'NONE', '"
+                + member + "')");
     }
 
     private static Connection owner() throws SQLException {

@@ -1,6 +1,10 @@
 # DOCS — SOC architecture and brief PDFs
 
-Merge state: pull request open (see the PR description).
+Merge state: merged, then **removed in SOC-8**. The PDFs and `render-pdfs.py` are no longer in
+`docs/artifacts/`: the source HTML was never committed, so the PDFs could not be regenerated, and they
+pre-dated the current design. They remain in the git history (commit `73e4715`). The current diagrams
+are in [`../diagrams/`](../diagrams/README.md). To bring the PDFs back, commit their HTML sources with
+them.
 
 Intended reviewer: `@ayushrai007`.
 
