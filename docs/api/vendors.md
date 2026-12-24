@@ -168,11 +168,11 @@ saw. Any other reference gets a new `UNCATEGORISED` vendor with no bank account
 (`VendorRolloutCompatibilityIT`). The current app always sends `vendor_id`, so the trigger does
 nothing for it. A later migration drops it once no pre-V23 instance can run.
 
-A pre-V23 approval sets only the status, checker and time. The transition trigger then takes the
-vendor's current approved bank account as the snapshot, and still refuses the maker. A vendor with
-no approved account cannot be approved on either version. A payout approved before V23 has no
-snapshot and cannot be submitted; approving the vendor's first bank account revokes it for a new
-approval. See [SOC-112](../tasks/SOC-112.md#rollout-and-rollback).
+Payout approval and submission run only on upgraded instances. The upgraded app marks those two
+statements, and V23's transition trigger refuses them without the mark, so a pre-V23 instance cannot
+approve or submit a payout. A payout approved before V23 has no snapshot and cannot be submitted;
+approving the vendor's first bank account revokes it for a new approval. See
+[SOC-112](../tasks/SOC-112.md#rollout-and-rollback).
 
 ## Contract renewal reminders
 

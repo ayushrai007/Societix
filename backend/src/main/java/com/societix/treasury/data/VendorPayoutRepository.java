@@ -70,6 +70,7 @@ public class VendorPayoutRepository {
     }
 
     public void saveApproval(VendorPayout payout) {
+        markUpgradedWriter();
         jdbcTemplate.update(
                 """
                 UPDATE vendor_payout
@@ -83,6 +84,7 @@ public class VendorPayoutRepository {
     }
 
     public void saveSubmission(VendorPayout payout) {
+        markUpgradedWriter();
         jdbcTemplate.update(
                 """
                 UPDATE vendor_payout
@@ -91,6 +93,15 @@ public class VendorPayoutRepository {
                 """,
                 timestamp(payout.submittedAt()),
                 payout.id());
+    }
+
+    /**
+     * SOC-112 rollout boundary: V23's transition trigger accepts a payout approval or submission only
+     * from a transaction that names the upgraded app, so a pre-V23 instance cannot make either
+     * decision during a rolling deploy or after an app-only rollback.
+     */
+    private void markUpgradedWriter() {
+        jdbcTemplate.queryForObject("SELECT set_config('societix.payout_writer', 'v23', true)", String.class);
     }
 
     public void saveExecution(VendorPayout payout) {

@@ -84,6 +84,8 @@ class AuditLogIT {
                         base_amount_minor, gst_input_tax_minor, tds_withheld_minor, maker_id, idempotency_key)
                     VALUES (?, ?, ?, 'private vendor', '2026-06-01', 100, 0, 0, ?, 'test')
                     """, payout, tenant, vendor, UUID.randomUUID());
+            // As the upgraded app does (SOC-112 rollout boundary).
+            jdbc.queryForObject("SELECT set_config('societix.payout_writer', 'v23', true)", String.class);
             return jdbc.update("""
                     UPDATE vendor_payout SET status = 'APPROVED', checker_id = ?, approved_at = now(),
                         vendor_bank_revision_id = (SELECT id FROM vendor_bank_revision WHERE vendor_id = ?)
