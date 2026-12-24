@@ -2,7 +2,8 @@
 
 SOC-110. Read-only reports from the society's ledger and executed payouts. Every report runs in the
 request's verified society under forced row-level security, returns amounts in paise, and writes
-nothing. Balances are on the account's normal side (debit for assets and expenses, credit for the
+nothing. Each report reads from one repeatable-read snapshot, so a journal posted while it runs
+appears in all of its figures or in none. Balances are on the account's normal side (debit for assets and expenses, credit for the
 rest). Errors use `400 SOC-400-VALIDATION-FINANCIAL-STATEMENT`. Roles are recorded in the
 [report catalogue](reports.md).
 

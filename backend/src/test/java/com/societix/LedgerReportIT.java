@@ -20,6 +20,12 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import com.societix.treasury.data.LedgerReportRepository;
+import com.societix.treasury.domain.LedgerReports;
+import com.societix.treasury.internal.LedgerReportService;
+import java.math.BigInteger;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -55,6 +61,8 @@ class LedgerReportIT {
     @Autowired SocietyOnboardingService onboarding;
     @Autowired LedgerAdjustmentService adjustments;
     @Autowired PayoutService payouts;
+    @Autowired LedgerReportService reportService;
+    @MockitoSpyBean LedgerReportRepository reportRepository;
 
     /** AC 2: the fiscal-year trial balance gives opening and closing per account, balanced and asOf. */
     @Test
@@ -208,6 +216,46 @@ class LedgerReportIT {
     }
 
     // ---- helpers ---------------------------------------------------------------------------------
+
+    /**
+     * Review of #74: a journal posted while a ledger is being read appears in none of its figures.
+     * The journal commits right after the opening balance is read, before the lines and the closing
+     * movement; one snapshot keeps all three consistent.
+     */
+    @Test
+    void aJournalPostedDuringALedgerReadIsLeftOutOfEveryFigure() throws Exception {
+        Fixture f = ledger();
+        LocalDate from = YEAR;
+        LocalDate to = YEAR.plusYears(1).minusDays(1);
+        Mockito.doAnswer(invocation -> {
+                    Object opening = invocation.callRealMethod();
+                    Thread poster = new Thread(() -> journal(f, YEAR.plusDays(50), "5000", "1000", 700, "during"));
+                    poster.start();
+                    poster.join();
+                    return opening;
+                })
+                .when(reportRepository)
+                .balanceBefore(Mockito.any(), Mockito.any());
+        LedgerReports.GeneralLedger ledger;
+        try {
+            ledger = reportService.generalLedger(f.society(), "1000", from, to, null, 100);
+        } finally {
+            Mockito.reset(reportRepository);
+        }
+
+        BigInteger running = ledger.openingBalanceMinor();
+        for (LedgerReports.LedgerLine line : ledger.lines()) {
+            running = running.add(line.debitMinor()).subtract(line.creditMinor());
+            assertThat(line.runningBalanceMinor()).isEqualTo(running);
+        }
+        assertThat(ledger.openingBalanceMinor()).isEqualTo(BigInteger.valueOf(99_000));
+        assertThat(ledger.lines()).hasSize(3);
+        assertThat(ledger.closingBalanceMinor()).as("closing matches the lines").isEqualTo(running);
+        assertThat(ledger.closingBalanceMinor()).isEqualTo(BigInteger.valueOf(95_000));
+        assertThat(reportService.generalLedger(f.society(), "1000", from, to, null, 100).closingBalanceMinor())
+                .as("a later read sees the new journal")
+                .isEqualTo(BigInteger.valueOf(94_300));
+    }
 
     private record Fixture(UUID society, UUID reader, UUID treasurer, UUID checker) {}
 

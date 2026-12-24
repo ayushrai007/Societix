@@ -22,12 +22,16 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Read-only ledger reports (SOC-110): the general ledger with a running balance, the cash and bank
  * books, the day book, the fiscal-year trial balance, TDS payable by section and PAN, and the GST
  * summary. Every query runs in the request's society under row-level security.
+ *
+ * <p>Each report runs in one repeatable-read transaction, so its opening balance, lines and closing
+ * figures come from the same snapshot even while journals are being posted.
  */
 @Service
 public class LedgerReportService {
@@ -47,7 +51,7 @@ public class LedgerReportService {
         this.secrets = secrets;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public LedgerReports.GeneralLedger generalLedger(
             UUID tenantId, String accountCode, LocalDate from, LocalDate to, String cursor, int size) {
         range(from, to, Integer.MAX_VALUE);
@@ -61,7 +65,7 @@ public class LedgerReportService {
     }
 
     /** {@code book} is {@code CASH} or {@code BANK}. */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public LedgerReports.Book book(UUID tenantId, String book, LocalDate from, LocalDate to) {
         range(from, to, MAX_RANGE_DAYS);
         tenantSql.setTenant(tenantId);
@@ -72,7 +76,7 @@ public class LedgerReportService {
         return new LedgerReports.Book(book, from, to, accounts);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public LedgerReports.DayBook dayBook(UUID tenantId, LocalDate date) {
         if (date == null) {
             throw invalid("date is required");
@@ -94,7 +98,7 @@ public class LedgerReportService {
     }
 
     /** {@code financialYear} such as {@code 2026-27}: 1 April 2026 to 31 March 2027. */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public LedgerReports.YearTrialBalance yearTrialBalance(UUID tenantId, String financialYear) {
         LocalDate from = financialYearStart(financialYear);
         LocalDate to = from.plusYears(1).minusDays(1);
@@ -130,7 +134,7 @@ public class LedgerReportService {
                 openingCredit, closingDebit, closingCredit, balanced, Instant.now().truncatedTo(ChronoUnit.SECONDS));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public LedgerReports.TdsPayable tdsPayable(UUID tenantId, LocalDate from, LocalDate to) {
         range(from, to, MAX_RANGE_DAYS);
         tenantSql.setTenant(tenantId);
@@ -145,7 +149,7 @@ public class LedgerReportService {
         return new LedgerReports.TdsPayable(from, to, lines, total);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public LedgerReports.GstSummary gstSummary(UUID tenantId, LocalDate from, LocalDate to) {
         range(from, to, MAX_RANGE_DAYS);
         tenantSql.setTenant(tenantId);
