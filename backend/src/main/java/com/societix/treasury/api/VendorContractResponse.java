@@ -8,6 +8,7 @@ import java.util.UUID;
 /** A vendor contract with the payouts recorded against it. Amounts are in minor units (paise). */
 public record VendorContractResponse(
         UUID id,
+        UUID vendorId,
         String vendorReference,
         String vendorName,
         String scope,
@@ -16,6 +17,7 @@ public record VendorContractResponse(
         LocalDate endsOn,
         String renewalType,
         Integer renewalNoticeDays,
+        LocalDate renewalReminderOn,
         String documentReference,
         String status,
         LocalDate terminatedOn,
@@ -28,6 +30,7 @@ public record VendorContractResponse(
     static VendorContractResponse from(VendorContract contract) {
         return new VendorContractResponse(
                 contract.id(),
+                contract.vendorId(),
                 contract.vendorReference(),
                 contract.vendorName(),
                 contract.scope(),
@@ -36,6 +39,7 @@ public record VendorContractResponse(
                 contract.endsOn(),
                 contract.renewalType().name(),
                 contract.renewalNoticeDays(),
+                contract.renewalReminderOn(),
                 contract.documentReference(),
                 contract.terminated() ? "TERMINATED" : "ACTIVE",
                 contract.terminatedOn(),

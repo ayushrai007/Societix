@@ -61,6 +61,10 @@ class PayoutIT {
     private final PayoutService payouts;
     private final PayoutLedgerRepository payoutLedger;
     private final PostgreSQLContainer postgres;
+    private final Map<UUID, UUID> vendors = new java.util.concurrent.ConcurrentHashMap<>();
+
+    @Autowired
+    private com.societix.treasury.internal.VendorService vendorService;
 
     @Autowired
     PayoutIT(
@@ -350,7 +354,7 @@ class PayoutIT {
                         .with(actor(fixture.tenant(), fixture.maker(), "OWNER"))
                         .header("Idempotency-Key", "owner-denied")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(requestBody()))
+                        .content(requestBody(fixture.tenant(), "2026-11-23")))
                 .andExpect(status().isForbidden());
 
         UUID payoutId = uuid(request(fixture.tenant(), fixture.maker(), "role-check").get("id"));
@@ -418,7 +422,7 @@ class PayoutIT {
             assertThatThrownBy(() -> payouts.request(
                             societyB.tenant(),
                             societyA.maker(),
-                            "vendor-42",
+                            vendors.get(societyA.tenant()),
                             LocalDate.parse("2026-11-23"),
                             100_000,
                             18_000,
@@ -442,15 +446,66 @@ class PayoutIT {
         assertThat(count(societyA.tenant(), "vendor_payout", "true")).isZero();
     }
 
+    /**
+     * A payout approval that starts while a bank-account change is approved but not committed waits for
+     * it, then approves against the new account. Without a shared lock order it would commit against the
+     * superseded account, which submission then refuses and approval no longer re-approves.
+     */
+    @Test
+    void payoutApprovalWaitsForAConcurrentBankAccountChange() throws Exception {
+        Fixture fixture = fixture();
+        UUID vendorId = vendors.get(fixture.tenant());
+        UUID payoutId = uuid(request(fixture.tenant(), fixture.maker(), "race").get("id"));
+        UUID revision = vendorService.proposeBankRevision(fixture.tenant(), fixture.maker(), vendorId, "race-bank",
+                        "50100999999999", "HDFC0001234", "Sparkle Housekeeping LLP")
+                .id();
+        java.util.concurrent.CountDownLatch bankApproved = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch commitBank = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Future<?> bankChange = pool.submit(() -> transactions.executeWithoutResult(status -> {
+                vendorService.approveBankRevision(fixture.tenant(), fixture.checker(), vendorId, revision);
+                bankApproved.countDown();
+                try {
+                    commitBank.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+            assertThat(bankApproved.await(30, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+
+            java.util.concurrent.Future<com.societix.treasury.domain.VendorPayout> approval =
+                    pool.submit(() -> payouts.approve(fixture.tenant(), fixture.checker(), payoutId, "race-approve"));
+            Thread.sleep(1_000);
+            assertThat(approval.isDone()).as("payout approval waits for the bank-account change").isFalse();
+
+            commitBank.countDown();
+            bankChange.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            com.societix.treasury.domain.VendorPayout approved =
+                    approval.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(approved.status()).isEqualTo(com.societix.treasury.domain.PayoutStatus.APPROVED);
+            assertThat(approved.vendorBankRevisionId()).isEqualTo(revision);
+        } finally {
+            commitBank.countDown();
+            pool.shutdownNow();
+        }
+    }
+
     @Test
     void databaseRejectsBypassingMakerCheckerAndApprovalState() throws Exception {
         Fixture fixture = fixture();
         UUID payoutId = uuid(request(fixture.tenant(), fixture.maker(), "database-guard").get("id"));
 
-        assertThatThrownBy(() -> inTenant(fixture.tenant(), () -> jdbcTemplate.update(
-                        "update vendor_payout set status = 'APPROVED', checker_id = ?, approved_at = now() where id = ?",
-                        fixture.maker(),
-                        payoutId)))
+        // Marked as the upgraded app, so the maker-checker rule itself refuses this.
+        assertThatThrownBy(() -> inTenant(fixture.tenant(), () -> {
+                    jdbcTemplate.queryForObject("SELECT set_config('societix.payout_writer', 'v23', true)", String.class);
+                    return jdbcTemplate.update(
+                            "update vendor_payout set status = 'APPROVED', checker_id = ?, approved_at = now(), "
+                                    + "vendor_bank_revision_id = (select id from vendor_bank_revision "
+                                    + "where vendor_id = vendor_payout.vendor_id and upper_inf(valid_during)) where id = ?",
+                            fixture.maker(),
+                            payoutId);
+                }))
                 .rootCause()
                 .isInstanceOf(SQLException.class)
                 .extracting(error -> ((SQLException) error).getSQLState())
@@ -489,6 +544,9 @@ class PayoutIT {
         inTenant(society.getId(), () -> jdbcTemplate.update(
                 "insert into accounting_period(tenant_id, starts_on, ends_on) values (?, '2026-04-01', '2027-03-31')",
                 society.getId()));
+        UUID vendor = inTenant(society.getId(), () ->
+                VendorTestData.vendorWithBankAccount(jdbcTemplate, society.getId(), "vendor-42"));
+        vendors.put(society.getId(), vendor);
         return new Fixture(society.getId(), member(society.getId()), member(society.getId()));
     }
 
@@ -522,7 +580,7 @@ class PayoutIT {
                         .with(actor(tenantId, makerId, "TREASURER"))
                         .header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(requestBody(payoutDate)))
+                        .content(requestBody(tenantId, payoutDate)))
                 .andExpect(status().isCreated())
                 .andReturn()
                 .getResponse()
@@ -549,20 +607,16 @@ class PayoutIT {
         return payoutId;
     }
 
-    private String requestBody() {
-        return requestBody("2026-11-23");
-    }
-
-    private String requestBody(String payoutDate) {
+    private String requestBody(UUID tenantId, String payoutDate) {
         return """
                 {
-                  "vendorReference": "vendor-42",
+                  "vendorId": "%s",
                   "payoutDate": "%s",
                   "baseAmountMinor": 100000,
                   "gstInputTaxMinor": 18000,
                   "tdsWithheldMinor": 2000
                 }
-                """.formatted(payoutDate);
+                """.formatted(vendors.get(tenantId), payoutDate);
     }
 
     private RequestPostProcessor actor(UUID tenantId, UUID userId, String role) {
@@ -599,6 +653,7 @@ class PayoutIT {
         return VendorPayout.request(
                 UUID.randomUUID(),
                 fixture.tenant(),
+                vendors.get(fixture.tenant()),
                 "vendor-42",
                 LocalDate.parse("2026-11-23"),
                 100_000,

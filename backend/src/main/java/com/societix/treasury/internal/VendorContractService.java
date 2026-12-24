@@ -5,9 +5,11 @@ import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.outbox.OutboxEvent;
 import com.societix.platform.outbox.OutboxWriter;
 import com.societix.treasury.data.VendorContractRepository;
+import com.societix.treasury.data.VendorRepository;
 import com.societix.treasury.domain.RenewalType;
 import com.societix.treasury.domain.TreasuryRecordException;
 import com.societix.treasury.domain.TreasuryRecordNotFoundException;
+import com.societix.treasury.domain.Vendor;
 import com.societix.treasury.domain.VendorContract;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -27,6 +29,7 @@ public class VendorContractService {
 
     private final TenantSql tenantSql;
     private final VendorContractRepository contracts;
+    private final VendorRepository vendors;
     private final MembershipAccess memberships;
     private final OutboxWriter outbox;
     private final JsonMapper jsonMapper;
@@ -34,11 +37,13 @@ public class VendorContractService {
     public VendorContractService(
             TenantSql tenantSql,
             VendorContractRepository contracts,
+            VendorRepository vendors,
             MembershipAccess memberships,
             OutboxWriter outbox,
             JsonMapper jsonMapper) {
         this.tenantSql = tenantSql;
         this.contracts = contracts;
+        this.vendors = vendors;
         this.memberships = memberships;
         this.outbox = outbox;
         this.jsonMapper = jsonMapper;
@@ -46,8 +51,7 @@ public class VendorContractService {
 
     /** What a new contract records; text is trimmed before it is stored. */
     public record NewContract(
-            String vendorReference,
-            String vendorName,
+            UUID vendorId,
             String scope,
             long contractValueMinor,
             LocalDate startsOn,
@@ -70,11 +74,17 @@ public class VendorContractService {
         if (request.renewalType() != RenewalType.NONE && request.endsOn() == null) {
             throw TreasuryRecordException.invalid("A renewing contract needs an end date");
         }
+        Vendor vendor = vendors.find(request.vendorId())
+                .orElseThrow(() -> TreasuryRecordException.invalid("The vendor does not exist"));
+        if (!vendor.active()) {
+            throw TreasuryRecordException.conflict("The vendor is inactive");
+        }
         VendorContract contract = new VendorContract(
                 UUID.randomUUID(),
                 societyId,
-                request.vendorReference().trim(),
-                request.vendorName().trim(),
+                vendor.id(),
+                vendor.displayName(),
+                vendor.legalName(),
                 request.scope().trim(),
                 request.contractValueMinor(),
                 request.startsOn(),
@@ -90,6 +100,7 @@ public class VendorContractService {
         contracts.insert(contract);
         outbox.append(new OutboxEvent(societyId, "treasury.contract.recorded", jsonMapper.createObjectNode()
                 .put("contractId", contract.id().toString())
+                .put("vendorId", contract.vendorId().toString())
                 .put("vendorReference", contract.vendorReference())));
         return get(societyId, contract.id());
     }

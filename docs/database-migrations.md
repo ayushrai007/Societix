@@ -28,7 +28,8 @@ backend/src/main/resources/db/migration/
 ├── V18__create_gate_operations.sql    # Gate device, operation log and visit recipients
 ├── V19__create_meeting_notices_and_channel_preferences.sql # SOC-160 meeting notices, recipients, notice policy, resident channel preference
 ├── V20__create_committee_handover.sql  # SOC-164 contracts, signatories, committee terms, handover packs, tickets
-└── V22__guard_accounting_period_close.sql # SOC-100 part 2B close, reopen and year-close guards
+├── V22__guard_accounting_period_close.sql # SOC-100 part 2B close, reopen and year-close guards
+└── V23__create_vendor_master.sql      # SOC-112 vendor master, bank revisions, payouts by vendor_id
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -51,7 +52,8 @@ Recent and reserved versions:
 | V19 | SOC-160 ([#38](https://github.com/ayushrai007/Societix/pull/38), merged) | `V19__create_meeting_notices_and_channel_preferences.sql`: meeting notices with proof of delivery, confirmed notice policy, and resident channel preferences |
 | V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39), merged) | `V20__create_committee_handover.sql`: vendor contracts, bank signatories, committee terms, handover packs, tickets; adds the two SOC-164 audit actions |
 | V21 | SOC-180 (no PR yet) | Proposed, not firmly reserved: pgvector and the knowledge index |
-| V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), open) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close, and the idempotency key of a close step |
+| V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), merged) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close, and the idempotency key of a close step |
+| V23 | SOC-112 ([#48](https://github.com/ayushrai007/Societix/pull/48), open) | `V23__create_vendor_master.sql`: vendor master, maker-checker bank revisions, `vendor_payout.vendor_id` with a back-fill from `vendor_reference`, bank snapshot at approval, approval revocation on a bank change |
 
 ### Order of the reserved versions
 
@@ -86,6 +88,8 @@ whatever order they merged in. Whoever merges a migration must check this table 
 **Other merge constraints:**
 - #39 rebases onto #38 after it merges, with one unified `GovernanceExceptionHandler`.
 - SOC-180 is free to take a different number. If #44 is ready first, SOC-180 gives up V21.
+- V23 (SOC-112) is above every reserved number, so it should merge after V17 to V22. If it merges
+  first, the PRs still waiting take numbers above V23, as described above.
 
 **New work takes V23 or later.** This includes the follow-up tickets added by the
 [NoBrokerHood comparison review](reviews/nobrokerhood-comparison-changes.md), for example SOC-15 to

@@ -85,6 +85,8 @@ societix:
       admin:
         enabled: ${FIREBASE_ADMIN_ENABLED:false}
     phone-encryption-key: ${SOCIETIX_PHONE_ENCRYPTION_KEY:}
+    # SOC-112: vendor PANs and bank account numbers. Falls back to the phone key when unset.
+    vendor-encryption-key: ${SOCIETIX_VENDOR_ENCRYPTION_KEY:}
     platform-admin:
       bootstrap:
         firebase-uid: ${SOCIETIX_PLATFORM_ADMIN_BOOTSTRAP_FIREBASE_UID:}

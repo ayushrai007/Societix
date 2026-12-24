@@ -8,6 +8,7 @@ import java.util.UUID;
 public record VendorPayout(
         UUID id,
         UUID tenantId,
+        UUID vendorId,
         String vendorReference,
         LocalDate payoutDate,
         long baseAmountMinor,
@@ -17,6 +18,7 @@ public record VendorPayout(
         PayoutStatus status,
         UUID makerId,
         UUID checkerId,
+        UUID vendorBankRevisionId,
         UUID ledgerTransactionId,
         String idempotencyKey,
         Instant requestedAt,
@@ -28,6 +30,7 @@ public record VendorPayout(
     public VendorPayout {
         Objects.requireNonNull(id, "id must not be null");
         Objects.requireNonNull(tenantId, "tenantId must not be null");
+        Objects.requireNonNull(vendorId, "vendorId must not be null");
         Objects.requireNonNull(vendorReference, "vendorReference must not be null");
         Objects.requireNonNull(payoutDate, "payoutDate must not be null");
         Objects.requireNonNull(status, "status must not be null");
@@ -44,11 +47,15 @@ public record VendorPayout(
             throw new IllegalArgumentException("Payout net amount is inconsistent");
         }
         validateState(status, makerId, checkerId, ledgerTransactionId, approvedAt, submittedAt, providerReference, executedAt);
+        if (status == PayoutStatus.REQUESTED && vendorBankRevisionId != null) {
+            throw new IllegalArgumentException("A requested payout has no bank account snapshot");
+        }
     }
 
     public static VendorPayout request(
             UUID id,
             UUID tenantId,
+            UUID vendorId,
             String vendorReference,
             LocalDate payoutDate,
             long baseAmountMinor,
@@ -60,6 +67,7 @@ public record VendorPayout(
         return new VendorPayout(
                 id,
                 tenantId,
+                vendorId,
                 vendorReference,
                 payoutDate,
                 baseAmountMinor,
@@ -70,6 +78,7 @@ public record VendorPayout(
                 makerId,
                 null,
                 null,
+                null,
                 idempotencyKey,
                 requestedAt,
                 null,
@@ -78,8 +87,9 @@ public record VendorPayout(
                 null);
     }
 
-    public VendorPayout approve(UUID checker, Instant approved) {
+    public VendorPayout approve(UUID checker, UUID bankRevision, Instant approved) {
         Objects.requireNonNull(checker, "checker must not be null");
+        Objects.requireNonNull(bankRevision, "bankRevision must not be null");
         Objects.requireNonNull(approved, "approved must not be null");
         if (status != PayoutStatus.REQUESTED) {
             throw new PayoutConflictException("Only a requested payout can be approved");
@@ -90,6 +100,7 @@ public record VendorPayout(
         return new VendorPayout(
                 id,
                 tenantId,
+                vendorId,
                 vendorReference,
                 payoutDate,
                 baseAmountMinor,
@@ -99,6 +110,7 @@ public record VendorPayout(
                 PayoutStatus.APPROVED,
                 makerId,
                 checker,
+                bankRevision,
                 null,
                 idempotencyKey,
                 requestedAt,
@@ -117,6 +129,7 @@ public record VendorPayout(
         return new VendorPayout(
                 id,
                 tenantId,
+                vendorId,
                 vendorReference,
                 payoutDate,
                 baseAmountMinor,
@@ -126,6 +139,7 @@ public record VendorPayout(
                 PayoutStatus.SUBMITTED,
                 makerId,
                 checkerId,
+                vendorBankRevisionId,
                 null,
                 idempotencyKey,
                 requestedAt,
@@ -146,6 +160,7 @@ public record VendorPayout(
         return new VendorPayout(
                 id,
                 tenantId,
+                vendorId,
                 vendorReference,
                 payoutDate,
                 baseAmountMinor,
@@ -155,6 +170,7 @@ public record VendorPayout(
                 PayoutStatus.EXECUTED,
                 makerId,
                 checkerId,
+                vendorBankRevisionId,
                 transactionId,
                 idempotencyKey,
                 requestedAt,
@@ -166,14 +182,14 @@ public record VendorPayout(
 
     public boolean matchesRequest(
             UUID tenant,
-            String reference,
+            UUID vendor,
             LocalDate date,
             long base,
             long gst,
             long tds,
             UUID maker) {
         return tenantId.equals(tenant)
-                && vendorReference.equals(reference)
+                && vendorId.equals(vendor)
                 && payoutDate.equals(date)
                 && baseAmountMinor == base
                 && gstInputTaxMinor == gst

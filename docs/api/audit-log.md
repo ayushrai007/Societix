@@ -41,8 +41,14 @@ there are no more entries.
 ]
 ```
 
-Action codes are `LEDGER_POSTED`, `PAYOUT_REQUESTED`, `PAYOUT_APPROVED`, `PAYOUT_SUBMITTED` and
-`PAYOUT_EXECUTED`. `VOTE_RECORDED` and `DATA_DELETED` are reserved for later callers.
+Action codes are `LEDGER_POSTED`, `PAYOUT_REQUESTED`, `PAYOUT_APPROVED`, `PAYOUT_SUBMITTED`,
+`PAYOUT_EXECUTED`, and (SOC-112) `PAYOUT_APPROVAL_REVOKED`, `VENDOR_BANK_REVISION_PROPOSED` and
+`VENDOR_BANK_REVISION_APPROVED`. `VOTE_RECORDED` and `DATA_DELETED` are reserved for later callers.
+
+The operation ID is the payout or bank revision ID. A payout can be approved again after a bank
+account change revoked its approval; that revocation and the new approval use an operation ID
+derived from the payout ID and the bank revision involved, because the chain keeps one entry per
+action and operation ID.
 
 A negative or non-numeric `after` returns `400 SOC-400-VALIDATION`.
 

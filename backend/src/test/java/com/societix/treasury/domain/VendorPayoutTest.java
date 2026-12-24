@@ -13,13 +13,15 @@ class VendorPayoutTest {
     private static final UUID TENANT = UUID.fromString("10000000-0000-0000-0000-000000000001");
     private static final UUID MAKER = UUID.fromString("20000000-0000-0000-0000-000000000001");
     private static final UUID CHECKER = UUID.fromString("30000000-0000-0000-0000-000000000001");
+    private static final UUID VENDOR = UUID.fromString("40000000-0000-0000-0000-000000000001");
+    private static final UUID BANK_REVISION = UUID.fromString("50000000-0000-0000-0000-000000000001");
     private static final Instant NOW = Instant.parse("2026-11-23T10:00:00Z");
 
     @Test
     void shouldRejectPayoutWhenMakerEqualsChecker() {
         VendorPayout payout = requested();
 
-        assertThatThrownBy(() -> payout.approve(MAKER, NOW.plusSeconds(1)))
+        assertThatThrownBy(() -> payout.approve(MAKER, BANK_REVISION, NOW.plusSeconds(1)))
                 .isInstanceOf(PayoutConflictException.class)
                 .hasMessageContaining("differ");
     }
@@ -45,7 +47,7 @@ class VendorPayoutTest {
 
     @Test
     void shouldRequireProviderSubmissionBeforeExecution() {
-        VendorPayout approved = requested().approve(CHECKER, NOW.plusSeconds(1));
+        VendorPayout approved = requested().approve(CHECKER, BANK_REVISION, NOW.plusSeconds(1));
 
         assertThatThrownBy(() -> approved.execute(UUID.randomUUID(), "UTR-1", NOW.plusSeconds(2)))
                 .isInstanceOf(PayoutConflictException.class)
@@ -54,7 +56,7 @@ class VendorPayoutTest {
 
     @Test
     void shouldAdvanceThroughApprovedSubmittedAndExecutedStates() {
-        VendorPayout approved = requested().approve(CHECKER, NOW.plusSeconds(1));
+        VendorPayout approved = requested().approve(CHECKER, BANK_REVISION, NOW.plusSeconds(1));
         VendorPayout submitted = approved.submit(NOW.plusSeconds(2));
         UUID transactionId = UUID.randomUUID();
 
@@ -66,6 +68,8 @@ class VendorPayoutTest {
         assertThat(submitted.executedAt()).isNull();
         assertThat(executed.status()).isEqualTo(PayoutStatus.EXECUTED);
         assertThat(executed.checkerId()).isEqualTo(CHECKER);
+        assertThat(approved.vendorBankRevisionId()).isEqualTo(BANK_REVISION);
+        assertThat(executed.vendorBankRevisionId()).isEqualTo(BANK_REVISION);
         assertThat(executed.providerReference()).isEqualTo("UTR-1");
         assertThat(executed.ledgerTransactionId()).isEqualTo(transactionId);
     }
@@ -86,6 +90,7 @@ class VendorPayoutTest {
         return VendorPayout.request(
                 UUID.randomUUID(),
                 TENANT,
+                VENDOR,
                 "vendor-42",
                 LocalDate.of(2026, 11, 23),
                 100_000,

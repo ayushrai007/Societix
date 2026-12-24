@@ -80,8 +80,12 @@ put it in the ignored `.env` file as `SOCIETIX_PHONE_ENCRYPTION_KEY`:
 openssl rand -base64 32
 ```
 
-Do not commit or share this key. Preserve it for the lifetime of local data; replacing it requires
-re-encrypting stored phone contacts. Production should supply the key through a managed secret or
+SOC-112 encrypts vendor PANs and bank account numbers the same way with
+`SOCIETIX_VENDOR_ENCRYPTION_KEY` (another `openssl rand -base64 32`). When it is empty, the backend
+uses the phone key; production should set its own key.
+
+Do not commit or share these keys. Preserve them for the lifetime of local data; replacing one
+requires re-encrypting the data it protects. Production should supply the key through a managed secret or
 key-management service. `FIREBASE_ADMIN_ENABLED` defaults to `false`, so the backend can start
 without Firebase Admin credentials. Applications can be submitted, but approvals, role changes, and
 suspension return `503` until Firebase Admin is configured, preventing a database change that cannot

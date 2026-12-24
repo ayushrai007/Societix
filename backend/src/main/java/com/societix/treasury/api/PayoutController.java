@@ -41,7 +41,7 @@ public class PayoutController {
         PayoutResponse response = PayoutResponse.from(payouts.request(
                 RequestTenantContext.require(),
                 claim(jwt, "userId"),
-                request.vendorReference(),
+                request.vendorId(),
                 request.payoutDate(),
                 request.baseAmountMinor(),
                 request.gstInputTaxMinor(),
