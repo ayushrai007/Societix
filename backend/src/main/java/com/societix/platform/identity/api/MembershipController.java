@@ -45,7 +45,9 @@ public class MembershipController {
                 verifiedPhoneNumber(jwt),
                 request.societyId(),
                 request.membershipType(),
-                request.unitApplication());
+                request.unitApplication(),
+                request.displayName(),
+                request.email());
     }
 
     @GetMapping("/onboarding/status")

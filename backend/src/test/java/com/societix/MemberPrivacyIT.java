@@ -196,7 +196,7 @@ class MemberPrivacyIT {
         String uid = "privacy-" + UUID.randomUUID();
         UnitApplicationRequest application = unit == null ? null
                 : new UnitApplicationRequest(null, new ProposedUnitDetails(unit, "A", "1", BigDecimal.valueOf(800)), relationship);
-        MembershipResponse pending = memberships.requestMembership(uid, phone, society, type, application);
+        MembershipResponse pending = memberships.requestMembership(uid, phone, society, type, application, "Member " + phone.substring(phone.length() - 4), null);
         MembershipResponse approved = memberships.approve(society, pending.membershipId(), Set.of(role), "platform-admin");
         UUID identity = jdbc.queryForObject("SELECT id FROM identity_account WHERE firebase_uid = ?", UUID.class, uid);
         RequestPostProcessor token = jwt().jwt(jwt -> jwt.subject(uid)

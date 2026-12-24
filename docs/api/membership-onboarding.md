@@ -14,6 +14,8 @@ Content-Type: application/json
 {
   "societyId":"<society UUID>",
   "membershipType":"RESIDENT",
+  "displayName":"Asha Rao",
+  "email":"asha@example.com",
   "unitApplication": {
     "proposedUnit": {
       "unitLabel":"B-204", "wing":"East", "floorLabel":"2", "carpetAreaSqft":812.50
@@ -22,6 +24,11 @@ Content-Type: application/json
   }
 }
 ```
+
+`displayName` is required: the name the Secretary sees when approving, 1 to 120 characters after
+trimming. `email` is optional; when given it must be a valid address of at most 254 characters, is
+stored encrypted (AES-GCM, with a label that keeps it apart from phone ciphers) and is never logged
+or returned in a list (SOC-16).
 
 `membershipType` is `RESIDENT` or `SECURITY_GUARD`. A resident must provide `unitApplication` with
 exactly one of `unitId` (an existing unit) or `proposedUnit` (new unit details), and a `relationship`
@@ -66,12 +73,14 @@ secretary's verified token only; none of them accepts a society ID. See
 
 - `GET /api/v1/membership-requests/pending?limit=50&cursor=` (a page of `{items, nextCursor}` in
   request order; [API conventions](conventions.md) section 4)
-- Pending resident responses include `unitApplication` details (or `null` for unitless guard requests).
+- Pending responses include the applicant's `displayName`, the `unitLabel` applied for (existing or
+  proposed; `null` for a guard) and the `unitApplication` details (or `null` for unitless guard requests).
 - `GET /api/v1/memberships?limit=50&cursor=&status=&role=&unitId=&text=` to list approved and suspended
-  users with their membership IDs, a masked phone (`phoneMasked`, for example `+********3401`) and their
-  current unit labels. The filters are optional: `status` (`APPROVED` or `SUSPENDED`), `role`, `unitId`,
-  and `text`, which matches a unit label (at most 64 characters). See
-  [directory and privacy](directory-and-privacy.md).
+  users with their membership IDs, `displayName`, `nameVerified`, a masked phone (`phoneMasked`, for
+  example `+********3401`) and their current unit labels. Approving a request marks its name verified,
+  since the Secretary saw it; a placeholder from before SOC-16 stays unverified. The filters are
+  optional: `status` (`APPROVED` or `SUSPENDED`), `role`, `unitId`, and `text`, which matches a unit
+  label (at most 64 characters). See [directory and privacy](directory-and-privacy.md).
 - `POST /api/v1/memberships/{membershipId}/phone-reveal` with `{"purpose":"..."}` returns the full number
   and records the reveal in the [access log](access-log.md)
 - `POST /api/v1/membership-requests/{membershipId}/approve` with
@@ -110,8 +119,8 @@ The behaviour above is what is built. These limits are known and planned to chan
   identity, so a person who owns flats in two societies cannot join the second one (it returns
   `409`). Planned (SOC-15, RES-01): membership in more than one society, with the selected society
   validated by the server.
-- **No display name.** Neither the identity nor the membership stores a name, so the Secretary sees
-  only a phone number. Planned (SOC-16, RES-02): a display name and an optional email.
+- **Placeholder names.** Memberships requested before SOC-16 have the name `Name not given` and
+  `nameVerified` false. No endpoint changes a name yet.
 
 ## Contact number update
 
