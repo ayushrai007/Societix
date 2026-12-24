@@ -9,7 +9,8 @@ Stacked on SOC-50 (#50); migration V26.
   and `name_verified_at` with `name_verified_by_firebase_uid` (both set or both null). Existing rows
   are backfilled with `Name not given` before the column becomes NOT NULL. The backfill runs as the
   table owner with forced RLS lifted for the migration's transaction only, so it works under a
-  non-superuser, non-`BYPASSRLS` deployer (`MemberNameMigrationIT`).
+  non-superuser, non-`BYPASSRLS` deployer (`MemberNameMigrationIT`). The column also defaults to `Name not given`, so an instance
+  that predates V26 (during a rolling deploy or after an app-only rollback) can still insert a membership.
 - **Request:** `POST /api/v1/onboarding/membership-requests` requires `displayName` and accepts an
   optional `email`. The name is trimmed. The email is encrypted with `PhoneNumberProtector`'s key
   under its own associated-data label (`encryptEmail`, `decryptEmail`), so a phone cipher and an

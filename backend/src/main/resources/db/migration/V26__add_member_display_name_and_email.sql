@@ -9,6 +9,9 @@ ALTER TABLE society_membership NO FORCE ROW LEVEL SECURITY;
 UPDATE society_membership SET display_name = 'Name not given';
 ALTER TABLE society_membership FORCE ROW LEVEL SECURITY;
 ALTER TABLE society_membership ALTER COLUMN display_name SET NOT NULL;
+-- A writer that predates SOC-16 (a pre-V26 instance during a rolling deploy or after an app-only
+-- rollback) sends no name; its rows get the same placeholder instead of failing.
+ALTER TABLE society_membership ALTER COLUMN display_name SET DEFAULT 'Name not given';
 ALTER TABLE society_membership ADD CONSTRAINT society_membership_display_name_present
     CHECK (length(btrim(display_name)) BETWEEN 1 AND 120);
 
