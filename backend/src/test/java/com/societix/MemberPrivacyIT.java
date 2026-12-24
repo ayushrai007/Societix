@@ -56,6 +56,7 @@ class MemberPrivacyIT {
     @Autowired SocietyOnboardingService onboarding;
     @Autowired MembershipResidentContactResolver contacts;
     @Autowired JsonMapper jsonMapper;
+    @Autowired com.societix.platform.identity.internal.UnitAdministrationService units;
 
     @MockitoBean FirebaseClaimsClient firebaseClaims;
 
@@ -166,6 +167,35 @@ class MemberPrivacyIT {
         mvc.perform(get("/api/v1/directory").with(s.guard.token())).andExpect(status().isForbidden());
         assertThatThrownBy(() -> inTenant(s.id, () -> jdbc.update("UPDATE member_consent_event SET value = 'MEMBERS'")))
                 .rootCause().hasMessageMatching("(?s).*(append-only|permission denied).*");
+    }
+
+    /**
+     * Review of #64: since SOC-17 an owner need not live in the unit. The directory and the Secretary's
+     * list show the units such an owner owns, match them by unit, and show the member's name (SOC-16).
+     */
+    @Test
+    void anOwnerWithoutACurrentStayIsListedWithTheirUnitAndName() throws Exception {
+        Society s = society();
+        UUID a101 = unitOf(s.id, "A-101");
+        units.updateLifecycle(s.id, a101, com.societix.platform.identity.domain.UnitLifecycleState.VACANT,
+                inTenant(s.id, () -> jdbc.queryForObject("SELECT version FROM society_unit WHERE id = ?", Long.class, a101)));
+        assertThat(inTenant(s.id, () -> jdbc.queryForObject(
+                        "SELECT count(*) FROM unit_occupancy WHERE membership_id = ? AND ended_at IS NULL",
+                        Integer.class, s.asha.membership)))
+                .as("Asha no longer lives in A-101 but still owns it")
+                .isZero();
+
+        mvc.perform(get("/api/v1/directory").param("text", "a-10").with(s.ravi.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].membershipId").value(Matchers.contains(s.asha.membership.toString())))
+                .andExpect(jsonPath("$.items[0].displayName").value("Member 3401"))
+                .andExpect(jsonPath("$.items[0].unitLabels").value(Matchers.contains("A-101")));
+        mvc.perform(get("/api/v1/memberships").param("unitId", a101.toString()).with(s.secretary.token()))
+                .andExpect(jsonPath("$.items[*].membershipId").value(Matchers.contains(s.asha.membership.toString())))
+                .andExpect(jsonPath("$.items[0].displayName").value("Member 3401"))
+                .andExpect(jsonPath("$.items[0].unitLabels").value(Matchers.contains("A-101")));
+        mvc.perform(get("/api/v1/memberships").param("text", "a-101").with(s.secretary.token()))
+                .andExpect(jsonPath("$.items[*].membershipId").value(Matchers.contains(s.asha.membership.toString())));
     }
 
     @Test

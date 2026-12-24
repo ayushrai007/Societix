@@ -23,19 +23,22 @@ a resident on their verified number, and their own access is unchanged.
 `{items, nextCursor}`:
 
 ```json
-{"membershipId": "uuid", "unitLabels": ["B-202"], "roles": ["TENANT"], "phoneNumber": null}
+{"membershipId": "uuid", "displayName": "Asha Rao", "unitLabels": ["B-202"], "roles": ["TENANT"], "phoneNumber": null}
 ```
 
 - Only an approved resident member may read it; a guard or other member gets `403`.
 - `phoneNumber` is present only for a resident who chose `MEMBERS`.
-- `text` matches a unit label.
+- `displayName` is the name the member gave with their request (SOC-16).
+- `unitLabels` lists the units the member lives in or looks after now and the units they own today
+  (SOC-17), so an owner who lives elsewhere is listed with their flat. `text` matches any of them.
 - Each read writes a `DIRECTORY_SEARCH` row to the access log. The search text is not stored.
 
 ## Secretary's member list and phone reveal
 
 - `GET /api/v1/memberships` returns `phoneMasked` (the plus sign and the last four digits) and never the
   full number. It pages with `limit` and `cursor` and filters by `status`, `role`, `unitId` and `text`
-  (unit label). See [membership onboarding](membership-onboarding.md).
+  (unit label). `unitLabels`, `unitId` and `text` cover both the units a member lives in and the units
+  they own today. See [membership onboarding](membership-onboarding.md).
 - `POST /api/v1/memberships/{id}/phone-reveal` with `{"purpose": "Courier at the gate"}` (1 to 200
   characters, `SECRETARY` only) returns `{membershipId, phoneNumber}` and writes a `PHONE_REVEAL` row
   naming the member, the purpose and the Secretary. A member of another society is not found.

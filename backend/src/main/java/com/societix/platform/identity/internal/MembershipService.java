@@ -206,17 +206,11 @@ public class MembershipService {
             arguments.add(filter.role().name());
         }
         if (filter.unitId() != null) {
-            where.append("""
-                     AND EXISTS (SELECT 1 FROM unit_occupancy uo WHERE uo.tenant_id = sm.tenant_id
-                                 AND uo.membership_id = sm.id AND uo.unit_id = ? AND uo.ended_at IS NULL)""");
+            where.append(MemberUnits.HAS_UNIT);
             arguments.add(filter.unitId());
         }
         if (filter.text() != null && !filter.text().isBlank()) {
-            where.append("""
-                     AND EXISTS (SELECT 1 FROM unit_occupancy uo
-                                 JOIN society_unit su ON su.tenant_id = uo.tenant_id AND su.id = uo.unit_id
-                                 WHERE uo.tenant_id = sm.tenant_id AND uo.membership_id = sm.id AND uo.ended_at IS NULL
-                                   AND su.unit_label ILIKE ? ESCAPE '\\')""");
+            where.append(MemberUnits.HAS_LABEL_LIKE);
             arguments.add("%" + filter.text().strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%");
         }
         if (after != null) {
@@ -231,11 +225,8 @@ public class MembershipService {
                 SELECT sm.id, sm.membership_type, sm.status, sm.roles::text AS roles,
                        sm.authorization_version, ia.phone_number_cipher, sm.requested_at,
                        sm.display_name, sm.name_verified_at IS NOT NULL AS name_verified,
-                       COALESCE((SELECT array_agg(su.unit_label ORDER BY su.unit_label)
-                                 FROM unit_occupancy uo
-                                 JOIN society_unit su ON su.tenant_id = uo.tenant_id AND su.id = uo.unit_id
-                                 WHERE uo.tenant_id = sm.tenant_id AND uo.membership_id = sm.id
-                                   AND uo.ended_at IS NULL), ARRAY[]::varchar[]) AS unit_labels
+                       """ + MemberUnits.LABELS_COLUMN + """
+
                 FROM society_membership sm
                 JOIN identity_account ia ON ia.id = sm.identity_id
                 WHERE sm.tenant_id = ? AND sm.status IN ('APPROVED', 'SUSPENDED')

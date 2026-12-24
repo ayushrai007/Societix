@@ -87,11 +87,7 @@ public class MemberPrivacyService {
         List<Object> arguments = new ArrayList<>(List.of(societyId));
         StringBuilder where = new StringBuilder();
         if (text != null && !text.isBlank()) {
-            where.append("""
-                     AND EXISTS (SELECT 1 FROM unit_occupancy uo
-                                 JOIN society_unit su ON su.tenant_id = uo.tenant_id AND su.id = uo.unit_id
-                                 WHERE uo.tenant_id = sm.tenant_id AND uo.membership_id = sm.id AND uo.ended_at IS NULL
-                                   AND su.unit_label ILIKE ? ESCAPE '\\')""");
+            where.append(MemberUnits.HAS_LABEL_LIKE);
             arguments.add("%" + text.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%");
         }
         if (cursorKey != null) {
@@ -109,15 +105,12 @@ public class MemberPrivacyService {
         }
         arguments.add(limit + 1);
         List<Map.Entry<String, DirectoryEntryResponse>> rows = jdbc.query("""
-                SELECT sm.id, sm.requested_at, sm.roles::text AS roles, ia.phone_number_cipher,
+                SELECT sm.id, sm.requested_at, sm.roles::text AS roles, ia.phone_number_cipher, sm.display_name,
                        COALESCE((SELECT c.value FROM member_consent_event c
                                  WHERE c.tenant_id = sm.tenant_id AND c.membership_id = sm.id AND c.choice = 'DIRECTORY_PHONE'
                                  ORDER BY c.id DESC LIMIT 1), 'HIDDEN') AS directory_phone,
-                       COALESCE((SELECT array_agg(su.unit_label ORDER BY su.unit_label)
-                                 FROM unit_occupancy uo
-                                 JOIN society_unit su ON su.tenant_id = uo.tenant_id AND su.id = uo.unit_id
-                                 WHERE uo.tenant_id = sm.tenant_id AND uo.membership_id = sm.id
-                                   AND uo.ended_at IS NULL), ARRAY[]::varchar[]) AS unit_labels
+                       """ + MemberUnits.LABELS_COLUMN + """
+
                 FROM society_membership sm
                 JOIN identity_account ia ON ia.id = sm.identity_id
                 WHERE sm.tenant_id = ? AND sm.status = 'APPROVED' AND sm.membership_type = 'RESIDENT'
@@ -129,6 +122,7 @@ public class MemberPrivacyService {
                         rs.getTimestamp("requested_at").toInstant() + "|" + rs.getObject("id", UUID.class),
                         new DirectoryEntryResponse(
                                 rs.getObject("id", UUID.class),
+                                rs.getString("display_name"),
                                 List.of((String[]) rs.getArray("unit_labels").getArray()),
                                 memberships.readRoles(rs.getString("roles")),
                                 "MEMBERS".equals(rs.getString("directory_phone"))
