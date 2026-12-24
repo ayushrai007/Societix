@@ -50,9 +50,7 @@ class AuditLogFiltersIT {
             transactions.executeWithoutResult(status -> insertPayout(tenant, vendor, payout));
         }
         // Background work binds no actor.
-        inTenant(tenant, () -> jdbc.update("UPDATE vendor_payout SET status = 'APPROVED', checker_id = ?, "
-                + "approved_at = now(), vendor_bank_revision_id = (SELECT id FROM vendor_bank_revision WHERE vendor_id = ?) "
-                + "WHERE id = ?", UUID.randomUUID(), vendor, payout));
+        inTenant(tenant, () -> approveAsUpgradedApp(vendor, payout));
 
         List<AuditLog.Entry> entries = inTenant(tenant, () -> reader.page(tenant, 0, 100));
         assertThat(entries).extracting(AuditLog.Entry::action)
@@ -98,10 +96,7 @@ class AuditLogFiltersIT {
         }
         try (var ignored = RequestTenantContext.bind(tenant, secretary.identity())) {
             transactions.executeWithoutResult(status -> insertPayout(tenant, vendor, second));
-            transactions.executeWithoutResult(status -> jdbc.update(
-                    "UPDATE vendor_payout SET status = 'APPROVED', checker_id = ?, approved_at = now(), "
-                            + "vendor_bank_revision_id = (SELECT id FROM vendor_bank_revision WHERE vendor_id = ?) WHERE id = ?",
-                    UUID.randomUUID(), vendor, first));
+            transactions.executeWithoutResult(status -> approveAsUpgradedApp(vendor, first));
         }
 
         mvc.perform(get("/api/v1/audit-log").with(auditor.token())
@@ -240,5 +235,13 @@ class AuditLogFiltersIT {
             jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, tenant.toString());
             return work.get();
         });
+    }
+
+    /** Approves the payout in the caller's transaction, marked as the upgraded app does (SOC-112 rollout boundary). */
+    private int approveAsUpgradedApp(UUID vendor, UUID payout) {
+        jdbc.queryForObject("SELECT set_config('societix.payout_writer', 'v23', true)", String.class);
+        return jdbc.update("UPDATE vendor_payout SET status = 'APPROVED', checker_id = ?, approved_at = now(), "
+                + "vendor_bank_revision_id = (SELECT id FROM vendor_bank_revision WHERE vendor_id = ?) WHERE id = ?",
+                UUID.randomUUID(), vendor, payout);
     }
 }
