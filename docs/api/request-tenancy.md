@@ -93,6 +93,8 @@ selected society, which the server stores in `identity_account.selected_society_
   societies through `identity_memberships(identity)`, a narrow `SECURITY DEFINER` function owned by
   the outbox queue-reader role. It returns only the rows of the identity the server passes, which is
   always the verified caller's.
+  Each membership's `unitLabels` lists the units the member lives in or looks after now (an open
+  stay) and the units they own today (SOC-17), so an owner who lives elsewhere still sees their flat.
 
 `/api/v1/session/**` and `/api/v1/me/memberships` are outside the filter, like onboarding, because
 they act before a token speaks for a society. They take the person from the verified token subject.

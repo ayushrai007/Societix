@@ -63,6 +63,7 @@ class MultiSocietyMembershipIT {
     private final TransactionTemplate transactions;
     private final JsonMapper jsonMapper;
     private final MockMvc mockMvc;
+    private final UnitAdministrationService units;
 
     @MockitoBean
     private FirebaseClaimsClient firebaseClaims;
@@ -75,7 +76,9 @@ class MultiSocietyMembershipIT {
             JdbcTemplate jdbcTemplate,
             PlatformTransactionManager transactionManager,
             JsonMapper jsonMapper,
-            MockMvc mockMvc) {
+            MockMvc mockMvc,
+            UnitAdministrationService units) {
+        this.units = units;
         this.memberships = memberships;
         this.societies = societies;
         this.claimsSync = claimsSync;
@@ -321,6 +324,62 @@ class MultiSocietyMembershipIT {
                                 + "\"unitApplication\":{\"proposedUnit\":{\"unitLabel\":\"S-2\"},\"relationship\":\"OWNER\"}}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("SOC-409-CONFLICT"));
+    }
+
+    /**
+     * Review of #58: since SOC-17 an owner need not live in the unit. Their societies list the units they
+     * own today as well as the ones they live in.
+     */
+    @Test
+    void aNonResidentOwnerSeesTheUnitsTheyOwnInEachSociety() throws Exception {
+        UUID home = createSociety("Gamma Residency");
+        UUID investment = createSociety("Delta Enclave");
+        String uid = "owner-elsewhere-" + UUID.randomUUID();
+
+        MembershipResponse inHome = memberships.requestMembership(
+                uid, "+919876543240", home, MembershipType.RESIDENT, proposedFlat("G-11"));
+        memberships.approve(home, inHome.membershipId(), Set.of(Role.OWNER), "platform-admin");
+        MembershipResponse inInvestment = memberships.requestMembership(
+                uid, "+919876543240", investment, MembershipType.RESIDENT, proposedFlat("D-21"));
+        memberships.approve(investment, inInvestment.membershipId(), Set.of(Role.OWNER), "platform-admin");
+
+        // The owner moves out of D-21 and keeps it; they also own D-22, which they never lived in.
+        UUID d21 = unitId(investment, "D-21");
+        units.updateLifecycle(investment, d21, com.societix.platform.identity.domain.UnitLifecycleState.VACANT,
+                unitVersion(investment, d21));
+        UUID d22 = UUID.randomUUID();
+        transactions.executeWithoutResult(transaction -> {
+            jdbcTemplate.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, investment.toString());
+            jdbcTemplate.update("INSERT INTO society_unit(id, tenant_id, unit_label, lifecycle_state) VALUES (?, ?, 'D-22', 'VACANT')",
+                    d22, investment);
+        });
+        units.addOwner(investment, d22, new com.societix.platform.identity.api.AddUnitOwnerRequest(
+                inInvestment.membershipId(), 10000, null));
+        assertThat(memberships.getMembership(investment, inInvestment.membershipId()).status())
+                .isEqualTo(MembershipStatus.APPROVED);
+
+        mockMvc.perform(get("/api/v1/me/memberships").with(phoneToken(uid)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].societyName").value(org.hamcrest.Matchers.startsWith("Delta Enclave")))
+                .andExpect(jsonPath("$.items[0].unitLabels").value(org.hamcrest.Matchers.contains("D-21", "D-22")))
+                .andExpect(jsonPath("$.items[1].societyName").value(org.hamcrest.Matchers.startsWith("Gamma Residency")))
+                .andExpect(jsonPath("$.items[1].unitLabels").value(org.hamcrest.Matchers.contains("G-11")));
+    }
+
+    private UUID unitId(UUID societyId, String label) {
+        return transactions.execute(transaction -> {
+            jdbcTemplate.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
+            return jdbcTemplate.queryForObject(
+                    "SELECT id FROM society_unit WHERE tenant_id = ? AND unit_label = ?", UUID.class, societyId, label);
+        });
+    }
+
+    private long unitVersion(UUID societyId, UUID unitId) {
+        return transactions.execute(transaction -> {
+            jdbcTemplate.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
+            return jdbcTemplate.queryForObject("SELECT version FROM society_unit WHERE id = ?", Long.class, unitId);
+        });
     }
 
     private void syncClaims(UUID societyId, UUID membershipId) {

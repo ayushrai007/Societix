@@ -38,9 +38,18 @@ BEGIN
     RETURN QUERY
     SELECT sm.tenant_id, s.name, sm.id, sm.membership_type, sm.status, sm.roles, sm.authorization_version,
            COALESCE((SELECT array_agg(su.unit_label ORDER BY su.unit_label)
-                     FROM public.unit_occupancy uo
-                     JOIN public.society_unit su ON su.tenant_id = uo.tenant_id AND su.id = uo.unit_id
-                     WHERE uo.tenant_id = sm.tenant_id AND uo.membership_id = sm.id AND uo.ended_at IS NULL),
+                     FROM public.society_unit su
+                     WHERE su.tenant_id = sm.tenant_id
+                       AND su.id IN (
+                           -- Units the member lives in or looks after now (an open stay)...
+                           SELECT uo.unit_id FROM public.unit_occupancy uo
+                           WHERE uo.tenant_id = sm.tenant_id AND uo.membership_id = sm.id AND uo.ended_at IS NULL
+                           UNION
+                           -- ...and units they own today, lived in or not (SOC-17, V27).
+                           SELECT o.unit_id FROM public.unit_ownership o
+                           WHERE o.tenant_id = sm.tenant_id AND o.membership_id = sm.id
+                             AND o.starts_on <= (now() AT TIME ZONE 'Asia/Kolkata')::date
+                             AND (o.ends_on IS NULL OR o.ends_on > (now() AT TIME ZONE 'Asia/Kolkata')::date))),
                     ARRAY[]::varchar[])
     FROM public.society_membership sm
     JOIN public.society s ON s.id = sm.tenant_id
@@ -56,6 +65,7 @@ GRANT SELECT (id, name) ON society TO societix_outbox_queue_reader;
 GRANT SELECT (id, tenant_id, identity_id, membership_type, status, roles, authorization_version)
     ON society_membership TO societix_outbox_queue_reader;
 GRANT SELECT (tenant_id, unit_id, membership_id, ended_at) ON unit_occupancy TO societix_outbox_queue_reader;
+GRANT SELECT (tenant_id, unit_id, membership_id, starts_on, ends_on) ON unit_ownership TO societix_outbox_queue_reader;
 GRANT SELECT (tenant_id, id, unit_label) ON society_unit TO societix_outbox_queue_reader;
 ALTER FUNCTION public.identity_memberships(uuid) OWNER TO societix_outbox_queue_reader;
 REVOKE CREATE ON SCHEMA public FROM societix_outbox_queue_reader;
