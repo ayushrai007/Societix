@@ -18,8 +18,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class BusinessCalendar {
 
-    private static final int MAX_HOLIDAY_RUN = 60;
-
     private final JdbcTemplate jdbcTemplate;
     private final TenantSql tenantSql;
     private final Clock clock;
@@ -67,11 +65,23 @@ public class BusinessCalendar {
         return Boolean.TRUE.equals(holiday);
     }
 
-    /** {@code date}, or the first later day that is not one of the society's holidays. */
+    /**
+     * {@code date}, or the first later day that is not one of the society's holidays, however long the
+     * run of holidays. One query reads the holidays from {@code date} on, in order, and the first gap is
+     * the answer.
+     */
     @Transactional(readOnly = true)
     public LocalDate onOrAfterHolidays(UUID tenantId, LocalDate date) {
+        tenantSql.setTenant(tenantId);
         LocalDate candidate = date;
-        for (int i = 0; i < MAX_HOLIDAY_RUN && isHoliday(tenantId, candidate); i++) {
+        for (LocalDate holiday : jdbcTemplate.queryForList(
+                "SELECT holiday_date FROM society_holiday WHERE tenant_id = ? AND holiday_date >= ? ORDER BY holiday_date",
+                LocalDate.class,
+                tenantId,
+                date)) {
+            if (!holiday.equals(candidate)) {
+                break;
+            }
             candidate = candidate.plusDays(1);
         }
         return candidate;
