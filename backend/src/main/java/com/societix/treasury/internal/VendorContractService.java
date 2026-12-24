@@ -96,7 +96,8 @@ public class VendorContractService {
                 null,
                 membershipId,
                 Instant.now(),
-                new VendorContract.PayoutLink(0, 0, 0));
+                new VendorContract.PayoutLink(0, 0, 0),
+                0);
         contracts.insert(contract);
         outbox.append(new OutboxEvent(societyId, "treasury.contract.recorded", jsonMapper.createObjectNode()
                 .put("contractId", contract.id().toString())
@@ -119,13 +120,17 @@ public class VendorContractService {
 
     /** Ends a contract early. Terminating it again on the same date is a no-op. */
     @Transactional
-    public VendorContract terminate(UUID societyId, UUID userId, UUID contractId, LocalDate terminatedOn) {
+    public VendorContract terminate(
+            UUID societyId, UUID userId, UUID contractId, LocalDate terminatedOn, long expectedVersion) {
         tenantSql.setTenant(societyId);
         actor(societyId, userId);
         if (!contracts.lock(contractId)) {
             throw new TreasuryRecordNotFoundException("Vendor contract was not found");
         }
         VendorContract current = get(societyId, contractId);
+        if (current.version() != expectedVersion) {
+            throw TreasuryRecordException.staleVersion("vendor contract", current.version());
+        }
         if (current.terminated()) {
             if (terminatedOn.equals(current.terminatedOn())) {
                 return current;

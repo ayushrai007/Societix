@@ -18,7 +18,7 @@ All endpoints need a verified Firebase ID token with Societix `tenantId`, `userI
 | `GET` | `/api/v1/meetings/{id}` | `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER`, `AUDITOR` | `200`, the meeting and its notice, if issued |
 | `POST` | `/api/v1/meetings/{id}/notices` | `SECRETARY` | `201` (or `200` if already issued), the notice and its delivery counts |
 | `GET` | `/api/v1/meetings/{id}/notices/proof?page=0&size=50` | `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER`, `AUDITOR` | `200`, the proof-of-delivery report |
-| `GET` | `/api/v1/me/meeting-notices` | any member, for themselves | `200`, the notices sent to the caller, newest first |
+| `GET` | `/api/v1/me/meeting-notices` | any member, for themselves | `200`, `{items, nextCursor: null}` with the notices sent to the caller, newest first |
 | `GET` | `/api/v1/me/meeting-notices/{meetingId}` | a recipient of that notice | `200`, the notice with the meeting's date, venue and agenda; `404` otherwise |
 | `GET` | `/api/v1/me/notification-preference` | any approved member | `200`, the caller's preferred channel |
 | `PUT` | `/api/v1/me/notification-preference` | an approved resident, for themselves | `200`, the stored preference |

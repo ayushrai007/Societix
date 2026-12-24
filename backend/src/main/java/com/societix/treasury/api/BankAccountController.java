@@ -71,6 +71,7 @@ public class BankAccountController {
                 RequestActor.userId(jwt),
                 accountId,
                 request.signatoryMembershipIds(),
-                request.effectiveFrom()));
+                request.effectiveFrom(),
+                request.expectedVersion()));
     }
 }
