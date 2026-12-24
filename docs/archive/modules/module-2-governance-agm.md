@@ -40,6 +40,8 @@ cryptographic vote), **AttendeeSession** (live quorum weight), and **HandoverPac
 > **Historical.** The class diagram below predates PRs #38 and #39. See GOV-09 in
 > [the M2 design](../../delivery/tasks/M2-governance-design.md#review-deltas-nobrokerhood-comparison-2026-12) for the current names.
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 classDiagram
     class Meeting {
@@ -91,6 +93,8 @@ Full schema in [`../03-data-model.md`](../03-data-model.md); the ballot sealing/
 
 ### 4.1 AGM lifecycle — notice → quorum → ballot → tally → MoM
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 sequenceDiagram
     participant SEC as Secretary
@@ -117,6 +121,8 @@ sequenceDiagram
 ```
 
 ### 4.2 Quorum / voting-weight logic (FR-2.2)
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 stateDiagram-v2

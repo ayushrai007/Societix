@@ -26,6 +26,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -167,16 +168,36 @@ class VendorIT {
     void creatingAVendorAndProposingABankAccountAreIdempotent() throws Exception {
         Fixture fixture = fixture();
         UUID first = uuid(json(createVendor(fixture, "idem-vendor", vendorBody("Sparkle Housekeeping LLP"))
-                .andExpect(status().isCreated())).get("id"));
+                .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"))).get("id"));
+        // A client retrying after losing the first response gets the same resource URL back.
         UUID replay = uuid(json(createVendor(fixture, "idem-vendor", vendorBody("Sparkle Housekeeping LLP"))
-                .andExpect(status().isCreated())).get("id"));
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(header().string("Location", "/api/v1/vendors/" + first))).get("id"));
         assertThat(replay).isEqualTo(first);
+        // An edit after the create does not turn a replay of the original request into a conflict.
+        patchVendor(fixture, first, "{\"expectedVersion\": 0, \"displayName\": \"Sparkle Services\", \"pan\": \"ZYXWV9876K\"}")
+                .andExpect(status().isOk());
+        createVendor(fixture, "idem-vendor", vendorBody("Sparkle Housekeeping LLP"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(first.toString()));
+        createVendor(fixture, "idem-vendor", vendorBody("Sparkle Housekeeping LLP").replace("\"Sparkle\"", "\"Sparkle Services\""))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-IDEMPOTENCY-CONFLICT"));
         createVendor(fixture, "idem-vendor", vendorBody("Another Vendor LLP"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("SOC-409-IDEMPOTENCY-CONFLICT"));
 
-        UUID revision = proposed(fixture, first, "idem-bank");
-        assertThat(proposed(fixture, first, "idem-bank")).isEqualTo(revision);
+        MvcResult proposal = propose(fixture, first, "idem-bank").andExpect(status().isCreated()).andReturn();
+        UUID revision = uuid(jsonMapper.readTree(proposal.getResponse().getContentAsString()).get("id"));
+        String revisionLocation = proposal.getResponse().getHeader("Location");
+        assertThat(revisionLocation).isNotBlank().contains(revision.toString());
+        propose(fixture, first, "idem-bank")
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(header().string("Location", revisionLocation))
+                .andExpect(jsonPath("$.id").value(revision.toString()));
         propose(fixture, first, "idem-bank", "50100999999999")
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("SOC-409-IDEMPOTENCY-CONFLICT"));
@@ -239,6 +260,20 @@ class VendorIT {
         mockMvc.perform(get("/api/v1/vendors/{id}/bank-revisions", vendorId)
                         .with(actor(fixture.tenant(), fixture.checker(), "COMMITTEE_MEMBER")))
                 .andExpect(jsonPath("$.items.length()").value(1));
+        // The proposal's Location is a readable revision, for this vendor only.
+        String location = propose(fixture, vendorId, "maker-checker-bank").andReturn().getResponse().getHeader("Location");
+        mockMvc.perform(get(location).with(actor(fixture.tenant(), fixture.checker(), "COMMITTEE_MEMBER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(revision.toString()))
+                .andExpect(jsonPath("$.status").value("APPROVED"))
+                .andExpect(jsonPath("$.accountLast4").value("6789"))
+                .andExpect(jsonPath("$.accountNumber").doesNotExist());
+        UUID otherVendor = createdVendor(fixture, "other-vendor");
+        mockMvc.perform(get("/api/v1/vendors/{id}/bank-revisions/{rid}", otherVendor, revision)
+                        .with(actor(fixture.tenant(), fixture.checker(), "COMMITTEE_MEMBER")))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get(location).with(actor(fixture.tenant(), fixture.checker(), "OWNER")))
+                .andExpect(status().isForbidden());
 
         // The runtime role cannot rewrite proposed bank details, and the database refuses self-approval.
         assertThatThrownBy(() -> inTenant(fixture.tenant(), () -> jdbcTemplate.update(
@@ -309,6 +344,47 @@ class VendorIT {
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value("SUBMITTED"));
         assertThat(count(fixture.tenant(), "audit_log", "action = 'PAYOUT_APPROVED'")).isEqualTo(2);
+    }
+
+    /**
+     * A second key that only repeated an approval cannot approve the payout again after a bank change
+     * revoked that approval: K1 approves, K2 repeats it, the account changes, and K2 replayed is refused.
+     */
+    @Test
+    void aRepeatedApprovalKeyCannotApproveAReplacementAccount() throws Exception {
+        Fixture fixture = fixture();
+        UUID vendorId = createdVendor(fixture, "repeat");
+        UUID firstAccount = approvedAccount(fixture, vendorId, "repeat-first", ACCOUNT);
+        UUID payoutId = uuid(json(requestPayout(fixture, vendorId, "repeat-payout")
+                .andExpect(status().isCreated())).get("id"));
+        approvePayout(fixture, payoutId, "repeat-k1")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vendorBankRevisionId").value(firstAccount.toString()));
+        approvePayout(fixture, payoutId, "repeat-k2")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vendorBankRevisionId").value(firstAccount.toString()));
+        approvePayout(fixture, payoutId, "repeat-k2").andExpect(status().isOk());
+        assertThat(count(fixture.tenant(), "payout_action",
+                        "payout_id = '" + payoutId + "' and action = 'APPROVAL_REPEATED'"))
+                .isEqualTo(1);
+
+        UUID secondAccount = proposed(fixture, vendorId, "repeat-second", "50100111122223333");
+        approveBank(fixture, vendorId, secondAccount, fixture.checker()).andExpect(status().isOk());
+
+        approvePayout(fixture, payoutId, "repeat-k2")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-IDEMPOTENCY-CONFLICT"));
+        approvePayout(fixture, payoutId, "repeat-k1").andExpect(status().isConflict());
+        assertThat(inTenant(fixture.tenant(), () -> jdbcTemplate.queryForObject(
+                        "select status from vendor_payout where id = ?", String.class, payoutId)))
+                .isEqualTo("REQUESTED");
+
+        approvePayout(fixture, payoutId, "repeat-k3")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vendorBankRevisionId").value(secondAccount.toString()));
+        // Keys from the revoked approval stay refused while the new approval stands.
+        approvePayout(fixture, payoutId, "repeat-k1").andExpect(status().isConflict());
+        approvePayout(fixture, payoutId, "repeat-k2").andExpect(status().isConflict());
     }
 
     /** AC 3: payouts name a vendor; an unknown or inactive vendor, or one with no bank account, is refused. */
@@ -470,9 +546,11 @@ class VendorIT {
     private Fixture fixture() {
         Society society = onboarding.onboard(new CreateSocietyRequest(
                 "Vendor Test Society " + UUID.randomUUID(), "1 Test Road, Pune", "MH"));
+        // Onboarding generates the society's accounting periods (SOC-100); add one only if it made none.
         inTenant(society.getId(), () -> jdbcTemplate.update(
-                "insert into accounting_period(tenant_id, starts_on, ends_on) values (?, '2026-04-01', '2027-03-31')",
-                society.getId()));
+                "insert into accounting_period(tenant_id, starts_on, ends_on) select ?, '2026-04-01', '2027-03-31' "
+                        + "where not exists (select 1 from accounting_period where tenant_id = ?)",
+                society.getId(), society.getId()));
         return new Fixture(
                 society.getId(), member(society.getId()), member(society.getId()), member(society.getId()));
     }

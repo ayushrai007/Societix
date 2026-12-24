@@ -27,14 +27,12 @@ class WhatsAppStatusWebhookController {
 
     private final WhatsAppWebhookSignatureVerifier signatureVerifier;
     private final WhatsAppDeliveryStateStore deliveryStateStore;
-    private final NotificationFallbackDispatcher fallbackDispatcher;
     private final JsonMapper jsonMapper;
     private final byte[] verifyToken;
 
     WhatsAppStatusWebhookController(
             WhatsAppWebhookSignatureVerifier signatureVerifier,
             WhatsAppDeliveryStateStore deliveryStateStore,
-            NotificationFallbackDispatcher fallbackDispatcher,
             JsonMapper jsonMapper,
             @Value("${societix.notifications.whatsapp.webhook.verify-token:}") String verifyToken) {
         if (verifyToken == null || verifyToken.isBlank()) {
@@ -42,7 +40,6 @@ class WhatsAppStatusWebhookController {
         }
         this.signatureVerifier = signatureVerifier;
         this.deliveryStateStore = deliveryStateStore;
-        this.fallbackDispatcher = fallbackDispatcher;
         this.jsonMapper = jsonMapper;
         this.verifyToken = verifyToken.getBytes(StandardCharsets.UTF_8);
     }
@@ -98,10 +95,6 @@ class WhatsAppStatusWebhookController {
         try {
             deliveryStateStore.recordProviderStatus(
                     UUID.fromString(identifiers[0]), UUID.fromString(identifiers[1]), providerMessageId, providerStatus);
-            if ("failed".equals(providerStatus)) {
-                fallbackDispatcher.fallbackAfterWhatsAppFailure(
-                        UUID.fromString(identifiers[0]), UUID.fromString(identifiers[1]));
-            }
         } catch (IllegalArgumentException exception) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid WhatsApp status callback");
         }

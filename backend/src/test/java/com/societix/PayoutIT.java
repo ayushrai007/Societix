@@ -12,14 +12,19 @@ import com.societix.platform.society.api.CreateSocietyRequest;
 import com.societix.platform.society.domain.Society;
 import com.societix.platform.society.internal.SocietyOnboardingService;
 import com.societix.platform.tenancy.RequestTenantContext;
+import com.societix.treasury.data.PayoutLedgerRepository;
 import com.societix.treasury.domain.PayoutConflictException;
 import com.societix.treasury.domain.PayoutNotFoundException;
+import com.societix.treasury.domain.PostingPeriod;
 import com.societix.treasury.domain.ProviderPayoutConfirmation;
+import com.societix.treasury.domain.VendorPayout;
 import com.societix.treasury.internal.PayoutService;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.UUID;
@@ -29,6 +34,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
@@ -53,8 +59,12 @@ class PayoutIT {
     private final JsonMapper jsonMapper;
     private final TransactionTemplate transactions;
     private final PayoutService payouts;
+    private final PayoutLedgerRepository payoutLedger;
     private final PostgreSQLContainer postgres;
     private final Map<UUID, UUID> vendors = new java.util.concurrent.ConcurrentHashMap<>();
+
+    @Autowired
+    private com.societix.treasury.internal.VendorService vendorService;
 
     @Autowired
     PayoutIT(
@@ -64,6 +74,7 @@ class PayoutIT {
             JdbcTemplate jdbcTemplate,
             JsonMapper jsonMapper,
             PlatformTransactionManager transactionManager,
+            PayoutLedgerRepository payoutLedger,
             PostgreSQLContainer postgres) {
         this.mockMvc = mockMvc;
         this.payouts = payouts;
@@ -71,6 +82,7 @@ class PayoutIT {
         this.jdbcTemplate = jdbcTemplate;
         this.jsonMapper = jsonMapper;
         this.transactions = new TransactionTemplate(transactionManager);
+        this.payoutLedger = payoutLedger;
         this.postgres = postgres;
     }
 
@@ -246,24 +258,26 @@ class PayoutIT {
     }
 
     @Test
-    void executeRefusesToSubmitPayoutThatCannotBeBooked() throws Exception {
-        Fixture fixture = fixture();
-        UUID payoutId = uuid(request(fixture.tenant(), fixture.maker(), "no-open-period", "2030-01-15")
-                .get("id"));
-        approve(fixture, payoutId, "approve-no-open-period");
+    void executeRefusesPayoutsInClosingClosedAndUncoveredPeriods() throws Exception {
+        Fixture closing = fixture();
+        ownerUpdate(
+                "update accounting_period set status = 'CLOSING', closing_started_by = gen_random_uuid(), "
+                        + "closing_started_at = now() where tenant_id = ?",
+                closing.tenant());
+        assertSubmissionPeriodConflict(closing, "closing-period", LocalDate.now().toString());
 
-        mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutId)
-                        .with(actor(fixture.tenant(), fixture.maker(), "TREASURER"))
-                        .header("Idempotency-Key", "execute-no-open-period")
-                        .header("If-Match", version(fixture.tenant(), payoutId)))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail").value("No open accounting period contains the payout date"));
+        Fixture closed = fixture();
+        ownerUpdate(
+                "update accounting_period set status = 'CLOSING', closing_started_by = gen_random_uuid(), "
+                        + "closing_started_at = now() where tenant_id = ?",
+                closed.tenant());
+        ownerUpdate(
+                "update accounting_period set status = 'CLOSED', closed_by = gen_random_uuid(), closed_at = now() "
+                        + "where tenant_id = ?",
+                closed.tenant());
+        assertSubmissionPeriodConflict(closed, "closed-period", LocalDate.now().toString());
 
-        assertThat(count(fixture.tenant(), "vendor_payout", "id = '" + payoutId + "' and status = 'APPROVED'"))
-                .isEqualTo(1);
-        assertThat(count(fixture.tenant(), "outbox", "payload ->> 'payoutId' = '" + payoutId + "' "
-                        + "and event_type = 'treasury.payout.submitted'"))
-                .isZero();
+        assertSubmissionPeriodConflict(fixture(), "uncovered-period", "2030-01-15");
     }
 
     @Test
@@ -271,7 +285,12 @@ class PayoutIT {
         Fixture closedPeriodFixture = fixture();
         UUID closedPeriodPayout = submitted(closedPeriodFixture, "closed-after-submit");
         ownerUpdate(
-                "update accounting_period set status = 'CLOSED' where tenant_id = ?",
+                "update accounting_period set status = 'CLOSING', closing_started_by = gen_random_uuid(), "
+                        + "closing_started_at = now() where tenant_id = ?",
+                closedPeriodFixture.tenant());
+        ownerUpdate(
+                "update accounting_period set status = 'CLOSED', closed_by = gen_random_uuid(), closed_at = now() "
+                        + "where tenant_id = ?",
                 closedPeriodFixture.tenant());
 
         assertThatThrownBy(() -> payouts.confirmProviderExecution(
@@ -295,6 +314,41 @@ class PayoutIT {
                 .isInstanceOf(PayoutConflictException.class)
                 .hasMessage("A required payout ledger account is unavailable");
         assertConfirmationWasNotRecorded(inactiveAccountFixture.tenant(), inactiveAccountPayout);
+    }
+
+    @Test
+    void payoutLedgerMapsOnlyPostingPeriodTriggerRejectionsToPayoutConflict() throws Exception {
+        Fixture closing = fixture();
+        long closingPeriodId = periodId(closing.tenant());
+        ownerUpdate(
+                "update accounting_period set status = 'CLOSING', closing_started_by = gen_random_uuid(), "
+                        + "closing_started_at = now() where tenant_id = ?",
+                closing.tenant());
+        assertPostingPeriodConflict(
+                closing, new PostingPeriod(closingPeriodId, LocalDate.parse("2026-11-23"), LocalDate.parse("2026-11-23")));
+
+        Fixture outside = fixture();
+        assertPostingPeriodConflict(
+                outside,
+                new PostingPeriod(
+                        periodId(outside.tenant()), LocalDate.parse("2028-01-01"), LocalDate.parse("2028-01-01")));
+
+        Fixture missing = fixture();
+        assertPostingPeriodConflict(
+                missing,
+                new PostingPeriod(Long.MAX_VALUE, LocalDate.parse("2026-11-23"), LocalDate.parse("2026-11-23")));
+
+        Fixture duplicate = fixture();
+        PostingPeriod openPeriod = new PostingPeriod(
+                periodId(duplicate.tenant()), LocalDate.parse("2026-11-23"), LocalDate.parse("2026-11-23"));
+        VendorPayout payout = payout(duplicate, "duplicate-ledger-post");
+        assertThatThrownBy(() -> inTenant(duplicate.tenant(), () -> {
+                    payoutLedger.post(payout, openPeriod, duplicate.maker().toString());
+                    payoutLedger.post(payout, openPeriod, duplicate.maker().toString());
+                    return null;
+                }))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .isNotInstanceOf(PayoutConflictException.class);
     }
 
     @Test
@@ -399,15 +453,66 @@ class PayoutIT {
         assertThat(count(societyA.tenant(), "vendor_payout", "true")).isZero();
     }
 
+    /**
+     * A payout approval that starts while a bank-account change is approved but not committed waits for
+     * it, then approves against the new account. Without a shared lock order it would commit against the
+     * superseded account, which submission then refuses and approval no longer re-approves.
+     */
+    @Test
+    void payoutApprovalWaitsForAConcurrentBankAccountChange() throws Exception {
+        Fixture fixture = fixture();
+        UUID vendorId = vendors.get(fixture.tenant());
+        UUID payoutId = uuid(request(fixture.tenant(), fixture.maker(), "race").get("id"));
+        UUID revision = vendorService.proposeBankRevision(fixture.tenant(), fixture.maker(), vendorId, "race-bank",
+                        "50100999999999", "HDFC0001234", "Sparkle Housekeeping LLP")
+                .id();
+        java.util.concurrent.CountDownLatch bankApproved = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch commitBank = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Future<?> bankChange = pool.submit(() -> transactions.executeWithoutResult(status -> {
+                vendorService.approveBankRevision(fixture.tenant(), fixture.checker(), vendorId, revision, 0);
+                bankApproved.countDown();
+                try {
+                    commitBank.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+            assertThat(bankApproved.await(30, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+
+            java.util.concurrent.Future<com.societix.treasury.domain.VendorPayout> approval =
+                    pool.submit(() -> payouts.approve(fixture.tenant(), fixture.checker(), payoutId, 0, "race-approve"));
+            Thread.sleep(1_000);
+            assertThat(approval.isDone()).as("payout approval waits for the bank-account change").isFalse();
+
+            commitBank.countDown();
+            bankChange.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            com.societix.treasury.domain.VendorPayout approved =
+                    approval.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(approved.status()).isEqualTo(com.societix.treasury.domain.PayoutStatus.APPROVED);
+            assertThat(approved.vendorBankRevisionId()).isEqualTo(revision);
+        } finally {
+            commitBank.countDown();
+            pool.shutdownNow();
+        }
+    }
+
     @Test
     void databaseRejectsBypassingMakerCheckerAndApprovalState() throws Exception {
         Fixture fixture = fixture();
         UUID payoutId = uuid(request(fixture.tenant(), fixture.maker(), "database-guard").get("id"));
 
-        assertThatThrownBy(() -> inTenant(fixture.tenant(), () -> jdbcTemplate.update(
-                        "update vendor_payout set status = 'APPROVED', checker_id = ?, approved_at = now() where id = ?",
-                        fixture.maker(),
-                        payoutId)))
+        // Marked as the upgraded app, so the maker-checker rule itself refuses this.
+        assertThatThrownBy(() -> inTenant(fixture.tenant(), () -> {
+                    jdbcTemplate.queryForObject("SELECT set_config('societix.payout_writer', 'v23', true)", String.class);
+                    return jdbcTemplate.update(
+                            "update vendor_payout set status = 'APPROVED', checker_id = ?, approved_at = now(), "
+                                    + "vendor_bank_revision_id = (select id from vendor_bank_revision "
+                                    + "where vendor_id = vendor_payout.vendor_id and upper_inf(valid_during)) where id = ?",
+                            fixture.maker(),
+                            payoutId);
+                }))
                 .rootCause()
                 .isInstanceOf(SQLException.class)
                 .extracting(error -> ((SQLException) error).getSQLState())
@@ -442,7 +547,7 @@ class PayoutIT {
 
     private Fixture fixture() {
         Society society = onboarding.onboard(new CreateSocietyRequest(
-                "Payout Test Society " + UUID.randomUUID(), "1 Test Road, Pune", "MH"));
+                "Payout Test Society " + UUID.randomUUID(), "1 Test Road, Pune", "MH", "MANUAL"));
         inTenant(society.getId(), () -> jdbcTemplate.update(
                 "insert into accounting_period(tenant_id, starts_on, ends_on) values (?, '2026-04-01', '2027-03-31')",
                 society.getId()));
@@ -539,6 +644,35 @@ class PayoutIT {
                 "select count(*) from " + table + " where " + predicate, Integer.class));
     }
 
+    private long periodId(UUID tenantId) {
+        return inTenant(tenantId, () -> jdbcTemplate.queryForObject(
+                "select id from accounting_period where starts_on = '2026-04-01'", Long.class));
+    }
+
+    private void assertPostingPeriodConflict(Fixture fixture, PostingPeriod period) {
+        assertThatThrownBy(() -> inTenant(fixture.tenant(), () -> {
+                    payoutLedger.post(payout(fixture, UUID.randomUUID().toString()), period, fixture.maker().toString());
+                    return null;
+                }))
+                .isInstanceOf(PayoutConflictException.class)
+                .hasMessage("No open accounting period contains the payout date");
+    }
+
+    private VendorPayout payout(Fixture fixture, String idempotencyKey) {
+        return VendorPayout.request(
+                UUID.randomUUID(),
+                fixture.tenant(),
+                vendors.get(fixture.tenant()),
+                "vendor-42",
+                LocalDate.parse("2026-11-23"),
+                100_000,
+                18_000,
+                2_000,
+                fixture.maker(),
+                idempotencyKey,
+                Instant.now());
+    }
+
     private void assertConfirmationWasNotRecorded(UUID tenantId, UUID payoutId) {
         assertThat(count(tenantId, "vendor_payout", "id = '" + payoutId + "' and status = 'SUBMITTED'"))
                 .isEqualTo(1);
@@ -551,10 +685,32 @@ class PayoutIT {
                 .isZero();
     }
 
+    private void assertSubmissionPeriodConflict(Fixture fixture, String key, String payoutDate) throws Exception {
+        UUID payoutId = uuid(request(fixture.tenant(), fixture.maker(), key, payoutDate).get("id"));
+        approve(fixture, payoutId, "approve-" + key);
+
+        mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutId)
+                        .with(actor(fixture.tenant(), fixture.maker(), "TREASURER"))
+                        .header("Idempotency-Key", "execute-" + key)
+                        .header("If-Match", version(fixture.tenant(), payoutId)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-INVALID-TRANSITION-PAYOUT"))
+                .andExpect(jsonPath("$.detail").value("No open accounting period contains the payout date"));
+
+        assertThat(count(fixture.tenant(), "vendor_payout", "id = '" + payoutId + "' and status = 'APPROVED'"))
+                .isEqualTo(1);
+        assertThat(count(fixture.tenant(), "outbox", "payload ->> 'payoutId' = '" + payoutId + "' "
+                        + "and event_type = 'treasury.payout.submitted'"))
+                .isZero();
+    }
+
+    /** Sets a state directly, skipping the triggers that would demand a real, finished and confirmed period. */
     private void ownerUpdate(String sql, UUID tenantId) throws SQLException {
         try (Connection connection = DriverManager.getConnection(
                         postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                Statement session = connection.createStatement();
                 PreparedStatement statement = connection.prepareStatement(sql)) {
+            session.execute("set session_replication_role = replica");
             statement.setObject(1, tenantId);
             statement.executeUpdate();
         }

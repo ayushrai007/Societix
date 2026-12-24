@@ -1,11 +1,16 @@
 package com.societix.platform.notification.internal;
 
+import com.societix.platform.notification.NotificationDeliveryAttempt;
+import com.societix.platform.notification.NotificationChannel;
+import com.societix.platform.outbox.OutboxEvent;
+import com.societix.platform.outbox.OutboxWriter;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Durable, tenant-scoped channel attempts keyed by the outbox event. */
 @Component
@@ -18,14 +23,17 @@ class NotificationDeliveryAttemptStore {
         OUTCOME_UNKNOWN
     }
 
-    private static final int MAX_ATTEMPTS = 3;
-
     private record Attempt(int number, String status) {}
 
     private final JdbcTemplate jdbcTemplate;
 
-    NotificationDeliveryAttemptStore(JdbcTemplate jdbcTemplate) {
+    private final OutboxWriter outbox;
+    private final JsonMapper jsonMapper;
+
+    NotificationDeliveryAttemptStore(JdbcTemplate jdbcTemplate, OutboxWriter outbox, JsonMapper jsonMapper) {
         this.jdbcTemplate = jdbcTemplate;
+        this.outbox = outbox;
+        this.jsonMapper = jsonMapper;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, timeout = 10)
@@ -44,7 +52,7 @@ class NotificationDeliveryAttemptStore {
         }
 
         Attempt latest = latestAttempt(societyId, eventId, channelKey).orElse(new Attempt(0, "RETRYABLE"));
-        if ("RETRYABLE".equals(latest.status()) && latest.number() < MAX_ATTEMPTS) {
+        if ("RETRYABLE".equals(latest.status()) && latest.number() < NotificationDeliveryAttempt.MAX_ATTEMPTS_PER_CHANNEL) {
             int inserted = jdbcTemplate.update("""
                     INSERT INTO notification_delivery_attempt
                         (tenant_id, event_id, channel_key, attempt_number, status)
@@ -132,7 +140,7 @@ class NotificationDeliveryAttemptStore {
                 channelKey);
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW, timeout = 10)
+    @Transactional(propagation = Propagation.MANDATORY)
     void recordWhatsAppStatus(UUID societyId, UUID eventId, String providerStatus) {
         bindTenant(societyId);
         switch (providerStatus) {
@@ -148,14 +156,44 @@ class NotificationDeliveryAttemptStore {
                             + "AND channel_key = 'whatsapp' AND status IN ('STARTED', 'UNKNOWN', 'SENT')",
                     societyId,
                     eventId);
-            case "failed" -> jdbcTemplate.update(
-                    "UPDATE notification_delivery_attempt SET status = 'FAILED', updated_at = now() "
-                            + "WHERE tenant_id = ? AND event_id = ? AND channel_key = 'whatsapp' "
-                            + "AND status IN ('STARTED', 'UNKNOWN', 'SENT')",
-                    societyId,
-                    eventId);
+            case "failed" -> {
+                int updated = jdbcTemplate.update(
+                        "UPDATE notification_delivery_attempt SET status = 'FAILED', updated_at = now() "
+                                + "WHERE tenant_id = ? AND event_id = ? AND channel_key = 'whatsapp' "
+                                + "AND status IN ('STARTED', 'UNKNOWN', 'SENT')",
+                        societyId,
+                        eventId);
+                if (updated > 0) {
+                    queueSmsFallback(societyId, eventId);
+                }
+            }
             default -> throw new IllegalArgumentException("Unsupported WhatsApp provider status");
         }
+    }
+
+    /** Reconciles a Twilio callback and queues SMS in the same transaction as a new WhatsApp failure. */
+    @Transactional(timeout = 10)
+    void recordTwilioStatus(UUID societyId, UUID eventId, String channel, String status) {
+        bindTenant(societyId);
+        Optional<Attempt> attempt = latestAttempt(societyId, eventId, channel);
+        if (attempt.isEmpty()) {
+            return;
+        }
+        int updated = jdbcTemplate.update("""
+                UPDATE notification_delivery_attempt
+                SET status = ?, updated_at = now(),
+                    delivered_at = CASE WHEN ? = 'DELIVERED' THEN now() END
+                WHERE tenant_id = ? AND event_id = ? AND channel_key = ? AND attempt_number = ?
+                  AND (status IN ('STARTED', 'UNKNOWN') OR (status = 'SENT' AND ? <> 'SENT'))
+                """, status, status, societyId, eventId, channel, attempt.get().number(), status);
+        if (updated == 1 && NotificationChannel.WHATSAPP.equals(channel) && "FAILED".equals(status)) {
+            queueSmsFallback(societyId, eventId);
+        }
+    }
+
+    private void queueSmsFallback(UUID societyId, UUID eventId) {
+        outbox.append(new OutboxEvent(societyId, NotificationFallbackDispatcher.EVENT_TYPE,
+                jsonMapper.createObjectNode().put("notificationEventId", eventId.toString())));
     }
 
     private void bindTenant(UUID societyId) {
