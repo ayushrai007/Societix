@@ -47,6 +47,8 @@ the module specs in [`../modules/`](../modules/README.md), and the engineering c
 
 ## 3. Timeline (≈4 quarters)
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 gantt
     title Societix delivery roadmap (2-week sprints)
@@ -90,6 +92,8 @@ payments, ledger) end-to-end before any feature breadth.
 | Walking skeleton | **One vertical slice**: raise invoice → pay via PA sandbox (Razorpay/Cashfree) → webhook matched → double-entry ledger posting, all tenant-scoped and audited |
 
 ### 4.2 Walking skeleton flow
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 flowchart LR
@@ -200,6 +204,8 @@ societies** (~24k units, Yr1 target).
 ---
 
 ## 9. Cross-phase dependency diagram
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 flowchart TD

@@ -2,6 +2,8 @@ package com.societix.platform.society.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.util.UUID;
@@ -26,16 +28,22 @@ public class Society {
     @Column(name = "state", nullable = false, length = 2)
     private String state;
 
+    /** The mode chosen at onboarding; accounting_period_policy holds any later change. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "onboarding_period_mode", nullable = false, updatable = false)
+    private AccountingPeriodMode onboardingPeriodMode;
+
     protected Society() {
         // Required by JPA.
     }
 
-    public Society(UUID id, String name, String address, String state) {
+    public Society(UUID id, String name, String address, String state, AccountingPeriodMode onboardingPeriodMode) {
         this.id = id;
         this.tenantId = id;
         this.name = name;
         this.address = address;
         this.state = state;
+        this.onboardingPeriodMode = onboardingPeriodMode;
     }
 
     public UUID getId() {

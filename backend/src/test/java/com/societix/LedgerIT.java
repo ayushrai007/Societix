@@ -95,8 +95,14 @@ class LedgerIT {
         Fixture f = fixture();
         post(f, 100, 100);
         for (long[] amounts : new long[][] {{-1, 0}, {0, -1}, {0, 0}, {1, 1}, {1, 0}}) {
-            rejects("23514", () -> tenant(f.tenant(), c -> entry(c, f, f.journal(), f.debitAccount(), amounts[0], amounts[1])));
+            Fixture fresh = new Fixture(f.tenant(), f.period(), f.debitAccount(), f.creditAccount(), UUID.randomUUID());
+            rejects("23514", () -> tenant(f.tenant(), c -> {
+                header(c, fresh, f.period(), null, "event:invalid-line");
+                entry(c, fresh, fresh.journal(), f.debitAccount(), amounts[0], amounts[1]);
+            }));
         }
+        // V17 also seals the committed journal, so a later line fails whether or not it is valid.
+        rejects("23514", () -> tenant(f.tenant(), c -> entry(c, f, f.journal(), f.debitAccount(), 1, 0)));
         tenant(f.tenant(), c -> assertThat(value(c, "select count(*) from ledger_entry")).isEqualTo(2L));
     }
 
@@ -127,11 +133,17 @@ class LedgerIT {
                 tenant(context, c -> assertThat(value(c, "select count(*) from " + table)).isEqualTo(0L));
             }
             // Clone B's complete row under A's context: RLS must reject it before uniqueness checks.
+            String columns = insertableColumns(a.tenant(), table);
             rejects("42501", () -> tenant(a.tenant(), c -> execute(c,
-                    "insert into " + table + " overriding system value select * from json_populate_record(null::" + table + ", ?::json)",
+                    "insert into " + table + " (" + columns + ") overriding system value select " + columns
+                            + " from json_populate_record(null::" + table + ", ?::json)",
                     row(b.tenant(), table))));
         }
-        rejects("23503", () -> tenant(a.tenant(), c -> entry(c, a, a.journal(), b.debitAccount(), 1, 0)));
+        Fixture open = new Fixture(a.tenant(), a.period(), a.debitAccount(), a.creditAccount(), UUID.randomUUID());
+        rejects("23503", () -> tenant(a.tenant(), c -> {
+            header(c, open, open.period(), null, "event:foreign-account");
+            entry(c, open, open.journal(), b.debitAccount(), 1, 0);
+        }));
         rejects("23503", () -> tenant(a.tenant(), c -> entry(c, a, b.journal(), a.debitAccount(), 1, 0)));
         Fixture fresh = fixture();
         rejects("23503", () -> tenant(fresh.tenant(), c -> header(c, fresh, b.period(), null)));
@@ -139,6 +151,14 @@ class LedgerIT {
         rejects("23503", () -> tenant(a.tenant(), c -> execute(c,
                 "insert into ledger_account(tenant_id,code,name,type,normal_side,parent_id) values (?,'9999','test','EQUITY','C',?)",
                 a.tenant(), b.debitAccount())));
+    }
+
+    /** Every column except generated ones, which PostgreSQL does not accept in an INSERT. */
+    private static String insertableColumns(UUID id, String table) throws Exception {
+        String[] result = new String[1];
+        tenant(id, c -> result[0] = (String) value(c, "select string_agg(quote_ident(attname), ',' order by attnum) "
+                + "from pg_attribute where attrelid = ?::regclass and attnum > 0 and not attisdropped and attgenerated = ''", table));
+        return result[0];
     }
 
     private static String row(UUID id, String table) throws Exception {
@@ -154,9 +174,12 @@ class LedgerIT {
     }
 
     private static Fixture fixture() throws Exception {
-        UUID id = society();
+        UUID id = UUID.randomUUID();
         long[] ids = new long[3];
         tenant(id, c -> {
+            // MANUAL: V17 generates no periods, so the fixture's own period does not overlap any.
+            execute(c, "insert into society(id,tenant_id,name,address,state,onboarding_period_mode) "
+                    + "values (?,?,'Ledger fixture','Test address','MH','MANUAL')", id, id);
             ids[0] = (Long) value(c, "insert into accounting_period(tenant_id,starts_on,ends_on) values (?,'2026-04-01','2027-03-31') returning id", id);
             ids[1] = (Long) value(c, "select id from ledger_account where code='3000'");
             ids[2] = (Long) value(c, "select id from ledger_account where code='3100'");
@@ -165,8 +188,12 @@ class LedgerIT {
     }
 
     private static void header(Connection c, Fixture f, long period, UUID reverses) throws SQLException {
+        header(c, f, period, reverses, "event:1");
+    }
+
+    private static void header(Connection c, Fixture f, long period, UUID reverses, String key) throws SQLException {
         execute(c, "insert into ledger_transaction(id,tenant_id,txn_date,description,source_type,source_ref,idempotency_key,period_id,posted_by,reverses_txn) "
-                + "values (?,?,'2026-11-18','Fund transfer','TRANSFER','fixture','event:1',?,'test',?)", f.journal(), f.tenant(), period, reverses);
+                + "values (?,?,'2026-11-18','Fund transfer','TRANSFER','fixture',?,?,'test',?)", f.journal(), f.tenant(), key, period, reverses);
     }
 
     private static void entry(Connection c, Fixture f, UUID journal, long account, long debit, long credit) throws SQLException {

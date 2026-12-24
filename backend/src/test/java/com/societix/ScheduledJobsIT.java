@@ -75,7 +75,7 @@ class ScheduledJobsIT {
     }
 
     @Test
-    void scheduledJobProcessesDueRowsAndSupportsTreasuryAndPrivacy() throws NoSuchMethodException {
+    void scheduledJobProcessesDueRowsAndRegistersModuleJobs() throws NoSuchMethodException {
         Scheduled schedule = DailyDueWorkScheduler.class
                 .getMethod("runDailyDueWork")
                 .getAnnotation(Scheduled.class);
@@ -99,7 +99,8 @@ class ScheduledJobsIT {
                 .isZero();
         assertThat(dueWorkJobs)
                 .extracting(DueWorkJob::jobKey)
-                .containsExactlyInAnyOrder("treasury", "privacy", "platform.access-log-checkpoint");
+                .containsExactlyInAnyOrder("treasury", "privacy", "treasury.accounting-periods", "gate.visit-maintenance",
+                        "treasury.contract-renewal-reminders", "platform.access-log-checkpoint");
         assertThat(duePendingCount()).isEqualTo(4);
 
         scheduler.runDailyDueWork();

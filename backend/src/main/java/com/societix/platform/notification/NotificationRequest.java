@@ -7,8 +7,17 @@ import java.util.UUID;
  * A request from a module to notify one resident. {@code residentId} is SOC-11's identity ID / JWT
  * {@code userId}; the event never contains the resident's phone number. Message content is kept out
  * of logs.
+ *
+ * <p>{@code summary} is optional: a short, single-line version of {@code body} for channels that cannot
+ * carry the full text (WhatsApp template parameters, SMS). In-app always gets the full {@code body}.
+ * When it is null, every channel gets {@code body}.
  */
-public record NotificationRequest(UUID societyId, UUID residentId, String channelKey, String title, String body) {
+public record NotificationRequest(
+        UUID societyId, UUID residentId, String channelKey, String title, String body, String summary) {
+
+    public NotificationRequest(UUID societyId, UUID residentId, String channelKey, String title, String body) {
+        this(societyId, residentId, channelKey, title, body, null);
+    }
 
     public NotificationRequest {
         Objects.requireNonNull(societyId, "societyId must not be null");
@@ -19,13 +28,20 @@ public record NotificationRequest(UUID societyId, UUID residentId, String channe
         if (channelKey.isBlank() || title.isBlank() || body.isBlank()) {
             throw new IllegalArgumentException("channelKey, title, and body must not be blank");
         }
+        if (summary != null && summary.isBlank()) {
+            throw new IllegalArgumentException("summary must not be blank when present");
+        }
     }
 
     tools.jackson.databind.JsonNode toPayload(tools.jackson.databind.json.JsonMapper mapper) {
-        return mapper.createObjectNode()
+        tools.jackson.databind.node.ObjectNode payload = mapper.createObjectNode()
                 .put("residentId", residentId.toString())
                 .put("channelKey", channelKey)
                 .put("title", title)
                 .put("body", body);
+        if (summary != null) {
+            payload.put("summary", summary);
+        }
+        return payload;
     }
 }

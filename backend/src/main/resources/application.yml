@@ -30,6 +30,9 @@ spring:
       # SOC-50: a request field the endpoint does not define is rejected with 400 SOC-400-VALIDATION
       # (docs/api/conventions.md section 8). Webhook payloads are read as JsonNode and are not affected.
       fail-on-unknown-properties: true
+      # Money is sent in whole minor units (paise). A JSON decimal such as 10.9 is refused with 400
+      # instead of being truncated to 10, which would change a ledger amount without telling anyone.
+      accept-float-as-int: false
 
 logging:
   structured:
@@ -44,11 +47,39 @@ management:
   endpoint:
     health:
       show-details: never
+      # /actuator/health/liveness and /actuator/health/readiness (SOC-43).
+      probes:
+        enabled: true
+      status:
+        # UNAVAILABLE and DEGRADED sort after UP, so a missing SMS provider or a slow outbox never turns
+        # the overall health (and /health) down.
+        order: DOWN,OUT_OF_SERVICE,UP,UNAVAILABLE,DEGRADED,UNKNOWN
+        # Custom mappings replace Spring Boot's defaults, so DOWN and OUT_OF_SERVICE are mapped again here.
+        http-mapping:
+          DOWN: 503
+          OUT_OF_SERVICE: 503
+          UNAVAILABLE: 200
+          DEGRADED: 200
+      group:
+        readiness:
+          include: readinessState,db,redis,migrations,firebaseAdmin,notificationProviders,outboxLag
+          # Here they sort before UP, so the readiness status shows them while still answering 200.
+          status:
+            order: DOWN,OUT_OF_SERVICE,UNAVAILABLE,DEGRADED,UP,UNKNOWN
+            http-mapping:
+              DOWN: 503
+              OUT_OF_SERVICE: 503
+              UNAVAILABLE: 200
+              DEGRADED: 200
+          show-details: when-authorized
+          roles: PLATFORM_ADMIN
 
 societix:
   security:
     # Keep disabled until SOC-11 checks current administrator status and token version per request.
     society-creation-enabled: ${SOCIETIX_SOCIETY_CREATION_ENABLED:false}
+    # Opens /actuator/metrics to platform administrators. Independent of society creation (SOC-43).
+    metrics-enabled: ${SOCIETIX_METRICS_ENABLED:false}
     firebase:
       # Required per environment: a missing project must fail startup instead of changing trust roots.
       project-id: ${FIREBASE_PROJECT_ID}
@@ -69,6 +100,16 @@ societix:
     poll-delay-ms: ${SOCIETIX_OUTBOX_POLL_DELAY_MS:3000}
     batch-size: ${SOCIETIX_OUTBOX_BATCH_SIZE:100}
   notifications:
+    twilio:
+      enabled: ${SOCIETIX_TWILIO_ENABLED:false}
+      test-credentials: ${SOCIETIX_TWILIO_TEST_CREDENTIALS:false}
+      account-sid: ${SOCIETIX_TWILIO_ACCOUNT_SID:}
+      auth-token: ${SOCIETIX_TWILIO_AUTH_TOKEN:}
+      sms-from: ${SOCIETIX_TWILIO_SMS_FROM:}
+      whatsapp-from: ${SOCIETIX_TWILIO_WHATSAPP_FROM:}
+      whatsapp-content-sid: ${SOCIETIX_TWILIO_WHATSAPP_CONTENT_SID:}
+      whatsapp-sandbox: ${SOCIETIX_TWILIO_WHATSAPP_SANDBOX:false}
+      public-base-url: ${SOCIETIX_TWILIO_PUBLIC_BASE_URL:}
     whatsapp:
       enabled: ${SOCIETIX_WHATSAPP_ENABLED:false}
       graph-api-version: ${SOCIETIX_WHATSAPP_GRAPH_API_VERSION:}
@@ -81,6 +122,11 @@ societix:
         verify-token: ${SOCIETIX_WHATSAPP_WEBHOOK_VERIFY_TOKEN:}
         # Meta App Secret; used to authenticate raw webhook payloads via X-Hub-Signature-256.
         app-secret: ${SOCIETIX_WHATSAPP_WEBHOOK_APP_SECRET:}
+  health:
+    # Readiness is DOWN without Firebase Admin unless an environment deliberately runs without it.
+    firebase-admin-required: ${SOCIETIX_HEALTH_FIREBASE_ADMIN_REQUIRED:true}
+    # Readiness reports DEGRADED when the oldest due outbox event is older than this.
+    outbox-lag-threshold: ${SOCIETIX_HEALTH_OUTBOX_LAG_THRESHOLD:PT5M}
   jobs:
     daily-cron: ${SOCIETIX_JOBS_DAILY_CRON:0 0 2 * * *}
     zone: ${SOCIETIX_JOBS_ZONE:UTC}
