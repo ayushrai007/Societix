@@ -29,6 +29,10 @@ erDiagram
         timestamptz requested_at
         timestamptz decided_at
         varchar decided_by_firebase_uid
+        varchar display_name
+        bytea email_cipher
+        timestamptz name_verified_at
+        varchar name_verified_by_firebase_uid
     }
     society_unit {
         uuid id PK, UK
