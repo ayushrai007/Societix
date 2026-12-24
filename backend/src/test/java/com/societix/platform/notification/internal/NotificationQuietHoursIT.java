@@ -105,7 +105,7 @@ class NotificationQuietHoursIT {
         // FAILED after SENT (the provider accepted the message): stored as FAILED and the SMS fallback runs.
         UUID afterSent = send(society, "whatsapp", MessageClass.TRANSACTIONAL);
         insertAttempt(society, afterSent, "whatsapp", "SENT");
-        attempts.recordWhatsAppStatus(society, afterSent, "failed");
+        callback(society, afterSent, "failed");
         fallbackDispatcher.fallbackAfterWhatsAppFailure(society, afterSent);
         assertThat(attemptStatus(society, afterSent, "whatsapp")).isEqualTo("FAILED");
         assertThat(attemptCount(society, afterSent, "sms")).isEqualTo(1);
@@ -113,13 +113,13 @@ class NotificationQuietHoursIT {
         // A late FAILED after DELIVERED changes nothing and sends no SMS.
         UUID afterDelivered = send(society, "whatsapp", MessageClass.TRANSACTIONAL);
         insertAttempt(society, afterDelivered, "whatsapp", "SENT");
-        attempts.recordWhatsAppStatus(society, afterDelivered, "delivered");
-        attempts.recordWhatsAppStatus(society, afterDelivered, "failed");
+        callback(society, afterDelivered, "delivered");
+        callback(society, afterDelivered, "failed");
         fallbackDispatcher.fallbackAfterWhatsAppFailure(society, afterDelivered);
         assertThat(attemptStatus(society, afterDelivered, "whatsapp")).isEqualTo("DELIVERED");
         assertThat(attemptCount(society, afterDelivered, "sms")).isZero();
         // A late SENT after DELIVERED does not move it back either.
-        attempts.recordWhatsAppStatus(society, afterDelivered, "sent");
+        callback(society, afterDelivered, "sent");
         assertThat(attemptStatus(society, afterDelivered, "whatsapp")).isEqualTo("DELIVERED");
     }
 
@@ -131,7 +131,7 @@ class NotificationQuietHoursIT {
         insertAttempt(society, event, "whatsapp", "SENT");
         Instant end = quietNow(society);
 
-        attempts.recordWhatsAppStatus(society, event, "failed");
+        callback(society, event, "failed");
         fallbackDispatcher.fallbackAfterWhatsAppFailure(society, event);
         fallbackDispatcher.fallbackAfterWhatsAppFailure(society, event);
 
@@ -153,7 +153,7 @@ class NotificationQuietHoursIT {
         UUID event = send(society, "whatsapp", MessageClass.COMMUNITY);
         insertAttempt(society, event, "whatsapp", "SENT");
         quietNow(society);
-        attempts.recordWhatsAppStatus(society, event, "failed");
+        callback(society, event, "failed");
         fallbackDispatcher.fallbackAfterWhatsAppFailure(society, event);
         UUID deferred = inTenant(society, () -> jdbcTemplate.queryForObject(
                 "SELECT id FROM outbox WHERE payload->>'fallbackOf' = ?", UUID.class, event.toString()));
@@ -251,5 +251,13 @@ class NotificationQuietHoursIT {
 
     private UUID createSociety() {
         return societies.onboard(new CreateSocietyRequest("Quiet " + UUID.randomUUID(), "1 Test Road", "MH")).getId();
+    }
+
+    /** A signed WhatsApp status callback, which runs in the webhook's transaction. */
+    private void callback(UUID society, UUID event, String status) {
+        inTenant(society, () -> {
+            attempts.recordWhatsAppStatus(society, event, status);
+            return null;
+        });
     }
 }

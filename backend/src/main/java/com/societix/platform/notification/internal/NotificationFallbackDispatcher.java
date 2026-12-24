@@ -2,6 +2,7 @@ package com.societix.platform.notification.internal;
 
 import com.societix.platform.notification.MessageClass;
 import com.societix.platform.notification.NotificationChannel;
+import com.societix.platform.notification.NotificationDeliveryException;
 import com.societix.platform.notification.NotificationService;
 import com.societix.platform.outbox.OutboxEvent;
 import com.societix.platform.outbox.OutboxEventHandler;
@@ -77,12 +78,19 @@ public class NotificationFallbackDispatcher implements OutboxEventHandler {
         dispatchSmsFallback(original);
     }
 
-    /** Runs the fallback for one notification at once, in the caller's society; used by tests. */
+    /**
+     * Runs the fallback for one notification at once, in the caller's society, as the queued event
+     * would. A failed send stays recorded on its attempt; unlike the queued event, nothing retries it.
+     */
     @Transactional
     public void fallbackAfterWhatsAppFailure(UUID societyId, UUID eventId) {
         jdbcTemplate.queryForObject(
                 "select set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
-        originalRequest(societyId, eventId).ifPresent(this::dispatchSmsFallback);
+        try {
+            originalRequest(societyId, eventId).ifPresent(this::dispatchSmsFallback);
+        } catch (NotificationDeliveryException ignored) {
+            // The attempt is durably logged.
+        }
     }
 
     private void dispatchSmsFallback(OutboxMessage original) {
