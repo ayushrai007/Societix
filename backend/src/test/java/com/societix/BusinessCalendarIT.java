@@ -74,6 +74,30 @@ class BusinessCalendarIT {
         assertThatThrownBy(() -> calendar.dueDate(society, -1)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    /** SOC-23 review: a run of holidays longer than any search limit still ends on a working day. */
+    @Test
+    void aLongRunOfHolidaysEndsOnTheFirstWorkingDay() {
+        UUID society = society(null);
+        LocalDate first = LocalDate.of(2027, 1, 1);
+        LocalDate last = LocalDate.of(2027, 3, 2);
+        inTenant(society, () -> {
+            for (LocalDate day = first; !day.isAfter(last); day = day.plusDays(1)) {
+                jdbcTemplate.update("INSERT INTO society_holiday (tenant_id, holiday_date, name) VALUES (?, ?, 'Closed')",
+                        society, day);
+            }
+            return null;
+        });
+        BusinessCalendar calendar = calendarAt(EVENING_UTC);
+
+        assertThat(first.datesUntil(last.plusDays(1)).count()).as("61 holidays in a row").isEqualTo(61);
+        LocalDate next = calendar.onOrAfterHolidays(society, first);
+        assertThat(next).isEqualTo(LocalDate.of(2027, 3, 3));
+        assertThat(calendar.isHoliday(society, next)).isFalse();
+        assertThat(calendar.onOrAfterHolidays(society, LocalDate.of(2027, 3, 4)))
+                .as("a working day is its own answer")
+                .isEqualTo(LocalDate.of(2027, 3, 4));
+    }
+
     @Test
     void holidaysAreTenantIsolated() {
         UUID societyA = society(null);
@@ -119,6 +143,11 @@ class BusinessCalendarIT {
             @Override
             public boolean isHoliday(UUID tenantId, LocalDate date) {
                 return Boolean.TRUE.equals(transactions.execute(status -> super.isHoliday(tenantId, date)));
+            }
+
+            @Override
+            public LocalDate onOrAfterHolidays(UUID tenantId, LocalDate date) {
+                return transactions.execute(status -> super.onOrAfterHolidays(tenantId, date));
             }
         };
     }

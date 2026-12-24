@@ -13,7 +13,7 @@ Stacked on SOC-50 (#50); migration V25.
   zones are accepted.
 - **`platform.jobs.BusinessCalendar`**: `zone(tenant)`, `today(tenant)`, `dateOf(tenant, instant)`,
   `isHoliday`, `onOrAfterHolidays` and `dueDate(tenant, days)`, which counts from the society's
-  today and moves past its holidays.
+  today and moves past its holidays, however many follow in a row.
 - **`platform.jobs.JobRuns`**: `claim(tenant, jobKind, occurrenceKey, lease)`, `succeed`, `fail`.
   A claim commits on its own. An occurrence that succeeded is never claimed again. A failed one, or
   one whose lease ran out because its run died, is claimed again with the next attempt number. After
@@ -23,6 +23,8 @@ Stacked on SOC-50 (#50); migration V25.
   still working cannot commit a second effect after a takeover, and a takeover that starts while the
   first run commits waits for it and then finds the occurrence done. `JobRunsIT` covers both cases
   with an outbox event as the effect.
+- The contract renewal reminder job turns its run instant into each society's own date, so a
+  reminder due on 30 January goes out once on 30 January where the society is.
 - The scheduler's default zone (`SOCIETIX_JOBS_ZONE`) is now `Asia/Kolkata`. It only sets when the
   scheduler wakes; jobs compute dates per society.
 
