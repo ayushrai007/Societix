@@ -115,6 +115,95 @@ class VendorRolloutCompatibilityIT {
         }
     }
 
+    /**
+     * The pre-V23 app approves and submits with master's statements: approval sets only status,
+     * checker and time, and submission only status and time. Against the migrated schema, approval
+     * takes the vendor's current approved bank account as its snapshot and still refuses the maker;
+     * a vendor with no approved account cannot be approved; and an approval made before V23, which has
+     * no snapshot, cannot be submitted until it is approved again with an account.
+     */
+    @Test
+    void thePreV23AppApprovesAndSubmitsWithTheCurrentBankAccount() throws Exception {
+        flyway(POSTGRES.getUsername(), POSTGRES.getPassword(), "latest").migrate();
+        String society = "55555555-5555-5555-5555-555555555555";
+        String maker = java.util.UUID.randomUUID().toString();
+        String checker = java.util.UUID.randomUUID().toString();
+        String proposer = java.util.UUID.randomUUID().toString();
+        String approver = java.util.UUID.randomUUID().toString();
+        String revision = java.util.UUID.randomUUID().toString();
+        try (Connection c = owner(); Statement s = c.createStatement()) {
+            s.execute("INSERT INTO society(id, tenant_id, name, address, state) VALUES ('" + society + "', '"
+                    + society + "', 'Rolling approvals', 'Test address', 'MH')");
+            for (String account : new String[] {maker, checker, proposer, approver}) {
+                s.execute("INSERT INTO identity_account(id, firebase_uid, phone_number_cipher) VALUES ('" + account
+                        + "', 'rollout-" + account + "', '\\x01')");
+            }
+            for (String[] vendor : new String[][] {{"Lift Care", "Lift Care Private Limited"}, {"No Bank", "No Bank LLP"}}) {
+                s.execute("INSERT INTO vendor(id, tenant_id, legal_name, display_name, category) VALUES "
+                        + "(gen_random_uuid(), '" + society + "', '" + vendor[1] + "', '" + vendor[0] + "', 'MAINTENANCE')");
+                s.execute("INSERT INTO vendor_legacy_reference(tenant_id, reference, vendor_id) SELECT tenant_id, '"
+                        + vendor[0] + "', id FROM vendor WHERE tenant_id = '" + society + "' AND display_name = '"
+                        + vendor[0] + "'");
+            }
+            s.execute("INSERT INTO vendor_bank_revision (id, tenant_id, vendor_id, account_last4, account_enc, ifsc, "
+                    + "beneficiary_name, status, proposed_by, proposed_at, approved_by, approved_at, valid_during, "
+                    + "idempotency_key) SELECT '" + revision + "', tenant_id, id, '1234', '\\x" + "00".repeat(32)
+                    + "', 'HDFC0001234', 'Lift Care', 'APPROVED', '" + proposer + "', now() - interval '1 minute', '"
+                    + approver + "', now() - interval '30 seconds', tstzrange(now() - interval '30 seconds', NULL, '[)'), "
+                    + "'rollout-bank' FROM vendor WHERE tenant_id = '" + society + "' AND display_name = 'Lift Care'");
+        }
+        for (String[] payout : new String[][] {{"Lift Care", "lift"}, {"No Bank", "nobank"}, {"No Bank", "legacy"}}) {
+            asOldApp(society, "INSERT INTO vendor_payout(id, tenant_id, vendor_reference, payout_date, base_amount_minor, "
+                    + "gst_input_tax_minor, tds_withheld_minor, maker_id, idempotency_key, requested_at) "
+                    + "VALUES (gen_random_uuid(), '" + society + "', '" + payout[0] + "', '2026-06-01', 100, 0, 0, '"
+                    + maker + "', '" + payout[1] + "', now())");
+        }
+        // As if "legacy" had been approved before V23 ran: approved, with no bank snapshot.
+        try (Connection c = owner(); Statement s = c.createStatement()) {
+            s.execute("ALTER TABLE vendor_payout DISABLE TRIGGER vendor_payout_transition");
+            s.execute("UPDATE vendor_payout SET status = 'APPROVED', checker_id = '" + checker
+                    + "', approved_at = now() WHERE idempotency_key = 'legacy'");
+            s.execute("ALTER TABLE vendor_payout ENABLE TRIGGER vendor_payout_transition");
+        }
+
+        String approve = "UPDATE vendor_payout SET status = 'APPROVED', checker_id = '%s', approved_at = now() "
+                + "WHERE idempotency_key = '%s' AND status = 'REQUESTED'";
+        String submit = "UPDATE vendor_payout SET status = 'SUBMITTED', submitted_at = now() "
+                + "WHERE idempotency_key = '%s' AND status = 'APPROVED'";
+        assertThat(refusal(society, approve.formatted(maker, "lift"))).contains("checker different from the maker");
+        asOldApp(society, approve.formatted(checker, "lift"));
+        asOldApp(society, submit.formatted("lift"));
+        assertThat(refusal(society, approve.formatted(checker, "nobank"))).contains("current approved bank account");
+        assertThat(refusal(society, submit.formatted("legacy"))).contains("approve the payout again");
+        try (Connection c = owner(); Statement s = c.createStatement()) {
+            assertThat(scalar(s, "select status || ':' || vendor_bank_revision_id from vendor_payout "
+                    + "where idempotency_key = 'lift'")).isEqualTo("SUBMITTED:" + revision);
+            assertThat(scalar(s, "select status from vendor_payout where idempotency_key = 'nobank'"))
+                    .isEqualTo("REQUESTED");
+            assertThat(scalar(s, "select status from vendor_payout where idempotency_key = 'legacy'"))
+                    .isEqualTo("APPROVED");
+        }
+    }
+
+    private static void asOldApp(String society, String sql) throws SQLException {
+        try (Connection c = owner(); Statement s = c.createStatement()) {
+            c.setAutoCommit(false);
+            s.execute("SET ROLE " + TestcontainersConfiguration.APP_RUNTIME_ROLE);
+            s.execute("SELECT set_config('app.tenant_id', '" + society + "', true)");
+            s.execute(sql);
+            c.commit();
+        }
+    }
+
+    private static String refusal(String society, String sql) {
+        try {
+            asOldApp(society, sql);
+        } catch (SQLException exception) {
+            return exception.getMessage();
+        }
+        throw new AssertionError("the pre-V23 statement was not refused: " + sql);
+    }
+
     private static Connection owner() throws SQLException {
         return DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
     }

@@ -292,6 +292,16 @@ BEGIN
                 OR NEW.ledger_transaction_id IS NOT NULL OR NEW.executed_at IS NOT NULL THEN
             RAISE EXCEPTION 'approval requires a checker different from the maker' USING ERRCODE = '23514';
         END IF;
+        -- Rollout compatibility: the pre-V23 app approves without a bank snapshot. Take the vendor's
+        -- current approved account for it, under the same vendor lock the new app takes, so a bank
+        -- account change either finishes first (and this sees the new account) or waits for this
+        -- approval and then revokes it. With no approved account, the approval is refused below.
+        IF NEW.vendor_bank_revision_id IS NULL THEN
+            PERFORM 1 FROM vendor WHERE tenant_id = NEW.tenant_id AND id = NEW.vendor_id FOR SHARE;
+            SELECT revision.id INTO NEW.vendor_bank_revision_id FROM vendor_bank_revision revision
+            WHERE revision.tenant_id = NEW.tenant_id AND revision.vendor_id = NEW.vendor_id
+              AND revision.status = 'APPROVED' AND upper_inf(revision.valid_during);
+        END IF;
         IF NOT EXISTS (
                 SELECT 1 FROM vendor_bank_revision revision
                 WHERE revision.tenant_id = NEW.tenant_id AND revision.vendor_id = NEW.vendor_id
@@ -307,6 +317,12 @@ BEGIN
             RAISE EXCEPTION 'revoking an approval clears the checker and the bank snapshot' USING ERRCODE = '23514';
         END IF;
     ELSIF OLD.status = 'APPROVED' AND NEW.status = 'SUBMITTED' THEN
+        IF OLD.vendor_bank_revision_id IS NULL THEN
+            -- Approved before V23, when vendors had no bank accounts. Such an approval is revoked when
+            -- the vendor's first bank account is approved, and must then be approved again.
+            RAISE EXCEPTION 'the payout was approved before its vendor had an approved bank account; approve the account, then approve the payout again'
+                USING ERRCODE = '23514';
+        END IF;
         IF NEW.checker_id IS DISTINCT FROM OLD.checker_id
                 OR NEW.approved_at IS DISTINCT FROM OLD.approved_at
                 OR NEW.vendor_bank_revision_id IS DISTINCT FROM OLD.vendor_bank_revision_id
