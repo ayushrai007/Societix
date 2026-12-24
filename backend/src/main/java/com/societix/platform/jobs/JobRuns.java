@@ -17,10 +17,16 @@ import org.springframework.transaction.annotation.Transactional;
  * retried or concurrent run gets no claim while another holds the lease or after the occurrence
  * succeeded, so each occurrence's work happens once.
  *
- * <p>Each call commits on its own ({@code REQUIRES_NEW}) so a claim is visible to other instances at
- * once and an outcome survives the job's own rollback. The job's work runs in its own transaction
- * between the claim and the outcome; a job that must not repeat an effect also keys that effect on the
- * occurrence.
+ * <p>{@link #claim}, {@link #succeed} and {@link #fail} each commit on their own ({@code REQUIRES_NEW})
+ * so a claim is visible to other instances at once and a failure survives the job's own rollback.
+ *
+ * <p>A lease can run out while its run is still alive, and another run then takes the occurrence over.
+ * The claim alone therefore cannot stop both runs from committing the same effect. A job whose effect
+ * must happen once (a ledger posting, an outbox event, a message) records success with
+ * {@link #succeedWith} inside the transaction that writes the effect: it locks the occurrence's row and
+ * checks that this claim still holds it, so the effect and the outcome commit together or not at all.
+ * A run whose claim was taken over rolls its effect back; a run waiting to take over sees the
+ * occurrence succeeded once the first commits.
  */
 @Component
 public class JobRuns {
@@ -99,6 +105,17 @@ public class JobRuns {
     /** Records that the claimed occurrence's work is done. It is never claimed again. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void succeed(Claim claim) {
+        finish(claim, "SUCCEEDED", null);
+    }
+
+    /**
+     * Records success in the caller's transaction, the one that writes the job's effect. Throws
+     * {@link IllegalStateException} when another run took the occurrence over, which rolls the effect
+     * back. The row lock makes a concurrent takeover wait for this transaction; once it commits, the
+     * occurrence is {@code SUCCEEDED} and is never claimed again.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void succeedWith(Claim claim) {
         finish(claim, "SUCCEEDED", null);
     }
 

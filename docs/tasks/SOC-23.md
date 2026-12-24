@@ -18,6 +18,11 @@ Stacked on SOC-50 (#50); migration V25.
   A claim commits on its own. An occurrence that succeeded is never claimed again. A failed one, or
   one whose lease ran out because its run died, is claimed again with the next attempt number. After
   five attempts it is `ABANDONED`. A run whose claim was taken over cannot record an outcome.
+  `succeedWith(claim)` records success inside the job's own transaction, the one that writes its
+  effect. It locks the occurrence and checks the claim, so a run whose lease ran out while it was
+  still working cannot commit a second effect after a takeover, and a takeover that starts while the
+  first run commits waits for it and then finds the occurrence done. `JobRunsIT` covers both cases
+  with an outbox event as the effect.
 - The scheduler's default zone (`SOCIETIX_JOBS_ZONE`) is now `Asia/Kolkata`. It only sets when the
   scheduler wakes; jobs compute dates per society.
 

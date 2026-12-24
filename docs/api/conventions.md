@@ -239,7 +239,10 @@ is no lost update), and `POST /api/v1/audit-log/verification` (it changes nothin
   `LocalDate.now()`. Due dates, reminders and interest use the society's local date (PLT-07).
 - **Current (SOC-23).** A recurring job claims each (society, job kind, occurrence) in `job_run`
   through `platform.jobs.JobRuns` before it works, using the society-local date as the occurrence
-  key for daily work. The scheduler wakes at 02:00 in `SOCIETIX_JOBS_ZONE` (default `Asia/Kolkata`).
+  key for daily work. A job whose effect must happen once records success with
+  `JobRuns.succeedWith(claim)` in the same transaction as the effect (its ledger posting, outbox event
+  or message). That call locks the occurrence and checks the claim still holds it, so a run whose
+  lease ran out and was taken over rolls its effect back, and a takeover waits and then skips. The scheduler wakes at 02:00 in `SOCIETIX_JOBS_ZONE` (default `Asia/Kolkata`).
 - **Current.** Money is an integer number of paise in a field ending in `Minor`
   (`netAmountMinor: 116000` is ₹1,160.00). Never a float. All v1 amounts are INR, so no
   `currency` field is sent.
