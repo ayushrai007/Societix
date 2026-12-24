@@ -90,7 +90,7 @@ class TreasuryRecordsIT {
                         contract(vendor(society, "Pest Control")))
                 .andExpect(status().isCreated())).get("id").asString());
         perform(post("/api/v1/vendor-contracts/{id}/termination", terminated), society.secretary(),
-                        Map.of("terminatedOn", "2026-12-31"))
+                        Map.of("expectedVersion", fixtures.rowVersion(society.tenant(), "vendor_contract", terminated), "terminatedOn", "2026-12-31"))
                 .andExpect(status().isOk());
         Map<String, Object> noRenewal = new HashMap<>(contract(vendor(society, "Painters")));
         noRenewal.put("renewalType", "NONE");
@@ -126,6 +126,7 @@ class TreasuryRecordsIT {
                 .asString());
 
         perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), Map.of(
+                        "expectedVersion", fixtures.rowVersion(society.tenant(), "bank_account", accountId),
                         "signatoryMembershipIds", List.of(
                                 society.secretary().membershipId().toString(), replacement.membershipId().toString()),
                         "effectiveFrom", start.toString()))
@@ -136,6 +137,7 @@ class TreasuryRecordsIT {
         long rowsAfterFirstChange = fixtures.count(
                 society.tenant(), "bank_signatory", "bank_account_id = ?", accountId);
         perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), Map.of(
+                        "expectedVersion", fixtures.rowVersion(society.tenant(), "bank_account", accountId),
                         "signatoryMembershipIds", List.of(
                                 society.secretary().membershipId().toString(),
                                 society.treasurer().membershipId().toString()),
@@ -146,6 +148,7 @@ class TreasuryRecordsIT {
         assertThat(fixtures.count(society.tenant(), "bank_signatory", "bank_account_id = ?", accountId))
                 .isEqualTo(rowsAfterFirstChange);
         perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), Map.of(
+                        "expectedVersion", fixtures.rowVersion(society.tenant(), "bank_account", accountId),
                         "signatoryMembershipIds", List.of(
                                 society.treasurer().membershipId().toString(), replacement.membershipId().toString()),
                         "effectiveFrom", start.plusMonths(1).toString()))
@@ -165,6 +168,7 @@ class TreasuryRecordsIT {
                 .containsExactlyInAnyOrder(society.treasurer().membershipId(), replacement.membershipId());
 
         perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), Map.of(
+                        "expectedVersion", fixtures.rowVersion(society.tenant(), "bank_account", accountId),
                         "signatoryMembershipIds", List.of(society.secretary().membershipId().toString()),
                         "effectiveFrom", start.plusDays(14).toString()))
                 .andExpect(status().isBadRequest())
@@ -210,15 +214,15 @@ class TreasuryRecordsIT {
                 .andExpect(jsonPath("$.code").value("SOC-400-TREASURY-RECORD"));
 
         perform(post("/api/v1/vendor-contracts/{id}/termination", contractId), society.secretary(),
-                        Map.of("terminatedOn", "2026-12-31"))
+                        Map.of("expectedVersion", fixtures.rowVersion(society.tenant(), "vendor_contract", contractId), "terminatedOn", "2026-12-31"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("TERMINATED"))
                 .andExpect(jsonPath("$.terminatedOn").value("2026-12-31"));
         perform(post("/api/v1/vendor-contracts/{id}/termination", contractId), society.secretary(),
-                        Map.of("terminatedOn", "2026-12-31"))
+                        Map.of("expectedVersion", fixtures.rowVersion(society.tenant(), "vendor_contract", contractId), "terminatedOn", "2026-12-31"))
                 .andExpect(status().isOk());
         perform(post("/api/v1/vendor-contracts/{id}/termination", contractId), society.secretary(),
-                        Map.of("terminatedOn", "2027-01-31"))
+                        Map.of("expectedVersion", fixtures.rowVersion(society.tenant(), "vendor_contract", contractId), "terminatedOn", "2027-01-31"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("SOC-409-TREASURY-RECORD"));
         assertThat(fixtures.count(society.tenant(), "outbox", "event_type = 'treasury.contract.terminated'")).isEqualTo(1);
@@ -292,6 +296,7 @@ class TreasuryRecordsIT {
         LocalDate today = LocalDate.now(ZoneOffset.UTC);
         LocalDate changeDay = today.plusDays(10);
         perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), Map.of(
+                        "expectedVersion", fixtures.rowVersion(society.tenant(), "bank_account", accountId),
                         "signatoryMembershipIds", List.of(society.treasurer().membershipId().toString()),
                         "effectiveFrom", today.minusDays(1).toString()))
                 .andExpect(status().isBadRequest())
@@ -301,20 +306,21 @@ class TreasuryRecordsIT {
                 "signatoryMembershipIds", List.of(
                         society.secretary().membershipId().toString(), newSignatory.membershipId().toString()),
                 "effectiveFrom", changeDay.toString());
-        perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), change)
+        perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), versioned(change, fixtures.rowVersion(society.tenant(), "bank_account", accountId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentSignatoryMembershipIds.length()").value(2))
                 .andExpect(jsonPath("$.signatories.length()").value(3));
-        perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), change)
+        perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), versioned(change, fixtures.rowVersion(society.tenant(), "bank_account", accountId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.signatories.length()").value(3));
         perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), Map.of(
+                        "expectedVersion", fixtures.rowVersion(society.tenant(), "bank_account", accountId),
                         "signatoryMembershipIds", List.of(society.treasurer().membershipId().toString()),
                         "effectiveFrom", today.plusDays(5).toString()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value(
                         "A signatory change cannot take effect before the account's latest signatory change"));
-        perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.owner(), change)
+        perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.owner(), versioned(change, fixtures.rowVersion(society.tenant(), "bank_account", accountId)))
                 .andExpect(status().isForbidden());
 
         assertThat(fixtures.count(society.tenant(), "bank_signatory",
@@ -400,10 +406,11 @@ class TreasuryRecordsIT {
 
         perform(get("/api/v1/vendor-contracts/{id}", contractB), societyA.secretary()).andExpect(status().isNotFound());
         perform(post("/api/v1/vendor-contracts/{id}/termination", contractB), societyA.secretary(),
-                        Map.of("terminatedOn", "2026-12-31"))
+                        Map.of("expectedVersion", fixtures.rowVersion(societyA.tenant(), "vendor_contract", contractB), "terminatedOn", "2026-12-31"))
                 .andExpect(status().isNotFound());
         perform(get("/api/v1/bank-accounts/{id}", accountB), societyA.secretary()).andExpect(status().isNotFound());
         perform(put("/api/v1/bank-accounts/{id}/signatories", accountB), societyA.secretary(), Map.of(
+                        "expectedVersion", fixtures.rowVersion(societyA.tenant(), "bank_account", accountB),
                         "signatoryMembershipIds", List.of(societyA.secretary().membershipId().toString()),
                         "effectiveFrom", "2026-12-01"))
                 .andExpect(status().isNotFound());
@@ -419,6 +426,71 @@ class TreasuryRecordsIT {
                 .isEqualTo(1);
         assertThat(fixtures.count(societyB.tenant(), "bank_signatory", "bank_account_id = ? and effective_to is null", accountB))
                 .isEqualTo(2);
+    }
+
+    @Test
+    void signatoryChangesAndTerminationsRequireTheCurrentVersion() throws Exception {
+        Society society = society();
+        Member replacement = fixtures.member(society.tenant(), "OWNER");
+        UUID accountId = UUID.fromString(json(perform(post("/api/v1/bank-accounts"), society.treasurer(),
+                                account(society, "Versioned fund"))
+                        .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.version").value(0)))
+                .get("id")
+                .asString());
+        String changeDay = LocalDate.now(ZoneOffset.UTC).plusDays(10).toString();
+        List<String> next = List.of(
+                society.secretary().membershipId().toString(), replacement.membershipId().toString());
+        int signatoryRows = fixtures.count(society.tenant(), "bank_signatory", "bank_account_id = ?", accountId);
+        int signatoryEvents = fixtures.count(
+                society.tenant(), "outbox", "event_type = 'treasury.bank-signatories.changed'");
+
+        perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), Map.of(
+                        "signatoryMembershipIds", next, "effectiveFrom", changeDay))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("expectedVersion"));
+        perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), Map.of(
+                        "signatoryMembershipIds", next, "effectiveFrom", changeDay, "expectedVersion", 7))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-STALE-VERSION"));
+        assertThat(fixtures.count(society.tenant(), "bank_signatory", "bank_account_id = ?", accountId))
+                .isEqualTo(signatoryRows);
+        assertThat(fixtures.count(society.tenant(), "outbox", "event_type = 'treasury.bank-signatories.changed'"))
+                .isEqualTo(signatoryEvents);
+
+        perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), Map.of(
+                        "signatoryMembershipIds", next, "effectiveFrom", changeDay, "expectedVersion", 0))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1));
+        // A second writer who read version 0 must not replace the list the first writer just set.
+        perform(put("/api/v1/bank-accounts/{id}/signatories", accountId), society.secretary(), Map.of(
+                        "signatoryMembershipIds", List.of(society.treasurer().membershipId().toString()),
+                        "effectiveFrom", changeDay, "expectedVersion", 0))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-STALE-VERSION"));
+        assertThat(fixtures.rowVersion(society.tenant(), "bank_account", accountId)).isEqualTo(1);
+
+        UUID contractId = UUID.fromString(json(perform(post("/api/v1/vendor-contracts"), society.treasurer(),
+                        contract(vendor(society, "Versioned Lifts")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.version").value(0))).get("id").asString());
+        perform(post("/api/v1/vendor-contracts/{id}/termination", contractId), society.secretary(),
+                        Map.of("terminatedOn", "2026-12-31"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("expectedVersion"));
+        perform(post("/api/v1/vendor-contracts/{id}/termination", contractId), society.secretary(),
+                        Map.of("terminatedOn", "2026-12-31", "expectedVersion", 3))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-STALE-VERSION"));
+        assertThat(fixtures.count(society.tenant(), "vendor_contract", "id = ? and status = 'ACTIVE'", contractId))
+                .isEqualTo(1);
+        assertThat(fixtures.count(society.tenant(), "outbox", "event_type = 'treasury.contract.terminated'"))
+                .isZero();
+        perform(post("/api/v1/vendor-contracts/{id}/termination", contractId), society.secretary(),
+                        Map.of("terminatedOn", "2026-12-31", "expectedVersion", 0))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("TERMINATED"))
+                .andExpect(jsonPath("$.version").value(1));
     }
 
     private Society society() {
@@ -475,4 +547,10 @@ class TreasuryRecordsIT {
 
     private record Society(
             UUID tenant, Member secretary, Member treasurer, Member committeeMember, Member auditor, Member owner) {}
+
+    private static Map<String, Object> versioned(Map<String, Object> body, long version) {
+        Map<String, Object> copy = new java.util.HashMap<>(body);
+        copy.put("expectedVersion", version);
+        return copy;
+    }
 }
