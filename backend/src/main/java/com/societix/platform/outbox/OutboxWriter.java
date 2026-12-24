@@ -12,18 +12,23 @@ import org.springframework.transaction.annotation.Transactional;
 public class OutboxWriter {
 
     private final JdbcTemplate jdbcTemplate;
+    private final EventTypeRegistry eventTypes;
 
-    public OutboxWriter(JdbcTemplate jdbcTemplate) {
+    public OutboxWriter(JdbcTemplate jdbcTemplate, EventTypeRegistry eventTypes) {
         this.jdbcTemplate = jdbcTemplate;
+        this.eventTypes = eventTypes;
     }
 
     /**
      * Appends an event using the active transaction and returns its generated identifier.
-     * Requiring an existing transaction prevents accidental out-of-band event writes.
+     * Requiring an existing transaction prevents accidental out-of-band event writes. An event type
+     * that no module has registered is refused, so no event is written without a consumer or an
+     * explicit audit-only marker.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public UUID append(OutboxEvent event) {
         Objects.requireNonNull(event, "event must not be null");
+        eventTypes.require(event.eventType());
         UUID eventId = UUID.randomUUID();
         jdbcTemplate.update(
                 """

@@ -22,9 +22,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class NotificationRequestedHandler implements OutboxEventHandler {
 
-    private static final String HANDLER_KEY = "platform-notification-requested-v1";
-    private static final List<String> ESCALATION_ORDER =
-            List.of(NotificationChannel.IN_APP, NotificationChannel.WHATSAPP, NotificationChannel.SMS);
+    static final String HANDLER_KEY = "platform-notification-requested-v1";
     private final Map<String, NotificationChannel> channelsByKey;
     private final NotificationDeliveryAttemptStore attempts;
     private final QuietHours quietHours;
@@ -74,15 +72,15 @@ public class NotificationRequestedHandler implements OutboxEventHandler {
         UUID residentId = UUID.fromString(message.payload().required("residentId").stringValue());
         String title = message.payload().required("title").stringValue();
         String body = message.payload().required("body").stringValue();
-        int preferredIndex = ESCALATION_ORDER.indexOf(channelKey);
-        if (preferredIndex < 0 || !channelsByKey.containsKey(channelKey)) {
+        String summary = message.payload().has("summary") ? message.payload().get("summary").stringValue() : null;
+        if (!NotificationChannel.ESCALATION_ORDER.contains(channelKey) || !channelsByKey.containsKey(channelKey)) {
             throw new IllegalArgumentException("Unknown notification channel in outbox event");
         }
 
         MessageClass messageClass = message.payload().hasNonNull("messageClass")
                 ? MessageClass.valueOf(message.payload().required("messageClass").stringValue())
                 : MessageClass.TRANSACTIONAL;
-        List<String> route = ESCALATION_ORDER.subList(preferredIndex, ESCALATION_ORDER.size());
+        List<String> route = NotificationChannel.routeFrom(channelKey);
         for (String nextChannel : route) {
             if (quietHours != null && fromOutbox) {
                 // Checked again at dispatch: a retry or an escalation must not message a resident at night.
@@ -105,7 +103,9 @@ public class NotificationRequestedHandler implements OutboxEventHandler {
             }
 
             try {
-                channelsByKey.get(nextChannel).send(message.societyId(), residentId, title, body, notificationId);
+                // In-app shows the full text; other channels get the short summary when the producer gave one.
+                String channelBody = summary == null || NotificationChannel.IN_APP.equals(nextChannel) ? body : summary;
+                channelsByKey.get(nextChannel).send(message.societyId(), residentId, title, channelBody, notificationId);
             } catch (NotificationDeliveryException failure) {
                 if (failure.outcomeUnknown()) {
                     attempts.markUnknown(message.societyId(), notificationId, nextChannel);

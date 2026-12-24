@@ -2,11 +2,11 @@ package com.societix.platform.notification.internal;
 
 import com.societix.platform.notification.MessageClass;
 import com.societix.platform.notification.NotificationChannel;
-import com.societix.platform.notification.NotificationDeliveryException;
 import com.societix.platform.notification.NotificationService;
 import com.societix.platform.outbox.OutboxEvent;
-import com.societix.platform.outbox.OutboxWriter;
+import com.societix.platform.outbox.OutboxEventHandler;
 import com.societix.platform.outbox.OutboxMessage;
+import com.societix.platform.outbox.OutboxWriter;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Optional;
@@ -20,9 +20,17 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-/** Resumes the notification ladder at SMS when a signed WhatsApp callback reports failure. */
+/**
+ * Resumes the notification ladder at SMS when a signed WhatsApp callback reports failure. The callback
+ * records a {@code notification.sms-fallback.requested} event; this handler sends the SMS, or during
+ * quiet hours holds it as a new SMS request due when they end (SOC-33).
+ */
 @Component
-public class NotificationFallbackDispatcher {
+public class NotificationFallbackDispatcher implements OutboxEventHandler {
+
+    static final String EVENT_TYPE = "notification.sms-fallback.requested";
+
+    static final String HANDLER_KEY = "platform-notification-sms-fallback-v1";
 
     private final JdbcTemplate jdbcTemplate;
     private final JsonMapper jsonMapper;
@@ -50,13 +58,44 @@ public class NotificationFallbackDispatcher {
         this(jdbcTemplate, jsonMapper, handler, null, null);
     }
 
+    @Override
+    public String eventType() {
+        return EVENT_TYPE;
+    }
+
+    @Override
+    public String handlerKey() {
+        return HANDLER_KEY;
+    }
+
+    @Override
+    public void handle(OutboxMessage message) {
+        UUID eventId = UUID.fromString(message.payload().required("notificationEventId").stringValue());
+        // Dispatch with the original event ID for attempt history, callbacks and deduplication.
+        OutboxMessage original = originalRequest(message.societyId(), eventId)
+                .orElseThrow(() -> new IllegalStateException("Original notification request was not found"));
+        dispatchSmsFallback(original);
+    }
+
+    /** Runs the fallback for one notification at once, in the caller's society; used by tests. */
     @Transactional
     public void fallbackAfterWhatsAppFailure(UUID societyId, UUID eventId) {
         jdbcTemplate.queryForObject(
                 "select set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
-        Optional<OutboxMessage> message = jdbcTemplate.query(
+        originalRequest(societyId, eventId).ifPresent(this::dispatchSmsFallback);
+    }
+
+    private void dispatchSmsFallback(OutboxMessage original) {
+        if (quietHours != null && holdForQuietHours(original)) {
+            return;
+        }
+        handler.fallbackAfterWhatsAppFailure(original);
+    }
+
+    private Optional<OutboxMessage> originalRequest(UUID societyId, UUID eventId) {
+        return jdbcTemplate.query(
                         "SELECT id, tenant_id, event_type, payload::text AS payload, created_at "
-                                + "FROM outbox WHERE tenant_id = ? AND id = ?",
+                                + "FROM outbox WHERE tenant_id = ? AND id = ? AND event_type = ?",
                         (result, rowNumber) -> {
                             try {
                                 JsonNode payload = jsonMapper.readTree(result.getString("payload"));
@@ -72,21 +111,10 @@ public class NotificationFallbackDispatcher {
                             }
                         },
                         societyId,
-                        eventId)
+                        eventId,
+                        NotificationService.EVENT_TYPE)
                 .stream()
                 .findFirst();
-        message.ifPresent(this::dispatchSmsFallback);
-    }
-
-    private void dispatchSmsFallback(OutboxMessage message) {
-        if (quietHours != null && holdForQuietHours(message)) {
-            return;
-        }
-        try {
-            handler.fallbackAfterWhatsAppFailure(message);
-        } catch (NotificationDeliveryException ignored) {
-            // The attempt is durably logged. Retrying a signed callback cannot make an uncertain send safe.
-        }
     }
 
     /**

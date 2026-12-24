@@ -34,6 +34,12 @@ for how Claude builds, plus one ready-to-paste prompt per task. It builds the co
 Read **[Database Migrations](database-migrations.md)** — how Flyway applies schema changes on
 startup and how to add a new `V<n>__<description>.sql` migration.
 
+## Looking for a diagram?
+
+**[Current diagrams](diagrams/README.md)** show what is built: the context and containers, four
+sequences (onboarding and claims sync, payouts, outbox, audit) and an ERD generated from the
+migrations. Diagrams under `archive/` are historical.
+
 ## Building or calling an API?
 
 - **[API conventions](api/conventions.md)** — the one active rule set for lists, errors, versions,

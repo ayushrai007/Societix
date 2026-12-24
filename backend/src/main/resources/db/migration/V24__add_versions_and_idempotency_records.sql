@@ -21,6 +21,18 @@ ALTER TABLE society_unit ADD COLUMN version BIGINT NOT NULL DEFAULT 0 CHECK (ver
 CREATE TRIGGER society_unit_version BEFORE UPDATE ON society_unit
     FOR EACH ROW EXECUTE FUNCTION bump_row_version();
 
+-- Bank accounts and vendor contracts (SOC-50 review): a signatory replacement or a termination names
+-- the version it read. The runtime role may update only bank_account.version, which a signatory
+-- change advances, since the signatories themselves live in bank_signatory.
+ALTER TABLE bank_account ADD COLUMN version BIGINT NOT NULL DEFAULT 0 CHECK (version >= 0);
+CREATE TRIGGER bank_account_version BEFORE UPDATE ON bank_account
+    FOR EACH ROW EXECUTE FUNCTION bump_row_version();
+GRANT UPDATE (version) ON bank_account TO "${app_runtime_role}";
+
+ALTER TABLE vendor_contract ADD COLUMN version BIGINT NOT NULL DEFAULT 0 CHECK (version >= 0);
+CREATE TRIGGER vendor_contract_version BEFORE UPDATE ON vendor_contract
+    FOR EACH ROW EXECUTE FUNCTION bump_row_version();
+
 -- society_membership keeps authorization_version as its version: every approval, role change and
 -- suspension already raises it. vendor keeps the version column that V23 created.
 
@@ -35,6 +47,8 @@ CREATE TABLE idempotency_record (
     request_hash BYTEA NOT NULL CHECK (octet_length(request_hash) = 32),
     response_status SMALLINT NOT NULL CHECK (response_status BETWEEN 200 AND 299),
     response_body JSONB NOT NULL,
+    -- The original Location header, so a replayed creation points at the same resource.
+    response_location VARCHAR(2000),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (tenant_id, scope, idempotency_key)
 );
