@@ -153,10 +153,8 @@ class CapabilityRolesIT {
     }
 
     private UUID society() {
-        UUID society = onboarding.onboard(new CreateSocietyRequest("Capabilities " + UUID.randomUUID(), "1 Test Road", "MH")).getId();
-        inTenant(society, () -> jdbc.update(
-                "INSERT INTO accounting_period(tenant_id, starts_on, ends_on) VALUES (?, '2026-04-01', '2027-03-31')", society));
-        return society;
+        // Onboarding opens the society's accounting periods (SOC-104), so payouts have one to post in.
+        return onboarding.onboard(new CreateSocietyRequest("Capabilities " + UUID.randomUUID(), "1 Test Road", "MH")).getId();
     }
 
     private <T> T inTenant(UUID society, Supplier<T> work) {
