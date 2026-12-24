@@ -77,6 +77,7 @@ public class PollController {
             Instant closesAt,
             Poll.ResultsVisibility resultsVisibility,
             Poll.Status status,
+            Instant closedAt,
             boolean acceptingResponses,
             UUID createdBy,
             Instant createdAt,
@@ -85,7 +86,7 @@ public class PollController {
         static PollResponse from(Poll poll) {
             return new PollResponse(poll.id(), Poll.LABEL, poll.binding(), poll.question(), poll.options(),
                     poll.audience(), poll.oneResponsePer(), poll.opensAt(), poll.closesAt(), poll.resultsVisibility(),
-                    poll.status(), poll.acceptsResponsesAt(Instant.now()), poll.createdBy(), poll.createdAt(),
+                    poll.status(), poll.closedAt(), poll.acceptsResponsesAt(Instant.now()), poll.createdBy(), poll.createdAt(),
                     poll.version());
         }
     }

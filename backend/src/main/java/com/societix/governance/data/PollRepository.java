@@ -22,7 +22,7 @@ public class PollRepository {
 
     private static final String COLUMNS = """
             id, tenant_id, question, options::text AS options, audience, one_response_per, opens_at, closes_at,
-            results_visibility, status, created_by, closed_by, idempotency_key, created_at, version
+            results_visibility, status, created_by, closed_by, closed_at, idempotency_key, created_at, version
             """;
 
     private final JdbcTemplate jdbcTemplate;
@@ -76,9 +76,10 @@ public class PollRepository {
                 "SELECT " + COLUMNS + " FROM poll ORDER BY created_at DESC, id OFFSET ? LIMIT ?", rowMapper, offset, limit);
     }
 
-    public void close(UUID id, UUID closedBy, Instant closesAt) {
-        jdbcTemplate.update("UPDATE poll SET status = 'CLOSED', closed_by = ?, closes_at = LEAST(closes_at, ?) "
-                + "WHERE id = ? AND status = 'OPEN'", closedBy, Timestamp.from(closesAt), id);
+    /** Closes the poll now; its scheduled closes_at is kept and closed_at records when it closed. */
+    public void close(UUID id, UUID closedBy, Instant closedAt) {
+        jdbcTemplate.update("UPDATE poll SET status = 'CLOSED', closed_by = ?, closed_at = ? "
+                + "WHERE id = ? AND status = 'OPEN'", closedBy, Timestamp.from(closedAt), id);
     }
 
     // Respondents ------------------------------------------------------------------------------------
@@ -187,6 +188,7 @@ public class PollRepository {
                 Poll.Status.valueOf(result.getString("status")),
                 result.getObject("created_by", UUID.class),
                 result.getObject("closed_by", UUID.class),
+                result.getTimestamp("closed_at") == null ? null : result.getTimestamp("closed_at").toInstant(),
                 result.getString("idempotency_key"),
                 result.getTimestamp("created_at").toInstant(),
                 result.getLong("version"));

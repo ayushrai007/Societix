@@ -35,7 +35,8 @@ token's verified society (SOC-13); a poll from another society returns `404`. Co
 
 - 2 to 10 distinct options of up to 100 characters. `closesAt` must be after `opensAt` and in the
   future. Nothing about a poll changes after it is created, except that the committee can close it
-  early, once. A poll is never deleted.
+  early, once, even before it opens. Closing keeps `opensAt` and `closesAt` as scheduled and sets
+  `closedAt` to the time it closed. A poll is never deleted.
 - `audience`: `MEMBERS` is any approved member; `OWNERS` is members who own a unit today
   ([unit ownership](units.md), SOC-17); `RESIDENTS` is members who live in a unit (owner-residents,
   tenants and family, not caretakers).

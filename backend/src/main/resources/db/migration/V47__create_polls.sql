@@ -18,13 +18,17 @@ CREATE TABLE poll (
     binding BOOLEAN NOT NULL DEFAULT FALSE CHECK (binding IS FALSE),
     created_by UUID NOT NULL,
     closed_by UUID,
+    -- When the poll actually closed. closes_at stays the scheduled close, so an early close (even
+    -- before opens_at) never rewrites the schedule.
+    closed_at TIMESTAMPTZ,
     idempotency_key VARCHAR(200) NOT NULL CHECK (length(btrim(idempotency_key)) > 0),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     version BIGINT NOT NULL DEFAULT 0 CHECK (version >= 0),
     UNIQUE (tenant_id, id),
     UNIQUE (tenant_id, idempotency_key),
     CHECK (closes_at > opens_at),
-    CHECK ((status = 'CLOSED') = (closed_by IS NOT NULL))
+    CHECK ((status = 'CLOSED') = (closed_by IS NOT NULL)),
+    CHECK ((status = 'CLOSED') = (closed_at IS NOT NULL))
 );
 CREATE INDEX ix_poll_list ON poll(tenant_id, created_at DESC, id);
 
@@ -53,10 +57,10 @@ BEGIN
         RAISE EXCEPTION 'a poll is never deleted; close it' USING ERRCODE = '23514';
     END IF;
     IF (NEW.id, NEW.tenant_id, NEW.question, NEW.options, NEW.audience, NEW.one_response_per, NEW.opens_at,
-            NEW.results_visibility, NEW.binding, NEW.created_by, NEW.idempotency_key, NEW.created_at)
+            NEW.closes_at, NEW.results_visibility, NEW.binding, NEW.created_by, NEW.idempotency_key, NEW.created_at)
        IS DISTINCT FROM
        (OLD.id, OLD.tenant_id, OLD.question, OLD.options, OLD.audience, OLD.one_response_per, OLD.opens_at,
-            OLD.results_visibility, OLD.binding, OLD.created_by, OLD.idempotency_key, OLD.created_at)
+            OLD.closes_at, OLD.results_visibility, OLD.binding, OLD.created_by, OLD.idempotency_key, OLD.created_at)
        OR OLD.status = 'CLOSED' THEN
         RAISE EXCEPTION 'a poll cannot change after it is created, except to close once' USING ERRCODE = '23514';
     END IF;
@@ -106,4 +110,4 @@ BEGIN
     END LOOP;
 END $$;
 GRANT SELECT, INSERT ON poll, poll_response TO "${app_runtime_role}";
-GRANT UPDATE (status, closes_at, closed_by, version) ON poll TO "${app_runtime_role}";
+GRANT UPDATE (status, closed_at, closed_by, version) ON poll TO "${app_runtime_role}";

@@ -72,7 +72,7 @@ public class PollService {
         }
         Poll poll = new Poll(UUID.randomUUID(), tenantId, details.question().trim(), options, details.audience(),
                 details.oneResponsePer(), opensAt, details.closesAt(), details.resultsVisibility(), Poll.Status.OPEN,
-                actorId, null, key, now, 0);
+                actorId, null, null, key, now, 0);
         if (!polls.insert(poll)) {
             return matching(polls.findByIdempotencyKey(key).orElseThrow(PollException::idempotencyConflict), actorId,
                     details);

@@ -21,6 +21,7 @@ public record Poll(
         Status status,
         UUID createdBy,
         UUID closedBy,
+        Instant closedAt,
         String idempotencyKey,
         Instant createdAt,
         long version) {

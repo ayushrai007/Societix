@@ -121,6 +121,7 @@ erDiagram
         bool binding
         uuid created_by
         uuid closed_by
+        timestamptz closed_at
         varchar idempotency_key UK
         timestamptz created_at
         int8 version

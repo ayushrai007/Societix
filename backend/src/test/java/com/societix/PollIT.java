@@ -101,6 +101,32 @@ class PollIT {
                 .isEqualTo("UNIT:" + flat);
     }
 
+    /** Review of #77: a poll scheduled to open later can be closed early; its schedule is kept. */
+    @Test
+    void aPollScheduledForLaterCanBeClosedBeforeItOpens() throws Exception {
+        Society s = society();
+        Person secretary = s.member();
+        Instant opensAt = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+        Instant closesAt = opensAt.plus(5, ChronoUnit.DAYS);
+        String body = "{\"question\":\"Should we repaint the lobby in March?\",\"options\":[\"Yes\",\"No\"],"
+                + "\"audience\":\"MEMBERS\",\"oneResponsePer\":\"MEMBER\",\"opensAt\":\"" + opensAt
+                + "\",\"closesAt\":\"" + closesAt + "\",\"resultsVisibility\":\"LIVE\"}";
+        UUID poll = id(mvc.perform(post("/api/v1/polls").with(actor(s.id, secretary, "SECRETARY"))
+                        .header("Idempotency-Key", "scheduled").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()));
+        long version = inSociety(s.id, () -> jdbc.queryForObject("select version from poll where id = ?", Long.class, poll));
+
+        mvc.perform(post("/api/v1/polls/" + poll + "/close").with(actor(s.id, secretary, "SECRETARY"))
+                        .header("Idempotency-Key", "close-early").header("If-Match", "\"" + version + "\""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CLOSED"))
+                .andExpect(jsonPath("$.closedAt").isNotEmpty())
+                .andExpect(jsonPath("$.opensAt").value(opensAt.toString()))
+                .andExpect(jsonPath("$.closesAt").value(closesAt.toString()))
+                .andExpect(jsonPath("$.acceptingResponses").value(false));
+        respond(s, s.member(), poll, 0, null, "after-early-close").andExpect(status().isConflict());
+    }
+
     /** AC 4: results follow LIVE, AFTER_CLOSE or COMMITTEE_ONLY; a closed poll takes no responses. */
     @Test
     void resultsFollowTheVisibilityRule() throws Exception {
