@@ -177,6 +177,28 @@ class PayoutLifecycleIT {
         assertThat(statusOf(f, other)).isEqualTo("SUBMITTED");
     }
 
+    /**
+     * Review of #75: an amount beyond the signed 64-bit range is refused before conversion. This one
+     * is the payout's amount plus 2^64, which a plain asLong() would truncate to the right amount.
+     */
+    @Test
+    void anOutOfRangeCallbackAmountIsRefusedAndChangesNothing() throws Exception {
+        Fixture f = fixture();
+        VendorPayout payout = submitted(f, "huge-amount");
+        java.math.BigInteger huge = java.math.BigInteger.valueOf(payout.netAmountMinor())
+                .add(java.math.BigInteger.ONE.shiftLeft(64));
+        assertThat(huge.longValue()).as("truncates to the payout's amount").isEqualTo(payout.netAmountMinor());
+        int entries = count(f, "ledger_entry", "true");
+        int events = count(f, "payout_provider_event", "true");
+
+        String body = event("evt-huge", "PAYOUT_SUCCESS", payout.id(), "UTR777", huge, null);
+        callback(body, sign(body)).andExpect(status().isBadRequest());
+
+        assertThat(statusOf(f, payout)).isEqualTo("SUBMITTED");
+        assertThat(count(f, "ledger_entry", "true")).isEqualTo(entries);
+        assertThat(count(f, "payout_provider_event", "true")).isEqualTo(events);
+    }
+
     /** AC 2: FAILED and RETURNED post reversal journals where a journal was posted. */
     @Test
     void failuresAndReturnsReverseThePostedJournal() throws Exception {
