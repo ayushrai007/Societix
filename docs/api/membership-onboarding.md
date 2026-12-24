@@ -23,9 +23,11 @@ Content-Type: application/json
 }
 ```
 
-`membershipType` is `RESIDENT` or `SECURITY_GUARD`. A resident must provide `unitApplication` with
+`membershipType` is `RESIDENT`, `SECURITY_GUARD` or `STAFF`. A resident must provide `unitApplication` with
 exactly one of `unitId` (an existing unit) or `proposedUnit` (new unit details), and a `relationship`
-of `OWNER` or `TENANT`. A `SECURITY_GUARD` request must omit `unitApplication`. The Firebase token
+of `OWNER` or `TENANT`. A `SECURITY_GUARD` or `STAFF` request must omit `unitApplication`. `STAFF` is
+for people the society employs or engages who do not live there, such as an outsourced accountant or
+a facility manager (SOC-51). The Firebase token
 must contain the verified `phone_number` claim, which is encrypted before being stored as Societix
 contact data. A successful request returns `202 Accepted` and a `PENDING` membership. Only one
 pending, approved or suspended society membership may exist for a Firebase identity. Rejected applications
@@ -70,8 +72,8 @@ secretary's verified token only; none of them accepts a society ID. See
 - `GET /api/v1/memberships?limit=50&cursor=` to list approved and suspended users with their membership IDs and
   contact numbers
 - `POST /api/v1/membership-requests/{membershipId}/approve` with
-  `{"roles":["OWNER"],"expectedVersion":0}` for a resident or `{"roles":["GUARD"],"expectedVersion":0}`
-  for a security guard. For a proposed unit, the Secretary may
+  `{"roles":["OWNER"],"expectedVersion":0}` for a resident, `{"roles":["GUARD"],"expectedVersion":0}`
+  for a security guard, or `{"roles":["ACCOUNTANT"],"expectedVersion":0}` for staff. For a proposed unit, the Secretary may
   add `unitId` to link the application to an existing active or vacant unit, for example
   `{"roles":["OWNER"],"unitId":"<unit UUID>","expectedVersion":0}`. This supports co-owners or an owner and tenant
   applying for the same flat before the first application is approved.
@@ -93,6 +95,15 @@ from the SOC-12 `Role` enum (`PLATFORM_ADMIN`, `SECRETARY`, `TREASURER`, `COMMIT
 `OWNER`, `TENANT`, `GUARD`, `AUDITOR`, and since SOC-51 `FACILITY_MANAGER` and `ACCOUNTANT`); only
 `PLATFORM_ADMIN` cannot be assigned to a society membership. What each role may call is in the
 generated [capability matrix](capabilities.md).
+
+Role rules, checked at approval and at every role change (`400` otherwise):
+
+- A `SECURITY_GUARD` membership holds only `GUARD`, and a resident never holds `GUARD`.
+- A `STAFF` membership holds only `FACILITY_MANAGER` and `ACCOUNTANT`, and gets no unit. A resident
+  may also be given either role, for example a resident who manages the facilities.
+- `ACCOUNTANT` is never combined with `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER` or `AUDITOR`, so an
+  accountant drafts money commands and never approves or executes one. The payout and bank-detail
+  approvals also refuse the member who made the request.
 
 Resident requests that were already `PENDING` before the unit-application migration have no unit
 application and cannot be approved. Before production rollout, reject and resubmit those requests

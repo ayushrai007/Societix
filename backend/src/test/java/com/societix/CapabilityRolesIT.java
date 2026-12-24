@@ -147,6 +147,7 @@ class CapabilityRolesIT {
         UUID identity = UUID.randomUUID();
         jdbc.update("INSERT INTO identity_account (id, firebase_uid, phone_number_cipher) VALUES (?, ?, ?)",
                 identity, "capability-" + identity, new byte[] {1});
+        // StaffOnboardingIT covers how staff join; these tests only need an approved member to call as.
         inTenant(society, () -> jdbc.update("INSERT INTO society_membership (id, tenant_id, identity_id, membership_type, "
                 + "status, authorization_version) VALUES (?, ?, ?, 'RESIDENT', 'APPROVED', 1)", UUID.randomUUID(), society, identity));
         return identity;

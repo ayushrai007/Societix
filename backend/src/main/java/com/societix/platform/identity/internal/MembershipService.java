@@ -317,7 +317,7 @@ public class MembershipService {
         if (membershipType == MembershipType.RESIDENT) {
             approveUnitApplication(societyId, membershipId, selectedUnitId);
         } else if (selectedUnitId != null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Security guard approvals cannot select a unit");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only a resident approval can select a unit");
         }
         String roleJson = writeJson(assignedRoles);
         List<ChangedMembership> changed = jdbcTemplate.query(
@@ -540,7 +540,7 @@ public class MembershipService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Resident requests require one unit and an OWNER or TENANT relationship");
             }
         } else if (application != null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Security guard requests cannot include a unit");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Security guard and staff requests cannot include a unit");
         }
     }
 
@@ -599,6 +599,10 @@ public class MembershipService {
                 rs.getLong("authorization_version"));
     }
 
+    private static final Set<Role> STAFF_ROLES = Set.of(Role.FACILITY_MANAGER, Role.ACCOUNTANT);
+    private static final Set<Role> MONEY_CHECKER_ROLES =
+            Set.of(Role.SECRETARY, Role.TREASURER, Role.COMMITTEE_MEMBER, Role.AUDITOR);
+
     private Set<Role> validateRoles(MembershipType membershipType, Set<Role> roles) {
         if (roles == null || roles.isEmpty() || roles.stream().anyMatch(role -> !role.isAssignableToSocietyMembership())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "One or more requested roles cannot be assigned");
@@ -609,6 +613,16 @@ public class MembershipService {
         if (membershipType == MembershipType.SECURITY_GUARD
                 && !roles.equals(Set.of(Role.GUARD))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Security guard membership must have only the GUARD role");
+        }
+        if (membershipType == MembershipType.STAFF && !STAFF_ROLES.containsAll(roles)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Staff membership can hold only the FACILITY_MANAGER and ACCOUNTANT roles");
+        }
+        if (roles.contains(Role.ACCOUNTANT) && roles.stream().anyMatch(MONEY_CHECKER_ROLES::contains)) {
+            // SOC-51: an accountant drafts money commands and never approves or executes one, so the role
+            // is never combined with a role that does.
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "ACCOUNTANT cannot be combined with SECRETARY, TREASURER, COMMITTEE_MEMBER or AUDITOR");
         }
         return Set.copyOf(new LinkedHashSet<>(roles));
     }

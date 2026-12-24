@@ -64,7 +64,7 @@ Recent and reserved versions:
 | V30 | SOC-32 (PR to follow) | Resident notification read state and deep link |
 | V31 | SOC-33 (PR to follow, stacked on SOC-23) | Message classes, quiet hours and the community digest |
 | V32 | SOC-42 (PR to follow) | Audit-log filter indexes |
-| V33 | SOC-51 | Not used: roles live in `society_membership.roles` with no database list, so the two new roles need no migration. The number stays unused; later versions keep theirs |
+| V33 | SOC-51 ([#62](https://github.com/ayushrai007/Societix/pull/62), open) | `V33__add_staff_membership_type.sql`: `STAFF` membership type for outsourced accountants and facility managers. The roles themselves live in `society_membership.roles` with no database list |
 | V34 | SOC-144 (PR to follow) | Append-only access log |
 | V35 | SOC-142 (PR to follow, stacked on SOC-144) | Directory consent choices |
 
