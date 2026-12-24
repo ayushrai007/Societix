@@ -19,7 +19,8 @@ public record BankAccount(
         String accountNumberLast4,
         UUID createdByMembershipId,
         Instant createdAt,
-        List<Signatory> signatories) {
+        List<Signatory> signatories,
+        long version) {
 
     public BankAccount {
         signatories = List.copyOf(signatories);

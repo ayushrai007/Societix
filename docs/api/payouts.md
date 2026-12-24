@@ -62,7 +62,8 @@ request time in `vendorReference`, which is kept for display only and does not c
 is renamed. Payouts created before V23 were linked to a vendor that V23 created from their
 free-text reference. A payout that a pre-V23 instance writes during rollout is linked through that
 same mapping only; an unmapped reference gets a new vendor with no bank account, so it cannot be
-approved until that vendor is reconciled. Approve and execute only on upgraded instances (see
+approved until that vendor is reconciled. Approval and execution run only on upgraded instances; the
+database refuses them from a pre-V23 instance (see
 [SOC-112](../tasks/SOC-112.md#rollout-and-rollback)).
 
 Approval snapshots the vendor's **current approved bank account** in `vendorBankRevisionId`. A
@@ -72,8 +73,10 @@ approves a new bank account for the vendor, every `APPROVED` payout of that vend
 history and a `PAYOUT_APPROVAL_REVOKED` entry to the audit chain. A checker then approves it again
 against the new account, with a **new** `Idempotency-Key`. Every key accepted for the revoked
 approval returns `409` from then on: the key that approved it, and any other key the same checker
-used to repeat it (each recorded as an `APPROVAL_REPEATED` row). Repeating an approval with its own
-key returns it unchanged. `execute` also refuses a payout whose snapshot is no longer the current account,
+used to repeat it (each recorded as an `APPROVAL_REPEATED` row). This holds for an exact retry
+too, with the same `If-Match` as the original call: the stored response is not replayed once its
+approval is revoked. Repeating an approval that still stands with its own key returns it unchanged
+(`200`, `Idempotent-Replayed: true`). `execute` also refuses a payout whose snapshot is no longer the current account,
 and the database enforces the same rule. A payout already `SUBMITTED` to the PA is not recalled.
 
 `execute` hands an approved payout to the PA. It returns `202 Accepted` because no money has been

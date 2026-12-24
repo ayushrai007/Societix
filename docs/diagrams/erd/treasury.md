@@ -77,6 +77,7 @@ erDiagram
         text account_number_last4
         uuid created_by_membership_id FK
         timestamptz created_at
+        int8 version
     }
     bank_signatory {
         uuid id PK
@@ -220,6 +221,7 @@ erDiagram
         timestamptz created_at
         uuid vendor_id FK
         date renewal_reminder_on
+        int8 version
     }
     vendor_contract_renewal_reminder {
         uuid tenant_id PK, FK

@@ -19,6 +19,9 @@ public class TreasuryRecordExceptionHandler {
 
     @ExceptionHandler(TreasuryRecordException.class)
     ResponseEntity<ProblemResponse> invalid(TreasuryRecordException exception, HttpServletRequest request) {
+        if (exception.isStale()) {
+            return problem(409, "Stale version", exception.getMessage(), "SOC-409-STALE-VERSION", request);
+        }
         return exception.isConflict()
                 ? problem(409, "Treasury record conflict", exception.getMessage(), "SOC-409-TREASURY-RECORD", request)
                 : problem(400, "Invalid treasury record", exception.getMessage(), "SOC-400-TREASURY-RECORD", request);
