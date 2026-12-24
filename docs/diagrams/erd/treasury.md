@@ -138,7 +138,7 @@ erDiagram
         text status
         uuid maker_id
         timestamptz created_at
-        uuid reverses_voucher_id FK, UK
+        uuid reverses_voucher_id FK
         uuid checker_id
         timestamptz decided_at
         varchar rejection_reason

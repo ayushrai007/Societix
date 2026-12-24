@@ -25,7 +25,8 @@ public class LedgerVoucherRepository {
             voucher.decided_at, voucher.rejection_reason, voucher.ledger_transaction_id,
             voucher.financial_year_start, voucher.voucher_number,
             (SELECT reversal.id FROM ledger_voucher reversal
-             WHERE reversal.tenant_id = voucher.tenant_id AND reversal.reverses_voucher_id = voucher.id) AS reversed_by
+             WHERE reversal.tenant_id = voucher.tenant_id AND reversal.reverses_voucher_id = voucher.id
+               AND reversal.status <> 'REJECTED') AS reversed_by
             """;
 
     private final JdbcTemplate jdbc;

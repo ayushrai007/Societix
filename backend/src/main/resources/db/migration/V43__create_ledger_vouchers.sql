@@ -56,8 +56,6 @@ CREATE TABLE ledger_voucher (
     -- Set by the insert trigger; lines may be written only in this transaction.
     created_in_xact XID8,
     UNIQUE (tenant_id, id),
-    -- A posted voucher is reversed at most once.
-    UNIQUE (tenant_id, reverses_voucher_id),
     UNIQUE (tenant_id, ledger_transaction_id),
     FOREIGN KEY (tenant_id, reverses_voucher_id) REFERENCES ledger_voucher(tenant_id, id),
     FOREIGN KEY (tenant_id, ledger_transaction_id) REFERENCES ledger_transaction(tenant_id, id),
@@ -68,6 +66,10 @@ CREATE TABLE ledger_voucher (
     CHECK ((status = 'POSTED') = (voucher_number IS NOT NULL AND financial_year_start IS NOT NULL)),
     CHECK ((status = 'REJECTED') = (rejection_reason IS NOT NULL AND length(btrim(rejection_reason)) > 0))
 );
+-- A posted voucher is reversed at most once: one reversal that is a draft or posted. A rejected
+-- reversal draft stays in the history and frees the voucher for a corrected one.
+CREATE UNIQUE INDEX ux_ledger_voucher_live_reversal ON ledger_voucher(tenant_id, reverses_voucher_id)
+    WHERE reverses_voucher_id IS NOT NULL AND status <> 'REJECTED';
 CREATE INDEX ix_ledger_voucher_listing ON ledger_voucher(tenant_id, created_at DESC, id);
 
 CREATE TABLE ledger_voucher_line (

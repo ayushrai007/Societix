@@ -64,8 +64,10 @@ There is no `DELETE`, and the database refuses one even from the table owner.
   (`narration` is optional and defaults to "Reversal of JV/..."). This drafts a voucher of the same
   type with debits and credits swapped and `reversesVoucherId` set. Once approved, its journal's
   `reverses_txn` points at the original journal, and the original shows `reversedByVoucherId`. A
-  voucher is reversed at most once, a reversal cannot be reversed, and a reversal cannot be dated
-  before the original.
+  voucher has at most one reversal that is a draft or posted, a reversal cannot be reversed, and a
+  reversal cannot be dated before the original. A rejected reversal draft stays in the history and
+  does not count, so a corrected reversal can be drafted after it; `reversedByVoucherId` names only
+  a draft or posted reversal.
 - A posted or rejected voucher and every voucher line are unchangeable in the database.
 
 ## Errors

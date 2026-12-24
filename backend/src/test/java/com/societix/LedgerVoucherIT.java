@@ -147,6 +147,32 @@ class LedgerVoucherIT {
                 .hasMessageContaining("ledger_transaction_voucher_number_unique");
     }
 
+    /** Review of #73: a rejected reversal draft stays in history and frees the voucher for a corrected one. */
+    @Test
+    void aRejectedReversalDraftCanBeReplaced() throws Exception {
+        Fixture f = fixture();
+        UUID original = draft(f, "JOURNAL", TODAY, "replace-original");
+        approve(f, original, f.checker, "COMMITTEE_MEMBER", "replace-approve-original").andExpect(status().isOk());
+        UUID wrong = uuid(read(reverse(f, original, "replace-wrong").andExpect(status().isCreated())));
+        mvc.perform(post(VOUCHERS + "/" + wrong + "/reject").with(actor(f.society, f.treasurer, "TREASURER"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Wrong date\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"));
+        get(f, VOUCHERS + "/" + original).andExpect(jsonPath("$.reversedByVoucherId").doesNotExist());
+
+        UUID corrected = uuid(read(reverse(f, original, "replace-corrected")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.reversesVoucherId").value(original.toString()))));
+        reverse(f, original, "replace-third")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("The voucher already has a reversing voucher"));
+        approve(f, corrected, f.checker, "COMMITTEE_MEMBER", "replace-approve-corrected").andExpect(status().isOk());
+        get(f, VOUCHERS + "/" + original).andExpect(jsonPath("$.reversedByVoucherId").value(corrected.toString()));
+        assertThat(count(f.society, "ledger_voucher", "reverses_voucher_id = '" + original + "'"))
+                .as("the rejected attempt is kept").isEqualTo(2);
+        reverse(f, original, "replace-after-post").andExpect(status().isConflict());
+    }
+
     /** AC 3: a voucher is never deleted; a posted voucher is corrected by a reversing voucher. */
     @Test
     void aVoucherIsNeverDeletedAndIsCorrectedByAReversal() throws Exception {
