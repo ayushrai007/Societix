@@ -42,7 +42,8 @@ request time in `vendorReference`, which is kept for display only and does not c
 is renamed. Payouts created before V23 were linked to a vendor that V23 created from their
 free-text reference. A payout that a pre-V23 instance writes during rollout is linked through that
 same mapping only; an unmapped reference gets a new vendor with no bank account, so it cannot be
-approved until that vendor is reconciled. Approve and execute only on upgraded instances (see
+approved until that vendor is reconciled. A pre-V23 instance's approval takes the vendor's current
+approved bank account as its snapshot, so approval and execution work on either version (see
 [SOC-112](../tasks/SOC-112.md#rollout-and-rollback)).
 
 Approval snapshots the vendor's **current approved bank account** in `vendorBankRevisionId`. A
