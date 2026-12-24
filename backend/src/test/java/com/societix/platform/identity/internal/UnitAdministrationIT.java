@@ -74,7 +74,9 @@ class UnitAdministrationIT {
 
     @BeforeEach
     void configureClaimsClient() {
-        org.mockito.Mockito.when(firebaseClaims.isConfigured()).thenReturn(true);
+        // The outbox poller runs in this context and can call the mock's setCustomClaims at any moment, which
+        // confuses when(...) stubbing; doReturn stubs without calling the mock.
+        org.mockito.Mockito.doReturn(true).when(firebaseClaims).isConfigured();
     }
 
     @Test
