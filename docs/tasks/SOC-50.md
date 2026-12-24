@@ -52,3 +52,7 @@ and vendor code; it merges after #48.
 - The open PRs (#32, #38, #39, #43, #44) still use their own codes and list shapes and take no
   versions. Each should align before it merges; their migrations renumber above V24 if this merges
   first.
+- `GET /api/v1/gate/sync` still returns a bare array. Gate tablets store the last operation's
+  `cursor` and pass it back as `after`, so wrapping the feed in `{items, nextCursor}` ships with a
+  gate app release that reads both shapes. It is the one exception that
+  `ApiConventionsIT.noGetRouteReturnsABareArray` allows.

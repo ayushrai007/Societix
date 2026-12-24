@@ -42,6 +42,8 @@ demoable, revenue-relevant product by ~Sprint 6, with governance/AI/migration fo
 
 The hard ordering constraints:
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 graph LR
     F1[F1 IAM + Tenancy/RLS] --> OUTBOX[Outbox + Scheduler<br/>F-infra]
@@ -108,6 +110,8 @@ societies.
 > plan and begins only when the [upgrade triggers](../adr/0004-kafka-event-driven-cadence.md) are hit.
 
 ## 5. Milestones
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 gantt

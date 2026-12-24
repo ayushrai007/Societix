@@ -29,14 +29,21 @@ public class VendorRepository {
         this.jdbcTemplate = jdbcTemplate;
     }
 
-    public boolean insert(Vendor vendor) {
+    /** The create request as first sent: a fingerprint of its fields and its encrypted PAN. */
+    public record CreateRequest(String sha256, byte[] panEncrypted) {}
+
+    /**
+     * Inserts a vendor created through the API, with its create request kept apart from the fields so
+     * a replay can be matched after later edits.
+     */
+    public boolean insert(Vendor vendor, String createRequestSha256) {
         return jdbcTemplate.update(
                         """
                         INSERT INTO vendor(
                             id, tenant_id, legal_name, display_name, gstin, pan_enc, tds_section_default,
                             msme_udyam, category, status, payable_account_id, version, created_by,
-                            idempotency_key, created_at, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            idempotency_key, create_request_sha256, create_pan_enc, created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
                         """,
                         vendor.id(),
@@ -53,9 +60,20 @@ public class VendorRepository {
                         vendor.version(),
                         vendor.createdBy(),
                         vendor.idempotencyKey(),
+                        createRequestSha256,
+                        vendor.panEncrypted(),
                         Timestamp.from(vendor.createdAt()),
                         Timestamp.from(vendor.updatedAt()))
                 == 1;
+    }
+
+    public Optional<CreateRequest> createRequest(UUID id) {
+        return jdbcTemplate.query(
+                        "SELECT create_request_sha256, create_pan_enc FROM vendor WHERE id = ? AND create_request_sha256 IS NOT NULL",
+                        (rs, row) -> new CreateRequest(rs.getString(1), rs.getBytes(2)),
+                        id)
+                .stream()
+                .findFirst();
     }
 
     public Optional<Vendor> find(UUID id) {
@@ -64,6 +82,15 @@ public class VendorRepository {
 
     public Optional<Vendor> findForUpdate(UUID id) {
         return one("SELECT " + SELECT_COLUMNS + " FROM vendor WHERE id = ? FOR UPDATE", id);
+    }
+
+    /**
+     * Takes a share lock on the vendor. Payout approval and submission hold it while they read the
+     * vendor's current bank account; bank-account approval holds the vendor's update lock, so the two
+     * never interleave. Lock order everywhere: vendor, then payout.
+     */
+    public boolean lockForPayoutDecision(UUID id) {
+        return !jdbcTemplate.queryForList("SELECT id FROM vendor WHERE id = ? FOR SHARE", UUID.class, id).isEmpty();
     }
 
     public Optional<Vendor> findByIdempotencyKey(String idempotencyKey) {

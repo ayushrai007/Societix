@@ -36,6 +36,8 @@ the live ledger until verification passes and an officer approves. See
 [`../03-data-model.md`](../03-data-model.md) and [dd-01](../deep-dives/dd-01-double-entry-ledger.md) for
 the ledger target.
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 classDiagram
     class MigrationJob {
@@ -78,6 +80,8 @@ classDiagram
 
 ### 4.1 ETL ingest → balance verification → parallel-run reconciliation
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 sequenceDiagram
     participant ADM as Platform Admin
@@ -104,6 +108,8 @@ sequenceDiagram
 ```
 
 ### 4.2 Migration job state machine
+
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
 
 ```mermaid
 stateDiagram-v2

@@ -80,7 +80,7 @@ _Repo, build, local infra, CI skeleton, walking skeleton._
 
 ### SOC-7 — Machine-readable API contract (OpenAPI) and drift check
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,setup,api,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,setup,api,nbh-review`
 
 **Description:** Publish the HTTP API as OpenAPI (springdoc or a maintained docs/api/openapi.yaml) and fail CI when an endpoint is undocumented or a shape changes without the document changing. Generate the endpoint tables in docs/api from it. Why: the review found docs-versus-code drift, and the web and mobile clients need typed contracts. (Review items: PLT-10.)
 
@@ -91,7 +91,7 @@ _Repo, build, local infra, CI skeleton, walking skeleton._
 
 ### SOC-8 — Current diagrams and a Flyway-generated ERD
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,docs,diagrams,nbh-review`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** Done  |  **Component:** Platform  |  **Labels:** `phase-1,docs,diagrams,nbh-review`
 
 **Description:** Create an active docs/diagrams/ set: a context and container view (no broker, Firebase), an ERD generated from the Flyway migrations by a script and split per module, and sequences for onboarding/approval/claims sync, payout maker-checker-execute, outbox dispatch and retry, and audit verification. Commit the HTML source of the rendered PDFs or drop the PDFs. Why: the only ERD shows tables that do not exist. (Review items: PLT-12.)
 
@@ -102,7 +102,7 @@ _Repo, build, local infra, CI skeleton, walking skeleton._
 
 ### SOC-9 — Label simulated demo flows
 
-- **Points:** 1  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,web,nbh-review`
+- **Points:** 1  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,web,nbh-review`
 
 **Description:** The root demo page shows success for payment, vote, invitation and AI flows without any API call and keeps lead-form contacts in local storage. Add a visible 'Demo - simulated' label to simulated flows, remove the local lead capture (or send it to a real, consented endpoint), and add the rule 'a success state is shown only from a server response' to the web-app spec. (Review items: PLT-21.)
 
@@ -176,7 +176,7 @@ _Login, roles, and keeping each society's data private (RLS)._
 
 ### SOC-15 — Membership in more than one society
 
-- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,auth,tenancy,nbh-review`
+- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,auth,tenancy,nbh-review`
 
 **Description:** Today one identity can hold only one active society membership (V9 unique index) and custom claims carry one tenantId. Allow one person to belong to several societies: swap the index to (tenant_id, identity_id), keep the Firebase token society-agnostic (or a memberships claim map) and add a server-validated society selection. Do this before production data exists. Follow-up of SOC-11. (Review items: RES-01.)
 
@@ -189,7 +189,7 @@ _Login, roles, and keeping each society's data private (RLS)._
 
 ### SOC-16 — Member display name and optional email
 
-- **Points:** 2  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
+- **Points:** 2  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
 
 **Description:** Neither identity_account nor society_membership has a name, so a Secretary approves a phone number. Add society_membership.display_name (required, backfilled), an optional encrypted email and name-verification fields; collect the name in the membership request; return it with the unit label in pending and managed membership responses. Follow-up of SOC-14. (Review items: RES-02.)
 
@@ -201,7 +201,7 @@ _Login, roles, and keeping each society's data private (RLS)._
 
 ### SOC-17 — Separate unit ownership, residence and membership
 
-- **Points:** 5  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
+- **Points:** 5  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
 
 **Description:** unit_occupancy allows one active occupancy per membership, conflates owning and living, and vacating a unit suspends its owners. Add dated unit_ownership with shares, widen occupancy relationships (OWNER_RESIDENT, TENANT, FAMILY, CARETAKER), key active occupancy by (tenant, unit, membership), and make vacating end residence only. SOC-101 billing, SOC-161/162 voting and SOC-19 authorization depend on it. Follow-up of SOC-14. (Review items: RES-03.)
 
@@ -214,7 +214,7 @@ _Login, roles, and keeping each society's data private (RLS)._
 
 ### SOC-18 — Blocks/wings in unit identity, and unit billing attributes
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
 
 **Description:** Unit labels are unique per society while the wing is free text, so two towers cannot both have flat 101 and imports cannot reconcile. Add society_block and society_unit.block_id with UNIQUE NULLS NOT DISTINCT (tenant_id, block_id, unit_label), keep a label history for bills, and add the attributes billing formulas read (unit type, super built-up area, bedrooms, intercom extension, billing address, utility meters). Follow-up of SOC-14. (Review items: RES-08, RES-09.)
 
@@ -227,7 +227,7 @@ _Login, roles, and keeping each society's data private (RLS)._
 
 ### SOC-19 — Unit-scoped object authorization
 
-- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,auth,privacy,nbh-review`
+- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,auth,privacy,nbh-review`
 
 **Description:** Authorization is role plus tenant only; nothing says an owner may read B-1204's dues but not B-1205's. Add a UnitAccessPolicy in platform that resolves (membership, unit, purpose) from dated ownership and residence rows, call it from every /me/units/{unitId}/... endpoint, return 404 for units the caller cannot see, and document the matrix in docs/api/authorization.md. Follow-up of SOC-12. (Review items: PLT-02.)
 
@@ -278,7 +278,7 @@ _The outbox table + background jobs that power automatic behaviour._
 
 ### SOC-23 — Society timezone, business date and tenant job-run ledger
 
-- **Points:** 3  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,events,jobs,nbh-review`
+- **Points:** 3  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,events,jobs,nbh-review`
 
 **Description:** The daily job runs at 02:00 in a zone that defaults to UTC, society has no timezone, and recurring jobs have no per-tenant deduplication. Add society.timezone (default Asia/Kolkata), a BusinessCalendar with today(tenant) and holidays, and job_run(tenant_id, job_kind, occurrence_key, ...) that every recurring job claims first. SOC-101/104 due dates and SLA timers depend on it. Follow-up of SOC-22. (Review items: PLT-07.)
 
@@ -290,7 +290,7 @@ _The outbox table + background jobs that power automatic behaviour._
 
 ### SOC-24 — Event type registry: no event without a consumer
 
-- **Points:** 2  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,events,nbh-review`
+- **Points:** 2  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Ayush  |  **Status:** Done  |  **Component:** Platform  |  **Labels:** `phase-1,events,nbh-review`
 
 **Description:** OutboxEventProcessor throws for an event type with no handler, so treasury.payout.* events on master (and 13 new types in PR #39) retry until parked. Add an EventTypeRegistry where each type declares schema version, owner module and consumers, or an explicit AUDIT_ONLY marker the processor acknowledges. Follow-up of SOC-20/21. (Review items: PLT-08.)
 
@@ -302,7 +302,7 @@ _The outbox table + background jobs that power automatic behaviour._
 
 ### SOC-25 — Asynchronous report runs with expiring downloads
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-2,reports,privacy,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-2,reports,privacy,nbh-review`
 
 **Description:** Reports are synchronous today and large ledgers will time out; exports are the main path for personal data to leave. Add report_run with immutable parameters and as-of time, POST /api/v1/report-runs (202, Idempotency-Key), status, and a download that rechecks roles and returns a 5-minute grant. Neutralise spreadsheet formulas and stamp every export with society, as-of time and requester. (Review items: RPT-01.)
 
@@ -342,9 +342,13 @@ _Sending in-app / WhatsApp / SMS messages, with fallback._
 - delivery attempts are logged
 - the same event never sends two duplicate messages
 
+**Provider follow-up (PR #41):** Twilio supplies opt-in SMS and WhatsApp for the trial.
+India domestic SMS rollout still requires DLT registration of the business and sender ID,
+gateway support for alphanumeric sender IDs, approved matching templates, and handset verification.
+
 ### SOC-32 — Resident notification inbox with read state
 
-- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,notify,nbh-review`
+- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,notify,nbh-review`
 
 **Description:** resident_notification is written for every in-app notification, but it has no read column and no GET endpoint, so residents cannot see their inbox. Add read_at (column-level UPDATE grant), a deep link (resource type and id, not a URL) and the inbox endpoints. Follow-up of SOC-30. (Review items: PLT-05.)
 
@@ -355,7 +359,7 @@ _Sending in-app / WhatsApp / SMS messages, with fallback._
 
 ### SOC-33 — Message classes, quiet hours, digest and a READ delivery state
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,notify,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,notify,nbh-review`
 
 **Description:** Notifications have no message class or quiet hours, and a WhatsApp or SMS read callback is stored as DELIVERED (master behaviour carried by PR #38 and PR #41). Add message_class to notification.requested, defer non-urgent sends in society quiet hours, batch COMMUNITY messages into a daily digest unless the member opts in, and, if GOV-02 is accepted (proposed, not decided yet), record READ as its own state with explicit precedence for late callbacks. Follow-up of SOC-31. (Review items: PLT-15, GOV-02.)
 
@@ -397,7 +401,7 @@ _Tamper-proof audit log + basic health/metrics._
 
 ### SOC-42 — Audit-log queries by business record
 
-- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,audit,nbh-review`
+- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,audit,nbh-review`
 
 **Description:** GET /api/v1/audit-log only pages by position; an auditor cannot ask who changed one bill. Add indexed resourceType, resourceId, actorMembershipId, from and to filters. Bill history (joining audit and ledger reversals) follows with SOC-101. Follow-up of SOC-40. (Review items: FIN-20.)
 
@@ -408,7 +412,7 @@ _Tamper-proof audit log + basic health/metrics._
 
 ### SOC-43 — Readiness probe and configuration contract
 
-- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,observability,nbh-review`
+- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** Done  |  **Component:** Platform  |  **Labels:** `phase-1,observability,nbh-review`
 
 **Description:** /health and /actuator/health report overall health only. There is no readiness group, and Firebase, notification providers and outbox lag are not covered. The metrics access rule shares the society-creation switch. Add a readiness group (migrations applied, Redis, Firebase Admin, notification providers with a visible UNAVAILABLE state, outbox lag), separate the metrics flag, and document every flag in docs/standards/configuration.md. Follow-up of SOC-41. (Review items: PLT-17.)
 
@@ -419,7 +423,7 @@ _Tamper-proof audit log + basic health/metrics._
 
 ### SOC-44 — Tenant-qualified foreign-key check
 
-- **Points:** 1  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,db,nbh-review`
+- **Points:** 1  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** Done  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,db,nbh-review`
 
 **Description:** A single-column foreign key between two tenant tables lets a bug link tenant A's row to tenant B's row without error; RLS stops reads, not that link. Add a test that queries pg_constraint and fails on single-column foreign keys between RLS tables, with an allow-list for global tables (identity_account, society). The rule is documented in docs/database-migrations.md. Follow-up of SOC-13. (Review items: PLT-23.)
 
@@ -449,7 +453,7 @@ _Shared API conventions, object authorization helpers, files, settings and dashb
 
 ### SOC-51 — Capability matrix, facility-manager and accountant roles
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,auth,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,auth,nbh-review`
 
 **Description:** Many societies employ a facility manager and an outsourced accountant (inferred); today they would have to be made Secretary or Treasurer, which breaks maker-checker. Add FACILITY_MANAGER (helpdesk, amenities, assets, gate oversight; no finance) and ACCOUNTANT (finance maker only; never approves), generate docs/api/capabilities.md from the @PreAuthorize annotations in a test, and add GET /api/v1/me/capabilities. (Review items: PLT-03.)
 
@@ -460,7 +464,7 @@ _Shared API conventions, object authorization helpers, files, settings and dashb
 
 ### SOC-52 — Private file and attachment service
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,files,privacy,nbh-review`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,files,privacy,nbh-review`
 
 **Description:** There is no file storage, yet bill PDFs, ticket photos, documents and bylaws, receipt proofs, report exports, move documents and original import files (SOC-200, SOC-201) all need it, and PR #39 stores a contract document as free text. Add stored_file metadata (purpose, owner record, declared and sniffed type, sha256, status, retention class), object storage keyed by opaque id, signed upload intents, downloads only through the owning resource as 5-minute grants, an allow-list of content types with a malware scan, and a retention purge recorded in the audit log. (Review items: PLT-04.)
 
@@ -473,7 +477,7 @@ _Shared API conventions, object authorization helpers, files, settings and dashb
 
 ### SOC-53 — Per-society settings registry
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,settings,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,settings,nbh-review`
 
 **Description:** All configuration is global; billing cadence, gate retention, quiet hours and amenity rules need per-society values. Add society_setting with a typed registry in code (key, schema, default, allowed range, role allowed to change), audited changes and versions pinned by dependent records. (Review items: PLT-06.)
 
@@ -484,7 +488,7 @@ _Shared API conventions, object authorization helpers, files, settings and dashb
 
 ### SOC-54 — Every Location header resolves
 
-- **Points:** 1  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,api,nbh-review`
+- **Points:** 1  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** Done  |  **Component:** Platform  |  **Labels:** `phase-1,api,nbh-review`
 
 **Description:** POST /api/v1/societies returns a Location with no matching GET. Add GET /api/v1/societies/{id} (platform admin, or a member of that society) and a MockMvc test that follows every 201 Location header. The payout detail GET is delivered by SOC-111. (Review items: PLT-09.)
 
@@ -494,7 +498,7 @@ _Shared API conventions, object authorization helpers, files, settings and dashb
 
 ### SOC-55 — Committee dashboard summary
 
-- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-2,reports,nbh-review`
+- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-2,reports,nbh-review`
 
 **Description:** The committee needs one landing summary with an as-of time. Add GET /api/v1/dashboard/summary returning role-filtered counts (pending approvals by kind, open tickets by priority, dues collected this month, arrears, visitors inside now), each with asOf. (Review items: RPT-03.)
 
@@ -511,7 +515,7 @@ _Household lifecycle on top of the unit register: move-in and move-out requests 
 
 ### SOC-60 — Move-in and move-out requests with document checklists
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-2,tenancy,nbh-review`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-2,tenancy,nbh-review`
 
 **Description:** A move is implicit today: membership approval creates occupancy and vacating ends it, with no request, documents, dues check or date. Tenant turnover is the main source of resident churn (inferred). Add versioned move requirements by movement and audience, and move requests that pass document verification, a dues-clearance step and scheduling before completion atomically starts or ends occupancy. Completion can create a material gate pass and book the service lift once those exist. (Review items: RES-05.)
 
@@ -524,7 +528,7 @@ _Household lifecycle on top of the unit register: move-in and move-out requests 
 
 ### SOC-61 — Ownership transfer as a dated event
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-2,tenancy,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-2,tenancy,nbh-review`
 
 **Description:** Changing an owner today means suspending one membership and approving another with no link between them, so the old owner's arrears could silently move to the buyer. Add an ownership-transfer command that ends the old unit_ownership rows, starts new ones on the effective date, keeps earlier invoices on the old payer, and is recorded in the audit chain. (Review items: RES-06.)
 
@@ -541,7 +545,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-100 — Chart of accounts and double-entry ledger tables
 
-- **Points:** 8 (part 1: 3, merged; part 2: 5)  |  **Priority:** Highest  |  **Sprint:** W3 (part 2: W4–W6)  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury`
+- **Points:** 8 (part 1: 3, merged; part 2: 5)  |  **Priority:** Highest  |  **Sprint:** W3 (part 2: W4–W6)  |  **Assignee:** Aditya  |  **Status:** Done  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury`
 
 **Description:** Create the accounting foundation: account types and a ledger where every transaction records matching debits and credits (so books always balance). Include the statutory fund accounts (sinking/repair/reserve/maintenance). See docs/04-the-6-modules.md#m1 and the archived ledger deep-dive. Part 2 adds accounting periods: MONTHLY by default, ANNUAL (April-March), or MANUAL; generated at onboarding and kept ahead by a daily job; OPEN -> CLOSING -> CLOSED with maker-checker, a restricted reopen, and financial-year close. Spec: docs/delivery/tasks/SOC-100-accounting-periods.md. Review deltas for part 2: seal journals so balanced lines cannot be appended to an old transaction, add period read endpoints, and let SOC-200 add earlier financial years before the first period (decided 2026-12-15: full transaction history is imported; plan in docs/delivery/tasks/SOC-200-history-import.md). Manual vouchers are SOC-109.
 
@@ -650,7 +654,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-107 — General receipts: manual entry, claims, allocation, advances, bounces
 
-- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,payments,nbh-review`
+- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,payments,nbh-review`
 
 **Description:** Collection is designed only for virtual accounts. Many members will still pay by cheque, cash or bank transfer to the society account (inferred). Add one money-in model: receipt, receipt_allocation and a per-unit advance, a resident payment claim the treasurer accepts or rejects, and a bounce that reverses with a linked journal. SOC-103's webhook posts through the same path. (Review items: FIN-03.)
 
@@ -664,7 +668,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-108 — Bank-statement reconciliation and suspense account
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,payments,nbh-review`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,payments,nbh-review`
 
 **Description:** SOC-103 promises an unmatched queue without a contract, and there is no bank-statement import. Auditors ask for a bank reconciliation statement (inferred). Add statement imports and lines, reconciliation matches and an UNMATCHED_RECEIPTS suspense liability, with an allocation path from suspense to a unit. (Review items: FIN-04.)
 
@@ -728,7 +732,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-113 — Vendor bills and payment against bills
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,treasury,vendors,nbh-review`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,treasury,vendors,nbh-review`
 
 **Description:** A payout is a standalone amount with no underlying bill, partial payment or advance. Add vendor_bill (unique per vendor invoice number) whose approval posts expense, input tax, TDS payable and vendor payable, and payout_allocation so payouts settle bills. (Review items: VEN-02.)
 
@@ -740,7 +744,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-114 — Reusable approval chains and an approvals inbox
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,approvals,nbh-review`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,approvals,nbh-review`
 
 **Description:** Approvals are hard-coded per workflow. Add versioned approval policies with levels, thresholds and required approvals; pin the policy version on each approval round; reject stale decisions; and give committee members one inbox of everything waiting for them. Migrate SOC-106 payouts to it first with the same default behaviour. (Review items: VEN-03.)
 
@@ -753,7 +757,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-115 — Purchase requests, quotations and purchase orders
 
-- **Points:** 8  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,procurement,nbh-review`
+- **Points:** 8  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,procurement,nbh-review`
 
 **Description:** SOC-183 promises AI tender comparison but no quotation record exists, and capex from the sinking fund needs documented competitive quotes (inferred). Add purchase requests with lines, quotations per vendor, and purchase orders with HSN/SAC and GST lines, approved through SOC-114. Write docs/api/procurement.md with the state diagram before building. Estimated XL: split before starting. (Review items: VEN-04.)
 
@@ -769,6 +773,12 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 _Offline visitor logging, QR passes, number-plate reading._
 
 **8 tasks · 27 points**
+
+**B2 follow-up (deferred).** SOC-120, SOC-121 and SOC-122 share one physical Android tablet run when
+the reference device is available. Record offline check-in and restart, reconnect sync, and p95 timing
+in the corresponding task files. [ADR-0009](../adr/0009-physical-tablet-acceptance-for-offline-gate.md)
+allows PR #32 to merge while B2 is pending. Complete and review the run before deploying the gate app
+to a real society.
 
 ### SOC-120 — Gate app shell with local on-device storage
 
@@ -816,7 +826,7 @@ _Offline visitor logging, QR passes, number-plate reading._
 
 ### SOC-123 — Pre-approved visitor QR passes
 
-- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Post-1-Jan  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Gate  |  **Labels:** `phase-1,m4,gate,mobile`
+- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Post-1-Jan  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Gate  |  **Labels:** `phase-1,m4,gate,mobile`
 
 **Description:** Residents pre-approve a guest in their app and get a QR code; the guard scans it for instant entry. Where to start: QR generation in the resident app + scan+validate in the gate app. Review delta: a pass is a resource scoped to a unit and a time window, carried as a short signed token the offline tablet verifies with a society key it pulled earlier; offline double scans are resolved on sync by max_entries and losing scans are flagged.
 
@@ -830,7 +840,7 @@ _Offline visitor logging, QR passes, number-plate reading._
 
 ### SOC-124 — Multilingual gate UI + number-plate reading (ANPR)
 
-- **Points:** 3  |  **Priority:** Low  |  **Sprint:** Post-1-Jan  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Gate  |  **Labels:** `phase-1,m4,gate,mobile`
+- **Points:** 3  |  **Priority:** Low  |  **Sprint:** Post-1-Jan  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Gate  |  **Labels:** `phase-1,m4,gate,mobile`
 
 **Description:** Localise the guard UI into the major Indian languages and add automatic vehicle number-plate reading for known vehicles. ANPR can use a third-party library/service. Where to start: i18n framework + an ANPR adapter interface. Review deltas: ANPR goes through a vendor-neutral adapter that records vehicle access events and matches against the SOC-126 vehicle register; a low-confidence read becomes a manual-review visit, never an automatic opening. Languages follow docs/standards/nfr.md (English, Hindi and the pilot state's language), which resolves the 8-versus-3 contradiction.
 
@@ -843,7 +853,7 @@ _Offline visitor logging, QR passes, number-plate reading._
 
 ### SOC-125 — Workers: society staff and household help
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Gate  |  **Labels:** `phase-2,m4,gate,nbh-review`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Gate  |  **Labels:** `phase-2,m4,gate,nbh-review`
 
 **Description:** Daily help is the highest-frequency gate traffic in Indian societies (inferred), but the only notion of staff is a SECURITY_GUARD membership. Add worker (society staff, daily help, vendor staff), dated worker_assignment to units or employers, and worker_credential (passcode hash and validity). Check-in by staff passcode creates a DAILY_HELP visit for each assigned unit and an arrival notification, not an approval prompt. A worker serving homes in two societies keeps cross-society phone numbers private. (Review items: GATE-05.)
 
@@ -856,7 +866,7 @@ _Offline visitor logging, QR passes, number-plate reading._
 
 ### SOC-126 — Vehicle register
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Gate  |  **Labels:** `phase-1,m4,gate,parking,nbh-review`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Gate  |  **Labels:** `phase-1,m4,gate,parking,nbh-review`
 
 **Description:** SOC-124 (recognise a known plate) and SOC-201 (import residents and vehicles) both assume a vehicle table that does not exist. Add vehicle per unit with a normalised registration number unique while active, vehicle_tag (RFID, FASTag, sticker) with issue and return dates, and resident and committee endpoints. Registration numbers are personal data: mask them in guard and visitor lists, and keep visitor vehicle numbers under the 30-day rule. (Review items: PRK-01.)
 
@@ -869,7 +879,7 @@ _Offline visitor logging, QR passes, number-plate reading._
 
 ### SOC-127 — Parking areas, slots and dated allotments
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Gate  |  **Labels:** `phase-2,m4,parking,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Gate  |  **Labels:** `phase-2,m4,parking,nbh-review`
 
 **Description:** Parking disputes are common and history matters. Add parking areas (resident or visitor), slots unique per area label, and dated allotments to units with an exclusion constraint against overlap; retire rather than delete. Publish docs/api/parking.md with the allotment state diagram and an ER fragment. (Review items: PRK-02, PRK-05.)
 
@@ -899,7 +909,7 @@ _No ads, 30-day auto-delete of visitor data, resident consent._
 
 ### SOC-141 — 30-day automatic deletion of visitor data
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** W4  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** W4  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy`
 
 **Description:** Visitor photos and phone numbers must be hard-deleted 30 days after the visit. Driven by the scheduled jobs. The deletion itself is audited (so we can prove it happened). See glossary (DPDP). Review deltas: define what the deletion keeps. At visit end + 30 days delete name, phone, photo, vehicle number and free-text notes; if no end is recorded within 24 hours of arrival (proposed default), the daily job closes the visit and the 30 days count from arrival; keep unit, category, entry point, times, decision actor and device event ids as non-personal history. A society may choose a shorter window, never longer. Each purge run is recorded in the audit chain, and a restore replays purge records before going live. The gate tablet's copies follow the same window: PR #32 keeps visitor names in the tablet's encrypted SQLite operation log, including check-ins pulled from other devices. They expire on the tablet even while it is offline, and a reconnect never restores a purged name. A check-in that expires before its first accepted upload is not deleted: it is uploaded without personal fields and kept as non-personal history.
 
@@ -918,7 +928,7 @@ _No ads, 30-day auto-delete of visitor data, resident consent._
 
 ### SOC-142 — Resident consent and directory masking
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W4  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W4  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy`
 
 **Description:** Let residents choose who can see their details (e.g. hide phone number) without losing access to security features. Store granular consent. Where to start: a consent model + applying masking in the directory API. Review deltas: the admin member list returns every verified phone in clear; mask phones by default, add a purpose-limited reveal that writes an access-log row, page the list with filters, and add a resident directory that applies the consent choices. Exports need a separate permission and carry a watermark.
 
@@ -933,7 +943,7 @@ _No ads, 30-day auto-delete of visitor data, resident consent._
 
 ### SOC-143 — DPDP data-principal rights service and data map
 
-- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy,nbh-review`
+- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy,nbh-review`
 
 **Description:** M5 promises consent, purge and masking, but no access, correction, erasure, grievance or nomination workflow exists. Write docs/privacy/data-map.md (every table and column with personal-data class, purpose, lawful basis, retention class, erasable or retained), add data_rights_request with due dates, run erasure as a job that tombstones personal fields and cascades to files and embeddings, and record deletion records that a restore must re-apply. Access and erasure also cover retained import data (SOC-200, SOC-201): the original export files and the unmapped records. The DPDP Rules were notified in November 2025 with phased commencement (inferred); counsel must confirm dates and duties. (Review items: PLT-13.)
 
@@ -947,7 +957,7 @@ _No ads, 30-day auto-delete of visitor data, resident consent._
 
 ### SOC-144 — Access log for reveals, exports and downloads
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** In Progress  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy,audit,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy,audit,nbh-review`
 
 **Description:** The audit log records mutations only, yet GET /api/v1/memberships returns every verified phone in clear. Add an append-only access_log (phone reveal, export, download, copilot query, directory search, read of retained import data) separate from the mutation chain, optionally checkpointed daily into audit_log, and an auditor read endpoint. (Review items: PLT-14.)
 
@@ -965,7 +975,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 ### SOC-160 — AGM meeting notices with proof of delivery
 
-- **Points:** 2  |  **Priority:** High  |  **Sprint:** W6  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
+- **Points:** 2  |  **Priority:** High  |  **Sprint:** W6  |  **Assignee:** Aditya  |  **Status:** Done  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
 
 **Description:** Create and send the legally-required meeting notices the right number of days in advance, and record proof they were delivered (via the notification service). See docs/04-the-6-modules.md#m2. Review delta (proposed; GOV-02 is not decided yet): record READ separately from DELIVERED so statutory proof can show both delivery to the registered channel and reading; the proof endpoint reports delivered_at, read_at and channel per recipient. General notices are SOC-166.
 
@@ -1013,7 +1023,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 ### SOC-164 — Committee handover pack
 
-- **Points:** 2  |  **Priority:** Low  |  **Sprint:** W8  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
+- **Points:** 2  |  **Priority:** Low  |  **Sprint:** W8  |  **Assignee:** Aditya  |  **Status:** Done  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
 
 **Description:** When a committee changes, produce a pack transferring records, vendor contracts, bank signatory info, and open items to the incoming committee. Where to start: a report that bundles the relevant records. Review deltas for PR #39 before merge: move tickets to a helpdesk module (SOC-220), key vendor contracts by vendor_id with a stored-file id (SOC-112, SOC-52), use tenant-qualified foreign keys, register the new event types (SOC-24), link bank accounts to the ledger (FIN-12), and add post titles (SOC-169).
 
@@ -1026,7 +1036,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 ### SOC-165 — Society document repository
 
-- **Points:** 3  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance,nbh-review`
+- **Points:** 3  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance,nbh-review`
 
 **Description:** SOC-180 indexes bylaws and the archived copilot design has a bylaw-conflict advisor, but there is nowhere to upload a bylaw. Add folders with visibility (all members, owners, committee, auditor) and versioned documents (bylaw, registration, audit report, minutes, contract, policy) with effective_from so the copilot can cite the version in force. Members have a right to inspect society records (inferred). (Review items: GOV-04.)
 
@@ -1050,7 +1060,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 ### SOC-167 — Non-binding polls
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance,nbh-review`
 
 **Description:** Committees run many small opinion checks, and the SOC-162 machinery is wrong for them. Add polls with options, audience, one response per member or unit, open and close times and result visibility, each labelled non-binding in the API and UI. (Review items: GOV-05.)
 
@@ -1062,7 +1072,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 ### SOC-168 — Minutes as versioned records
 
-- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance,nbh-review`
+- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance,nbh-review`
 
 **Description:** SOC-183 drafts minutes 'editable before saving', but there is nowhere to save them. Add minutes per meeting with revisions and DRAFT, CIRCULATED and CONFIRMED states; circulate through the notice model and freeze a PDF in the document repository on confirmation. (Review items: GOV-07.)
 
@@ -1173,7 +1183,7 @@ _Import old data (Tally/Excel/MyGate), verify, parallel run._
 
 ### SOC-201 — Import from MyGate exports
 
-- **Points:** 2  |  **Priority:** Low  |  **Sprint:** W7  |  **Assignee:** Ayush  |  **Status:** To Do  |  **Component:** Migration  |  **Labels:** `phase-2,m6,migration`
+- **Points:** 2  |  **Priority:** Low  |  **Sprint:** W7  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Migration  |  **Labels:** `phase-2,m6,migration`
 
 **Description:** Add an importer for a competitor (MyGate) export - residents, vehicles, visitor history - so switching societies don't re-enter residents. Where to start: a MyGate format adapter reusing the SOC-200 pipeline. Review deltas: reuse the SOC-200 job model; vehicles import into the SOC-126 vehicle register. Leftover source data is kept the same way as in SOC-200 (docs/delivery/tasks/SOC-200-history-import.md), except visitor personal data, which follows the 30-day gate limit.
 
@@ -1212,7 +1222,7 @@ _Import old data (Tally/Excel/MyGate), verify, parallel run._
 
 ### SOC-204 — Society data export package
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Migration  |  **Labels:** `phase-2,m6,migration,privacy,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Migration  |  **Labels:** `phase-2,m6,migration,privacy,nbh-review`
 
 **Description:** M6 covers import only. Offer an exit path: POST /api/v1/exports/society runs a report job producing a ZIP with a manifest, versioned CSVs per entity with stable ids, a Tally-importable ledger, files with SHA-256 and a reconciliation summary. It needs Secretary and Treasurer approval and the package stays available for 24 hours; each download is a 5-minute grant. A trust signal for committees that switch provider. The DPDP Act 2023 has no data-portability right, so this is a product choice (confirm with counsel). (Review items: PLT-18.)
 
@@ -1230,7 +1240,7 @@ _Resident complaints with categories, priorities, assignment rules, SLA timers a
 
 ### SOC-220 — Helpdesk module owns tickets
 
-- **Points:** 2  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Helpdesk  |  **Labels:** `phase-2,helpdesk,nbh-review`
+- **Points:** 2  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** Done  |  **Component:** Helpdesk  |  **Labels:** `phase-2,helpdesk,nbh-review`
 
 **Description:** PR #39 builds ticket and ticket_event inside governance because no other ticket owned them. Complaints are daily resident value, and Modulith boundaries are hard to move later. Move the tables and /api/v1/tickets into a helpdesk module that exposes a named interface (helpdesk::open-tickets) for the handover pack. Cheapest inside PR #39 before merge (same migration, different package); otherwise this ticket does it. (Review items: HD-01.)
 
@@ -1241,7 +1251,7 @@ _Resident complaints with categories, priorities, assignment rules, SLA timers a
 
 ### SOC-221 — Complaint tickets: categories, priority, reference, unit, reopen
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Helpdesk  |  **Labels:** `phase-2,helpdesk,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Helpdesk  |  **Labels:** `phase-2,helpdesk,nbh-review`
 
 **Description:** The PR #39 ticket has no unit or location, priority, subcategory, reference, attachments, due times or reopen path; its category is a CHECK enum and its foreign keys omit tenant_id. Add ticket_category, a society-scoped reference, unit or location, priority, visibility, due timestamps, version and a reopen event; use composite tenant keys and stored-file attachments. Publish docs/api/helpdesk.md with the state diagram. (Review items: HD-02, HD-06.)
 
@@ -1253,7 +1263,7 @@ _Resident complaints with categories, priorities, assignment rules, SLA timers a
 
 ### SOC-222 — Assignment rules, SLA timers and escalation
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Helpdesk  |  **Labels:** `phase-2,helpdesk,jobs,nbh-review`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Helpdesk  |  **Labels:** `phase-2,helpdesk,jobs,nbh-review`
 
 **Description:** An SLA without a timer is a label. Add assignment rules by category (assignee may be a member, worker or vendor), SLA policies by priority with a business calendar, up to three escalation steps, explicit pauses and a visible unassigned queue. A job emits each (ticket, level) escalation once through job_run; the rule version is pinned on the ticket. (Review items: HD-03.)
 
@@ -1271,7 +1281,7 @@ _Bookable shared facilities with versioned policies, conflict-safe bookings, fee
 
 ### SOC-240 — Amenity resources, slots and versioned policy
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Amenities  |  **Labels:** `phase-3,amenities,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Amenities  |  **Labels:** `phase-3,amenities,nbh-review`
 
 **Description:** Amenities are absent from every Societix document although they are the most-used resident feature after gate and dues in most societies (inferred). Decision recorded in docs/04-the-6-modules.md: ship exclusive-slot booking with optional approval and fee after billing and receipts. Add amenity, amenity_unit (court 1, court 2), weekly slot templates, a versioned policy of about ten fields, and closures; store slot times as local time plus the society zone. (Review items: AMN-01, AMN-02.)
 
@@ -1282,7 +1292,7 @@ _Bookable shared facilities with versioned policies, conflict-safe bookings, fee
 
 ### SOC-241 — Amenity holds and conflict-safe bookings
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Amenities  |  **Labels:** `phase-3,amenities,nbh-review`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Amenities  |  **Labels:** `phase-3,amenities,nbh-review`
 
 **Description:** Double-booking the party hall on a festival weekend is a visible failure that only a database constraint prevents. Add amenity_booking with an exclusion constraint on active slots, holds that expire on server time, separate booking and payment status, committee decisions and cancellation. Publish docs/api/amenities.md with the state diagram and a two-client race sequence. (Review items: AMN-03, AMN-06.)
 
@@ -1295,7 +1305,7 @@ _Bookable shared facilities with versioned policies, conflict-safe bookings, fee
 
 ### SOC-242 — Amenity fees and refundable deposits
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Amenities  |  **Labels:** `phase-3,amenities,treasury,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Amenities  |  **Labels:** `phase-3,amenities,treasury,nbh-review`
 
 **Description:** Keep amenity money inside the same auditable books. Confirmation raises an ad-hoc invoice with a fee line (income) and a deposit line (account 2400 Refundable deposits from members); completion releases the deposit through a refund or a credit to the member's advance; cancellation follows the policy's refund schedule. (Review items: AMN-04.)
 
@@ -1312,7 +1322,7 @@ _Asset register and planned preventive maintenance with one task per occurrence.
 
 ### SOC-260 — Asset register
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Assets  |  **Labels:** `phase-3,assets,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Assets  |  **Labels:** `phase-3,assets,nbh-review`
 
 **Description:** Decision recorded in docs/04-the-6-modules.md: build the asset register and service schedules first; store inventory later. Add asset categories and assets (parent asset, make, model, serial, location, vendor, AMC contract, purchase date and cost, warranty, depreciation rate, status) and retire rather than delete, so service history survives. The handover pack can then include assets and warranties. (Review items: INV-01, INV-02.)
 
@@ -1323,7 +1333,7 @@ _Asset register and planned preventive maintenance with one task per occurrence.
 
 ### SOC-261 — Planned preventive maintenance schedules
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** TBD  |  **Status:** To Do  |  **Component:** Assets  |  **Labels:** `phase-3,assets,jobs,nbh-review`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Assets  |  **Labels:** `phase-3,assets,jobs,nbh-review`
 
 **Description:** Prove to the AGM and to insurers that lifts and fire systems were serviced. Add maintenance schedules (recurrence rule, timezone, checklist, assignee, reminders, version) that generate one task per occurrence through the scheduled-job framework with job_run deduplication, and completion with checklist results. (Review items: INV-03.)
 
