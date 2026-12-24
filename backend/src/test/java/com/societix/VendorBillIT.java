@@ -211,6 +211,53 @@ class VendorBillIT {
 
     // ---------------------------------------------------------------------------------------------------
 
+    /**
+     * Review of #76: a payout listing its bills in any order takes their locks in bill-id order.
+     * Another transaction holds the lower bill; a payout listing the higher bill first must wait on the
+     * lower one while holding nothing, so the other transaction can still take the higher bill. Taking
+     * locks in the client's order would hold the higher bill and deadlock with it instead.
+     */
+    @Test
+    void aMultiBillPayoutLocksItsBillsInBillIdOrder() throws Exception {
+        Fixture f = fixture();
+        UUID one = approved(f, "lock-1", 100_000, YEAR.plusDays(30));
+        UUID two = approved(f, "lock-2", 100_000, YEAR.plusDays(30));
+        UUID lower = one.compareTo(two) < 0 ? one : two;
+        UUID higher = lower.equals(one) ? two : one;
+        Map<UUID, Long> higherFirst = new java.util.LinkedHashMap<>();
+        higherFirst.put(higher, 1_000L);
+        higherFirst.put(lower, 1_000L);
+
+        java.util.concurrent.CountDownLatch lowerHeld = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch tryHigher = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var other = pool.submit(() -> inSociety(f.society, () -> {
+                jdbc.queryForList("select id from vendor_bill where id = ? for update", UUID.class, lower);
+                lowerHeld.countDown();
+                try {
+                    tryHigher.await();
+                } catch (InterruptedException exception) {
+                    throw new IllegalStateException(exception);
+                }
+                jdbc.execute("set local lock_timeout = '3s'");
+                jdbc.queryForList("select id from vendor_bill where id = ? for update", UUID.class, higher);
+                return true;
+            }));
+            lowerHeld.await();
+            var payout = pool.submit(() ->
+                    payoutRequest(f, "lock-order", 2_000, higherFirst).andReturn().getResponse().getStatus());
+            Thread.sleep(500);
+            assertThat(payout.isDone()).as("the payout waits for the lower bill").isFalse();
+            tryHigher.countDown();
+            assertThat(other.get()).as("the higher bill is still free while the payout waits").isTrue();
+            assertThat(payout.get()).isEqualTo(201);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(count(f, "payout_allocation", "bill_id in ('" + one + "', '" + two + "')")).isEqualTo(2);
+    }
+
     private record Fixture(UUID society, UUID treasurer, UUID checker, UUID reader, UUID vendor) {}
 
     private Fixture fixture() {

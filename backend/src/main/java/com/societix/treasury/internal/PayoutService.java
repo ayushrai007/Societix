@@ -402,7 +402,9 @@ public class PayoutService {
         if (total != baseAmountMinor) {
             throw new PayoutRequestException("baseAmountMinor must equal the total paid against the bills");
         }
-        return List.copyOf(bills);
+        // The allocation trigger locks each bill as its row is inserted. Taking those locks in bill-id
+        // order, whatever order the client sent, keeps two payouts over the same bills from deadlocking.
+        return bills.stream().sorted(java.util.Comparator.comparing(Allocation::billId)).toList();
     }
 
     private void requireSameBills(VendorPayout existing, List<Allocation> allocations) {
