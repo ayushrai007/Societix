@@ -185,7 +185,8 @@ stateDiagram-v2
     AWAITING_HOST --> TIMED_OUT: approval timeout passes
     TIMED_OUT --> ADMITTED: fallback actor admits
     TIMED_OUT --> DENIED: on_timeout DENY or fallback actor denies
-    ADMITTED --> EXITED: exit recorded, or closed by the daily job
+    ADMITTED --> EXITED: guard records exit
+    ADMITTED --> EXPIRED: no recorded exit after 24 hours
     ARRIVED --> EXPIRED: closed by the daily job
     AWAITING_HOST --> EXPIRED: closed by the daily job
     TIMED_OUT --> EXPIRED: closed by the daily job

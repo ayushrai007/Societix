@@ -19,6 +19,8 @@ testing lanes in [`testing-strategy.md`](testing-strategy.md). Quality gates are
 
 ## 1. Pipeline (GitHub Actions)
 
+> **Historical diagram (SOC-8).** Not the current design. Current diagrams: [`docs/diagrams/`](../../diagrams/README.md).
+
 ```mermaid
 flowchart LR
     PR[PR opened/updated] --> BUILD[Build + unit/slice tests - Maven]

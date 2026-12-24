@@ -54,13 +54,17 @@ class AuditLogIT {
 
     @Test
     void committedLedgerPostingAndPayoutChangesCreateAuditRows() {
-        UUID tenant = society();
+        UUID tenant = UUID.randomUUID();
+        inTenant(tenant, () -> jdbc.update("""
+                INSERT INTO society (id, tenant_id, name, address, state, onboarding_period_mode)
+                VALUES (?, ?, 'Audit Society', 'Test address', 'MH', 'MANUAL')
+                """, tenant, tenant));
         UUID payout = UUID.randomUUID();
         UUID journal = UUID.randomUUID();
         inTenant(tenant, () -> {
             long period = jdbc.queryForObject("""
                     INSERT INTO accounting_period (tenant_id, starts_on, ends_on)
-                    VALUES (?, '2026-01-01', '2026-12-31') RETURNING id
+                    VALUES (?, '2026-04-01', '2027-03-31') RETURNING id
                     """, Long.class, tenant);
             jdbc.update("""
                     INSERT INTO ledger_transaction
@@ -80,6 +84,8 @@ class AuditLogIT {
                         base_amount_minor, gst_input_tax_minor, tds_withheld_minor, maker_id, idempotency_key)
                     VALUES (?, ?, ?, 'private vendor', '2026-06-01', 100, 0, 0, ?, 'test')
                     """, payout, tenant, vendor, UUID.randomUUID());
+            // As the upgraded app does (SOC-112 rollout boundary).
+            jdbc.queryForObject("SELECT set_config('societix.payout_writer', 'v23', true)", String.class);
             return jdbc.update("""
                     UPDATE vendor_payout SET status = 'APPROVED', checker_id = ?, approved_at = now(),
                         vendor_bank_revision_id = (SELECT id FROM vendor_bank_revision WHERE vendor_id = ?)
