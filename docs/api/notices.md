@@ -17,7 +17,7 @@ their own model ([meetings](meetings.md)); they are the `MEETING_NOTICE` kind.
 | `GET` | `/api/v1/notices?status=DRAFT\|PUBLISHED&page&size` | committee or `AUDITOR` | newest first |
 | `GET` | `/api/v1/notices/{id}` | committee or `AUDITOR` | one notice, with `correctionIds` |
 | `GET` | `/api/v1/notices/{id}/recipients?read=false&page&size` | committee or `AUDITOR` | frozen recipients; `read=false` lists who has not read it |
-| `GET` | `/api/v1/me/notices` | any member | published notices sent to the caller, newest first (100 at most) |
+| `GET` | `/api/v1/me/notices` | any member | `{items, nextCursor: null}`: published notices sent to the caller, newest first (100 at most) |
 | `GET` | `/api/v1/me/notices/{id}` | any member | one of them; `404` for a notice the caller was not sent |
 | `POST` | `/api/v1/me/notices/{id}/read` | any member | records the first read; again keeps the first time |
 

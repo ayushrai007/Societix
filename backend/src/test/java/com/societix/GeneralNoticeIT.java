@@ -90,7 +90,7 @@ class GeneralNoticeIT {
 
         // Someone who joins afterwards is not a recipient.
         Member newcomer = fixtures.member(s.tenant(), "OWNER");
-        perform(get("/api/v1/me/notices"), newcomer).andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        perform(get("/api/v1/me/notices"), newcomer).andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
         perform(get("/api/v1/me/notices/{id}", id), newcomer).andExpect(status().isNotFound());
 
         // A published notice never changes, through the API or SQL.
@@ -108,9 +108,10 @@ class GeneralNoticeIT {
 
         perform(get("/api/v1/me/notices"), s.owner())
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(id.toString()))
-                .andExpect(jsonPath("$[0].readAt").doesNotExist())
-                .andExpect(jsonPath("$[0].bodyHtml").value("<p>Minutes are attached.</p>"));
+                .andExpect(jsonPath("$.items[0].id").value(id.toString()))
+                .andExpect(jsonPath("$.items[0].readAt").doesNotExist())
+                .andExpect(jsonPath("$.items[0].bodyHtml").value("<p>Minutes are attached.</p>"))
+                .andExpect(jsonPath("$.nextCursor").isEmpty());
         String firstRead = json(perform(post("/api/v1/me/notices/{id}/read", id), s.owner())
                         .andExpect(status().isOk())).get("readAt").asString();
         perform(post("/api/v1/me/notices/{id}/read", id), s.owner())

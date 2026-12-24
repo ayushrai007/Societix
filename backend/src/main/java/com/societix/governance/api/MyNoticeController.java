@@ -1,8 +1,8 @@
 package com.societix.governance.api;
 
 import com.societix.governance.internal.NoticeService;
+import com.societix.platform.paging.CursorPage;
 import com.societix.platform.tenancy.RequestTenantContext;
-import java.util.List;
 import java.util.UUID;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -26,10 +26,11 @@ public class MyNoticeController {
 
     @GetMapping
     @PreAuthorize("isAuthenticated()")
-    public List<MyNoticeResponse> list(@AuthenticationPrincipal Jwt jwt) {
-        return notices.sentTo(RequestTenantContext.require(), GovernanceActor.userId(jwt)).stream()
+    public CursorPage<MyNoticeResponse> list(@AuthenticationPrincipal Jwt jwt) {
+        // The newest 100 in one page; nextCursor stays null until notices are paged (SOC-50).
+        return new CursorPage<>(notices.sentTo(RequestTenantContext.require(), GovernanceActor.userId(jwt)).stream()
                 .map(MyNoticeResponse::from)
-                .toList();
+                .toList(), null);
     }
 
     @GetMapping("/{noticeId}")
