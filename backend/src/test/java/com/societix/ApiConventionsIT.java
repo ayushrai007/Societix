@@ -13,15 +13,23 @@ import com.societix.platform.identity.domain.PhoneNumberProtector;
 import com.societix.platform.society.api.CreateSocietyRequest;
 import com.societix.platform.society.domain.Society;
 import com.societix.platform.society.internal.SocietyOnboardingService;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
@@ -45,6 +53,7 @@ class ApiConventionsIT {
     private final JsonMapper jsonMapper;
     private final TransactionTemplate transactions;
     private final PhoneNumberProtector phones;
+    private final RequestMappingHandlerMapping mappings;
 
     @Autowired
     ApiConventionsIT(
@@ -53,13 +62,40 @@ class ApiConventionsIT {
             JdbcTemplate jdbcTemplate,
             JsonMapper jsonMapper,
             PlatformTransactionManager transactionManager,
-            PhoneNumberProtector phones) {
+            PhoneNumberProtector phones,
+            @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping mappings) {
         this.phones = phones;
+        this.mappings = mappings;
         this.mockMvc = mockMvc;
         this.onboarding = onboarding;
         this.jdbcTemplate = jdbcTemplate;
         this.jsonMapper = jsonMapper;
         this.transactions = new TransactionTemplate(transactionManager);
+    }
+
+    /**
+     * The no-bare-array rule (docs/api/conventions.md section 4) for every GET route: none returns a
+     * JSON array at the top level. The gate device sync feed is the one listed exception.
+     */
+    @Test
+    void noGetRouteReturnsABareArray() {
+        List<String> bare = new ArrayList<>();
+        mappings.getHandlerMethods().forEach((info, method) -> {
+            if (!info.getMethodsCondition().getMethods().contains(RequestMethod.GET)) {
+                return;
+            }
+            Type type = method.getMethod().getGenericReturnType();
+            if (type instanceof ParameterizedType parameterized && parameterized.getRawType() == ResponseEntity.class) {
+                type = parameterized.getActualTypeArguments()[0];
+            }
+            Class<?> raw = type instanceof ParameterizedType parameterized
+                    ? (Class<?>) parameterized.getRawType()
+                    : type instanceof Class<?> plain ? plain : Object.class;
+            if (raw.isArray() || Collection.class.isAssignableFrom(raw)) {
+                bare.add(String.join(",", info.getPatternValues()));
+            }
+        });
+        assertThat(bare).containsExactly("/api/v1/gate/sync");
     }
 
     /** AC 1: membership and audit-log lists are {items, nextCursor} pages, never bare arrays. */
