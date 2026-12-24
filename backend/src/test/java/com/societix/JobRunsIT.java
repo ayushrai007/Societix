@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.societix.platform.jobs.JobRuns;
 import com.societix.platform.jobs.JobRuns.Claim;
+import com.societix.platform.notification.NotificationService;
+import com.societix.platform.outbox.OutboxEvent;
+import com.societix.platform.outbox.OutboxWriter;
 import com.societix.platform.society.api.CreateSocietyRequest;
 import com.societix.platform.society.internal.SocietyOnboardingService;
 import java.time.Duration;
@@ -26,6 +29,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.json.JsonMapper;
 
 /** SOC-23: each (society, job kind, occurrence) is claimed once, even under retries and races. */
 @SpringBootTest(properties = "societix.outbox.poller.enabled=false")
@@ -46,6 +50,12 @@ class JobRunsIT {
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private OutboxWriter outbox;
+
+    @Autowired
+    private JsonMapper jsonMapper;
 
     @Test
     void concurrentRunsClaimAnOccurrenceOnce() throws Exception {
@@ -120,6 +130,68 @@ class JobRunsIT {
         assertThat(row(society, "2026-12-25")).containsEntry("status", "SUCCEEDED");
     }
 
+    /**
+     * Review of #52: a run whose lease ran out while it was still working must not commit its effect
+     * after another run took over. The effect and the outcome commit together through succeedWith.
+     */
+    @Test
+    void aRunWhoseLeaseRanOutCannotCommitASecondEffect() {
+        UUID society = society();
+        String occurrence = "2026-12-27";
+        Claim a = jobRuns.claim(society, KIND, occurrence, LEASE).orElseThrow();
+        expireLease(society, a);
+        Claim b = jobRuns.claim(society, KIND, occurrence, LEASE).orElseThrow();
+        inTenant(society, () -> {
+            effect(society, occurrence);
+            jobRuns.succeedWith(b);
+            return null;
+        });
+
+        // Worker A was only slow: it now writes the same effect, and its outcome is refused with it.
+        assertThatThrownBy(() -> inTenant(society, () -> {
+                    effect(society, occurrence);
+                    jobRuns.succeedWith(a);
+                    return null;
+                }))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(events(society, occurrence)).as("one outbox event for one occurrence").isEqualTo(1);
+        assertThat(row(society, occurrence)).containsEntry("status", "SUCCEEDED").containsEntry("attempt", 2);
+    }
+
+    /** A takeover that starts while the first run is committing waits for it, then finds nothing to do. */
+    @Test
+    void aTakeoverWaitsForTheRunThatIsCommittingAndThenSkips() throws Exception {
+        UUID society = society();
+        String occurrence = "2026-12-28";
+        Claim a = jobRuns.claim(society, KIND, occurrence, LEASE).orElseThrow();
+        expireLease(society, a);
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> first = pool.submit(() -> inTenant(society, () -> {
+                effect(society, occurrence);
+                jobRuns.succeedWith(a);
+                locked.countDown();
+                await(release);
+                return null;
+            }));
+            locked.await();
+            Future<Optional<Claim>> takeover = pool.submit(() -> jobRuns.claim(society, KIND, occurrence, LEASE));
+            Thread.sleep(300);
+            assertThat(takeover.isDone()).as("the takeover waits on the committing run's row lock").isFalse();
+            release.countDown();
+            first.get();
+            assertThat(takeover.get()).as("the occurrence succeeded, so nothing is claimed").isEmpty();
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+        assertThat(events(society, occurrence)).isEqualTo(1);
+        assertThat(row(society, occurrence)).containsEntry("status", "SUCCEEDED").containsEntry("attempt", 1);
+    }
+
     @Test
     void occurrencesAreTenantIsolated() {
         UUID societyA = society();
@@ -143,6 +215,35 @@ class JobRunsIT {
                 .isInstanceOf(DataAccessException.class)
                 .rootCause()
                 .hasMessageContaining("permission denied");
+    }
+
+    private void expireLease(UUID society, Claim claim) {
+        inTenant(society, () -> jdbcTemplate.update(
+                "UPDATE job_run SET lease_until = now() - interval '1 second' WHERE id = ?", claim.id()));
+    }
+
+    /** The job's effect, an outbox event written in the caller's transaction, with no unique key of its own. */
+    private void effect(UUID society, String occurrence) {
+        outbox.append(new OutboxEvent(society, NotificationService.EVENT_TYPE, jsonMapper.createObjectNode()
+                .put("residentId", UUID.randomUUID().toString())
+                .put("channelKey", "in-app")
+                .put("title", "Reminder")
+                .put("body", "Occurrence " + occurrence)
+                .put("occurrence", occurrence)));
+    }
+
+    private int events(UUID society, String occurrence) {
+        return inTenant(society, () -> jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM outbox WHERE payload->>'occurrence' = ?", Integer.class, occurrence));
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            latch.await();
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(exception);
+        }
     }
 
     private Map<String, Object> row(UUID society, String occurrence) {
