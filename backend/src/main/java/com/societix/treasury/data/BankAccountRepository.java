@@ -132,7 +132,7 @@ public class BankAccountRepository {
 
     private static final String ACCOUNT_SELECT = """
             SELECT id, tenant_id, account_label, bank_name, ifsc, account_number_last4,
-                   created_by_membership_id, created_at
+                   created_by_membership_id, created_at, version
             FROM bank_account
             """;
 
@@ -161,7 +161,8 @@ public class BankAccountRepository {
                                         rs.getObject("effective_to", LocalDate.class),
                                         rs.getString("change_reference"),
                                         rs.getString("ended_reference")),
-                                account.id())))
+                                account.id()),
+                        account.version()))
                 .toList();
     }
 
@@ -175,6 +176,12 @@ public class BankAccountRepository {
                 rs.getString("account_number_last4"),
                 rs.getObject("created_by_membership_id", UUID.class),
                 rs.getTimestamp("created_at").toInstant(),
-                List.of());
+                List.of(),
+                rs.getLong("version"));
+    }
+
+    /** Advances the account's version for a signatory change; the trigger adds 1 to it. */
+    public void advanceVersion(UUID accountId) {
+        jdbcTemplate.update("UPDATE bank_account SET version = version WHERE id = ?", accountId);
     }
 }

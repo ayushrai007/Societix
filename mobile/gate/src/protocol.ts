@@ -35,17 +35,19 @@ export type Unit = {
   routingVersion: string;
 };
 
+export type UnitPage = { items: Unit[]; nextCursor: string | null };
+
 export async function refreshUnits(
   store: { replaceUnits(units: Unit[]): Promise<void> },
-  load: (after?: string) => Promise<Unit[]>,
+  load: (cursor?: string) => Promise<UnitPage>,
 ) {
   const units: Unit[] = [];
-  let after: string | undefined;
+  let cursor: string | undefined;
   for (;;) {
-    const page = await load(after);
-    units.push(...page);
-    if (page.length < 100) break;
-    after = page[page.length - 1].unitId;
+    const page = await load(cursor);
+    units.push(...page.items);
+    if (!page.nextCursor) break;
+    cursor = page.nextCursor;
   }
   await store.replaceUnits(units);
 }
