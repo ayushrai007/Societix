@@ -23,7 +23,7 @@ public class VendorContractRepository {
     private static final String SELECT_WITH_PAYOUTS = """
             SELECT c.id, c.tenant_id, c.vendor_id, c.vendor_reference, c.vendor_name, c.scope, c.contract_value_minor,
                    c.starts_on, c.ends_on, c.renewal_type, c.renewal_notice_days, c.document_reference,
-                   c.status, c.terminated_on, c.created_by_membership_id, c.created_at,
+                   c.status, c.terminated_on, c.created_by_membership_id, c.created_at, c.version,
                    coalesce(p.executed_net_minor, 0) AS executed_net_minor,
                    coalesce(p.executed_count, 0) AS executed_count,
                    coalesce(p.pending_count, 0) AS pending_count
@@ -124,7 +124,8 @@ public class VendorContractRepository {
                 rs.getObject("created_by_membership_id", UUID.class),
                 rs.getTimestamp("created_at").toInstant(),
                 new VendorContract.PayoutLink(
-                        rs.getLong("executed_net_minor"), rs.getInt("executed_count"), rs.getInt("pending_count")));
+                        rs.getLong("executed_net_minor"), rs.getInt("executed_count"), rs.getInt("pending_count")),
+                rs.getLong("version"));
     }
 
     /**

@@ -70,6 +70,7 @@ public class VendorPayoutRepository {
     }
 
     public void saveApproval(VendorPayout payout) {
+        markUpgradedWriter();
         jdbcTemplate.update(
                 """
                 UPDATE vendor_payout
@@ -83,6 +84,7 @@ public class VendorPayoutRepository {
     }
 
     public void saveSubmission(VendorPayout payout) {
+        markUpgradedWriter();
         jdbcTemplate.update(
                 """
                 UPDATE vendor_payout
@@ -91,6 +93,15 @@ public class VendorPayoutRepository {
                 """,
                 timestamp(payout.submittedAt()),
                 payout.id());
+    }
+
+    /**
+     * SOC-112 rollout boundary: V23's transition trigger accepts a payout approval or submission only
+     * from a transaction that names the upgraded app, so a pre-V23 instance cannot make either
+     * decision during a rolling deploy or after an app-only rollback.
+     */
+    private void markUpgradedWriter() {
+        jdbcTemplate.queryForObject("SELECT set_config('societix.payout_writer', 'v23', true)", String.class);
     }
 
     public void saveExecution(VendorPayout payout) {
@@ -126,6 +137,29 @@ public class VendorPayoutRepository {
                 payoutId,
                 action,
                 idempotencyKey));
+    }
+
+    /**
+     * Whether this key approved, or repeated, the payout's current approval: an {@code APPROVED} or
+     * {@code APPROVAL_REPEATED} row no older than the latest {@code APPROVED} row.
+     */
+    public boolean acceptedForCurrentApproval(UUID payoutId, String idempotencyKey) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM payout_action
+                    WHERE payout_id = ? AND idempotency_key = ? AND action IN ('APPROVED', 'APPROVAL_REPEATED')
+                      AND id >= (SELECT max(id) FROM payout_action WHERE payout_id = ? AND action = 'APPROVED'))
+                """,
+                Boolean.class,
+                payoutId,
+                idempotencyKey,
+                payoutId));
+    }
+
+    /** Whether this key was ever accepted for an approval of the payout, current or revoked. */
+    public boolean acceptedForAnyApproval(UUID payoutId, String idempotencyKey) {
+        return hasAction(payoutId, "APPROVED", idempotencyKey) || hasAction(payoutId, "APPROVAL_REPEATED", idempotencyKey);
     }
 
     public void appendAction(VendorPayout payout, String action, UUID actorId, String idempotencyKey, Instant actedAt) {

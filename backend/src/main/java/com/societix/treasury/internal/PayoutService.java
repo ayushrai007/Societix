@@ -149,17 +149,23 @@ public class PayoutService {
         VendorPayout current = lockVendorThenPayout(payoutId);
         requireVersion(current, expectedVersion);
         if (current.status() != PayoutStatus.REQUESTED) {
-            if (checkerId.equals(current.checkerId())) {
+            if (!checkerId.equals(current.checkerId())) {
+                throw new PayoutConflictException("The payout was already approved by another checker");
+            }
+            if (payouts.acceptedForCurrentApproval(payoutId, key)) {
                 return current;
             }
-            throw new PayoutConflictException("The payout was already approved by another checker");
+            if (payouts.acceptedForAnyApproval(payoutId, key)) {
+                throw revokedKey();
+            }
+            // The same checker repeats the decision under a new key. Record the key against this
+            // approval, so a bank-account change that revokes it also retires this key.
+            payouts.appendAction(current, "APPROVAL_REPEATED", checkerId, key, Instant.now());
+            return current;
         }
 
-        if (payouts.hasAction(payoutId, "APPROVED", key)) {
-            throw new PayoutConflictException(
-                    PayoutConflictException.Kind.IDEMPOTENCY_CONFLICT,
-                    "This Idempotency-Key approved the payout before a bank account change revoked that approval; "
-                            + "approve again with a new key");
+        if (payouts.acceptedForAnyApproval(payoutId, key)) {
+            throw revokedKey();
         }
         VendorBankRevision bankAccount = bankRevisions.findCurrent(current.vendorId())
                 .orElseThrow(() -> new PayoutConflictException("The vendor has no approved bank account"));
@@ -170,6 +176,31 @@ public class PayoutService {
         payouts.appendAction(approved, "APPROVED", checkerId, key, now);
         outbox.append(new OutboxEvent(tenantId, TreasuryEventTypes.PAYOUT_APPROVED, event(approved)));
         return approved;
+    }
+
+    /**
+     * Throws {@link #revokedKey()} when this key was accepted for an approval of the payout that no
+     * longer stands: the payout went back to {@code REQUESTED}, or a later approval replaced it. Used
+     * before an idempotent replay, so a retried key never returns a revoked approval.
+     */
+    @Transactional
+    public void refuseRevokedApprovalKey(UUID tenantId, UUID payoutId, String idempotencyKey) {
+        tenantSql.setTenant(tenantId);
+        String key = idempotencyKey(idempotencyKey);
+        if (!payouts.acceptedForAnyApproval(payoutId, key)) {
+            return;
+        }
+        VendorPayout current = payouts.findForUpdate(payoutId).orElseThrow(PayoutNotFoundException::new);
+        if (current.status() == PayoutStatus.REQUESTED || !payouts.acceptedForCurrentApproval(payoutId, key)) {
+            throw revokedKey();
+        }
+    }
+
+    private static PayoutConflictException revokedKey() {
+        return new PayoutConflictException(
+                PayoutConflictException.Kind.IDEMPOTENCY_CONFLICT,
+                "This Idempotency-Key was used for an approval that a bank account change revoked; "
+                        + "approve again with a new key");
     }
 
     /**

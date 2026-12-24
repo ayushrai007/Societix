@@ -54,8 +54,8 @@ SOC-115 (8 points) must be split before it starts.
 - **Sprint** — execution sprint (`W1`–`W8` backend schedule from
   [../05-building-it.md](../05-building-it.md); `Post-1-Jan` for mobile; `Backlog` for review
   follow-ups that are not scheduled yet).
-- **Assignee** — assigned engineer (Aditya, Shree, Ayush), or `TBD` for a follow-up with no
-  obvious owner yet.
+- **Assignee** — assigned engineer (Aditya, Shree, Ayush). Every task has an owner; open work is
+  split between Aditya and Shree (reassigned 2026-12-23).
 - **Status** — current delivery status: `Done` (merged to `master`), `In Progress` (an open pull
   request, or part 1 merged and part 2 pending), `To Do` (not started).
 
@@ -109,10 +109,10 @@ critical **SOC-13** (data isolation) and **SOC-140** (no-trackers check) should 
 
 ## Owners (from [../05-building-it.md](../05-building-it.md))
 
-- **Aditya (GitHub: Adityarajkishan, Dev A):** Project setup, Flyway, Docker Compose, CI, Tenant entity (SOC-10, built in PR #13), Tenancy RLS (SOC-13), Chart of Accounts & Ledger (SOC-100), Financial Statements, Maker-Checker, M2 Governance (SOC-160..164, per PR #28), pgvector & AI copilot (SOC-180..183, per PR #40), Migration engine (SOC-200/202/203), and Pair tasks. Starting tasks: SOC-1, SOC-3, SOC-4, SOC-5.
-- **Shree (GitHub: ssharan100, Dev B):** Spring Boot scaffold, Walking skeleton, Login/Auth (SOC-11/12), Flat & member master (SOC-14), Health/metrics (SOC-41), Tracker check (SOC-140), Billing (SOC-101/102), Defaulter cadence (SOC-104), and Pair tasks. Starting tasks: SOC-2, SOC-6.
-- **Ayush (GitHub: ayushrai007, Dev C):** Outbox & background jobs (SOC-20/21/22), Notifications (SOC-30/31), Audit log (SOC-40), Gate visitor backend (SOC-122), Privacy auto-delete & consent (SOC-141/142), and MyGate import (SOC-201). Front-end and mobile apps follow post-1 Jan.
-- Review follow-ups (`nbh-review`) are assigned to the owner of the task they follow up where that is obvious; the rest are `TBD`.
+- **Aditya (GitHub: Adityarajkishan, Dev A):** Project setup, Flyway, Docker Compose, CI, Tenant entity (SOC-10, built in PR #13), Tenancy RLS (SOC-13), unit and membership follow-ups (SOC-15..19), outbox handler retries (SOC-23), notification follow-ups (SOC-32/33), audit follow-up (SOC-42), platform follow-ups (SOC-50/51/54), Chart of Accounts & Ledger (SOC-100), Financial Statements, Maker-Checker, payouts, vendors, approvals and procurement (SOC-109..115), consent and access log (SOC-142/144), M2 Governance (SOC-160..169), pgvector & AI copilot (SOC-180..183), Migration (SOC-200..204), Helpdesk module move (SOC-220), and Pair tasks.
+- **Shree (GitHub: ssharan100, Dev B):** Spring Boot scaffold, Walking skeleton (SOC-6), Login/Auth (SOC-11/12), Flat & member master (SOC-14), Health/metrics (SOC-41/43), platform follow-ups (SOC-7/9/25/52/53/55), residents and units (SOC-60/61), Billing (SOC-101/102), Defaulter cadence (SOC-104), receipts follow-ups (SOC-107/108), gate and parking (SOC-123..127), Tracker check, auto-delete and data-principal rights (SOC-140/141/143), Helpdesk (SOC-221/222), Amenities (SOC-240..242), Assets (SOC-260/261), and Pair tasks.
+- **Ayush (GitHub: ayushrai007, Dev C):** Outbox & background jobs (SOC-20/21/22), event type registry (SOC-24), Notifications (SOC-30/31), Audit log (SOC-40), and the gate check-in work (SOC-120/121/122). Ayush's remaining open tasks were reassigned to Aditya and Shree on 2026-12-23.
+- Review follow-ups (`nbh-review`) all have an owner: a task with work already under way stays with whoever started it, and the rest are split by area between Aditya and Shree.
 
 The two **PAIR TASKS** (**SOC-103** payment matching, **SOC-162** e-voting) are built by Aditya and Shree
 together with dedicated 5-day buffers.

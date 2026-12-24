@@ -1,5 +1,6 @@
 package com.societix;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -412,11 +413,12 @@ class MeetingNoticeIT {
         String noticeId = notice.get("id").asText();
         mockMvc.perform(get("/api/v1/me/meeting-notices").with(actor(society, whatsAppOwner, "OWNER")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].noticeId").value(noticeId))
-                .andExpect(jsonPath("$[0].meetingId").value(meetingId.toString()))
-                .andExpect(jsonPath("$[0].venue").value("Clubhouse"))
-                .andExpect(jsonPath("$[0].agenda").value("1. Adopt accounts\n2. Elect committee"));
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].noticeId").value(noticeId))
+                .andExpect(jsonPath("$.items[0].meetingId").value(meetingId.toString()))
+                .andExpect(jsonPath("$.items[0].venue").value("Clubhouse"))
+                .andExpect(jsonPath("$.items[0].agenda").value("1. Adopt accounts\n2. Elect committee"))
+                .andExpect(jsonPath("$.nextCursor").value(nullValue()));
         for (Map.Entry<UUID, String> reader : Map.of(whatsAppOwner, "OWNER", inAppTenant, "TENANT").entrySet()) {
             mockMvc.perform(get("/api/v1/me/meeting-notices/{id}", meetingId)
                             .with(actor(society, reader.getKey(), reader.getValue())))
@@ -442,7 +444,7 @@ class MeetingNoticeIT {
         // A resident who joined after the notice was issued was not sent it.
         mockMvc.perform(get("/api/v1/me/meeting-notices").with(actor(society, joinedLater, "OWNER")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(0));
+                .andExpect(jsonPath("$.items.length()").value(0));
         mockMvc.perform(get("/api/v1/me/meeting-notices/{id}", meetingId).with(actor(society, joinedLater, "OWNER")))
                 .andExpect(status().isNotFound());
 
@@ -567,6 +569,38 @@ class MeetingNoticeIT {
         mockMvc.perform(get("/api/v1/meetings/{id}", meetingId).with(actor(society, secretary, "COMMITTEE_MEMBER")))
                 .andExpect(jsonPath("$.notice.delivery.FAILED").value(1));
         assertThat(count(society, "outbox", "event_type = 'notification.requested'")).isEqualTo(2);
+    }
+
+    @Test
+    void noticeProofTracksTheSmsFallbackOutboxRow() throws Exception {
+        UUID society = society();
+        UUID secretary = member(society, "RESIDENT", "APPROVED");
+        UUID resident = member(society, "RESIDENT", "APPROVED");
+        setPreference(society, resident, "whatsapp");
+        confirmPolicy(society, secretary, 14);
+        UUID meetingId = scheduledMeeting(society, secretary, daysFromNow(20));
+        mockMvc.perform(post("/api/v1/meetings/{id}/notices", meetingId).with(actor(society, secretary, "SECRETARY")))
+                .andExpect(status().isCreated());
+        UUID event = eventsByResident(society).get(resident);
+        assertThat(processor.process(society, event)).isTrue();
+
+        UUID fallback = UUID.randomUUID();
+        inTenant(society, () -> {
+            jdbcTemplate.update("update notification_delivery_attempt set status = 'FAILED' where event_id = ?", event);
+            return jdbcTemplate.update("""
+                    insert into outbox (id, tenant_id, event_type, payload)
+                    values (?, ?, 'notification.sms-fallback.requested', jsonb_build_object('notificationEventId', ?::text))
+                    """, fallback, society, event);
+        });
+
+        JsonNode queued = proof(society, secretary, "SECRETARY", meetingId);
+        assertThat(recipient(queued, resident).get("outcome").asText()).isEqualTo("PENDING");
+        assertThat(queued.get("summary").get("FAILED").intValue()).isZero();
+        inTenant(society, () -> jdbcTemplate.update("update outbox set failed_at = now() where id = ?", fallback));
+
+        JsonNode parked = proof(society, secretary, "SECRETARY", meetingId);
+        assertThat(recipient(parked, resident).get("outcome").asText()).isEqualTo("FAILED");
+        assertThat(parked.get("summary").get("FAILED").intValue()).isEqualTo(1);
     }
 
     /** AC3: a resident sets only their own preference; the default applies until they do. */
