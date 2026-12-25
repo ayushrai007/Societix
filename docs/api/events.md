@@ -38,10 +38,12 @@ collects them, and:
 | `helpdesk.ticket.raised` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
 | `helpdesk.ticket.status-changed` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
 | `notification.requested` | 1 | `platform.notification` | `NotificationService` | `NotificationRequestedHandler` (`platform-notification-requested-v1`) | `CONSUMED` |
+| `notification.sms-fallback.requested` | 1 | `platform.notification` | `NotificationDeliveryAttemptStore` | `NotificationFallbackDispatcher` (`platform-notification-sms-fallback-v1`) | `CONSUMED` |
 | `platform.membership.claims.sync` | 1 | `platform.identity` | `MembershipService` | `FirebaseClaimsSyncHandler` (`platform.firebase-membership-claims`) | `CONSUMED` |
 | `treasury.bank-account.recorded` | 1 | `treasury` | `BankAccountService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
 | `treasury.bank-signatories.changed` | 1 | `treasury` | `BankAccountService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
 | `treasury.contract.recorded` | 1 | `treasury` | `VendorContractService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.contract.renewal-due` | 1 | `treasury` | `VendorContractRenewalReminderJob` | The notification consumer (not built yet) | `AWAITING_CONSUMER` |
 | `treasury.contract.terminated` | 1 | `treasury` | `VendorContractService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
 | `treasury.financial-year.closed` | 1 | `treasury` | `AccountingPeriodCloseService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
 | `treasury.period.close-rejected` | 1 | `treasury` | `AccountingPeriodCloseService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
@@ -109,36 +111,66 @@ The outbox row supplies the `societyId` and stable event ID. `channelKey` is the
 the handler attempts channels in `in-app → whatsapp → sms` order starting from that rung, and stops
 after the first successful send. A definite send failure advances to the next channel. An ambiguous
 external outcome stops escalation and suppresses retries that could duplicate a message. The event
-ID is the stable delivery key. V14 records one row per `(tenant_id, event_id, channel_key)` under
-forced RLS; successful in-app writes are logged as delivered in the same transaction, and signed
-WhatsApp callbacks update attempt status and delivery time. The in-app inbox remains unique per
-`(tenant_id, event_id)`. WhatsApp and SMS fail closed when their providers are unavailable. The SMS
-adapter is a provider boundary only; a configured SMS provider and DLT template are not part of
-SOC-31.
-
-For live WhatsApp delivery, `whatsapp_delivery_attempt` stores provider submission state in a
-`REQUIRES_NEW` transaction before the HTTP request, so it survives outbox-dispatch rollback. A
-network timeout or provider 5xx leaves the row in `SUBMITTING`; retries do not send again while the
-outcome is ambiguous. A successful provider response or signed status callback resolves the state.
-A definite provider 4xx is recorded as `RETRYABLE`. Provider statuses (`sent`, `delivered`, `read`,
-`failed`) are retained for reconciliation. The signed webhook correlates a status using
-`biz_opaque_callback_data` in the form `<societyId>:<eventId>`. This is correlation, not
-provider-side idempotency; if a callback never arrives, the event is parked for operator
-reconciliation instead of automatically risking a duplicate send.
+ID is the stable delivery key within Societix. V14 records attempt history under forced RLS,
+keyed by tenant, event, channel, and attempt number. Successful in-app writes are logged as
+delivered in the same transaction, and the inbox remains unique per `(tenant_id, event_id)`.
+WhatsApp and SMS fail closed when their providers are unavailable.
 
 The title and body are persisted in the outbox and, for in-app delivery, in `resident_notification`.
-Do not put secrets, phone numbers, or unnecessary personal data in event content, and do not log the
-message body.
+External channels resolve the resident's E.164 number from an approved resident membership in
+the active society's transaction and decrypt it in memory. Keep secrets, phone numbers, and
+unnecessary personal data out of event content. Provider tokens, phone numbers, and message
+content are excluded from application logs.
 
-When WhatsApp is enabled, the adapter resolves the resident's E.164 number by joining the active
-society's approved resident membership to its SOC-11 identity account while the outbox processor's
-tenant-scoped transaction is active. It decrypts `phone_number_cipher` in memory using
-`PhoneNumberProtector`, sends the configured approved template with two body parameters (title and
-body), and includes the tenant and outbox event IDs as `biz_opaque_callback_data` for delivery-status
-correlation. The `/webhooks/whatsapp` POST validates Meta's `X-Hub-Signature-256`; its GET setup
-challenge uses a separate configured verify token.
-The provider token, phone number, and message content are not logged. Missing, pending, suspended,
-or non-resident memberships fail closed and remain retryable.
+### Meta WhatsApp Cloud API
+
+The Meta adapter sends the configured approved template with title and body as its parameters.
+The signed webhook correlates status through `biz_opaque_callback_data` in the form
+`<societyId>:<eventId>`. POST `/webhooks/whatsapp` validates `X-Hub-Signature-256` and its
+GET setup challenge uses a separate verify token.
+
+`whatsapp_delivery_attempt` records Meta submission state in a `REQUIRES_NEW` transaction
+before the HTTP request. A timeout or provider 5xx leaves the state `SUBMITTING` and suppresses
+another send until a provider response, signed webhook, or operator reconciliation resolves the
+outcome. A definite provider 4xx can be retried. Meta retains the provider statuses `sent`,
+`delivered`, `read`, and `failed` for reconciliation.
+
+### Twilio SMS and WhatsApp
+
+When enabled, Twilio sends SMS and can send WhatsApp through an approved Content template.
+Societix flattens whitespace in approved Twilio template variables. Only the Twilio WhatsApp Sandbox sender `+14155238886` can submit free-form WhatsApp messages
+when Sandbox mode is enabled. Twilio SMS can run alongside Meta
+WhatsApp when no Twilio WhatsApp sender is configured.
+Twilio correlates delivery through POST `/webhooks/twilio/{channel}/{societyId}/{eventId}`.
+The webhook validates `X-Twilio-Signature` against the configured HTTPS callback URL and form
+fields and checks the Twilio account SID before touching any delivery attempt. Twilio's callback
+URL requests up to two retries for connection failures or HTTP 5xx responses.
+
+| Twilio callback status | Societix attempt |
+|---|---|
+| `sent` | `SENT` |
+| `delivered`, `read` | `DELIVERED` |
+| `failed`, `undelivered`, `canceled` | `FAILED` |
+| `queued`, `sending`, other statuses | No change |
+
+`DELIVERED` and `FAILED` are terminal. Late callbacks preserve the first terminal status and
+the first delivery timestamp. Mapping `read` to `DELIVERED` is interim pending GOV-02.
+
+An accepted submission is `SENT`. A definite client rejection becomes `FAILED` and can trigger
+fallback. A 429 is retryable under the existing attempt limit. A 5xx, transport failure, or
+unusable success response leaves the outcome `UNKNOWN` and suppresses resubmission.
+The event ID is for correlation and local deduplication. Twilio Message creation has no
+provider idempotency key. Test-credential submissions omit callbacks. See the
+[Twilio trial guide](../tasks/SOC-31-twilio.md) for setup and India SMS limitations.
+
+### `notification.sms-fallback.requested`
+
+A confirmed Meta or Twilio WhatsApp failure records `FAILED` and queues this event in the
+same transaction. Repeated callbacks leave the terminal attempt alone and do not queue another
+event. The payload contains only `notificationEventId`, the UUID of the original
+`notification.requested` event. The handler loads that request under the same society and starts
+at SMS using the original event ID for attempts and callbacks. The outbox applies its normal
+backoff after a retryable failure. SMS sends remain capped at three attempts.
 
 ## Message classes and quiet hours (planned, SOC-33)
 
@@ -229,13 +261,15 @@ Payload:
 {
   "payoutId": "uuid",
   "status": "REQUESTED | APPROVED | SUBMITTED | EXECUTED",
-  "vendorReference": "string",
+  "vendorId": "uuid (SOC-112)",
+  "vendorReference": "vendor display name at request time",
   "payoutDate": "YYYY-MM-DD",
   "baseAmountMinor": 100000,
   "gstInputTaxMinor": 18000,
   "tdsWithheldMinor": 2000,
   "netAmountMinor": 116000,
   "checkerId": "uuid, from approved onward",
+  "vendorBankRevisionId": "uuid of the approved bank account, from approved onward (SOC-112)",
   "providerReference": "string, executed only",
   "ledgerTransactionId": "uuid, executed only"
 }
@@ -251,19 +285,22 @@ reconciliation.
 
 ## `treasury.contract.*` and `treasury.bank-*` (SOC-164)
 
-**Producers:** `treasury.internal.VendorContractService`, `treasury.internal.BankAccountService`
+**Producers:** `treasury.internal.VendorContractService`, `treasury.internal.VendorContractRenewalReminderJob`,
+`treasury.internal.BankAccountService`
 
 | Event | When | Payload |
 |---|---|---|
-| `treasury.contract.recorded` | A vendor contract is recorded. | `contractId`, `vendorReference` |
+| `treasury.contract.recorded` | A vendor contract is recorded. | `contractId`, `vendorId`, `vendorReference` |
 | `treasury.contract.terminated` | A contract is ended early. | `contractId`, `terminatedOn` |
+| `treasury.contract.renewal-due` | An active contract reaches its renewal reminder date (`endsOn` less the notice days), once per contract and date. | `contractId`, `vendorId`, `endsOn`, `renewalType`, `reminderOn` |
 | `treasury.bank-account.recorded` | A bank account is recorded. | `bankAccountId` |
 | `treasury.bank-signatories.changed` | An account's signatories change, at creation, directly, or through a committee handover. | `changeId`, `bankAccountId`, `effectiveFrom`, `changeReference`, `signatoryMembershipIds` |
 
 `changeId` is the operation ID of the matching `BANK_SIGNATORIES_CHANGED` audit log entry.
 `changeReference` is `bank-account-created`, `signatory-change:<membershipId>` or
 `committee-handover:<handoverId>`. No event carries an account number, IFSC, name or phone number.
-No feature consumes these events yet; `TreasuryRecordEventHandlers` acknowledges each type on its
+Except `treasury.contract.renewal-due`, which waits for the notification consumer so no reminder is
+lost, no feature consumes these events yet; `TreasuryRecordEventHandlers` acknowledges each type on its
 first delivery so it is not parked (PLT-08).
 An event may schedule a future effective date. Current signatories are resolved using
 `effectiveFrom <= date < effectiveTo` (or no `effectiveTo`), while scheduled changes remain visible

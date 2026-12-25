@@ -4,9 +4,11 @@ import com.societix.platform.identity.api.ProposedUnitDetails;
 import com.societix.platform.identity.api.UnitApplicationRequest;
 import com.societix.platform.identity.domain.UnitApplicationDetails;
 import com.societix.platform.identity.domain.UnitLifecycleState;
+import com.societix.platform.identity.domain.ResidenceRelationship;
 import com.societix.platform.identity.domain.UnitRelationship;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,7 +28,8 @@ public class UnitApplicationRepository {
             COALESCE(ua.proposed_floor_label, su.floor_label) AS floor_label,
             COALESCE(ua.proposed_carpet_area_sqft, su.carpet_area_sqft) AS carpet_area_sqft,
             su.lifecycle_state,
-            ua.relationship
+            ua.relationship,
+            COALESCE(ua.proposed_block_id, su.block_id) AS block_id
             """;
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -60,9 +63,10 @@ public class UnitApplicationRepository {
                 """
                 INSERT INTO unit_application(
                     id, tenant_id, membership_id, unit_id, proposed_unit_label, proposed_wing,
-                    proposed_floor_label, proposed_carpet_area_sqft, relationship)
+                    proposed_floor_label, proposed_carpet_area_sqft, proposed_block_id, relationship)
                 VALUES (
-                    :id, :tenantId, :membershipId, :unitId, :label, :wing, :floorLabel, :area, :relationship)
+                    :id, :tenantId, :membershipId, :unitId, :label, :wing, :floorLabel, :area, :blockId,
+                    :relationship)
                 """,
                 new MapSqlParameterSource()
                         .addValue("id", UUID.randomUUID())
@@ -73,7 +77,22 @@ public class UnitApplicationRepository {
                         .addValue("wing", proposed == null ? null : proposed.wing())
                         .addValue("floorLabel", proposed == null ? null : proposed.floorLabel())
                         .addValue("area", proposed == null ? null : proposed.carpetAreaSqft())
+                        .addValue("blockId", proposed == null ? null : proposed.blockId())
                         .addValue("relationship", request.relationship().name()));
+    }
+
+    public boolean hasBlocks(UUID tenantId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM society_block WHERE tenant_id = :tenantId)",
+                Map.of("tenantId", tenantId),
+                Boolean.class));
+    }
+
+    public boolean blockExists(UUID tenantId, UUID blockId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM society_block WHERE tenant_id = :tenantId AND id = :blockId)",
+                Map.of("tenantId", tenantId, "blockId", blockId),
+                Boolean.class));
     }
 
     public Map<UUID, UnitApplicationDetails> findPendingDetails(UUID tenantId) {
@@ -118,8 +137,8 @@ public class UnitApplicationRepository {
         UUID unitId = UUID.randomUUID();
         jdbc.update(
                 """
-                INSERT INTO society_unit(id, tenant_id, unit_label, wing, floor_label, carpet_area_sqft)
-                VALUES (:id, :tenantId, :label, :wing, :floorLabel, :area)
+                INSERT INTO society_unit(id, tenant_id, unit_label, wing, floor_label, carpet_area_sqft, block_id)
+                VALUES (:id, :tenantId, :label, :wing, :floorLabel, :area, :blockId)
                 """,
                 new MapSqlParameterSource()
                         .addValue("id", unitId)
@@ -127,23 +146,53 @@ public class UnitApplicationRepository {
                         .addValue("label", application.unitLabel())
                         .addValue("wing", application.wing())
                         .addValue("floorLabel", application.floorLabel())
-                        .addValue("area", application.carpetAreaSqft()));
+                        .addValue("area", application.carpetAreaSqft())
+                        .addValue("blockId", application.blockId()));
         return unitId;
     }
 
-    public void createOccupancy(UUID tenantId, UUID unitId, UUID membershipId, UnitRelationship relationship) {
+    public void createOccupancy(UUID tenantId, UUID unitId, UUID membershipId, ResidenceRelationship relationship) {
+        createOccupancy(tenantId, unitId, membershipId, relationship, null);
+    }
+
+    /** A stay from {@code movedInOn}, or from today in the society's calendar when it is {@code null}. */
+    public void createOccupancy(
+            UUID tenantId, UUID unitId, UUID membershipId, ResidenceRelationship relationship, java.time.LocalDate movedInOn) {
         jdbc.update(
                 """
-                INSERT INTO unit_occupancy(id, tenant_id, unit_id, membership_id, relationship)
-                VALUES (:id, :tenantId, :unitId, :membershipId, :relationship)
-                """,
-                Map.of(
-                        "id", UUID.randomUUID(),
-                        "tenantId", tenantId,
-                        "unitId", unitId,
-                        "membershipId", membershipId,
-                        "relationship", relationship.name()));
+                INSERT INTO unit_occupancy(id, tenant_id, unit_id, membership_id, relationship, moved_in_on)
+                VALUES (:id, :tenantId, :unitId, :membershipId, :relationship,
+                        COALESCE(CAST(:movedInOn AS date), %s))
+                """.formatted(TODAY),
+                new MapSqlParameterSource()
+                        .addValue("id", UUID.randomUUID())
+                        .addValue("tenantId", tenantId)
+                        .addValue("unitId", unitId)
+                        .addValue("membershipId", membershipId)
+                        .addValue("relationship", relationship.name())
+                        .addValue("movedInOn", movedInOn));
     }
+
+    /**
+     * Records an approved owner (SOC-17). A unit with no current owner becomes theirs outright. Where the
+     * unit already has owners, approving a membership never changes their shares: the new owner's share
+     * is unknown until the Secretary records the allocation with {@code PUT /units/{id}/owners/shares}.
+     */
+    public void createOwnership(UUID tenantId, UUID unitId, UUID membershipId) {
+        jdbc.update(
+                """
+                INSERT INTO unit_ownership (id, tenant_id, unit_id, membership_id, share_basis_points, starts_on)
+                SELECT gen_random_uuid(), :tenantId, :unitId, :membershipId,
+                       CASE WHEN EXISTS (SELECT 1 FROM unit_ownership
+                                         WHERE tenant_id = :tenantId AND unit_id = :unitId AND ends_on IS NULL)
+                            THEN NULL ELSE 10000 END,
+                       %s
+                """.formatted(TODAY),
+                Map.of("tenantId", tenantId, "unitId", unitId, "membershipId", membershipId));
+    }
+
+    /** Today in the society's calendar. Every society so far is in Asia/Kolkata. */
+    private static final String TODAY = "(now() AT TIME ZONE 'Asia/Kolkata')::date";
 
     private UnitApplicationDetails mapDetails(ResultSet rs, int row) throws SQLException {
         String lifecycleState = rs.getString("lifecycle_state");
@@ -154,6 +203,7 @@ public class UnitApplicationRepository {
                 rs.getString("floor_label"),
                 rs.getBigDecimal("carpet_area_sqft"),
                 lifecycleState == null ? null : UnitLifecycleState.valueOf(lifecycleState),
-                UnitRelationship.valueOf(rs.getString("relationship")));
+                UnitRelationship.valueOf(rs.getString("relationship")),
+                rs.getObject("block_id", UUID.class));
     }
 }

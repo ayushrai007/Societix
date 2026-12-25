@@ -47,6 +47,7 @@ class TreasuryHandoverRecordsService implements TreasuryHandoverRecords {
         return contracts.notTerminated().stream()
                 .map(contract -> new ContractRecord(
                         contract.id(),
+                        contract.vendorId(),
                         contract.vendorReference(),
                         contract.vendorName(),
                         contract.scope(),

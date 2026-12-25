@@ -4,24 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Societix pull request review · Societix PR review</title>
-<link rel="stylesheet" href="societix-pr-review/review.css">
+<link rel="stylesheet" href="review.css">
 </head>
 <body>
 <header><div class="wrap">
 <p>PR status snapshot · 15 December 2026</p>
 <h1>Societix pull request review</h1>
+<p>This historical snapshot is no longer updated.</p>
 </div></header>
 <div class="wrap layout">
-<aside class="sidebar"><h2>Review contents</h2><nav aria-label="Review contents"><a href="shree_work.html" aria-current="page">Overview</a>
-<a href="societix-pr-review/soc-2.html"><strong>SOC-2</strong>Backend scaffold</a>
-<a href="societix-pr-review/soc-11.html"><strong>SOC-11</strong>Firebase authentication</a>
-<a href="societix-pr-review/soc-12.html"><strong>SOC-12</strong>Role-based access</a>
-<a href="societix-pr-review/soc-14.html"><strong>SOC-14</strong>Unit and member records</a>
-<a href="societix-pr-review/soc-41.html"><strong>SOC-41</strong>Health and observability</a>
-<a class="section-link" href="shree_work.html#database-schema">Database schema</a></nav></aside>
+<aside class="sidebar"><h2>Review contents</h2><nav aria-label="Review contents"><a href="index.html" aria-current="page">Overview</a>
+<a href="soc-2.html"><strong>SOC-2</strong>Backend scaffold</a>
+<a href="soc-11.html"><strong>SOC-11</strong>Firebase authentication</a>
+<a href="soc-12.html"><strong>SOC-12</strong>Role-based access</a>
+<a href="soc-14.html"><strong>SOC-14</strong>Unit and member records</a>
+<a href="soc-41.html"><strong>SOC-41</strong>Health and observability</a>
+<a class="section-link" href="index.html#database-schema">Database schema</a></nav></aside>
 <main id="main-content">
-<section id="soc-summary"><h2>SOC summary</h2><p>This review covers all 10 PRs authored by <code>ssharan100</code> in <code>ayushrai007/Societix</code>. All 10 have merged. The SOC objectives come from the <a href="jira/backlog.md">Societix backlog</a>. Status and database changes come from GitHub PR metadata and changed files.</p>
-<div class="table"><table><thead><tr><th scope="col">SOC</th><th scope="col">What the PRs deliver</th><th scope="col">Status</th></tr></thead><tbody><tr><td><a href="societix-pr-review/soc-2.html">SOC-2</a></td><td>Maven baseline and modular Spring Boot backend scaffold</td><td>#3 and #4 merged</td></tr><tr><td><a href="societix-pr-review/soc-11.html">SOC-11</a></td><td>Firebase authentication, resident and guard onboarding, and membership approval</td><td>#19 and #21 merged</td></tr><tr><td><a href="societix-pr-review/soc-12.html">SOC-12</a></td><td>Signed role claims and endpoint authorization</td><td>#19 and #22 merged</td></tr><tr><td><a href="societix-pr-review/soc-14.html">SOC-14</a></td><td>Society-scoped unit directory and resident occupancy history</td><td>#33–#36 merged</td></tr><tr><td><a href="societix-pr-review/soc-41.html">SOC-41</a></td><td>Health, request metrics, and structured logging</td><td>#15 merged</td></tr></tbody></table></div></section>
+<section id="soc-summary"><h2>SOC summary</h2><p>This review covers all 10 PRs authored by <code>ssharan100</code> in <code>ayushrai007/Societix</code>. All 10 have merged. The SOC objectives come from the <a href="../jira/backlog.md">Societix backlog</a>. Status and database changes come from GitHub PR metadata and changed files.</p>
+<div class="table"><table><thead><tr><th scope="col">SOC</th><th scope="col">What the PRs deliver</th><th scope="col">Status</th></tr></thead><tbody><tr><td><a href="soc-2.html">SOC-2</a></td><td>Maven baseline and modular Spring Boot backend scaffold</td><td>#3 and #4 merged</td></tr><tr><td><a href="soc-11.html">SOC-11</a></td><td>Firebase authentication, resident and guard onboarding, and membership approval</td><td>#19 and #21 merged</td></tr><tr><td><a href="soc-12.html">SOC-12</a></td><td>Signed role claims and endpoint authorization</td><td>#19 and #22 merged</td></tr><tr><td><a href="soc-14.html">SOC-14</a></td><td>Society-scoped unit directory and resident occupancy history</td><td>#33–#36 merged</td></tr><tr><td><a href="soc-41.html">SOC-41</a></td><td>Health, request metrics, and structured logging</td><td>#15 merged</td></tr></tbody></table></div></section>
 <section id="database-schema">
 <h2>PostgreSQL relational schema</h2>
 <p>This view covers the tables created or accessed by the reviewed PRs, including the existing claims-sync dispatch tables. V9 defines identity and membership. V16 defines the unit tables. The SOC pages describe which endpoints read and write these tables.</p>
@@ -128,7 +129,7 @@
 <h3>Linked columns</h3>
 <div class="table"><table><thead><tr><th scope="col">Referencing columns</th><th scope="col">Referenced columns</th><th scope="col">Relationship</th></tr></thead><tbody><tr><td><code>platform_admin_account.identity_id</code></td><td><code>identity_account.id</code></td><td>FK and PK · at most one platform-admin record per identity</td></tr><tr><td><code>society_membership.identity_id</code></td><td><code>identity_account.id</code></td><td>FK · a partial unique index limits each identity to one pending, approved, or suspended membership</td></tr><tr><td><code>society_membership.tenant_id; society_unit.tenant_id; outbox.tenant_id; outbox_handler_receipt.tenant_id</code></td><td><code>society.id</code></td><td>FK on each source column</td></tr><tr><td><code>unit_application.(tenant_id, membership_id)</code></td><td><code>society_membership.(tenant_id, id)</code></td><td>Composite FK · one application per membership</td></tr><tr><td><code>unit_application.(tenant_id, unit_id)</code></td><td><code>society_unit.(tenant_id, id)</code></td><td>Composite FK · unit_id can be null for a new proposal</td></tr><tr><td><code>unit_occupancy.(tenant_id, membership_id)</code></td><td><code>society_membership.(tenant_id, id)</code></td><td>Composite FK · at most one active occupancy per membership</td></tr><tr><td><code>unit_occupancy.(tenant_id, unit_id)</code></td><td><code>society_unit.(tenant_id, id)</code></td><td>Composite FK · a unit can have multiple occupants and historical rows</td></tr><tr><td><code>outbox_handler_receipt.(event_id, tenant_id)</code></td><td><code>outbox.(id, tenant_id)</code></td><td>Composite FK · receipt keyed by tenant, event, and handler</td></tr><tr><td><code>outbox.payload.membershipId + outbox.tenant_id</code></td><td><code>society_membership.(id, tenant_id)</code></td><td>Application link used by the Firebase claims worker</td></tr><tr><td><code>society_membership.decided_by_firebase_uid</code></td><td><code>identity_account.firebase_uid</code></td><td>Application link · stores the deciding user’s Firebase UID without a foreign key</td></tr></tbody></table></div>
 <p><code>society.tenant_id</code> equals <code>society.id</code> through a check constraint. <code>shedlock</code> coordinates the outbox poller without a foreign key. The tenant-owned tables shown use forced row-level security. The global identity, platform-admin, and scheduler-lock tables have no tenant column.</p>
-<p class="sources"><a href="../backend/src/main/resources/db/migration/V9__create_identity_and_membership.sql">V9 identity and membership</a> · <a href="../backend/src/main/resources/db/migration/V16__create_units_and_occupancy.sql">V16 units and occupancy</a> · <a href="https://github.com/ayushrai007/Societix/pull/34/files">#34 approval</a> · <a href="https://github.com/ayushrai007/Societix/pull/35/files">#35 directory</a> · <a href="https://github.com/ayushrai007/Societix/pull/36/files">#36 lifecycle</a></p>
+<p class="sources"><a href="../../backend/src/main/resources/db/migration/V9__create_identity_and_membership.sql">V9 identity and membership</a> · <a href="../../backend/src/main/resources/db/migration/V16__create_units_and_occupancy.sql">V16 units and occupancy</a> · <a href="https://github.com/ayushrai007/Societix/pull/34/files">#34 approval</a> · <a href="https://github.com/ayushrai007/Societix/pull/35/files">#35 directory</a> · <a href="https://github.com/ayushrai007/Societix/pull/36/files">#36 lifecycle</a></p>
 </section>
 
 </main>

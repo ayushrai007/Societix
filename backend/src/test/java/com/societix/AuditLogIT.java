@@ -78,22 +78,27 @@ class AuditLogIT {
                            CASE WHEN code = '5000' THEN 100 ELSE 0 END
                     FROM ledger_account WHERE tenant_id = ? AND code IN ('1000', '5000')
                     """, journal, tenant);
+            UUID vendor = VendorTestData.vendorWithBankAccount(jdbc, tenant, "private vendor");
             jdbc.update("""
-                    INSERT INTO vendor_payout (id, tenant_id, vendor_reference, payout_date,
+                    INSERT INTO vendor_payout (id, tenant_id, vendor_id, vendor_reference, payout_date,
                         base_amount_minor, gst_input_tax_minor, tds_withheld_minor, maker_id, idempotency_key)
-                    VALUES (?, ?, 'private vendor', '2026-06-01', 100, 0, 0, ?, 'test')
-                    """, payout, tenant, UUID.randomUUID());
+                    VALUES (?, ?, ?, 'private vendor', '2026-06-01', 100, 0, 0, ?, 'test')
+                    """, payout, tenant, vendor, UUID.randomUUID());
+            // As the upgraded app does (SOC-112 rollout boundary).
+            jdbc.queryForObject("SELECT set_config('societix.payout_writer', 'v23', true)", String.class);
             return jdbc.update("""
-                    UPDATE vendor_payout SET status = 'APPROVED', checker_id = ?, approved_at = now()
+                    UPDATE vendor_payout SET status = 'APPROVED', checker_id = ?, approved_at = now(),
+                        vendor_bank_revision_id = (SELECT id FROM vendor_bank_revision WHERE vendor_id = ?)
                     WHERE id = ?
-                    """, UUID.randomUUID(), payout);
+                    """, UUID.randomUUID(), vendor, payout);
         });
 
-        var rows = inTenant(tenant, () -> reader.page(tenant, 0));
+        var rows = inTenant(tenant, () -> reader.page(tenant, 0, 100));
         assertThat(rows).extracting(AuditLog.Entry::action)
-                .containsExactly("LEDGER_POSTED", "PAYOUT_REQUESTED", "PAYOUT_APPROVED");
+                .containsExactly("LEDGER_POSTED", "VENDOR_BANK_REVISION_PROPOSED", "PAYOUT_REQUESTED",
+                        "PAYOUT_APPROVED");
         assertThat(rows).extracting(AuditLog.Entry::operationId)
-                .containsExactly(journal, payout, payout);
+                .containsExactly(journal, bankRevision(tenant), payout, payout);
     }
 
     @Test
@@ -121,7 +126,7 @@ class AuditLogIT {
         var verification = inTenant(tenant, () -> reader.verify(tenant, checkpoint));
         assertThat(verification.valid()).isTrue();
         assertThat(verification.entryCount()).isEqualTo(2);
-        assertThat(inTenant(tenant, () -> reader.page(tenant, 1))).singleElement()
+        assertThat(inTenant(tenant, () -> reader.page(tenant, 1, 100))).singleElement()
                 .extracting(AuditLog.Entry::entryHash).isEqualTo(verification.headHash());
 
         tamper(tenant, "UPDATE audit_log SET operation_id = gen_random_uuid() "
@@ -280,7 +285,7 @@ class AuditLogIT {
         });
         assertThat(inTenant(tenant, () -> jdbc.queryForObject("SELECT count(*) FROM society", Integer.class)))
                 .isEqualTo(1);
-        assertThat(inTenant(tenant, () -> reader.page(tenant, 0))).singleElement()
+        assertThat(inTenant(tenant, () -> reader.page(tenant, 0, 100))).singleElement()
                 .extracting(AuditLog.Entry::operationId).isEqualTo(operation);
     }
 
@@ -316,7 +321,7 @@ class AuditLogIT {
             return append(tenant, operation);
         });
 
-        assertThat(inTenant(tenant, () -> reader.page(tenant, 0))).singleElement().satisfies(entry -> {
+        assertThat(inTenant(tenant, () -> reader.page(tenant, 0, 100))).singleElement().satisfies(entry -> {
             assertThat(entry.action()).isEqualTo("DATA_DELETED");
             assertThat(entry.operationId()).isEqualTo(operation);
             assertThat(entry.toString()).doesNotContain(personalData);
@@ -335,8 +340,9 @@ class AuditLogIT {
         var auditor = member(tenant, "AUDITOR");
         mvc.perform(get("/api/v1/audit-log").with(auditor))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].operationId").value(operation.toString()));
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].operationId").value(operation.toString()))
+                .andExpect(jsonPath("$.nextCursor").doesNotExist());
         var checkpoint = mvc.perform(get("/api/v1/audit-log/checkpoint").with(auditor))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.tenantId").value(tenant.toString()))
@@ -351,8 +357,10 @@ class AuditLogIT {
                 .andExpect(status().isBadRequest());
         mvc.perform(get("/api/v1/audit-log").with(member(tenant, "RESIDENT")))
                 .andExpect(status().isForbidden());
-        mvc.perform(get("/api/v1/audit-log").param("after", "-1").with(auditor))
+        mvc.perform(get("/api/v1/audit-log").param("cursor", "not-a-cursor").with(auditor))
                 .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"))
+                .andExpect(jsonPath("$.traceId").isNotEmpty())
                 .andExpect(content().contentTypeCompatibleWith("application/problem+json"));
     }
 
@@ -380,8 +388,8 @@ class AuditLogIT {
                     """, identity, uid);
             return jdbc.update("""
                     INSERT INTO society_membership
-                        (id, tenant_id, identity_id, membership_type, status, roles, authorization_version)
-                    VALUES (?, ?, ?, 'RESIDENT', 'APPROVED', jsonb_build_array(?::text), 1)
+                        (id, tenant_id, identity_id, display_name, membership_type, status, roles, authorization_version)
+                    VALUES (?, ?, ?, 'Test Member', 'RESIDENT', 'APPROVED', jsonb_build_array(?::text), 1)
                     """, UUID.randomUUID(), tenant, identity, role);
         });
         return jwt().jwt(token -> token.subject(uid)
@@ -433,6 +441,10 @@ class AuditLogIT {
         return jdbc.update("""
                 INSERT INTO audit_log (tenant_id, action, operation_id) VALUES (?, 'DATA_DELETED', ?)
                 """, tenant, operation);
+    }
+
+    private UUID bankRevision(UUID tenant) {
+        return inTenant(tenant, () -> jdbc.queryForObject("SELECT id FROM vendor_bank_revision", UUID.class));
     }
 
     private <T> T inTenant(UUID tenant, Supplier<T> work) {

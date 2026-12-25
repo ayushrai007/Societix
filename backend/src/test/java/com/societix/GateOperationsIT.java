@@ -1,5 +1,6 @@
 package com.societix;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -135,9 +136,12 @@ class GateOperationsIT {
 
         mvc.perform(get("/api/v1/gate/units").with(token(tenant, guard, "GUARD")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].unitId").value(flat.unitId().toString()))
-                .andExpect(jsonPath("$[0].routingVersion").value(flat.routingVersion()))
-                .andExpect(jsonPath("$[0].residentId").doesNotExist());
+                .andExpect(jsonPath("$.items[0].unitId").value(flat.unitId().toString()))
+                .andExpect(jsonPath("$.items[0].routingVersion").value(flat.routingVersion()))
+                .andExpect(jsonPath("$.items[0].residentId").doesNotExist())
+                .andExpect(jsonPath("$.nextCursor").value(nullValue()));
+        mvc.perform(get("/api/v1/gate/units?cursor=not-a-cursor").with(token(tenant, guard, "GUARD")))
+                .andExpect(status().isBadRequest());
         mvc.perform(get("/api/v1/gate/units").with(token(tenant, recipient, "OWNER")))
                 .andExpect(status().isForbidden());
 
@@ -235,7 +239,7 @@ class GateOperationsIT {
         assertThat(inTenant(tenant, () -> gate.push(tenant, former, push(original))).accepted())
                 .containsExactly(original.operationId());
         inTenant(tenant, () -> {
-            jdbc.update("UPDATE unit_occupancy SET ended_at = now() WHERE unit_id = ?", stale.unitId());
+            jdbc.update("UPDATE unit_occupancy SET ended_at = now(), moved_out_on = moved_in_on WHERE unit_id = ?", stale.unitId());
             return occupy(tenant, stale.unitId(), incoming);
         });
         var offline = checkIn(stale, former, UUID.randomUUID(), "Offline arrival", captured + ":000000000001");
@@ -582,9 +586,10 @@ class GateOperationsIT {
         mvc.perform(post(path).with(token(tenant, secretary, "SECRETARY"))
                         .contentType("application/json").content(entrance)).andExpect(status().isConflict());
         mvc.perform(get(path).with(token(tenant, guard, "GUARD")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(entryPoint.toString()));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(entryPoint.toString()))
+                .andExpect(jsonPath("$.nextCursor").value(nullValue()));
         mvc.perform(get(path).with(token(foreign, foreignGuard, "GUARD")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(0));
         var binding = json.writeValueAsString(new Device(device, deviceKey, entryPoint));
         mvc.perform(post("/api/v1/gate/shifts").with(token(foreign, foreignGuard, "GUARD"))
                         .contentType("application/json").content(binding)).andExpect(status().isBadRequest());
@@ -692,6 +697,37 @@ class GateOperationsIT {
                         SQLException.class, sql -> assertThat(sql.getSQLState()).isEqualTo("42501")));
     }
 
+    /**
+     * Review of #56: two towers can each have flat 101 on floor 1 with no free-text wing. The gate shows
+     * each block's name, so a guard can tell the two households apart.
+     */
+    @Test
+    void sameFlatNumberInTwoTowersShowsEachTowerAtTheGate() {
+        UUID tenant = society();
+        UUID first = resident(tenant);
+        UUID second = resident(tenant);
+        List<String> titles = inTenant(tenant, () -> {
+            for (String tower : List.of("Tower A", "Tower B")) {
+                UUID block = UUID.randomUUID();
+                jdbc.update("INSERT INTO society_block (id, tenant_id, name, kind) VALUES (?, ?, ?, 'TOWER')",
+                        block, tenant, tower);
+                UUID unit = UUID.randomUUID();
+                jdbc.update("""
+                        INSERT INTO society_unit (id, tenant_id, block_id, unit_label, floor_label)
+                        VALUES (?, ?, ?, '101', '1')
+                        """, unit, tenant, block);
+                occupy(tenant, unit, tower.equals("Tower A") ? first : second);
+            }
+            return gate.units(tenant, null).stream()
+                    .map(unit -> java.util.stream.Stream.of(unit.label(), unit.wing(), unit.floor())
+                            .filter(java.util.Objects::nonNull)
+                            .collect(java.util.stream.Collectors.joining(" · ")))
+                    .sorted()
+                    .toList();
+        });
+        assertThat(titles).containsExactly("101 · Tower A · 1", "101 · Tower B · 1");
+    }
+
     private CheckIn checkIn(Unit flat, UUID guard, UUID visit, String name, String hlc) {
         return new CheckIn(visit, flat.unitId(), flat.routingVersion(), guard, name,
                 device + ":" + "%012d".formatted(counter.incrementAndGet()), hlc);
@@ -715,7 +751,7 @@ class GateOperationsIT {
         return jdbc.update("""
                 INSERT INTO unit_occupancy (id, tenant_id, unit_id, membership_id, relationship)
                 SELECT ?, tenant_id, ?, id,
-                    CASE WHEN roles @> '["TENANT"]'::jsonb THEN 'TENANT' ELSE 'OWNER' END
+                    CASE WHEN roles @> '["TENANT"]'::jsonb THEN 'TENANT' ELSE 'OWNER_RESIDENT' END
                 FROM society_membership WHERE tenant_id = ? AND identity_id = ?
                 """, UUID.randomUUID(), unit, tenant, resident);
     }

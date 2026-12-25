@@ -128,9 +128,9 @@ test('interrupted directory refresh keeps the previous offline snapshot', async 
   try {
     await store.replaceUnits([unit]);
     const page = Array.from({ length: 100 }, (_, i) => ({ ...unit, unitId: randomUUID(), label: String(i) }));
-    await assert.rejects(refreshUnits(store, async after => {
-      if (after) throw new Error('Disconnected');
-      return page;
+    await assert.rejects(refreshUnits(store, async cursor => {
+      if (cursor) throw new Error('Disconnected');
+      return { items: page, nextCursor: 'next-page' };
     }));
     assert.equal((await store.searchUnits('301'))[0].unitId, unit.unitId);
     await assert.rejects(store.checkIn(randomUUID(), 'Unknown flat', randomUUID()), /cached directory/);

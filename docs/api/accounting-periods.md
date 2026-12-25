@@ -225,11 +225,11 @@ the request as it is now. Reusing a key for something else returns `409`.
 
 | Status | Code | When |
 |---|---|---|
-| `400` | `SOC-400-ACCOUNTING-PERIOD` | Invalid filter, kind, dates or adjustment lines, or missing `Idempotency-Key` |
+| `400` | `SOC-400-VALIDATION-ACCOUNTING-PERIOD` | Invalid filter, kind, dates or adjustment lines, or missing `Idempotency-Key` |
 | `400` | `SOC-400-VALIDATION` | A body field fails validation, such as a blank rejection reason |
 | `403` | | The role is missing, or it may not decide this kind of request or reject this close |
-| `404` | `SOC-404-ACCOUNTING-PERIOD` | No such period, request or financial year in this society |
-| `409` | `SOC-409-ACCOUNTING-PERIOD` | A rule above refuses the change or posting, the same person acts twice, the request was already decided, or the key was used for something else |
+| `404` | `SOC-404-NOT-FOUND-ACCOUNTING-PERIOD` | No such period, request or financial year in this society |
+| `409` | `SOC-409-CONFLICT-ACCOUNTING-PERIOD` | A rule above refuses the change or posting, the same person acts twice, the request was already decided, or the key was used for something else |
 
 The outbox events are in [events.md](events.md#treasuryperiod-and-treasuryfinancial-yearclosed).
 

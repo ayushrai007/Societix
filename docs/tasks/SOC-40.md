@@ -20,8 +20,9 @@ Keep voter identities, choices, tokens and deleted personal data out of the audi
 
 These endpoints require the auditor role and a society-scoped Firebase token.
 
-- `GET /api/v1/audit-log?after=0` returns up to 100 entries. Pass the last returned position as
-  `after` to continue.
+- `GET /api/v1/audit-log?after=0` returned up to 100 entries. Since SOC-50 it is
+  `GET /api/v1/audit-log?limit=50&cursor=`, returning `{items, nextCursor}`
+  ([audit log API](../api/audit-log.md)).
 - `GET /api/v1/audit-log/checkpoint` downloads a JSON checkpoint with the society ID, position and
   hash. An empty chain returns HTTP 204. Export during a trusted session and save the file in a
   separate, access-controlled location outside the application database.

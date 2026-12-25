@@ -1,15 +1,17 @@
 # Societix pull request review
 
-**Review draft · 12 December 2026**
+**PR status snapshot · 15 December 2026**
 
-This review covers all 10 PRs authored by `ssharan100` in `ayushrai007/Societix`. Seven were closed by merging and three are open. The SOC objectives come from the [Societix backlog](jira/backlog.md). Status and database changes come from GitHub PR metadata and changed files.
+> This snapshot is for historical reference and is no longer updated. [View the HTML overview](societix-pr-review/index.html).
+
+All 10 PRs by `ssharan100` covered in this review had merged into `ayushrai007/Societix` by 15 December 2026. The SOC objectives come from the [Societix backlog](jira/backlog.md). Status and database changes come from GitHub PR metadata and changed files.
 
 | SOC | What the PRs deliver | Status |
 | --- | --- | --- |
 | SOC-2 | Maven baseline and modular Spring Boot backend scaffold | #3 and #4 merged |
 | SOC-11 | Firebase authentication, resident and guard onboarding, and membership approval | #19 and #21 merged |
 | SOC-12 | Signed role claims and endpoint authorization | #19 and #22 merged |
-| SOC-14 | Society-scoped unit directory and resident occupancy history | #33 merged. #34–#36 open |
+| SOC-14 | Society-scoped unit directory and resident occupancy history | #33–#36 merged |
 | SOC-41 | Health, request metrics, and structured logging | #15 merged |
 
 ## SOC-2 · Backend scaffold
@@ -124,7 +126,7 @@ The PR adds `POST /api/v1/test/treasurer` in the test suite to verify that owner
 
 ## SOC-14 · Unit and member master records
 
-The database foundation in #33 is merged. #34 targets `master`. #35 builds on #34, and #36 builds on #35. Together they cover unit creation on approval, owner and tenant assignment, Secretary directory management, and occupancy history.
+PR #33 introduced the database schema. PRs #34–#36 merged on 13 December 2026. Together they cover unit creation on approval, owner and tenant assignment, Secretary directory management, and occupancy history.
 
 ### PR #33 · Unit schema and tenant isolation · Merged
 
@@ -145,7 +147,7 @@ Composite foreign keys enforce same-society links. All three new tables enable a
 
 [GitHub PR #33](https://github.com/ayushrai007/Societix/pull/33) · [Migration diff](https://github.com/ayushrai007/Societix/pull/33/files)
 
-### PR #34 · Link membership approval to units · Open
+### PR #34 · Link membership approval to units · Merged
 
 **What it achieves.** Residents select an existing unit or propose one and apply as an owner or tenant. The Secretary sees those details when reviewing the application. Approval creates or links the unit and records occupancy in the same transaction. Guard applications continue without unit information. This delivers unit creation and resident-to-unit assignment through SOC-14’s approval workflow.
 
@@ -159,7 +161,7 @@ Composite foreign keys enforce same-society links. All three new tables enable a
 
 [GitHub PR #34](https://github.com/ayushrai007/Societix/pull/34)
 
-### PR #35 · Secretary unit directory · Open
+### PR #35 · Secretary unit directory · Merged
 
 **What it achieves.** Adds Secretary-only paginated listing and editing for units in the verified society. The Secretary can update the label, wing, floor, and carpet area. Input validation and cross-society integration coverage support the listing and editing criteria for SOC-14.
 
@@ -172,7 +174,7 @@ Composite foreign keys enforce same-society links. All three new tables enable a
 
 [GitHub PR #35](https://github.com/ayushrai007/Societix/pull/35)
 
-### PR #36 · Unit lifecycle and occupancy history · Open
+### PR #36 · Unit lifecycle and occupancy history · Merged
 
 **What it achieves.** Adds Secretary-only lifecycle updates and paginated occupancy history. Vacating an occupied unit closes its current occupancies and suspends the affected memberships while preserving the historical records. The workflow rejects transitions to active or inactive while current occupancies exist. This lets Secretaries manage resident turnover and retain the history of unit assignments.
 

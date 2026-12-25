@@ -61,6 +61,10 @@ class PayoutIT {
     private final PayoutService payouts;
     private final PayoutLedgerRepository payoutLedger;
     private final PostgreSQLContainer postgres;
+    private final Map<UUID, UUID> vendors = new java.util.concurrent.ConcurrentHashMap<>();
+
+    @Autowired
+    private com.societix.treasury.internal.VendorService vendorService;
 
     @Autowired
     PayoutIT(
@@ -89,14 +93,16 @@ class PayoutIT {
 
         mockMvc.perform(post("/api/v1/payouts/{id}/approve", payoutId)
                         .with(actor(fixture.tenant(), fixture.maker(), "COMMITTEE_MEMBER"))
-                        .header("Idempotency-Key", "same-person-approval"))
+                        .header("Idempotency-Key", "same-person-approval")
+                        .header("If-Match", version(fixture.tenant(), payoutId)))
                 .andExpect(status().isConflict())
                 .andExpect(content().contentType("application/problem+json"))
-                .andExpect(jsonPath("$.code").value("SOC-409-PAYOUT"));
+                .andExpect(jsonPath("$.code").value("SOC-409-MAKER-CHECKER"));
 
         mockMvc.perform(post("/api/v1/payouts/{id}/approve", payoutId)
                         .with(actor(fixture.tenant(), fixture.checker(), "COMMITTEE_MEMBER"))
-                        .header("Idempotency-Key", "different-person-approval"))
+                        .header("Idempotency-Key", "different-person-approval")
+                        .header("If-Match", version(fixture.tenant(), payoutId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("APPROVED"))
                 .andExpect(jsonPath("$.checkerId").value(fixture.checker().toString()));
@@ -130,7 +136,8 @@ class PayoutIT {
 
         mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutId)
                         .with(actor(fixture.tenant(), fixture.maker(), "TREASURER"))
-                        .header("Idempotency-Key", "execute-unapproved"))
+                        .header("Idempotency-Key", "execute-unapproved")
+                        .header("If-Match", version(fixture.tenant(), payoutId)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("An unapproved payout cannot execute"));
 
@@ -149,7 +156,8 @@ class PayoutIT {
         for (String key : new String[] {"execute-submit-only", "execute-submit-retry"}) {
             mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutId)
                             .with(actor(fixture.tenant(), fixture.maker(), "TREASURER"))
-                            .header("Idempotency-Key", key))
+                            .header("Idempotency-Key", key)
+                        .header("If-Match", version(fixture.tenant(), payoutId)))
                     .andExpect(status().isAccepted())
                     .andExpect(jsonPath("$.status").value("SUBMITTED"))
                     .andExpect(jsonPath("$.submittedAt").isNotEmpty())
@@ -350,13 +358,14 @@ class PayoutIT {
                         .with(actor(fixture.tenant(), fixture.maker(), "OWNER"))
                         .header("Idempotency-Key", "owner-denied")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(requestBody()))
+                        .content(requestBody(fixture.tenant(), "2026-11-23")))
                 .andExpect(status().isForbidden());
 
         UUID payoutId = uuid(request(fixture.tenant(), fixture.maker(), "role-check").get("id"));
         mockMvc.perform(post("/api/v1/payouts/{id}/approve", payoutId)
                         .with(actor(fixture.tenant(), fixture.checker(), "TREASURER"))
-                        .header("Idempotency-Key", "treasurer-cannot-check"))
+                        .header("Idempotency-Key", "treasurer-cannot-check")
+                        .header("If-Match", version(fixture.tenant(), payoutId)))
                 .andExpect(status().isForbidden());
     }
 
@@ -405,20 +414,22 @@ class PayoutIT {
 
         mockMvc.perform(post("/api/v1/payouts/{id}/approve", payoutB)
                         .with(actor(societyA.tenant(), societyA.checker(), "COMMITTEE_MEMBER"))
-                        .header("Idempotency-Key", "retarget-approve"))
+                        .header("Idempotency-Key", "retarget-approve")
+                        .header("If-Match", version(societyA.tenant(), payoutB)))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("SOC-404-PAYOUT"));
+                .andExpect(jsonPath("$.code").value("SOC-404-NOT-FOUND-PAYOUT"));
         mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutB)
                         .with(actor(societyA.tenant(), societyA.maker(), "TREASURER"))
-                        .header("Idempotency-Key", "retarget-execute"))
+                        .header("Idempotency-Key", "retarget-execute")
+                        .header("If-Match", version(societyA.tenant(), payoutB)))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("SOC-404-PAYOUT"));
+                .andExpect(jsonPath("$.code").value("SOC-404-NOT-FOUND-PAYOUT"));
 
         try (RequestTenantContext.Binding ignored = RequestTenantContext.bind(societyA.tenant())) {
             assertThatThrownBy(() -> payouts.request(
                             societyB.tenant(),
                             societyA.maker(),
-                            "vendor-42",
+                            vendors.get(societyA.tenant()),
                             LocalDate.parse("2026-11-23"),
                             100_000,
                             18_000,
@@ -426,10 +437,10 @@ class PayoutIT {
                             "retarget-service-request"))
                     .isInstanceOf(AccessDeniedException.class);
             assertThatThrownBy(() -> payouts.approve(
-                            societyB.tenant(), societyA.checker(), payoutB, "retarget-service-approve"))
+                            societyB.tenant(), societyA.checker(), payoutB, 0, "retarget-service-approve"))
                     .isInstanceOf(AccessDeniedException.class);
             assertThatThrownBy(() -> payouts.submitForExecution(
-                            societyB.tenant(), societyA.maker(), payoutB, "retarget-service-execute"))
+                            societyB.tenant(), societyA.maker(), payoutB, 0, "retarget-service-execute"))
                     .isInstanceOf(AccessDeniedException.class);
         }
         assertThat(RequestTenantContext.current()).isEmpty();
@@ -442,15 +453,66 @@ class PayoutIT {
         assertThat(count(societyA.tenant(), "vendor_payout", "true")).isZero();
     }
 
+    /**
+     * A payout approval that starts while a bank-account change is approved but not committed waits for
+     * it, then approves against the new account. Without a shared lock order it would commit against the
+     * superseded account, which submission then refuses and approval no longer re-approves.
+     */
+    @Test
+    void payoutApprovalWaitsForAConcurrentBankAccountChange() throws Exception {
+        Fixture fixture = fixture();
+        UUID vendorId = vendors.get(fixture.tenant());
+        UUID payoutId = uuid(request(fixture.tenant(), fixture.maker(), "race").get("id"));
+        UUID revision = vendorService.proposeBankRevision(fixture.tenant(), fixture.maker(), vendorId, "race-bank",
+                        "50100999999999", "HDFC0001234", "Sparkle Housekeeping LLP")
+                .id();
+        java.util.concurrent.CountDownLatch bankApproved = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch commitBank = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Future<?> bankChange = pool.submit(() -> transactions.executeWithoutResult(status -> {
+                vendorService.approveBankRevision(fixture.tenant(), fixture.checker(), vendorId, revision, 0);
+                bankApproved.countDown();
+                try {
+                    commitBank.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+            assertThat(bankApproved.await(30, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+
+            java.util.concurrent.Future<com.societix.treasury.domain.VendorPayout> approval =
+                    pool.submit(() -> payouts.approve(fixture.tenant(), fixture.checker(), payoutId, 0, "race-approve"));
+            Thread.sleep(1_000);
+            assertThat(approval.isDone()).as("payout approval waits for the bank-account change").isFalse();
+
+            commitBank.countDown();
+            bankChange.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            com.societix.treasury.domain.VendorPayout approved =
+                    approval.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(approved.status()).isEqualTo(com.societix.treasury.domain.PayoutStatus.APPROVED);
+            assertThat(approved.vendorBankRevisionId()).isEqualTo(revision);
+        } finally {
+            commitBank.countDown();
+            pool.shutdownNow();
+        }
+    }
+
     @Test
     void databaseRejectsBypassingMakerCheckerAndApprovalState() throws Exception {
         Fixture fixture = fixture();
         UUID payoutId = uuid(request(fixture.tenant(), fixture.maker(), "database-guard").get("id"));
 
-        assertThatThrownBy(() -> inTenant(fixture.tenant(), () -> jdbcTemplate.update(
-                        "update vendor_payout set status = 'APPROVED', checker_id = ?, approved_at = now() where id = ?",
-                        fixture.maker(),
-                        payoutId)))
+        // Marked as the upgraded app, so the maker-checker rule itself refuses this.
+        assertThatThrownBy(() -> inTenant(fixture.tenant(), () -> {
+                    jdbcTemplate.queryForObject("SELECT set_config('societix.payout_writer', 'v23', true)", String.class);
+                    return jdbcTemplate.update(
+                            "update vendor_payout set status = 'APPROVED', checker_id = ?, approved_at = now(), "
+                                    + "vendor_bank_revision_id = (select id from vendor_bank_revision "
+                                    + "where vendor_id = vendor_payout.vendor_id and upper_inf(valid_during)) where id = ?",
+                            fixture.maker(),
+                            payoutId);
+                }))
                 .rootCause()
                 .isInstanceOf(SQLException.class)
                 .extracting(error -> ((SQLException) error).getSQLState())
@@ -489,6 +551,9 @@ class PayoutIT {
         inTenant(society.getId(), () -> jdbcTemplate.update(
                 "insert into accounting_period(tenant_id, starts_on, ends_on) values (?, '2026-04-01', '2027-03-31')",
                 society.getId()));
+        UUID vendor = inTenant(society.getId(), () ->
+                VendorTestData.vendorWithBankAccount(jdbcTemplate, society.getId(), "vendor-42"));
+        vendors.put(society.getId(), vendor);
         return new Fixture(society.getId(), member(society.getId()), member(society.getId()));
     }
 
@@ -501,8 +566,8 @@ class PayoutIT {
                 firebaseUid(userId),
                 new byte[] {1});
         inTenant(tenantId, () -> jdbcTemplate.update(
-                "insert into society_membership (id, tenant_id, identity_id, membership_type, status, "
-                        + "authorization_version) values (?, ?, ?, 'RESIDENT', 'APPROVED', 1)",
+                "insert into society_membership (id, tenant_id, identity_id, display_name, membership_type, status, "
+                        + "authorization_version) values (?, ?, ?, 'Test Member', 'RESIDENT', 'APPROVED', 1)",
                 UUID.randomUUID(),
                 tenantId,
                 userId));
@@ -522,7 +587,7 @@ class PayoutIT {
                         .with(actor(tenantId, makerId, "TREASURER"))
                         .header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(requestBody(payoutDate)))
+                        .content(requestBody(tenantId, payoutDate)))
                 .andExpect(status().isCreated())
                 .andReturn()
                 .getResponse()
@@ -533,7 +598,8 @@ class PayoutIT {
     private void approve(Fixture fixture, UUID payoutId, String key) throws Exception {
         mockMvc.perform(post("/api/v1/payouts/{id}/approve", payoutId)
                         .with(actor(fixture.tenant(), fixture.checker(), "COMMITTEE_MEMBER"))
-                        .header("Idempotency-Key", key))
+                        .header("Idempotency-Key", key)
+                        .header("If-Match", version(fixture.tenant(), payoutId)))
                 .andExpect(status().isOk());
     }
 
@@ -543,26 +609,23 @@ class PayoutIT {
         approve(fixture, payoutId, key + "-approve");
         mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutId)
                         .with(actor(fixture.tenant(), fixture.maker(), "TREASURER"))
-                        .header("Idempotency-Key", key + "-execute"))
+                        .header("Idempotency-Key", key + "-execute")
+                        .header("If-Match", version(fixture.tenant(), payoutId)))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value("SUBMITTED"));
         return payoutId;
     }
 
-    private String requestBody() {
-        return requestBody("2026-11-23");
-    }
-
-    private String requestBody(String payoutDate) {
+    private String requestBody(UUID tenantId, String payoutDate) {
         return """
                 {
-                  "vendorReference": "vendor-42",
+                  "vendorId": "%s",
                   "payoutDate": "%s",
                   "baseAmountMinor": 100000,
                   "gstInputTaxMinor": 18000,
                   "tdsWithheldMinor": 2000
                 }
-                """.formatted(payoutDate);
+                """.formatted(vendors.get(tenantId), payoutDate);
     }
 
     private RequestPostProcessor actor(UUID tenantId, UUID userId, String role) {
@@ -599,6 +662,7 @@ class PayoutIT {
         return VendorPayout.request(
                 UUID.randomUUID(),
                 fixture.tenant(),
+                vendors.get(fixture.tenant()),
                 "vendor-42",
                 LocalDate.parse("2026-11-23"),
                 100_000,
@@ -627,9 +691,10 @@ class PayoutIT {
 
         mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutId)
                         .with(actor(fixture.tenant(), fixture.maker(), "TREASURER"))
-                        .header("Idempotency-Key", "execute-" + key))
+                        .header("Idempotency-Key", "execute-" + key)
+                        .header("If-Match", version(fixture.tenant(), payoutId)))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("SOC-409-PAYOUT"))
+                .andExpect(jsonPath("$.code").value("SOC-409-INVALID-TRANSITION-PAYOUT"))
                 .andExpect(jsonPath("$.detail").value("No open accounting period contains the payout date"));
 
         assertThat(count(fixture.tenant(), "vendor_payout", "id = '" + payoutId + "' and status = 'APPROVED'"))
@@ -649,6 +714,13 @@ class PayoutIT {
             statement.setObject(1, tenantId);
             statement.executeUpdate();
         }
+    }
+
+    /** The payout's current version for If-Match, or 0 when this society cannot see it. */
+    private String version(UUID tenantId, UUID payoutId) {
+        return Long.toString(inTenant(tenantId, () -> jdbcTemplate.queryForList(
+                        "select version from vendor_payout where id = ?", Long.class, payoutId))
+                .stream().findFirst().orElse(0L));
     }
 
     private UUID uuid(JsonNode node) {

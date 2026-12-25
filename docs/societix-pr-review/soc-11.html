@@ -10,15 +10,16 @@
 <header><div class="wrap">
 <p>Societix pull request review</p>
 <h1>SOC-11 · Firebase authentication</h1>
+<p>Snapshot from 15 December 2026. This page is no longer updated.</p>
 </div></header>
 <div class="wrap layout">
-<aside class="sidebar"><h2>Review contents</h2><nav aria-label="Review contents"><a href="../shree_work.html">Overview</a>
+<aside class="sidebar"><h2>Review contents</h2><nav aria-label="Review contents"><a href="index.html">Overview</a>
 <a href="soc-2.html"><strong>SOC-2</strong>Backend scaffold</a>
 <a href="soc-11.html" aria-current="page"><strong>SOC-11</strong>Firebase authentication</a>
 <a href="soc-12.html"><strong>SOC-12</strong>Role-based access</a>
 <a href="soc-14.html"><strong>SOC-14</strong>Unit and member records</a>
 <a href="soc-41.html"><strong>SOC-41</strong>Health and observability</a>
-<a class="section-link" href="../shree_work.html#database-schema">Database schema</a></nav></aside>
+<a class="section-link" href="index.html#database-schema">Database schema</a></nav></aside>
 <main id="main-content">
 <section id="pull-requests"><h2>Pull request details</h2><article id="pr-19"><div class="pr-heading"><h3>PR #19 · Firebase authentication foundation</h3><span class="status merged">Merged</span></div>
 <p><strong>What it achieves.</strong> Configures the backend to verify Firebase bearer tokens and derive Spring authorities from signed role claims. Society creation requires authenticated platform-admin access, replacing trust in the caller-supplied admin-role header. This supplies the token verification required by SOC-11 and the trusted role source required by SOC-12.</p>

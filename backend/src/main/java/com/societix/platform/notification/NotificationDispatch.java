@@ -13,11 +13,25 @@ import java.util.UUID;
  */
 public record NotificationDispatch(UUID eventId, OutboxState outboxState, List<NotificationDeliveryAttempt> attempts) {
 
-    /** SQL for an {@code outbox} row's {@link OutboxState}, shared by every query that reports it. */
+    /**
+     * A failed WhatsApp callback creates one SMS fallback outbox row. Its attempts keep the original
+     * notification ID, so delivery reports use the fallback's state once it has been queued.
+     */
+    public static final String FALLBACK_JOIN_SQL =
+            """
+            LEFT JOIN outbox fallback ON fallback.tenant_id = outbox.tenant_id
+                AND fallback.event_type = 'notification.sms-fallback.requested'
+                AND fallback.payload->>'notificationEventId' = outbox.id::text
+            """;
+
+    /** Shared by the detailed and aggregate delivery reports. */
     public static final String OUTBOX_STATE_SQL =
             """
-            CASE WHEN processed_at IS NOT NULL THEN 'PROCESSED'
-                 WHEN failed_at IS NOT NULL THEN 'PARKED'
+            CASE WHEN fallback.id IS NOT NULL THEN
+                     CASE WHEN fallback.processed_at IS NOT NULL THEN 'PROCESSED'
+                          WHEN fallback.failed_at IS NOT NULL THEN 'PARKED' ELSE 'QUEUED' END
+                 WHEN outbox.processed_at IS NOT NULL THEN 'PROCESSED'
+                 WHEN outbox.failed_at IS NOT NULL THEN 'PARKED'
                  ELSE 'QUEUED' END
             """;
 
