@@ -42,6 +42,10 @@ final class HelpdeskRequest {
         return has(authentication, Role.AUDITOR) || Role.COMMITTEE_ROLES.stream().anyMatch(role -> has(authentication, role));
     }
 
+    static boolean committee(Authentication authentication) {
+        return Role.COMMITTEE_ROLES.stream().anyMatch(role -> has(authentication, role));
+    }
+
     static void requireValidPage(int page, int size) {
         if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) {
             throw HelpdeskException.invalid("Page must be 0 or more and size between 1 and " + MAX_PAGE_SIZE);

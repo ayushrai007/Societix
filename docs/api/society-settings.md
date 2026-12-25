@@ -35,6 +35,7 @@ is finite, so this collection is bounded.
 | billing.vacancy_policy | EXEMPT | EXEMPT, CHARGE | Treasurer |
 | billing.note_approval_threshold_minor | 0 | Nonnegative integer paise | Treasurer |
 | amenity.default_advance_days | null | Nonnegative integer days or null | Secretary |
+| helpdesk.reopen_window_days | 7 | Whole number of days, 0–90. Days after closing in which its reporter may reopen a ticket; 0 turns reopening off ([helpdesk](helpdesk.md)) | Secretary |
 
 The note threshold defaults to requiring approval for any positive note. A null start date leaves
 billing unconfigured. SOC-101 will enforce the complete billing activation, scheduling, tax and

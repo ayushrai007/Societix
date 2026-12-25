@@ -95,6 +95,10 @@ Recent and reserved versions:
 | V43 | SOC-109 ([#73](https://github.com/ayushrai007/Societix/pull/73)) | `V43__create_ledger_vouchers.sql`: `ledger_voucher`, `ledger_voucher_line` and `ledger_voucher_series`; `voucher_type`, `voucher_financial_year` and `voucher_number` on `ledger_transaction`, unique per society, type and financial year |
 | V44 | SOC-110 ([#74](https://github.com/ayushrai007/Societix/pull/74)) | `V44__add_ledger_account_book.sql`: `ledger_account.book` (`CASH` or `BANK`, assets only; account `1000` is `BANK`), and indexes for the ledger reports |
 | V45 | SOC-111 ([#75](https://github.com/ayushrai007/Societix/pull/75)) | `V45__finish_payout_lifecycle.sql`: payout statuses `REJECTED`, `CANCELLED`, `FAILED`, `RETURNED` with closing details and a reversal journal; `payout_provider_event` (unique per provider, merchant reference and event id), `payout_reconciliation_case`, `payout_provider_submission`; two cross-society lookup functions for the webhook and the replay job |
+| V46–V53 | Open pull requests | Reserved, as counted at the review of #90 on 25 Dec 2026. Check each pull request before taking a number |
+| V54 | SOC-260 ([#90](https://github.com/ayushrai007/Societix/pull/90)) | Reserved: `V54__create_asset_register.sql` |
+| V55 | SOC-125 ([#88](https://github.com/ayushrai007/Societix/pull/88)) | Reserved: `V55__create_workers.sql` |
+| V56 | SOC-221 | `V56__extend_tickets_for_complaints.sql`: `ticket_category`, `ticket_sequence`, `ticket_comment` and `ticket_attachment` under forced tenant RLS; `ticket` gains a reference, unit, location, priority, category rows, due times, visibility and a version, with existing tickets filled in; the `category` text column is dropped. Needs V37 (`stored_file`). It does not depend on V54 or V55 |
 
 ### Order of the reserved versions
 
@@ -127,7 +131,7 @@ V21, every one of those still waiting takes a new number.
 **CI does not catch this.** Its tests migrate an empty database, where all the files run in order
 whatever order they merged in. Whoever merges a migration must check this table first.
 
-**New work takes V41 or later.** Once a migration is merged, a change to its schema is always a new migration.
+**New work takes V57 or later.** Once a migration is merged, a change to its schema is always a new migration.
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were

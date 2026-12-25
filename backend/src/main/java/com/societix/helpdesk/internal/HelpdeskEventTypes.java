@@ -15,7 +15,8 @@ class HelpdeskEventTypes implements EventTypeDeclarations {
 
     @Override
     public List<EventTypeDeclaration> eventTypes() {
-        return Stream.of("helpdesk.ticket.raised", "helpdesk.ticket.assigned", "helpdesk.ticket.status-changed")
+        return Stream.of("helpdesk.ticket.raised", "helpdesk.ticket.assigned", "helpdesk.ticket.status-changed",
+                        "helpdesk.ticket.commented", "helpdesk.ticket.reopened")
                 .map(type -> EventTypeDeclaration.consumed(type, 1, "helpdesk", HISTORY_CONSUMER))
                 .toList();
     }

@@ -24,7 +24,10 @@ public enum SettingKey {
     BILLING_NOTE_APPROVAL_THRESHOLD("billing.note_approval_threshold_minor", "nonnegative integer paise",
             number(0), Role.TREASURER, value -> integerBetween(value, 0, Long.MAX_VALUE)),
     AMENITY_ADVANCE_DAYS("amenity.default_advance_days", "nonnegative integer days or null",
-            absent(), Role.SECRETARY, value -> value.isNull() || integerBetween(value, 0, Integer.MAX_VALUE));
+            absent(), Role.SECRETARY, value -> value.isNull() || integerBetween(value, 0, Integer.MAX_VALUE)),
+    /** Days after closing in which its reporter may reopen a ticket (SOC-221); 0 turns reopening off. */
+    HELPDESK_REOPEN_WINDOW_DAYS("helpdesk.reopen_window_days", "integer days 0–90", number(7), Role.SECRETARY,
+            value -> integerBetween(value, 0, 90));
 
     private final String key;
     private final String schema;

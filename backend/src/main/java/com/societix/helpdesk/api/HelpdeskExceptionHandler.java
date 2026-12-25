@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /** Maps helpdesk errors to problem+json. Details name the rule broken, never ticket text. */
 @Order(0)
-@RestControllerAdvice(assignableTypes = TicketController.class)
+@RestControllerAdvice(assignableTypes = {TicketController.class, TicketCategoryController.class})
 public class HelpdeskExceptionHandler {
 
     @ExceptionHandler(HelpdeskException.class)

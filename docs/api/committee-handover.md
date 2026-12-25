@@ -130,7 +130,7 @@ Pack content (`schema: societix.committee-handover-pack/v1`):
 | `committee` | outgoing and incoming terms with seats and dates |
 | `vendorContracts` | every non-terminated contract: vendor, scope, value, dates, renewal, document reference, and the executed and pending payouts under its vendor reference |
 | `bankAccounts` | label, bank, IFSC, last four digits, signatories in effect on the generation date, scheduled future changes, and planned signatories |
-| `openTickets` | `OPEN` and `IN_PROGRESS` tickets (no descriptions) |
+| `openTickets` | Tickets that are `OPEN`, `ASSIGNED`, `IN_PROGRESS`, `PAUSED` or `REOPENED` (no descriptions). `category` is the category's name |
 | `openPayouts` | `snapshotAt` plus copied values for payouts requested, approved or submitted but not executed |
 | `meetingNotices` | `snapshotAt`, `issuedSince` (the outgoing term's start) and every AGM or EGM notice issued since then: meeting type, title, venue and time, the notice's issue time, notice period and recipient count, delivery totals by outcome, each recipient's proof (membership ID, preferred and first channel, outcome, delivering channel and time, attempt count), and `proofLink` to the live SOC-160 proof with the full attempt history |
 | `financialReportLinks` | `kind: live-report-link` plus links to the SOC-105 trial balance, P&L and balance sheet for the outgoing term |
@@ -206,19 +206,7 @@ Tickets belong to the helpdesk module (`com.societix.helpdesk`, review item HD-0
 complaints are daily resident work. The handover pack reads open tickets through the module's
 `open-tickets` named interface, without their descriptions.
 
-| Method | Path | Role | Result |
-|---|---|---|---|
-| `POST` | `/api/v1/tickets` | `OWNER`, `TENANT`, `GUARD` or committee | `201`, `OPEN` |
-| `GET` | `/api/v1/tickets?status=…` | committee or `AUDITOR` | default `OPEN` and `IN_PROGRESS` |
-| `GET` | `/api/v1/tickets/mine` | `OWNER`, `TENANT`, `GUARD` or committee | own tickets |
-| `GET` | `/api/v1/tickets/{id}` | same, plus `AUDITOR` | reporter, committee or auditor; others `404` |
-| `PUT` | `/api/v1/tickets/{id}/assignee` | committee | assignee must hold a committee role |
-| `PUT` | `/api/v1/tickets/{id}/status` | committee | `{ "status": "RESOLVED", "note": "…" }` |
-
-Category: `MAINTENANCE`, `SECURITY`, `BILLING`, `AMENITIES`, `GOVERNANCE`, `OTHER`. The list lives in the
-application, so adding a category needs no migration (HD-02). Workflow:
-`OPEN` → `IN_PROGRESS` / `RESOLVED` / `CLOSED`; `IN_PROGRESS` → `OPEN` / `RESOLVED` / `CLOSED`;
-`RESOLVED` → `IN_PROGRESS` / `CLOSED`; `CLOSED` is final. Every change is kept in the ticket history.
+The ticket API, its categories and its workflow are on the [helpdesk](helpdesk.md) page.
 
 ## Diagrams
 

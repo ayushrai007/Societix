@@ -30,6 +30,16 @@ public class HelpdeskEventHandlers {
         return new HistoryOnly("helpdesk.ticket.status-changed");
     }
 
+    @Bean
+    OutboxEventHandler ticketCommentedHistory() {
+        return new HistoryOnly("helpdesk.ticket.commented");
+    }
+
+    @Bean
+    OutboxEventHandler ticketReopenedHistory() {
+        return new HistoryOnly("helpdesk.ticket.reopened");
+    }
+
     private record HistoryOnly(String eventType) implements OutboxEventHandler {
 
         @Override

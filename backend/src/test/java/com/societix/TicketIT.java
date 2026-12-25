@@ -176,7 +176,8 @@ class TicketIT {
 
     private UUID raise(Member reporter, String title) throws Exception {
         String body = perform(post("/api/v1/tickets"), reporter, Map.of(
-                        "title", title, "description", "Seepage after rain", "category", "MAINTENANCE"))
+                        "title", title, "description", "Seepage after rain", "category", "MAINTENANCE",
+                        "locationLabel", "Block B lobby"))
                 .andExpect(status().isCreated())
                 .andReturn()
                 .getResponse()

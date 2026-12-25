@@ -35,7 +35,9 @@ collects them, and:
 | `governance.committee.handover.transferred` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
 | `governance.committee.term.recorded` | 1 | `governance` | `CommitteeTermService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
 | `helpdesk.ticket.assigned` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
+| `helpdesk.ticket.commented` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
 | `helpdesk.ticket.raised` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
+| `helpdesk.ticket.reopened` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
 | `helpdesk.ticket.status-changed` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
 | `notification.requested` | 1 | `platform.notification` | `NotificationService` | `NotificationRequestedHandler` (`platform-notification-requested-v1`) | `CONSUMED` |
 | `notification.sms-fallback.requested` | 1 | `platform.notification` | `NotificationDeliveryAttemptStore` | `NotificationFallbackDispatcher` (`platform-notification-sms-fallback-v1`) | `CONSUMED` |
@@ -368,9 +370,11 @@ come from `helpdesk.internal.TicketService`
 | `governance.committee.handover.transferred` | Committee access moves to the incoming committee. | `handoverId`, `packVersion`, `outgoingTermId`, `incomingTermId`, `changedMembershipIds`, `signatoryChangedBankAccountIds` |
 | `governance.committee.handover.cancelled` | A draft handover is cancelled. | `handoverId` |
 | `governance.committee.handover.acknowledged` | An incoming member acknowledges the pack (once per member). | `handoverId`, `membershipId`, `packVersion` |
-| `helpdesk.ticket.raised` | A member raises a ticket. | `ticketId`, `category` |
+| `helpdesk.ticket.raised` | A member raises a ticket. | `ticketId`, `category` (its name), `categoryId`, `priority` |
 | `helpdesk.ticket.assigned` | A committee member assigns it. | `ticketId`, `assigneeMembershipId` |
 | `helpdesk.ticket.status-changed` | Its status changes. | `ticketId`, `fromStatus` |
+| `helpdesk.ticket.commented` | The reporter or the committee comments (SOC-221). | `ticketId`, `commentId` |
+| `helpdesk.ticket.reopened` | The reporter reopens a closed ticket (SOC-221). | `ticketId` |
 
 The transfer also writes one `platform.membership.claims.sync` event per membership whose roles
 changed, so Firebase claims follow the new committee. Ticket titles, descriptions and notes never
