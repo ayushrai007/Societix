@@ -23,6 +23,7 @@
         <testcontainers.version>2.0.5</testcontainers.version>
         <shedlock.version>7.11.0</shedlock.version>
         <firebase-admin.version>9.11.0</firebase-admin.version>
+        <poi.version>5.5.1</poi.version>
         <maven.compiler.release>25</maven.compiler.release>
     </properties>
 
@@ -54,6 +55,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
+        <dependency>
+            <!-- SOC-200: reads .xlsx ledger sheets for import; never evaluates formulas -->
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>${poi.version}</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

@@ -95,7 +95,7 @@ incoming guard to re-authenticate. Named entrances are needed to reproduce the
 
 ### GATE-10 · What the 30-day deletion keeps
 
-Planned (SOC-141). The clock starts when the visit ends (exit, denial, expiry or revocation). If no
+Built (PR #32 and SOC-141). The clock starts when the visit ends (exit, denial, expiry or revocation). If no
 end is recorded within 24 hours of arrival, the daily job closes the visit and the clock starts from the
 arrival time. So personal data is deleted at most 30 days after arrival when no end is recorded. The 24
 hours is **Proposed**: a default the team can change.
@@ -110,7 +110,8 @@ hours is **Proposed**: a default the team can change.
 - A society may choose a shorter window, never a longer one (DNC-12).
 - A recorded legal hold for an incident can pause deletion for named visits only.
 - Every purge run is recorded in the SOC-40 audit chain.
-- A database restore must replay purge records before it goes live.
+- A database restore must replay purge records before it goes live. Built as a purge at startup,
+  before the web server starts (SOC-141, decided 2026-12-23).
 
 ### GATE-11 · Deliveries without an approval prompt
 
@@ -145,6 +146,8 @@ two-gate conflict. These should move to `docs/api/gate.md` so they ship with the
 ### Related and parked items
 
 - GATE-05 workers (society staff and household help with assignments and passcodes): Planned (SOC-125).
+- PRK-01 vehicle register and PRK-02 parking areas, slots and allotments: Built (SOC-126, SOC-127;
+  see the [vehicle register](../../api/vehicles.md) and [parking](../../api/parking.md) pages).
   A staff passcode entry creates a `DAILY_HELP` visit and an "arrived" notice, not an approval prompt.
 - Parked "could" items, no ticket: GATE-06 attendance derived from gate entries and exits, GATE-08
   material passes for goods leaving, GATE-09 patrol checkpoints and incident log, GATE-15 emergency

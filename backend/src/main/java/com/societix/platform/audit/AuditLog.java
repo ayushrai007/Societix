@@ -15,6 +15,9 @@ public interface AuditLog {
     /** Joins the business transaction. Reusing the same action and opaque operation ID is a no-op. */
     void append(UUID tenantId, Action action, UUID operationId);
 
+    /** Append a searchable resource reference in the same transaction as the business change. */
+    void append(UUID tenantId, Action action, UUID operationId, String resourceType, UUID resourceId);
+
     /** Up to {@code limit} entries after chain position {@code after}, in chain order. */
     default List<Entry> page(UUID tenantId, long after, int limit) {
         return page(tenantId, Filter.NONE, after, limit);
@@ -30,7 +33,7 @@ public interface AuditLog {
 
     enum Action { LEDGER_POSTED, PAYOUT_REQUESTED, PAYOUT_APPROVED, PAYOUT_SUBMITTED,
         PAYOUT_EXECUTED, VOTE_RECORDED, DATA_DELETED, COMMITTEE_ACCESS_TRANSFERRED, BANK_SIGNATORIES_CHANGED,
-        COMMITTEE_DELEGATION_GRANTED, COMMITTEE_DELEGATION_REVOKED, ACCESS_LOG_CHECKPOINT }
+        COMMITTEE_DELEGATION_GRANTED, COMMITTEE_DELEGATION_REVOKED, ACCESS_LOG_CHECKPOINT, SOCIETY_SETTING_CHANGED }
 
     /**
      * The record an entry is about and the membership that acted (SOC-42). These are search fields
