@@ -351,7 +351,8 @@ class LiveQuorumIT {
 
     private Member member(UUID society, String phone, UnitApplicationRequest unit, Role role) {
         String uid = "quorum-" + UUID.randomUUID();
-        MembershipResponse requested = memberships.requestMembership(uid, phone, society, MembershipType.RESIDENT, unit);
+        MembershipResponse requested = memberships.requestMembership(uid, phone, society, MembershipType.RESIDENT, unit,
+                "Quorum Member", null);
         long version = memberships.approve(society, requested.membershipId(), Set.of(role), "platform-admin")
                 .authorizationVersion();
         UUID identity = jdbc.queryForObject("SELECT id FROM identity_account WHERE firebase_uid = ?", UUID.class, uid);
