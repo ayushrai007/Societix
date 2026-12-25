@@ -47,7 +47,7 @@ import tools.jackson.databind.json.JsonMapper;
 @ExtendWith(OutputCaptureExtension.class)
 class ModelRouterTest {
 
-    private static final String ACCESS_KEY = "AKIATESTNEVERLOGGED0";
+    private static final String ACCESS_KEY = "test-access-key-never-logged";
     private static final String SECRET_KEY = "test-secret-key-never-logged";
     private static final String PROMPT = "PRIVATE-QUESTION-flat-B1204-owes";
     private static final String SYSTEM = "PRIVATE-SYSTEM-instructions";
