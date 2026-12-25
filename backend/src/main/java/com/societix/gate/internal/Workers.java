@@ -1,5 +1,6 @@
 package com.societix.gate.internal;
 
+import com.societix.platform.accesslog.AccessLog;
 import com.societix.platform.authorization.UnitAccess;
 import com.societix.platform.authorization.UnitAccessPolicy;
 import com.societix.platform.authorization.UnitPurpose;
@@ -10,6 +11,8 @@ import com.societix.platform.identity.resident.ResidentDirectory;
 import com.societix.platform.notification.NotificationChannel;
 import com.societix.platform.notification.NotificationRequest;
 import com.societix.platform.notification.NotificationService;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
@@ -41,7 +44,7 @@ public class Workers {
     private static final int PASSCODE_ATTEMPTS = 20;
 
     private static final String SELECT_WORKER =
-            "SELECT id, kind, display_name, phone_enc, phone_last4, status, created_at FROM worker WHERE tenant_id = ?";
+            "SELECT id, kind, display_name, phone_last4, status, created_at FROM worker WHERE tenant_id = ?";
     private static final String BY_ID = " AND id = ?";
     private static final String SELECT_ASSIGNMENT = """
             SELECT assignment.id, assignment.worker_id, assignment.unit_id, unit.unit_label,
@@ -55,7 +58,16 @@ public class Workers {
     private static final String CURRENT =
             " AND assignment.valid_during @> CAST(? AS date) AND assignment.ended_by IS NULL";
     private static final String SELECT_ENTRY =
-            "SELECT id, worker_id, entry_point_id, arrived_at, exited_at FROM worker_entry WHERE tenant_id = ?";
+            "SELECT id, worker_id, entry_point_id, arrived_at, exited_at, expired_at FROM worker_entry WHERE tenant_id = ?";
+    /** Open: neither a recorded exit nor expired. */
+    private static final String OPEN = " AND exited_at IS NULL AND expired_at IS NULL";
+    /** The passcode still stands: not replaced, not past its date, and its worker still active. */
+    private static final String ADMISSIBLE = """
+            SELECT count(*) FROM worker_credential credential JOIN worker
+                ON worker.tenant_id = credential.tenant_id AND worker.id = credential.worker_id
+            WHERE credential.tenant_id = ? AND credential.worker_id = ? AND credential.passcode_hash = ?
+                AND credential.valid_until > clock_timestamp() AND worker.status = 'ACTIVE'
+            """;
     private static final String INSERT_VISIT = """
             INSERT INTO gate_visit (tenant_id, id, unit_id, entry_point_id, created_by_device_id, category, state,
                 arrived_at, decided_at, decision_actor_kind, entry_mode, worker_entry_id)
@@ -67,7 +79,7 @@ public class Workers {
             rs.getObject("valid_from", LocalDate.class), rs.getObject("valid_until", LocalDate.class));
     private static final RowMapper<Entry> ENTRY = (rs, row) -> new Entry(GateVisits.id(rs, "id"),
             GateVisits.id(rs, "worker_id"), GateVisits.id(rs, "entry_point_id"), GateVisits.time(rs, "arrived_at"),
-            GateVisits.time(rs, "exited_at"));
+            GateVisits.time(rs, "exited_at"), GateVisits.time(rs, "expired_at"));
 
     private final JdbcTemplate jdbc;
     private final TenantSql tenantSql;
@@ -76,12 +88,14 @@ public class Workers {
     private final PhoneNumberProtector phones;
     private final WorkerPasscodes passcodes;
     private final GateOperations operations;
+    private final GateVisits visits;
+    private final AccessLog accessLog;
     private final ResidentDirectory residents;
     private final NotificationService notifications;
 
     Workers(JdbcTemplate jdbc, TenantSql tenantSql, MembershipAccess memberships, UnitAccessPolicy unitAccess,
-            PhoneNumberProtector phones, WorkerPasscodes passcodes, GateOperations operations,
-            ResidentDirectory residents, NotificationService notifications) {
+            PhoneNumberProtector phones, WorkerPasscodes passcodes, GateOperations operations, GateVisits visits,
+            AccessLog accessLog, ResidentDirectory residents, NotificationService notifications) {
         this.jdbc = jdbc;
         this.tenantSql = tenantSql;
         this.memberships = memberships;
@@ -89,6 +103,8 @@ public class Workers {
         this.phones = phones;
         this.passcodes = passcodes;
         this.operations = operations;
+        this.visits = visits;
+        this.accessLog = accessLog;
         this.residents = residents;
         this.notifications = notifications;
     }
@@ -97,8 +113,8 @@ public class Workers {
 
     public enum Status { PENDING_APPROVAL, ACTIVE, REJECTED, INACTIVE }
 
-    /** {@code phone} is the full number and is filled only for the committee. */
-    public record Worker(UUID id, Kind kind, String displayName, String phone, String phoneLast4, Status status,
+    /** Only the last four digits of the phone number; the full number needs {@link #revealPhone}. */
+    public record Worker(UUID id, Kind kind, String displayName, String phoneLast4, Status status,
                          Instant createdAt, List<Assignment> assignments) {}
 
     /** {@code validUntil} is the first day the assignment no longer holds; null while open-ended. */
@@ -110,7 +126,14 @@ public class Workers {
     /** The passcode is shown once, here, and cannot be read back. */
     public record IssuedPasscode(UUID workerId, String passcode, Instant validUntil) {}
 
-    public record Entry(UUID id, UUID workerId, UUID entryPointId, Instant arrivedAt, Instant exitedAt) {}
+    /**
+     * {@code exitedAt} is a recorded exit. {@code expiredAt} closes an entry whose exit was never
+     * recorded: the worker left unseen. At most one of the two is set.
+     */
+    public record Entry(UUID id, UUID workerId, UUID entryPointId, Instant arrivedAt, Instant exitedAt,
+                        Instant expiredAt) {}
+
+    public record RevealedPhone(UUID workerId, String phoneNumber) {}
 
     public record EntryVisit(UUID visitId, UUID unitId, String unitLabel) {}
 
@@ -142,8 +165,7 @@ public class Workers {
                     """, tenant, UUID.randomUUID(), id, request.unitId(), committee ? null : member,
                     unitAccess.today(tenant), member);
         }
-        // The create response is stored for idempotent replay, so it never carries the full number.
-        return find(tenant, id, false, null);
+        return find(tenant, id, null);
     }
 
     /** A resident adds only household help for a unit they live in; the committee names any unit or none. */
@@ -188,7 +210,7 @@ public class Workers {
         } else if (current != target) {
             throw conflict("This worker was already " + (current == Status.REJECTED ? "rejected" : "approved"));
         }
-        return find(tenant, worker, true, null);
+        return find(tenant, worker, null);
     }
 
     /** Stops a worker working in the society: ends every assignment and their passcode. */
@@ -205,7 +227,7 @@ public class Workers {
         } else if (current != Status.INACTIVE) {
             throw conflict("Only an active worker can be made inactive");
         }
-        return find(tenant, worker, true, null);
+        return find(tenant, worker, null);
     }
 
     /** Assigns a worker to a unit from today. An assignment that already holds is returned as it is. */
@@ -248,6 +270,8 @@ public class Workers {
     public void removeAssignment(UUID tenant, UUID identity, boolean committee, UUID worker, UUID assignment) {
         tenantSql.setTenant(tenant);
         UUID member = member(tenant, identity);
+        // Ordered with a passcode entry of this worker, which reads the assignments under the same lock.
+        status(tenant, worker);
         Assignment target = jdbc.query(SELECT_ASSIGNMENT + " AND assignment.worker_id = ? AND assignment.id = ?",
                 ASSIGNMENT, tenant, worker, assignment).stream().findFirst().orElseThrow(Workers::notFound);
         if (!committee) {
@@ -288,16 +312,31 @@ public class Workers {
     }
 
     @Transactional(readOnly = true)
-    public List<Worker> all(UUID tenant, boolean showPhones) {
+    public List<Worker> all(UUID tenant) {
         tenantSql.setTenant(tenant);
         return jdbc.queryForList("SELECT id FROM worker WHERE tenant_id = ? ORDER BY display_name, id", UUID.class, tenant)
-                .stream().map(id -> find(tenant, id, showPhones, null)).toList();
+                .stream().map(id -> find(tenant, id, null)).toList();
     }
 
     @Transactional(readOnly = true)
-    public Worker one(UUID tenant, UUID worker, boolean showPhones) {
+    public Worker one(UUID tenant, UUID worker) {
         tenantSql.setTenant(tenant);
-        return find(tenant, worker, showPhones, null);
+        return find(tenant, worker, null);
+    }
+
+    /** The full number of a worker, for a stated purpose that goes into the access log. */
+    @Transactional
+    public RevealedPhone revealPhone(UUID tenant, UUID identity, UUID worker, String purpose) {
+        tenantSql.setTenant(tenant);
+        kind(tenant, worker);
+        byte[] encrypted = jdbc.queryForObject("SELECT phone_enc FROM worker WHERE tenant_id = ? AND id = ?",
+                byte[].class, tenant, worker);
+        if (encrypted == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "This worker has no phone number on record");
+        }
+        // Written in the same transaction, so a reveal that cannot be recorded fails.
+        accessLog.record(tenant, identity, AccessLog.Kind.PHONE_REVEAL, "worker", worker, purpose);
+        return new RevealedPhone(worker, phones.decrypt(encrypted));
     }
 
     /** The workers currently assigned to units the caller lives in, with only those assignments. */
@@ -323,7 +362,7 @@ public class Workers {
                     AND worker.status IN ('PENDING_APPROVAL', 'ACTIVE')
                 ORDER BY worker.display_name, worker.id
                 """, tenant, units.toArray(UUID[]::new), today).stream()
-                .map(row -> find(tenant, (UUID) row.get("id"), false, units)).toList();
+                .map(row -> find(tenant, (UUID) row.get("id"), units)).toList();
     }
 
     /** One of {@link #mine}; any other worker is not found, so a worker id reveals nothing. */
@@ -337,31 +376,66 @@ public class Workers {
     /**
      * A worker arrives and gives their passcode. One admitted DAILY_HELP visit is created for each
      * unit they are assigned to today, and its residents are told. A worker who is already inside
-     * gets their open entry back, and so does a repeat of the same entry id.
+     * gets their open entry back. The outcome is kept under {@code requestId}, so a retry returns
+     * the same entry even after it closed, and never becomes a second arrival.
      */
     @Transactional
-    public EntryResult enter(UUID tenant, UUID guard, UUID entryId, UUID device, String deviceKey, String passcode) {
+    public EntryResult enter(UUID tenant, UUID guard, UUID requestId, UUID device, String deviceKey, String passcode) {
         tenantSql.setTenant(tenant);
         // A gate write: ordered with every other gate write of the society.
         GateOperations.serializeWrites(jdbc, tenant);
         UUID entryPoint = operations.verifiedEntryPoint(tenant, device, deviceKey);
-        Optional<Entry> replay = jdbc.query(SELECT_ENTRY + BY_ID, ENTRY, tenant, entryId).stream().findFirst();
-        if (replay.isPresent()) {
-            return result(tenant, replay.get());
+        String hash = passcodes.hash(tenant, passcode);
+        Optional<UUID> answered = answered(tenant, requestId, device, hash);
+        if (answered.isPresent()) {
+            return result(tenant, answered.get());
         }
-        UUID worker = jdbc.queryForList("""
-                SELECT credential.worker_id FROM worker_credential credential JOIN worker
-                    ON worker.tenant_id = credential.tenant_id AND worker.id = credential.worker_id
-                WHERE credential.tenant_id = ? AND credential.passcode_hash = ?
-                    AND credential.valid_until > clock_timestamp() AND worker.status = 'ACTIVE'
-                """, UUID.class, tenant, passcodes.hash(tenant, passcode)).stream().findFirst()
-                // One answer for a wrong, expired or withdrawn passcode.
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Passcode not recognised"));
-        Optional<Entry> open = jdbc.query(SELECT_ENTRY + " AND worker_id = ? AND exited_at IS NULL", ENTRY, tenant, worker)
-                .stream().findFirst();
-        if (open.isPresent()) {
-            return result(tenant, open.get());
+        UUID worker = admissibleWorker(tenant, hash);
+        // Closes an entry whose exit was never recorded, so it cannot stand in for today's arrival.
+        visits.advanceDue(tenant, Instant.now());
+        UUID entry = jdbc.queryForList("SELECT id FROM worker_entry WHERE tenant_id = ? AND worker_id = ?" + OPEN,
+                UUID.class, tenant, worker).stream().findFirst()
+                .orElseGet(() -> admit(tenant, guard, requestId, worker, device, entryPoint));
+        jdbc.update("INSERT INTO worker_entry_request (tenant_id, request_id, entry_id, device_id, passcode_hash,"
+                + " recorded_by) VALUES (?, ?, ?, ?, ?, ?)", tenant, requestId, entry, device, hash, guard);
+        return result(tenant, entry);
+    }
+
+    /** The entry an earlier request under this id was answered with. The id is bound to its first input. */
+    private Optional<UUID> answered(UUID tenant, UUID requestId, UUID device, String hash) {
+        return jdbc.query("SELECT entry_id, device_id, passcode_hash FROM worker_entry_request"
+                + " WHERE tenant_id = ? AND request_id = ?", (rs, row) -> {
+            // A different passcode under a known id counts as a failed attempt, or the id could be
+            // used to test passcodes without limit.
+            if (!MessageDigest.isEqual(rs.getString("passcode_hash").getBytes(StandardCharsets.US_ASCII),
+                    hash.getBytes(StandardCharsets.US_ASCII))) {
+                throw new PasscodeRejectedException(HttpStatus.CONFLICT,
+                        "This entry id was already used with a different passcode");
+            }
+            if (!device.equals(GateVisits.id(rs, "device_id"))) {
+                throw conflict("This entry id was already used by another device");
+            }
+            return GateVisits.id(rs, "entry_id");
+        }, tenant, requestId).stream().findFirst();
+    }
+
+    /**
+     * The worker this passcode admits. Deactivation and a new passcode hold the worker row lock taken
+     * here, so the passcode is checked again under it and the admission is written in the same
+     * transaction: a worker made inactive first is never admitted afterwards.
+     */
+    private UUID admissibleWorker(UUID tenant, String hash) {
+        UUID worker = jdbc.queryForList("SELECT worker_id FROM worker_credential WHERE tenant_id = ? AND passcode_hash = ?",
+                UUID.class, tenant, hash).stream().findFirst().orElseThrow(Workers::notRecognised);
+        status(tenant, worker);
+        if (jdbc.queryForObject(ADMISSIBLE, Integer.class, tenant, worker, hash) == 0) {
+            throw notRecognised();
         }
+        return worker;
+    }
+
+    /** Records the arrival under the request's id, with a visit and an arrival notice for each assigned unit. */
+    private UUID admit(UUID tenant, UUID guard, UUID entryId, UUID worker, UUID device, UUID entryPoint) {
         List<UUID> units = jdbc.queryForList("""
                 SELECT DISTINCT unit_id FROM worker_assignment assignment
                 WHERE tenant_id = ? AND worker_id = ? AND unit_id IS NOT NULL
@@ -386,7 +460,7 @@ public class Workers {
                         "Your household help has arrived at the gate and been let in."));
             }
         }
-        return result(tenant, jdbc.queryForObject(SELECT_ENTRY + BY_ID, ENTRY, tenant, entryId));
+        return entryId;
     }
 
     /** Records the worker leaving and closes the visits of that entry. Repeating it changes nothing. */
@@ -396,6 +470,9 @@ public class Workers {
         GateOperations.serializeWrites(jdbc, tenant);
         Entry entry = jdbc.query(SELECT_ENTRY + BY_ID, ENTRY, tenant, entryId).stream().findFirst()
                 .orElseThrow(Workers::notFound);
+        if (entry.expiredAt() != null) {
+            throw conflict("This entry expired without a recorded exit");
+        }
         if (entry.exitedAt() == null) {
             jdbc.update("UPDATE worker_entry SET exited_at = greatest(clock_timestamp(), arrived_at), exit_recorded_by = ?"
                     + " WHERE tenant_id = ? AND id = ?", guard, tenant, entryId);
@@ -405,7 +482,7 @@ public class Workers {
                     WHERE tenant_id = ? AND worker_entry_id = ? AND state = 'ADMITTED'
                     """, tenant, entryId);
         }
-        return result(tenant, jdbc.queryForObject(SELECT_ENTRY + BY_ID, ENTRY, tenant, entryId));
+        return result(tenant, entryId);
     }
 
     /** A worker's gate entries and exits, newest first: the record attendance is read from. */
@@ -418,8 +495,9 @@ public class Workers {
                 tenant, worker, GateVisits.stamp(from), GateVisits.stamp(to));
     }
 
-    private EntryResult result(UUID tenant, Entry entry) {
-        List<EntryVisit> visits = jdbc.query("""
+    private EntryResult result(UUID tenant, UUID entryId) {
+        Entry entry = jdbc.queryForObject(SELECT_ENTRY + BY_ID, ENTRY, tenant, entryId);
+        List<EntryVisit> created = jdbc.query("""
                 SELECT visit.id, visit.unit_id, unit.unit_label FROM gate_visit visit JOIN society_unit unit
                     ON unit.tenant_id = visit.tenant_id AND unit.id = visit.unit_id
                 WHERE visit.tenant_id = ? AND visit.worker_entry_id = ? ORDER BY unit.unit_label, visit.id
@@ -427,21 +505,19 @@ public class Workers {
                 rs.getString("unit_label")), tenant, entry.id());
         return jdbc.queryForObject("SELECT kind, display_name FROM worker WHERE tenant_id = ? AND id = ?",
                 (rs, row) -> new EntryResult(entry, Kind.valueOf(rs.getString("kind")), rs.getString("display_name"),
-                        visits), tenant, entry.workerId());
+                        created), tenant, entry.workerId());
     }
 
     /** {@code onlyUnits} limits the assignments shown to those units; null shows every current assignment. */
-    private Worker find(UUID tenant, UUID worker, boolean showPhone, Set<UUID> onlyUnits) {
+    private Worker find(UUID tenant, UUID worker, Set<UUID> onlyUnits) {
         List<Assignment> assignments = jdbc.query(SELECT_ASSIGNMENT + " AND assignment.worker_id = ?" + CURRENT
                 + " ORDER BY unit.unit_label NULLS LAST, assignment.id", ASSIGNMENT, tenant, worker,
                 unitAccess.today(tenant)).stream()
                 .filter(assignment -> onlyUnits == null || onlyUnits.contains(assignment.unitId())).toList();
-        return jdbc.query(SELECT_WORKER + BY_ID, (rs, row) -> {
-            byte[] encrypted = rs.getBytes("phone_enc");
-            return new Worker(GateVisits.id(rs, "id"), Kind.valueOf(rs.getString("kind")), rs.getString("display_name"),
-                    showPhone && encrypted != null ? phones.decrypt(encrypted) : null, rs.getString("phone_last4"),
-                    Status.valueOf(rs.getString("status")), GateVisits.time(rs, "created_at"), assignments);
-        }, tenant, worker).stream().findFirst().orElseThrow(Workers::notFound);
+        return jdbc.query(SELECT_WORKER + BY_ID, (rs, row) -> new Worker(GateVisits.id(rs, "id"),
+                Kind.valueOf(rs.getString("kind")), rs.getString("display_name"), rs.getString("phone_last4"),
+                Status.valueOf(rs.getString("status")), GateVisits.time(rs, "created_at"), assignments),
+                tenant, worker).stream().findFirst().orElseThrow(Workers::notFound);
     }
 
     private Optional<Assignment> current(UUID tenant, UUID worker, UUID unit, LocalDate today) {
@@ -492,6 +568,11 @@ public class Workers {
 
     private static ResponseStatusException conflict(String detail) {
         return new ResponseStatusException(HttpStatus.CONFLICT, detail);
+    }
+
+    /** One answer for a wrong, replaced, expired or withdrawn passcode. */
+    private static PasscodeRejectedException notRecognised() {
+        return new PasscodeRejectedException(HttpStatus.NOT_FOUND, "Passcode not recognised");
     }
 
     private static ResponseStatusException notFound() {

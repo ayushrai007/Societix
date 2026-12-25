@@ -1,5 +1,7 @@
 package com.societix.gate.api;
 
+import com.societix.gate.internal.TooManyPasscodeAttemptsException;
+import com.societix.gate.internal.WorkerPasscodeThrottle;
 import com.societix.gate.internal.Workers;
 import com.societix.gate.internal.Workers.Assignment;
 import com.societix.gate.internal.Workers.Entry;
@@ -7,10 +9,14 @@ import com.societix.gate.internal.Workers.EntryResult;
 import com.societix.gate.internal.Workers.IssuedPasscode;
 import com.societix.gate.internal.Workers.Kind;
 import com.societix.gate.internal.Workers.NewWorker;
+import com.societix.gate.internal.Workers.RevealedPhone;
 import com.societix.gate.internal.Workers.Worker;
+import com.societix.platform.error.ProblemCode;
+import com.societix.platform.error.ProblemResponse;
 import com.societix.platform.idempotency.IdempotentCommands;
 import com.societix.platform.identity.domain.Role;
 import com.societix.platform.tenancy.RequestTenantContext;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -20,12 +26,14 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -48,10 +56,12 @@ public class WorkerController {
 
     private final Workers workers;
     private final IdempotentCommands idempotent;
+    private final WorkerPasscodeThrottle throttle;
 
-    public WorkerController(Workers workers, IdempotentCommands idempotent) {
+    public WorkerController(Workers workers, IdempotentCommands idempotent, WorkerPasscodeThrottle throttle) {
         this.workers = workers;
         this.idempotent = idempotent;
+        this.throttle = throttle;
     }
 
     @PostMapping("/workers")
@@ -70,8 +80,8 @@ public class WorkerController {
 
     @GetMapping("/workers")
     @PreAuthorize(COMMITTEE_OR_AUDITOR)
-    public Items<Worker> all(Authentication authentication) {
-        return new Items<>(workers.all(RequestTenantContext.require(), committee(authentication)));
+    public Items<Worker> all() {
+        return new Items<>(workers.all(RequestTenantContext.require()));
     }
 
     /** The committee and the auditor read any worker; a resident reads one assigned to a unit they live in. */
@@ -80,8 +90,16 @@ public class WorkerController {
     public Worker one(@AuthenticationPrincipal Jwt jwt, Authentication authentication, @PathVariable UUID workerId) {
         UUID tenant = RequestTenantContext.require();
         return committee(authentication) || has(authentication, Role.AUDITOR)
-                ? workers.one(tenant, workerId, committee(authentication))
+                ? workers.one(tenant, workerId)
                 : workers.oneOfMine(tenant, actor(jwt), workerId);
+    }
+
+    /** The full number, for a stated purpose that goes into the access log, as for a member's number (SOC-142). */
+    @PostMapping("/workers/{workerId}/phone-reveal")
+    @PreAuthorize("hasRole('SECRETARY')")
+    public RevealedPhone revealPhone(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID workerId,
+                                     @Valid @RequestBody PhoneRevealRequest request) {
+        return workers.revealPhone(RequestTenantContext.require(), actor(jwt), workerId, request.purpose());
     }
 
     @GetMapping("/me/workers")
@@ -135,13 +153,28 @@ public class WorkerController {
         return new Items<>(workers.entries(RequestTenantContext.require(), workerId, from, to));
     }
 
-    /** A passcode entry under an id the tablet chose, so a retry returns the same entry. */
+    /**
+     * A passcode entry under an id the tablet chose, so a retry returns the same entry. Wrong
+     * passcodes are limited before any gate work starts.
+     */
     @PutMapping("/gate/worker-entries/{entryId}")
     @PreAuthorize("hasRole('GUARD')")
     public EntryResult enter(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID entryId,
                              @Valid @RequestBody EntryRequest request) {
-        return workers.enter(RequestTenantContext.require(), actor(jwt), entryId, request.deviceId(),
-                request.deviceKey(), request.passcode());
+        UUID tenant = RequestTenantContext.require();
+        UUID guard = actor(jwt);
+        return throttle.attempt(tenant, guard, request.deviceId(), () -> workers.enter(tenant, guard, entryId,
+                request.deviceId(), request.deviceKey(), request.passcode()));
+    }
+
+    @ExceptionHandler(TooManyPasscodeAttemptsException.class)
+    ResponseEntity<ProblemResponse> tooManyAttempts(TooManyPasscodeAttemptsException exception,
+                                                    HttpServletRequest request) {
+        ResponseEntity<ProblemResponse> problem = ProblemResponse.entity(ProblemCode.RATE_LIMITED, null, null,
+                exception.getMessage(), request);
+        return ResponseEntity.status(problem.getStatusCode()).headers(problem.getHeaders())
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(Math.max(1, exception.retryAfter().toSeconds())))
+                .body(problem.getBody());
     }
 
     @PostMapping("/gate/worker-entries/{entryId}/exit")
@@ -167,6 +200,9 @@ public class WorkerController {
 
     public record NewWorkerRequest(@NotNull Kind kind, @NotBlank @Size(max = 80) String displayName,
                                    @Size(max = 16) String phone, UUID unitId) {}
+
+    /** Why the full number is needed. It is stored in the access log. */
+    public record PhoneRevealRequest(@NotBlank @Size(max = 200) String purpose) {}
 
     public record DecisionRequest(@NotNull WorkerDecision decision) {}
 

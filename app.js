@@ -80,7 +80,7 @@ var SCREENS = {
       '<div class="li-ic" style="width:38px;height:38px">'+svg(I.pay,18)+'</div>'+
       '<div style="flex:1"><b style="font-size:12.5px;color:#15224a">Virtual A/C · 7821 0049 1204</b><br><small style="font-size:11px;color:#5b6678">maple.b1204@societix · auto-reconciled</small></div>'+
     '</div>'+
-    '<button class="btn btn-primary btn-sm" style="width:100%;margin-top:4px" onclick="toast(\'Opening UPI… funds settle to the society account.\')">Pay ₹6,400 via UPI</button>'+
+    '<button class="btn btn-primary btn-sm" style="width:100%;margin-top:4px" onclick="simulated(\'No payment was made. In the real app, UPI opens and funds settle to the society account.\')">Pay ₹6,400 via UPI</button>'+
     '<p style="font-size:11px;color:#8591a5;text-align:center;margin-top:12px">Settled in ~0.8s · Societix never holds your money.</p>';
   },
   visitor:function(){ return ''+
@@ -90,7 +90,7 @@ var SCREENS = {
       '<b style="font-family:var(--display);color:#0f1c3f;font-size:15px">Riya\'s guest pass</b>'+
       '<div style="font-size:12px;color:#5b6678;margin-top:4px">Valid today · 6:00–9:00 PM · Gate 2</div>'+
     '</div>'+
-    '<button class="btn btn-ghost btn-sm" style="width:100%" onclick="toast(\'Pass shared on WhatsApp.\')">Share pass on WhatsApp</button>'+
+    '<button class="btn btn-ghost btn-sm" style="width:100%" onclick="simulated(\'No pass was shared. In the real app, this sends the pass on WhatsApp.\')">Share pass on WhatsApp</button>'+
     '<div class="sec-title">Recent at your gate</div>'+
     row('em',I.visitor,'Swiggy · Delivery','Approved · 1:12 PM','<span class="li-badge ok">In</span>')+
     row('',I.visitor,'Mr. Kapoor · Guest','Checked out · 11:40 AM','<span class="li-badge">Out</span>')+
@@ -165,7 +165,7 @@ var SCREENS = {
     row('ok'=='ok'?'em':'',I.vote,'R1 · Approve FY26 accounts','Passed · 88% in favour','<span class="li-badge ok">Passed</span>')+
     row('em',I.vote,'R2 · Re-elect committee','Secret ballot · logged','<span class="li-badge ok">Passed</span>')+
     row('gold',I.gavel,'R3 · Sinking fund hike','Voting open · closes 6 PM','<span class="li-badge gold">Live</span>')+
-    '<button class="btn btn-ghost btn-sm" style="width:100%;margin-top:4px" onclick="toast(\'Draft minutes synthesised by AI Copilot.\')">Auto-draft minutes</button>';
+    '<button class="btn btn-ghost btn-sm" style="width:100%;margin-top:4px" onclick="simulated(\'No minutes were drafted. In the real app, the copilot prepares a draft.\')">Auto-draft minutes</button>';
   },
   copilot:function(){ return ''+
     '<div class="sec-title">AI Committee Copilot</div>'+
@@ -176,7 +176,7 @@ var SCREENS = {
         chip('List units over 60 days overdue')+chip('Can we allow EV chargers?')+chip('Draft the AGM notice')+
       '</div>'+
     '</div>'+
-    '<div class="copilot-input"><input placeholder="Ask about finances, bylaws, vendors…" aria-label="Ask copilot"><button class="send" onclick="toast(\'Copilot is thinking…\')">'+svg(I.arrow,16)+'</button></div>'+
+    '<div class="copilot-input"><input placeholder="Ask about finances, bylaws, vendors…" aria-label="Ask copilot"><button class="send" onclick="simulated(\'No question was sent. The copilot answer shown here is a sample.\')">'+svg(I.arrow,16)+'</button></div>'+
     '<p style="font-size:11px;color:#8591a5;text-align:center;margin-top:12px">Answers from your ledger &amp; state bylaws · &lt; 2.5s.</p>';
   },
   gate:function(){ return ''+
@@ -206,13 +206,13 @@ function invRow(l,v){return '<div style="display:flex;justify-content:space-betw
 function miniStat(l,v,tone){var c=tone==='em'?'#0b7d54':tone==='gold'?'#8a6d2a':'#0f1c3f';return '<div style="background:#fff;border:1px solid #e4e8f0;border-radius:14px;padding:11px 8px;text-align:center"><div style="font-size:10px;color:#8591a5;font-weight:700;letter-spacing:.04em;text-transform:uppercase">'+l+'</div><div style="font-family:var(--display);font-weight:800;font-size:16px;color:'+c+';margin-top:3px">'+v+'</div></div>';}
 function cadStep(state,n,title,sub){return '<div class="cad-step '+state+'"><div class="dot">'+n+'</div><div class="ct"><b>'+title+'</b><small>'+sub+'</small></div></div>';}
 function voteOpt(id,label){var sel = ST.voteSel===id?' sel':'';return '<div class="vote-opt'+sel+'" onclick="pickVote(\''+id+'\')"><div class="rb"></div><b>'+label+'</b></div>';}
-function chip(t){return '<span class="copilot-chip" onclick="toast(\'Copilot is thinking…\')">'+t+'</span>';}
+function chip(t){return '<span class="copilot-chip" onclick="simulated(\'No question was sent. The copilot answer shown here is a sample.\')">'+t+'</span>';}
 
 /* ---- vote interactions ---- */
 function pickVote(id){ ST.voteSel=id; renderBody(); }
 function castVote(){
   if(!ST.voteSel){ toast('Select an option first.'); return; }
-  toast('Vote cast securely · tamper-evident receipt sent.');
+  simulated('No vote was cast. In the real app, you get a tamper-evident receipt.');
 }
 
 /* ============ Feature side panel copy ============ */
@@ -275,14 +275,25 @@ function setRole(role){
 function go(screen){ ST.screen = screen; render(); document.getElementById('app-body').scrollTop=0; }
 
 /* ============ Toast ============ */
+/* Every flow on this page is simulated: nothing reaches a server. A success state is shown only
+   from a confirmed server response (docs/standards/web-app.md), so simulated outcomes carry this label. */
+var SIMULATED_LABEL = 'Demo · simulated';
+function simulated(msg){ toast(msg, true); }
+
 var toastTimer;
-function toast(msg){
+function toast(msg, isSimulated){
   var t = document.getElementById('toast');
   if(!t){ t=document.createElement('div'); t.id='toast';
     t.style.cssText='position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(20px);background:#0f1c3f;color:#fff;padding:13px 20px;border-radius:12px;font-size:13.5px;font-weight:600;box-shadow:0 20px 40px -14px rgba(15,28,63,.5);z-index:999;opacity:0;transition:.25s;max-width:88vw;text-align:center';
     document.body.appendChild(t);
   }
-  t.textContent=msg;
+  t.textContent='';
+  if(isSimulated){
+    var tag=document.createElement('span');
+    tag.className='sim-tag'; tag.textContent=SIMULATED_LABEL;
+    t.appendChild(tag);
+  }
+  t.appendChild(document.createTextNode(msg));
   requestAnimationFrame(function(){ t.style.opacity='1'; t.style.transform='translateX(-50%) translateY(0)'; });
   clearTimeout(toastTimer);
   toastTimer=setTimeout(function(){ t.style.opacity='0'; t.style.transform='translateX(-50%) translateY(20px)'; },2600);
@@ -313,19 +324,10 @@ function demoInit(){
       return;
     }
 
-    // "Capture" the lead — persisted locally so a refresh remembers it; swap for an API POST in production.
-    var lead = {
-      name:name.value.trim(), society:society.value.trim(),
-      units:(document.getElementById('df-units').value||'').trim(), contact:c,
-      at:new Date().toISOString()
-    };
-    try{
-      var all = JSON.parse(localStorage.getItem('societix_leads')||'[]');
-      all.push(lead); localStorage.setItem('societix_leads', JSON.stringify(all));
-    }catch(err){ /* storage may be blocked — confirmation still shows */ }
-
+    // The demo has no server to send a lead to, so it sends and stores nothing (SOC-9).
     document.getElementById('dd-msg').textContent =
-      'Thanks, '+lead.name.split(' ')[0]+' — we’ll reach out about '+lead.society+' within one business day to lock in your walkthrough.';
+      'Nothing was sent or saved, so nobody will contact '+society.value.trim()+' from this form.';
+    form.reset();
     form.hidden = true;
     document.getElementById('demo-done').hidden = false;
   });
@@ -334,11 +336,13 @@ function resetDemo(){
   var form = document.getElementById('demo-form');
   form.reset();
   document.getElementById('df-note').classList.remove('err');
-  document.getElementById('df-note').textContent = 'No ads, no spam — your details are used only to schedule the walkthrough.';
+  document.getElementById('df-note').textContent = SIMULATED_LABEL+' — this form does not send or save your details.';
   document.getElementById('demo-done').hidden = true;
   form.hidden = false;
   document.getElementById('df-name').focus();
 }
+/* Earlier versions of this page kept lead-form contacts in local storage; remove any that remain. */
+try{ localStorage.removeItem('societix_leads'); }catch(err){ /* storage may be blocked */ }
 demoInit();
 
 /* close mobile nav on anchor click is native; initial render */

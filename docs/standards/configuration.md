@@ -38,6 +38,20 @@ variables, and secrets come from a secret manager.
 | Environment variable | Property | Default | Effect |
 |---|---|---|---|
 | `SOCIETIX_GATE_PASSCODE_KEY` | `societix.gate.passcode-key` | empty | Base64 key of at least 32 bytes that protects worker gate passcodes. Without it, issuing a passcode and a passcode entry answer `503`. Changing it invalidates every passcode already issued. See [workers](../api/workers.md) |
+| `SOCIETIX_GATE_PASSCODE_ATTEMPTS_PER_GUARD` | `societix.gate.passcode-attempts.per-guard` | `5` | Wrong worker passcodes one guard may enter in 15 minutes before passcode entry answers `429` (Redis) |
+| `SOCIETIX_GATE_PASSCODE_ATTEMPTS_PER_DEVICE` | `societix.gate.passcode-attempts.per-device` | `10` | The same limit for one gate tablet |
+| `SOCIETIX_GATE_PASSCODE_ATTEMPTS_PER_SOCIETY` | `societix.gate.passcode-attempts.per-society` | `50` | The same limit for a whole society, so many guards or tablets together cannot go further |
+
+## Files
+
+| Environment variable | Property | Default | Effect |
+|---|---|---|---|
+| `SOCIETIX_FILES_STORAGE` | `societix.files.storage` | `local` | Object storage adapter. `local` (disk) is the only one today |
+| `SOCIETIX_FILES_SIGNING_KEY` | `societix.files.signing-key` | empty | Base64 key of at least 32 bytes that signs upload and download links. Without it uploads and downloads answer `503`. Changing it invalidates every link already issued |
+| `SOCIETIX_FILES_PUBLIC_BASE_URL` | `societix.files.public-base-url` | `http://localhost:8080` | Address clients reach the backend at; the prefix of every file link |
+| `SOCIETIX_FILES_LOCAL_ROOT` | `societix.files.local.root` | `<temp dir>/societix-files` | Folder the `local` adapter keeps file bytes in. Must be a durable, backed-up volume outside development |
+
+See [private files](../api/files.md).
 
 ## Health and readiness
 

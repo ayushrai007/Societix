@@ -401,6 +401,12 @@ public class GateVisits {
                     """, stamp(now), tenant, visit.id());
             recordState(tenant, visit.id(), visit.unit(), "EXPIRED", null);
         }
+        // A worker entry with no recorded exit closes with its visits (SOC-125). It is marked expired,
+        // not exited: nobody saw the worker leave.
+        jdbc.update("""
+                UPDATE worker_entry SET expired_at = ?
+                WHERE tenant_id = ? AND exited_at IS NULL AND expired_at IS NULL AND arrived_at <= ?
+                """, stamp(now), tenant, stamp(now.minus(24, ChronoUnit.HOURS)));
         var due = jdbc.query("""
                 SELECT id, unit_id, timeout_action FROM gate_visit WHERE tenant_id = ?
                     AND state = 'AWAITING_HOST' AND approval_due_at <= ?

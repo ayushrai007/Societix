@@ -9,7 +9,7 @@ application starts. That way every laptop, CI run, and server ends up with the i
 
 ## Where migrations live
 
-The tree shows the files through V36. The table below lists later migrations and their reserved versions.
+The tree shows the files through V37. The table below lists later migrations and their reserved versions.
 
 ```
 backend/src/main/resources/db/migration/
@@ -44,7 +44,8 @@ backend/src/main/resources/db/migration/
 ├── V33__add_staff_membership_type.sql # SOC-51 STAFF membership type
 ├── V34__create_access_log.sql # SOC-144 access log and daily checkpoints
 ├── V35__create_member_consent.sql # SOC-142 consent choices
-└── V36__create_society_setting.sql # SOC-53 versioned settings and audit action
+├── V36__create_society_setting.sql # SOC-53 versioned settings and audit action
+└── V37__create_stored_file.sql # SOC-52 private file metadata
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -82,18 +83,18 @@ Recent and reserved versions:
 | V34 | SOC-144 ([#63](https://github.com/ayushrai007/Societix/pull/63)) | `V34__create_access_log.sql`: append-only `access_log` and `access_log_checkpoint` under forced RLS, the day digest function, a narrow `SECURITY DEFINER` tenant list for the daily job, and the `ACCESS_LOG_CHECKPOINT` audit action |
 | V35 | SOC-142 ([#64](https://github.com/ayushrai007/Societix/pull/64)) | `V35__create_member_consent.sql`: append-only `member_consent_event` under forced RLS, and a GIN index on membership roles for the member-list filter |
 | V36 | SOC-53 ([#65](https://github.com/ayushrai007/Societix/pull/65), merged) | `V36__create_society_setting.sql`: versioned settings and audit action |
-| V37 | SOC-52 ([#69](https://github.com/ayushrai007/Societix/pull/69)) | `V37__create_stored_file.sql`: private file metadata with forced tenant RLS, a forward-only lifecycle guard, and the society list the retention job reads |
+| V37 | SOC-52 ([#69](https://github.com/ayushrai007/Societix/pull/69), merged) | `V37__create_stored_file.sql`: private file metadata with forced tenant RLS, a forward-only lifecycle guard, and the society list the retention job reads |
 | V38 | SOC-141 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V38__create_gate_visit_hold.sql`: incident holds with forced tenant RLS, and a trigger that keeps a held visitor name |
 | V39 | SOC-126 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V39__create_vehicle_register.sql`: vehicles per unit with one active registration number per society, and hashed access tags |
 | V40 | SOC-127 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V40__create_parking.sql`: parking areas, slots and allotments with an exclusion constraint against overlap. Needs V39 |
-| V41 | SOC-125 ([#88](https://github.com/ayushrai007/Societix/pull/88)) | `V41__create_workers.sql`: workers, dated assignments, passcode hashes and gate entries with forced tenant RLS, and `gate_visit.worker_entry_id` |
+| V41 | SOC-125 ([#88](https://github.com/ayushrai007/Societix/pull/88)) | `V41__create_workers.sql`: workers, dated assignments, passcode hashes, gate entries and the outcome of each entry request with forced tenant RLS, and `gate_visit.worker_entry_id` |
 
 ### Order of the reserved versions
 
-V31 through V36 have landed, including the STAFF membership migration in V33 (#62).
+V31 through V37 have landed, including the STAFF membership migration in V33 (#62).
 Apply the next migrations in ascending order on every shared database.
 
-**V36 → V37 (#69) → V38 → V39 → V40 (#70) → V41 (#88)**
+**V37 → V38 → V39 → V40 (#70) → V41 (#88)**
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then

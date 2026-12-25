@@ -11,12 +11,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.societix.SocietyFixtures.Member;
+import com.societix.gate.internal.Workers;
 import com.societix.platform.society.internal.SocietyOnboardingService;
 import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,10 +36,13 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 /** SOC-125 workers: society staff, household help and their passcode entries at the gate. */
-@SpringBootTest(properties = "societix.outbox.poller.enabled=false")
+// The tablet and society limits are lowered so one test can reach each of the three.
+@SpringBootTest(properties = {"societix.outbox.poller.enabled=false",
+        "societix.gate.passcode-attempts.per-device=6", "societix.gate.passcode-attempts.per-society=7"})
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class WorkersIT {
@@ -45,12 +53,19 @@ class WorkersIT {
     private final MockMvc mockMvc;
     private final SocietyFixtures fixtures;
     private final JdbcTemplate jdbcTemplate;
+    private final TransactionTemplate transactions;
+    private final Workers workers;
+    /** The schema owner, to move an arrival into the past; the runtime role cannot change it. */
+    private final JdbcTemplate schemaOwner;
 
     @Autowired
     WorkersIT(MockMvc mockMvc, SocietyOnboardingService onboarding, JdbcTemplate jdbcTemplate, JsonMapper jsonMapper,
-              PlatformTransactionManager transactionManager) {
+              PlatformTransactionManager transactionManager, Workers workers, Flyway flyway) {
         this.mockMvc = mockMvc;
         this.jdbcTemplate = jdbcTemplate;
+        this.transactions = new TransactionTemplate(transactionManager);
+        this.workers = workers;
+        this.schemaOwner = new JdbcTemplate(flyway.getConfiguration().getDataSource());
         this.fixtures = new SocietyFixtures(onboarding, jdbcTemplate, jsonMapper, transactionManager);
     }
 
@@ -70,7 +85,7 @@ class WorkersIT {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("PENDING_APPROVAL"))
                 .andExpect(jsonPath("$.kind").value("DAILY_HELP"))
-                .andExpect(jsonPath("$.phone").isEmpty())
+                .andExpect(jsonPath("$.phone").doesNotExist())
                 .andExpect(jsonPath("$.phoneLast4").value("3210"))
                 .andExpect(jsonPath("$.assignments[0].unitId").value(flat.toString()))
                 .andExpect(jsonPath("$.assignments[0].employerMembershipId").value(owner.membershipId().toString()))
@@ -95,11 +110,10 @@ class WorkersIT {
                 .andExpect(status().isForbidden());
         perform(post("/api/v1/workers").content(body("DAILY_HELP", "Sunita", null, flat)), owner).andExpect(status().isBadRequest());
 
-        UUID gardener = id(add(secretary, UUID.randomUUID().toString(), "SOCIETY_STAFF", "Raju", PHONE, null)
+        add(secretary, UUID.randomUUID().toString(), "SOCIETY_STAFF", "Raju", PHONE, null)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
-                .andExpect(jsonPath("$.assignments.length()").value(0))
-                .andReturn().getResponse().getContentAsString());
+                .andExpect(jsonPath("$.assignments.length()").value(0));
 
         // A pending worker cannot have a passcode; approval is the committee's, and is made once.
         perform(post("/api/v1/workers/{id}/passcode", help), secretary).andExpect(status().isConflict());
@@ -113,28 +127,74 @@ class WorkersIT {
         perform(post("/api/v1/workers/{id}/decision", help).content("{\"decision\":\"REJECTED\"}"), secretary)
                 .andExpect(status().isConflict());
 
-        // The committee sees the full number; the auditor and the resident see the last four digits.
-        perform(get("/api/v1/workers"), secretary)
-                .andExpect(jsonPath("$.items.length()").value(2))
-                .andExpect(jsonPath("$.items[?(@.id == '%s')].phone".formatted(gardener)).value(PHONE));
-        perform(get("/api/v1/workers/{id}", help), fixtures.member(tenant, "AUDITOR"))
-                .andExpect(jsonPath("$.phone").isEmpty())
-                .andExpect(jsonPath("$.phoneLast4").value("3210"));
-        perform(get("/api/v1/workers"), owner).andExpect(status().isForbidden());
-        perform(get("/api/v1/workers/{id}", help), owner).andExpect(jsonPath("$.phone").isEmpty());
-        perform(get("/api/v1/workers/{id}", help), neighbour).andExpect(status().isNotFound());
-        perform(get("/api/v1/workers/{id}", gardener), owner).andExpect(status().isNotFound());
-        perform(get("/api/v1/me/workers"), owner)
-                .andExpect(jsonPath("$.items.length()").value(1))
-                .andExpect(jsonPath("$.items[0].displayName").value("Sunita"))
-                .andExpect(jsonPath("$.items[0].phone").isEmpty());
-        perform(get("/api/v1/me/workers"), neighbour).andExpect(jsonPath("$.items.length()").value(0));
-
         // At rest the number is ciphertext, and the stored replay response does not hold it either.
         byte[] stored = fixtures.inTenant(tenant, () -> jdbcTemplate.queryForObject(
                 "select phone_enc from worker where id = ?", byte[].class, help));
         assertThat(new String(stored, java.nio.charset.StandardCharsets.ISO_8859_1)).doesNotContain("9876543210");
         assertThat(fixtures.count(tenant, "idempotency_record", "response_body::text like '%9876543210%'")).isZero();
+    }
+
+    // Acceptance: worker phone numbers are never shown in full; a resident sees only their own help.
+    @Test
+    void everyReaderSeesOnlyTheLastFourDigitsAndAResidentOnlyTheirOwnHelp() throws Exception {
+        UUID tenant = fixtures.society();
+        Member owner = fixtures.member(tenant, "OWNER");
+        Member neighbour = fixtures.member(tenant, "OWNER");
+        Member secretary = fixtures.member(tenant, "SECRETARY");
+        unit(tenant, neighbour);
+        UUID help = approvedHelp(owner, secretary, unit(tenant, owner));
+        UUID gardener = id(add(secretary, UUID.randomUUID().toString(), "SOCIETY_STAFF", "Raju", PHONE, null)
+                .andReturn().getResponse().getContentAsString());
+
+        // Every reader, the committee included, sees only the last four digits.
+        assertThat(perform(get("/api/v1/workers"), secretary)
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[?(@.id == '%s')].phoneLast4".formatted(gardener)).value("3210"))
+                .andReturn().getResponse().getContentAsString()).doesNotContain("9876543210");
+        assertThat(perform(get("/api/v1/workers/{id}", help), secretary).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).doesNotContain("9876543210");
+        perform(get("/api/v1/workers/{id}", help), fixtures.member(tenant, "AUDITOR"))
+                .andExpect(jsonPath("$.phone").doesNotExist())
+                .andExpect(jsonPath("$.phoneLast4").value("3210"));
+        perform(get("/api/v1/workers"), owner).andExpect(status().isForbidden());
+        perform(get("/api/v1/workers/{id}", help), owner).andExpect(jsonPath("$.phoneLast4").value("3210"));
+        perform(get("/api/v1/workers/{id}", help), neighbour).andExpect(status().isNotFound());
+        perform(get("/api/v1/workers/{id}", gardener), owner).andExpect(status().isNotFound());
+        perform(get("/api/v1/me/workers"), owner)
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].displayName").value("Sunita"))
+                .andExpect(jsonPath("$.items[0].phone").doesNotExist());
+        perform(get("/api/v1/me/workers"), neighbour).andExpect(jsonPath("$.items.length()").value(0));
+    }
+
+    // Review: the full number is read only through a reveal with a purpose, recorded as PHONE_REVEAL.
+    @Test
+    void theFullNumberIsReadOnlyThroughARecordedReveal() throws Exception {
+        UUID tenant = fixtures.society();
+        Member owner = fixtures.member(tenant, "OWNER");
+        Member secretary = fixtures.member(tenant, "SECRETARY");
+        UUID help = approvedHelp(owner, secretary, unit(tenant, owner));
+        UUID noPhone = id(add(secretary, UUID.randomUUID().toString(), "SOCIETY_STAFF", "Raju", null, null)
+                .andReturn().getResponse().getContentAsString());
+        String purpose = fixtures.json(Map.of("purpose", "Calling about a missed shift"));
+
+        reveal(help, purpose, owner).andExpect(status().isForbidden());
+        reveal(help, purpose, fixtures.member(tenant, "TREASURER")).andExpect(status().isForbidden());
+        reveal(help, purpose, fixtures.member(tenant, "AUDITOR")).andExpect(status().isForbidden());
+        reveal(help, "{}", secretary).andExpect(status().isBadRequest());
+        reveal(noPhone, purpose, secretary).andExpect(status().isNotFound());
+        reveal(UUID.randomUUID(), purpose, secretary).andExpect(status().isNotFound());
+        reveal(help, purpose, fixtures.member(fixtures.society(), "SECRETARY")).andExpect(status().isNotFound());
+        assertThat(fixtures.count(tenant, "access_log", "kind = 'PHONE_REVEAL'")).isZero();
+
+        reveal(help, purpose, secretary)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.workerId").value(help.toString()))
+                .andExpect(jsonPath("$.phoneNumber").value(PHONE));
+        assertThat(fixtures.count(tenant, "access_log", "kind = 'PHONE_REVEAL' and subject_type = 'worker'"
+                + " and subject_id = ? and actor_identity_id = ? and actor_membership_id = ?"
+                + " and purpose = 'Calling about a missed shift'", help, secretary.userId(), secretary.membershipId()))
+                .isEqualTo(1);
     }
 
     // Acceptance: removing one assignment keeps the worker's other assignments.
@@ -199,9 +259,7 @@ class WorkersIT {
                 .andExpect(status().isOk());
         UUID device = UUID.randomUUID();
 
-        perform(post("/api/v1/workers/{id}/passcode", help), owner).andExpect(status().isForbidden());
         String passcode = passcode(secretary, help);
-        assertThat(passcode).matches("[0-9]{6}");
 
         enter(guard, UUID.randomUUID(), device, "000000".equals(passcode) ? "000001" : "000000").andExpect(status().isNotFound());
         enter(owner, UUID.randomUUID(), device, passcode).andExpect(status().isForbidden());
@@ -214,9 +272,6 @@ class WorkersIT {
                     .andExpect(jsonPath("$.kind").value("DAILY_HELP"))
                     .andExpect(jsonPath("$.visits.length()").value(2));
         }
-        // Already inside: a second scan returns the open entry and creates nothing.
-        enter(guard, UUID.randomUUID(), device, passcode).andExpect(jsonPath("$.entry.id").value(entry.toString()));
-
         assertThat(fixtures.count(tenant, "worker_entry", "worker_id = ?", help)).isEqualTo(1);
         assertThat(fixtures.count(tenant, "gate_visit", "worker_entry_id = ? and category = 'DAILY_HELP'"
                 + " and state = 'ADMITTED' and entry_mode = 'STAFF_PASSCODE' and unit_id in (?, ?)", entry, flat, otherFlat))
@@ -229,13 +284,48 @@ class WorkersIT {
                 .andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.items[0].state").value("ADMITTED"));
 
+        assertThat(output.getAll()).doesNotContain("Sunita", "9876543210");
+    }
+
+    // Review: the outcome of every accepted entry id is kept, so a retry never becomes a second arrival.
+    // Acceptance: attendance is derived from gate entries and exits.
+    @Test
+    void aRetryReturnsItsFirstAnswerAndTheNextArrivalIsANewEntry() throws Exception {
+        UUID tenant = fixtures.society();
+        Member owner = fixtures.member(tenant, "OWNER");
+        Member secretary = fixtures.member(tenant, "SECRETARY");
+        Member guard = fixtures.member(tenant, "GUARD");
+        UUID help = approvedHelp(owner, secretary, unit(tenant, owner));
+        UUID device = UUID.randomUUID();
+        String passcode = passcode(secretary, help);
+        UUID entry = UUID.randomUUID();
+        enter(guard, entry, device, passcode).andExpect(status().isOk());
+
+        // Already inside: a second scan returns the open entry and creates nothing.
+        UUID secondScan = UUID.randomUUID();
+        enter(guard, secondScan, device, passcode).andExpect(jsonPath("$.entry.id").value(entry.toString()));
+        // An entry id is bound to the passcode and tablet it was first used with.
+        enter(guard, entry, device, "000000".equals(passcode) ? "000001" : "000000").andExpect(status().isConflict());
+        enter(guard, entry, UUID.randomUUID(), passcode).andExpect(status().isConflict());
+        // The exit closes the entry and its visit; repeating it changes nothing.
         for (int attempt = 0; attempt < 2; attempt++) {
             perform(post("/api/v1/gate/worker-entries/{id}/exit", entry), guard)
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.entry.exitedAt").isNotEmpty());
         }
-        assertThat(fixtures.count(tenant, "gate_visit", "worker_entry_id = ? and state = 'EXITED'", entry)).isEqualTo(2);
+        assertThat(fixtures.count(tenant, "gate_visit", "worker_entry_id = ? and state = 'EXITED'", entry)).isEqualTo(1);
         assertThat(fixtures.count(tenant, "worker_entry", "id = ? and exit_recorded_by = ?", entry, guard.userId())).isEqualTo(1);
+
+        // A retry of either scan after the exit returns the closed entry, never a new arrival.
+        for (UUID retried : List.of(entry, secondScan)) {
+            enter(guard, retried, device, passcode)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.entry.id").value(entry.toString()))
+                    .andExpect(jsonPath("$.entry.exitedAt").isNotEmpty());
+        }
+        assertThat(fixtures.count(tenant, "worker_entry", "worker_id = ?", help)).isEqualTo(1);
+        assertThat(fixtures.count(tenant, "worker_entry_request", "entry_id = ?", entry)).isEqualTo(2);
+        assertThat(notices(tenant, owner)).hasSize(1);
 
         // The next day's arrival is a new entry; attendance is the list of entries and exits.
         UUID secondEntry = UUID.randomUUID();
@@ -245,9 +335,127 @@ class WorkersIT {
                 .andExpect(jsonPath("$.items[0].id").value(secondEntry.toString()))
                 .andExpect(jsonPath("$.items[0].exitedAt").isEmpty())
                 .andExpect(jsonPath("$.items[1].exitedAt").isNotEmpty());
-        perform(post("/api/v1/gate/worker-entries/{id}/exit", secondEntry), guard).andExpect(status().isOk());
+        assertThat(notices(tenant, owner)).hasSize(2);
+    }
 
-        assertThat(output.getAll()).doesNotContain("Sunita", "9876543210");
+    // Review: a missed checkout must not swallow the next arrival, and is not recorded as an exit.
+    @Test
+    void anEntryWithNoRecordedExitExpiresAndTheNextArrivalIsRecorded() throws Exception {
+        UUID tenant = fixtures.society();
+        Member owner = fixtures.member(tenant, "OWNER");
+        Member secretary = fixtures.member(tenant, "SECRETARY");
+        Member guard = fixtures.member(tenant, "GUARD");
+        UUID help = approvedHelp(owner, secretary, unit(tenant, owner));
+        UUID device = UUID.randomUUID();
+        String passcode = passcode(secretary, help);
+        UUID missed = UUID.randomUUID();
+        enter(guard, missed, device, passcode).andExpect(status().isOk());
+        schemaOwner.update("UPDATE worker_entry SET arrived_at = arrived_at - interval '25 hours'"
+                + " WHERE tenant_id = ? AND id = ?", tenant, missed);
+        schemaOwner.update("UPDATE gate_visit SET arrived_at = arrived_at - interval '25 hours', decided_at = decided_at"
+                + " - interval '25 hours' WHERE tenant_id = ? AND worker_entry_id = ?", tenant, missed);
+
+        UUID next = UUID.randomUUID();
+        enter(guard, next, device, passcode)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.entry.id").value(next.toString()))
+                .andExpect(jsonPath("$.visits.length()").value(1));
+
+        assertThat(fixtures.count(tenant, "worker_entry", "id = ? and expired_at is not null and exited_at is null"
+                + " and exit_recorded_by is null", missed)).isEqualTo(1);
+        assertThat(fixtures.count(tenant, "gate_visit", "worker_entry_id = ? and state = 'EXPIRED'", missed)).isEqualTo(1);
+        assertThat(fixtures.count(tenant, "gate_visit", "worker_entry_id = ? and state = 'ADMITTED'", next)).isEqualTo(1);
+        assertThat(notices(tenant, owner)).hasSize(2);
+        // Attendance shows the difference, and an expired entry cannot be turned into an exit later.
+        perform(get("/api/v1/workers/{id}/entries", help), secretary)
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].expiredAt").isEmpty())
+                .andExpect(jsonPath("$.items[1].id").value(missed.toString()))
+                .andExpect(jsonPath("$.items[1].expiredAt").isNotEmpty())
+                .andExpect(jsonPath("$.items[1].exitedAt").isEmpty());
+        perform(post("/api/v1/gate/worker-entries/{id}/exit", missed), guard).andExpect(status().isConflict());
+        assertSqlState("23514", () -> fixtures.inTenant(tenant, () -> jdbcTemplate.update(
+                "update worker_entry set exited_at = clock_timestamp(), exit_recorded_by = ? where id = ?",
+                guard.userId(), missed)));
+        // A retry of the missed scan still answers with the entry it created.
+        enter(guard, missed, device, passcode).andExpect(jsonPath("$.entry.id").value(missed.toString()));
+    }
+
+    // Review: wrong passcodes are limited for the guard, the tablet and the society.
+    @Test
+    void wrongPasscodesAreLimitedForTheGuardTheTabletAndTheSociety() throws Exception {
+        UUID tenant = fixtures.society();
+        Member secretary = fixtures.member(tenant, "SECRETARY");
+        Member guard = fixtures.member(tenant, "GUARD");
+        Member secondGuard = fixtures.member(tenant, "GUARD");
+        Member thirdGuard = fixtures.member(tenant, "GUARD");
+        UUID gardener = id(add(secretary, UUID.randomUUID().toString(), "SOCIETY_STAFF", "Raju", null, null)
+                .andReturn().getResponse().getContentAsString());
+        String passcode = passcode(secretary, gardener);
+        String wrong = "000000".equals(passcode) ? "000001" : "000000";
+        UUID tablet = UUID.randomUUID();
+        UUID otherTablet = UUID.randomUUID();
+
+        // A correct entry and its retries use up nothing.
+        UUID entry = UUID.randomUUID();
+        for (int attempt = 0; attempt < 8; attempt++) {
+            enter(thirdGuard, entry, otherTablet, passcode).andExpect(status().isOk());
+        }
+        // The guard: five wrong passcodes, then refused even with the right one, on any tablet.
+        for (int attempt = 0; attempt < 5; attempt++) {
+            enter(guard, UUID.randomUUID(), tablet, wrong).andExpect(status().isNotFound());
+        }
+        enter(guard, UUID.randomUUID(), tablet, passcode)
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("SOC-429-RATE-LIMITED"))
+                .andExpect(header().exists("Retry-After"));
+        enter(guard, UUID.randomUUID(), UUID.randomUUID(), wrong).andExpect(status().isTooManyRequests());
+        // The tablet: its sixth wrong passcode, from another guard, is its last.
+        enter(secondGuard, UUID.randomUUID(), tablet, wrong).andExpect(status().isNotFound());
+        enter(secondGuard, UUID.randomUUID(), tablet, wrong).andExpect(status().isTooManyRequests());
+        // A known entry id cannot be used to test passcodes: a different passcode under it counts too.
+        enter(secondGuard, entry, otherTablet, wrong).andExpect(status().isConflict());
+        // The society: seven wrong passcodes in all, then nobody enters by passcode until the window ends.
+        enter(secondGuard, UUID.randomUUID(), otherTablet, wrong).andExpect(status().isTooManyRequests());
+        enter(thirdGuard, UUID.randomUUID(), UUID.randomUUID(), passcode).andExpect(status().isTooManyRequests());
+        // Refused attempts reached no gate work.
+        assertThat(fixtures.count(tenant, "worker_entry", "true")).isEqualTo(1);
+        assertThat(fixtures.count(tenant, "worker_entry_request", "true")).isEqualTo(1);
+    }
+
+    // Review: an admission cannot slip past a deactivation that is under way.
+    @Test
+    void anEntryWaitsForADeactivationUnderWayAndIsThenRefused() throws Exception {
+        UUID tenant = fixtures.society();
+        Member secretary = fixtures.member(tenant, "SECRETARY");
+        Member guard = fixtures.member(tenant, "GUARD");
+        UUID gardener = id(add(secretary, UUID.randomUUID().toString(), "SOCIETY_STAFF", "Raju", null, null)
+                .andReturn().getResponse().getContentAsString());
+        String passcode = passcode(secretary, gardener);
+        UUID device = UUID.randomUUID();
+        // Registers the tablet first, so the entry below has nothing left to do before the worker check.
+        UUID first = UUID.randomUUID();
+        enter(guard, first, device, passcode).andExpect(status().isOk());
+        perform(post("/api/v1/gate/worker-entries/{id}/exit", first), guard).andExpect(status().isOk());
+
+        CompletableFuture<Integer> racing = transactions.execute(status -> {
+            workers.deactivate(tenant, secretary.userId(), gardener);
+            // The deactivation is not committed yet. An entry started now must wait for it.
+            CompletableFuture<Integer> entry = CompletableFuture.supplyAsync(() -> entryStatus(guard, device, passcode));
+            assertThatThrownBy(() -> entry.get(1, TimeUnit.SECONDS)).isInstanceOf(TimeoutException.class);
+            return entry;
+        });
+
+        assertThat(racing.get(20, TimeUnit.SECONDS)).isEqualTo(404);
+        assertThat(fixtures.count(tenant, "worker_entry", "worker_id = ?", gardener)).isEqualTo(1);
+    }
+
+    private int entryStatus(Member guard, UUID device, String passcode) {
+        try {
+            return enter(guard, UUID.randomUUID(), device, passcode).andReturn().getResponse().getStatus();
+        } catch (Exception exception) {
+            throw new IllegalStateException(exception);
+        }
     }
 
     @Test
@@ -258,7 +466,9 @@ class WorkersIT {
         Member guard = fixtures.member(tenant, "GUARD");
         UUID help = approvedHelp(owner, secretary, unit(tenant, owner));
         UUID device = UUID.randomUUID();
+        perform(post("/api/v1/workers/{id}/passcode", help), owner).andExpect(status().isForbidden());
         String passcode = passcode(secretary, help);
+        assertThat(passcode).matches("[0-9]{6}");
 
         // A new passcode replaces the old one, and an inactive worker's passcode stops working.
         String rotated = passcode(secretary, help);
@@ -276,7 +486,8 @@ class WorkersIT {
         // No biometric data is captured: no column could hold a photo, fingerprint or face.
         assertThat(jdbcTemplate.queryForList("""
                 select column_name from information_schema.columns
-                where table_name in ('worker', 'worker_assignment', 'worker_credential', 'worker_entry')
+                where table_name in ('worker', 'worker_assignment', 'worker_credential', 'worker_entry',
+                        'worker_entry_request')
                     and column_name ~ '(photo|image|biometric|finger|face|selfie)'
                 """, String.class)).isEmpty();
     }
@@ -322,7 +533,8 @@ class WorkersIT {
         UUID help = approvedHelp(ownerA, secretaryA, flatA);
         String passcode = passcode(secretaryA, help);
         UUID entry = UUID.randomUUID();
-        enter(guardA, entry, UUID.randomUUID(), passcode).andExpect(status().isOk());
+        UUID deviceA = UUID.randomUUID();
+        enter(guardA, entry, deviceA, passcode).andExpect(status().isOk());
         // The same person also works in society B: a separate record with its own number.
         UUID sameHelpInB = approvedHelp(ownerB, secretaryB, flatB);
 
@@ -343,13 +555,18 @@ class WorkersIT {
                 .andReturn().getResponse().getContentAsString();
         assertThat(listB).doesNotContain(help.toString());
 
-        for (String table : List.of("worker", "worker_assignment", "worker_credential", "worker_entry")) {
+        for (String table : List.of("worker", "worker_assignment", "worker_credential", "worker_entry",
+                "worker_entry_request")) {
             assertThat(fixtures.count(tenantA, table, "true")).as(table).isEqualTo(1);
             assertThat(fixtures.count(null, table, "true")).as(table).isZero();
             assertThat(fixtures.count("not-a-society", table, "true")).as(table).isZero();
         }
         assertThat(fixtures.count(tenantB, "worker", "id = ?", help)).isZero();
         assertThat(fixtures.count(tenantB, "worker_entry", "true")).isZero();
+        assertSqlState("42501", () -> fixtures.inTenant(tenantB, () -> jdbcTemplate.update("""
+                insert into worker_entry_request (tenant_id, request_id, entry_id, device_id, passcode_hash, recorded_by)
+                values (?, ?, ?, ?, repeat('c', 64), ?)
+                """, tenantA, UUID.randomUUID(), entry, deviceA, guardA.userId())));
         assertThat(fixtures.inTenant(tenantB, () -> jdbcTemplate.update(
                 "update worker set status = 'INACTIVE' where id = ?", help))).isZero();
         assertSqlState("42501", () -> fixtures.inTenant(tenantB, () -> jdbcTemplate.update("""
@@ -378,6 +595,10 @@ class WorkersIT {
         return fixtures.read(perform(post("/api/v1/workers/{id}/passcode", worker), secretary)
                 .andExpect(status().isOk()).andExpect(jsonPath("$.validUntil").isNotEmpty())
                 .andReturn().getResponse().getContentAsString()).get("passcode").asString();
+    }
+
+    private ResultActions reveal(UUID worker, String body, Member member) throws Exception {
+        return perform(post("/api/v1/workers/{id}/phone-reveal", worker).content(body), member);
     }
 
     private ResultActions enter(Member guard, UUID entry, UUID device, String passcode) throws Exception {

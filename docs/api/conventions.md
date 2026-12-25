@@ -264,11 +264,13 @@ markers `POST /api/v1/me/notifications/{id}/read` and `POST /api/v1/me/notificat
 
 ## 11. Files
 
-- **Target (SOC-52).** Files are downloaded only through the resource that owns them, for example
-  `GET /api/v1/tickets/{id}/attachments/{fileId}`. That endpoint checks the caller's access and
-  returns a short-lived grant (about 5 minutes). There are no public or permanent file URLs, and
-  no list returns file contents (PLT-04).
-- Every export and download is logged (Planned, SOC-144). See [reports](reports.md).
+- **Current (SOC-52).** A file is uploaded through `/api/v1/uploads` and then attached to the record
+  that owns it. It is downloaded only through that record, for example
+  `GET /api/v1/tickets/{id}/attachments/{fileId}`: that endpoint checks the caller's access and
+  returns a grant that expires in 5 minutes. There are no public or permanent file URLs, and no
+  list returns file contents (PLT-04). See [private files](files.md). No owning endpoint exists yet;
+  the first arrive with SOC-221, SOC-165 and SOC-101.
+- Private file grants record the requesting member and file in the [access log](access-log.md).
 
 ## 12. Rate limits
 

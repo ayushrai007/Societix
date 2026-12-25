@@ -58,6 +58,7 @@ class ErdDiagramIT {
                 "resident_notification", "notification_delivery_attempt", "whatsapp_delivery_attempt",
                 "resident_notification_preference"));
         modules.put("platform-audit", List.of("audit_log", "access_log", "access_log_checkpoint"));
+        modules.put("platform-files", List.of("stored_file"));
         modules.put("platform-idempotency", List.of("idempotency_record"));
         modules.put("governance", List.of(
                 "governance_meeting", "governance_meeting_notice", "governance_notice_policy",
@@ -73,7 +74,7 @@ class ErdDiagramIT {
                 "bank_signatory"));
         modules.put("gate", List.of("gate_entry_point", "gate_device", "gate_guard_shift", "gate_policy",
                 "gate_visit", "gate_operation", "gate_visit_recipient", "gate_delivery_preference", "gate_parcel",
-                "worker", "worker_assignment", "worker_credential", "worker_entry"));
+                "worker", "worker_assignment", "worker_credential", "worker_entry", "worker_entry_request"));
         return modules;
     }
 

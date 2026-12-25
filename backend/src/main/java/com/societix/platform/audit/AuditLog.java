@@ -15,6 +15,9 @@ public interface AuditLog {
     /** Joins the business transaction. Reusing the same action and opaque operation ID is a no-op. */
     void append(UUID tenantId, Action action, UUID operationId);
 
+    /** Append a searchable resource reference in the same transaction as the business change. */
+    void append(UUID tenantId, Action action, UUID operationId, String resourceType, UUID resourceId);
+
     /** Up to {@code limit} entries after chain position {@code after}, in chain order. */
     default List<Entry> page(UUID tenantId, long after, int limit) {
         return page(tenantId, Filter.NONE, after, limit);

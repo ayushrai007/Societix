@@ -1,6 +1,6 @@
 # Societix — Jira Backlog (readable mirror)
 **What this is:** every epic and task for the whole project, mirroring `societix-backlog.csv` exactly (same IDs). Import the CSV into Jira, or read here to plan.
-**Totals:** 16 epics · 98 tasks · 311 story points (~1 point ≈ 1 developer-day). The scheduled v1 plan is the original 11 epics · 46 tasks · 135 points; the NoBrokerHood comparison review added 52 unscheduled tasks (176 points, Sprint `Backlog`, label `nbh-review`). Reasons for every review change: [`../reviews/nobrokerhood-comparison-changes.md`](../reviews/nobrokerhood-comparison-changes.md).
+**Totals:** 16 epics · 102 tasks · 322 story points (~1 point ≈ 1 developer-day). The scheduled v1 plan is the original 11 epics · 46 tasks · 135 points; the NoBrokerHood comparison review added 52 unscheduled tasks (176 points, Sprint `Backlog`, label `nbh-review`), SOC-52 added 3 follow-up tasks (SOC-56 to SOC-58, 8 points), and SOC-125 added 1 (SOC-128, 3 points). Reasons for every review change: [`../reviews/nobrokerhood-comparison-changes.md`](../reviews/nobrokerhood-comparison-changes.md).
 > Task size target: 1–3 days. A few genuinely bigger items are 5 points and marked **PAIR TASK** where two of us should build together.
 > Sprints W1–W8 are 1-week calendar sprints (Mon 9 Nov 2026 – Fri 1 Jan 2027) from the backend time plan in [05-building-it.md](../05-building-it.md); mobile tasks are scheduled for Post-1-Jan.
 
@@ -102,7 +102,7 @@ _Repo, build, local infra, CI skeleton, walking skeleton._
 
 ### SOC-9 — Label simulated demo flows
 
-- **Points:** 1  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,web,nbh-review`
+- **Points:** 1  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,web,nbh-review`
 
 **Description:** The root demo page shows success for payment, vote, invitation and AI flows without any API call and keeps lead-form contacts in local storage. Add a visible 'Demo - simulated' label to simulated flows, remove the local lead capture (or send it to a real, consented endpoint), and add the rule 'a success state is shown only from a server response' to the web-app spec. (Review items: PLT-21.)
 
@@ -436,7 +436,7 @@ _Tamper-proof audit log + basic health/metrics._
 
 _Shared API conventions, object authorization helpers, files, settings and dashboards used by every module._
 
-**6 tasks · 15 points**
+**9 tasks · 23 points**
 
 ### SOC-50 — Align the code with the API conventions
 
@@ -464,9 +464,9 @@ _Shared API conventions, object authorization helpers, files, settings and dashb
 
 ### SOC-52 — Private file and attachment service
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,files,privacy,nbh-review`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,files,privacy,nbh-review`
 
-**Description:** There is no file storage, yet bill PDFs, ticket photos, documents and bylaws, receipt proofs, report exports, move documents and original import files (SOC-200, SOC-201) all need it, and PR #39 stores a contract document as free text. Add stored_file metadata (purpose, owner record, declared and sniffed type, sha256, status, retention class), object storage keyed by opaque id, signed upload intents, downloads only through the owning resource as 5-minute grants, an allow-list of content types with a malware scan, and a retention purge recorded in the audit log. (Review items: PLT-04.)
+**Description:** There is no file storage, yet bill PDFs, ticket photos, documents and bylaws, receipt proofs, report exports, move documents and original import files (SOC-200, SOC-201) all need it, and PR #39 stores a contract document as free text. Add stored_file metadata (purpose, owner record, declared and sniffed type, sha256, status, retention class), object storage keyed by opaque id, signed upload intents, downloads only through the owning resource as 5-minute grants, an allow-list of content types with a malware scan, and a retention purge recorded in the audit log. Decided 2026-12-23 (ADR-0010): storage is a vendor-neutral interface with a local-disk adapter (cloud adapter: SOC-56); the scan checks the real content type only, with no antivirus engine yet (SOC-57); retention defaults are 7 days, 1 year, 8 years or until removed by retention class, unconfirmed by counsel (SOC-58). (Review items: PLT-04.)
 
 **Acceptance criteria:**
 - POST /api/v1/uploads returns a signed upload URL and fileId; POST /api/v1/uploads/{fileId}/complete moves it to SCANNING then AVAILABLE or REJECTED
@@ -506,6 +506,43 @@ _Shared API conventions, object authorization helpers, files, settings and dashb
 - GET /api/v1/dashboard/summary returns only the counts the caller's roles may see
 - every figure carries an asOf timestamp
 - the summary is computed from Societix's own data, with no third-party analytics
+
+### SOC-56 — Cloud object storage adapter for private files
+
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-2,files,privacy`
+
+**Description:** SOC-52 keeps file bytes on a local disk behind the ObjectStorage interface (decided 2026-12-23, ADR-0010), which suits development and one backend node only. Once hosting is chosen, add an adapter for the chosen provider's object storage with provider-signed upload and download links, server-side encryption and private buckets, select it with societix.files.storage, and move existing objects. No caller of StoredFiles changes. (Follow-up of SOC-52.)
+
+**Acceptance criteria:**
+- a second ObjectStorage adapter passes the same contract tests as the local adapter (upload link, download link, size, open, delete)
+- upload and download links are signed by the provider, expire in 15 and 5 minutes, and enforce the content type and size given at upload start
+- buckets are private, encrypted at rest, and reachable only with the backend's credentials; no credential is committed
+- existing objects are copied from the local folder and verified by sha256 before the switch
+- backups of the storage follow the retention rule: a deleted file is gone from backups within a stated period
+
+### SOC-57 — Antivirus engine for uploaded files
+
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-2,files,privacy,security`
+
+**Description:** SOC-52's first scanner only checks that a file's bytes are the declared, allow-listed type (decided 2026-12-23, ADR-0010). It does not detect malware inside a valid PDF, image or spreadsheet. Plug an antivirus engine in behind the FileScanner interface, move the scan out of the complete request into a job so a slow scan cannot time out, and rescan nothing that is already AVAILABLE. Choose the engine first. (Follow-up of SOC-52.)
+
+**Acceptance criteria:**
+- an engine implementation of FileScanner rejects the EICAR test file with rejection reason MALWARE and still applies the content-type check
+- POST /api/v1/uploads/{fileId}/complete returns SCANNING at once and a job moves the file to AVAILABLE or REJECTED; a repeated or concurrent run scans a file once
+- if the engine is unreachable the file stays SCANNING and is retried; it never becomes AVAILABLE unscanned
+- readiness reports the engine's state, and docs/api/files.md no longer says there is no antivirus
+
+### SOC-58 — Confirm file retention periods and add per-society retention
+
+- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-2,files,privacy`
+
+**Description:** SOC-52 ships Societix default retention periods without legal confirmation (decided 2026-12-23, ADR-0010): report exports 7 days, ticket photos and move documents 1 year, bills, receipt proofs and contracts 8 years, society documents until removed, unowned files 24 hours. Have counsel confirm or correct each period against the DPDP Act and the accounting and society record-keeping rules, record the result in docs/api/files.md and the data map (SOC-143), and let a society shorten the operational period through the settings registry (SOC-53), never lengthen it. (Follow-up of SOC-52.)
+
+**Acceptance criteria:**
+- each retention class has a confirmed period with its legal basis recorded in docs/api/files.md, and ADR-0010 is updated
+- a changed period applies to files attached after the change; files already attached keep or shorten their delete_after as counsel directs, by a migration
+- a society setting can shorten the OPERATIONAL period within an allowed range and cannot lengthen it; FINANCIAL and PERMANENT cannot be changed by a society
+- an incident or legal hold can stop a file's deletion and is recorded in the audit log
 
 ## Epic: Residents & Units
 
@@ -855,7 +892,7 @@ to a real society.
 
 - **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Gate  |  **Labels:** `phase-2,m4,gate,nbh-review`
 
-**Description:** Daily help is the highest-frequency gate traffic in Indian societies (inferred), but the only notion of staff is a SECURITY_GUARD membership. Add worker (society staff, daily help, vendor staff), dated worker_assignment to units or employers, and worker_credential (passcode hash and validity). Check-in by staff passcode creates a DAILY_HELP visit for each assigned unit and an arrival notification, not an approval prompt. A worker serving homes in two societies keeps cross-society phone numbers private. (Review items: GATE-05.)
+**Description:** Daily help is the highest-frequency gate traffic in Indian societies (inferred), but the only notion of staff is a SECURITY_GUARD membership. Add worker (society staff, daily help, vendor staff), dated worker_assignment to units or employers, and worker_credential (passcode hash and validity). Check-in by staff passcode creates a DAILY_HELP visit for each assigned unit and an arrival notification, not an approval prompt. A worker serving homes in two societies keeps cross-society phone numbers private. Delivered as a backend only; the tablet screen, sync and offline acceptance are SOC-128. (Review items: GATE-05.)
 
 **Acceptance criteria:**
 - a resident adds their own help (pending approval); the committee adds society staff
@@ -889,6 +926,18 @@ to a real society.
 - retiring an area or slot with an active allotment returns 409
 - docs/api/parking.md holds the ACTIVE -> RELEASED diagram and the area -> slot -> allotment -> unit/vehicle fragment
 
+### SOC-128 — Worker passcode entry on the gate tablet, with sync and offline acceptance
+
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Gate  |  **Labels:** `phase-2,m4,gate,mobile`
+
+**Description:** SOC-125 delivered worker passcode entry as a backend only: the passcode is checked by the server, the visits it creates are written without check-in operations so they never reach the tablet sync feed, and the gate app has no passcode screen. The gate design (docs/delivery/tasks/M4-gate-design.md, GATE-05) has a tablet decide a staff passcode locally, including offline. Add the passcode screen to the gate app, write worker visits through gate operations so they sync, and let a tablet accept a passcode offline from a synced, revocable credential list that never holds a passcode in the clear. GATE-05 is complete only when this is done. (Follow-up of SOC-125.)
+
+**Acceptance criteria:**
+- a guard enters a worker passcode on the tablet and sees the worker's name and kind, online and offline
+- an offline entry syncs later as one arrival per worker, with the same visits and arrival notices as an online entry
+- a deactivated worker or a replaced passcode stops being accepted offline after the tablet's next sync, and the limit on wrong passcodes holds offline
+- worker visits and their expiry appear in the tablet sync feed, and docs/api/workers.md no longer lists the tablet limits
+
 ## Epic: M5 Privacy Shield
 
 _No ads, 30-day auto-delete of visitor data, resident consent._
@@ -897,7 +946,7 @@ _No ads, 30-day auto-delete of visitor data, resident consent._
 
 ### SOC-140 — CI check: no ads or third-party trackers
 
-- **Points:** 2  |  **Priority:** Highest  |  **Sprint:** W2  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Privacy  |  **Labels:** `phase-0,m5,privacy,ci`
+- **Points:** 2  |  **Priority:** Highest  |  **Sprint:** W2  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Privacy  |  **Labels:** `phase-0,m5,privacy,ci`
 
 **Description:** Add an automated check in the build pipeline that fails if any ad/tracking SDK appears in the apps. This enforces our zero-ads promise forever. Why: brand + DPDP law. See docs/04-the-6-modules.md#m5. Review delta: the check also enforces the no-advertising and no-cross-selling rule for transactional and governance flows.
 
