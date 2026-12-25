@@ -36,6 +36,7 @@ will use do not exist yet.
 | `GET /api/v1/blocks` | | yes | | | | | | | | |
 | `POST /api/v1/blocks` | | yes | | | | | | | | |
 | `GET /api/v1/blocks/{blockId}/units` | | yes | | | | | | | | |
+| `GET /api/v1/committee` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/committee-handovers` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/committee-handovers` | | yes | | | | | | | | |
 | `GET /api/v1/committee-handovers/{handoverId}` | | yes | yes | yes | | | | yes | | |
@@ -49,6 +50,10 @@ will use do not exist yet.
 | `GET /api/v1/committee-terms` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/committee-terms` | | yes | | | | | | | | |
 | `GET /api/v1/committee-terms/{termId}` | | yes | yes | yes | | | | yes | | |
+| `GET /api/v1/committee/delegations` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/committee/delegations` | | yes | | | | | | | | |
+| `GET /api/v1/committee/delegations/{delegationId}` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/committee/delegations/{delegationId}/revoke` | | yes | | | | | | | | |
 | `GET /api/v1/gate/entry-points` | | yes | | | | | yes | | | |
 | `POST /api/v1/gate/entry-points` | | yes | | | | | | | | |
 | `GET /api/v1/gate/holds` | | yes | | | | | | yes | | |

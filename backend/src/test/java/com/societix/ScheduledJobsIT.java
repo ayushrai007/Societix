@@ -100,7 +100,8 @@ class ScheduledJobsIT {
         assertThat(dueWorkJobs)
                 .extracting(DueWorkJob::jobKey)
                 .containsExactlyInAnyOrder("treasury", "privacy", "treasury.accounting-periods", "gate.visit-maintenance",
-                        "platform.file-retention", "treasury.contract-renewal-reminders", "platform.access-log-checkpoint");
+                        "platform.file-retention", "treasury.contract-renewal-reminders", "governance.committee-delegations",
+                        "platform.access-log-checkpoint");
         assertThat(duePendingCount()).isEqualTo(4);
 
         scheduler.runDailyDueWork();
