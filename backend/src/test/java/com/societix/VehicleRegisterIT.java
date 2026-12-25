@@ -83,6 +83,31 @@ class VehicleRegisterIT {
         }
     }
 
+    @Test
+    void theSameMoveInDateIsEffectiveOnlyWhereTheSocietyHasReachedIt() throws Exception {
+        UUID tenant = fixtures.society();
+        Member resident = fixtures.member(tenant, "OWNER");
+        UUID flat = unit(tenant, resident);
+        add(fixtures.member(tenant, "SECRETARY"), flat, "MH12AB1234", "FOUR_WHEELER")
+                .andExpect(status().isCreated());
+
+        // These zones are 25 hours apart, so the move-in date is always still ahead in Pago Pago.
+        fixtures.inTenant(tenant, () -> {
+            jdbcTemplate.update("UPDATE society SET timezone = 'Pacific/Pago_Pago' WHERE id = ?", tenant);
+            return jdbcTemplate.update("""
+                    UPDATE unit_occupancy SET moved_in_on = (now() AT TIME ZONE 'Pacific/Kiritimati')::date
+                    WHERE tenant_id = ? AND unit_id = ?
+                    """, tenant, flat);
+        });
+        assertNoVehicleAccess(resident, flat);
+        fixtures.inTenant(tenant, () -> jdbcTemplate.update(
+                "UPDATE society SET timezone = 'Pacific/Kiritimati' WHERE id = ?", tenant));
+        perform(get("/api/v1/me/vehicles"), resident).andExpect(jsonPath("$.items.length()").value(1));
+        perform(get("/api/v1/units/{id}/vehicles", flat), resident)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1));
+        add(resident, flat, "MH12ZZ9999", "OTHER").andExpect(status().isCreated());
+    }
+
     private void assertNoVehicleAccess(Member member, UUID flat) throws Exception {
         perform(get("/api/v1/me/vehicles"), member).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(0));

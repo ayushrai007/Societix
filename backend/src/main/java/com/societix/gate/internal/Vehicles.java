@@ -6,6 +6,7 @@ import com.societix.gate.vehicles.VehicleKind;
 import com.societix.gate.vehicles.VehicleRegister;
 import com.societix.platform.identity.access.MembershipAccess;
 import com.societix.platform.identity.domain.TenantSql;
+import com.societix.platform.jobs.BusinessCalendar;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -67,11 +68,13 @@ public class Vehicles implements VehicleRegister {
     private final JdbcTemplate jdbc;
     private final TenantSql tenantSql;
     private final MembershipAccess memberships;
+    private final BusinessCalendar calendar;
 
-    Vehicles(JdbcTemplate jdbc, TenantSql tenantSql, MembershipAccess memberships) {
+    Vehicles(JdbcTemplate jdbc, TenantSql tenantSql, MembershipAccess memberships, BusinessCalendar calendar) {
         this.jdbc = jdbc;
         this.tenantSql = tenantSql;
         this.memberships = memberships;
+        this.calendar = calendar;
     }
 
     public record Vehicle(UUID id, UUID unitId, String unitLabel, String normalisedRegistration,
@@ -108,7 +111,7 @@ public class Vehicles implements VehicleRegister {
     @Transactional(readOnly = true)
     public List<Vehicle> mine(UUID tenant, UUID identity) {
         tenantSql.setTenant(tenant);
-        LocalDate on = today();
+        LocalDate on = calendar.today(tenant);
         return jdbc.query(SELECT_VEHICLE
                 + " AND vehicle.status = 'ACTIVE' AND vehicle.unit_id IN (" + VEHICLE_UNITS + ")"
                 + " ORDER BY vehicle.registration_no_normalised, vehicle.id",
@@ -133,7 +136,7 @@ public class Vehicles implements VehicleRegister {
         jdbc.update("UPDATE vehicle SET status = 'RETIRED' WHERE tenant_id = ? AND id = ? AND status = 'ACTIVE'",
                 tenant, vehicle);
         jdbc.update("UPDATE vehicle_tag SET returned_on = greatest(issued_on, CAST(? AS date)) WHERE tenant_id = ? AND vehicle_id = ?"
-                + " AND returned_on IS NULL", today(), tenant, vehicle);
+                + " AND returned_on IS NULL", calendar.today(tenant), tenant, vehicle);
     }
 
     /** Issues a tag under an id the client chose, so a retry with the same id changes nothing. */
@@ -151,7 +154,7 @@ public class Vehicles implements VehicleRegister {
                     INSERT INTO vehicle_tag (tenant_id, id, vehicle_id, kind, tag_ref_hash, issued_on, issued_by)
                     VALUES (?, ?, ?, ?, ?, CAST(? AS date), ?) ON CONFLICT (tenant_id, id) DO NOTHING
                     """, tenant, tagId, vehicle, kind.name(), hash,
-                    tag.issuedOn() == null ? today() : tag.issuedOn(), member(tenant, identity));
+                    tag.issuedOn() == null ? calendar.today(tenant) : tag.issuedOn(), member(tenant, identity));
         } catch (DuplicateKeyException _) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This tag is in use on another vehicle");
         }
@@ -171,7 +174,7 @@ public class Vehicles implements VehicleRegister {
             throw notFound();
         }
         jdbc.update("UPDATE vehicle_tag SET returned_on = greatest(issued_on, CAST(? AS date)) WHERE tenant_id = ? AND id = ?"
-                + " AND returned_on IS NULL", today(), tenant, tagId);
+                + " AND returned_on IS NULL", calendar.today(tenant), tenant, tagId);
         return find(tenant, unit, vehicle);
     }
 
@@ -250,7 +253,7 @@ public class Vehicles implements VehicleRegister {
 
     /** The committee reaches every unit; anyone else only a unit they live in. A hidden unit is a 404. */
     private void requireUnitAccess(UUID tenant, UUID identity, UUID unit, boolean manager) {
-        LocalDate on = today();
+        LocalDate on = calendar.today(tenant);
         boolean allowed = manager
                 ? jdbc.queryForObject("SELECT count(*) FROM society_unit WHERE tenant_id = ? AND id = ?",
                         Integer.class, tenant, unit) > 0
@@ -290,11 +293,6 @@ public class Vehicles implements VehicleRegister {
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException(exception);
         }
-    }
-
-    private static LocalDate today() {
-        // Society-local dates arrive with SOC-23; until then India time, as the accounting periods use.
-        return LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
     }
 
     private static KnownVehicle known(java.sql.ResultSet rs, int row) throws java.sql.SQLException {

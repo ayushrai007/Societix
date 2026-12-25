@@ -8,7 +8,7 @@ readers (SOC-124) and the import (SOC-201) match against this register. Review i
 - **A vehicle belongs to one unit.** The committee and eligible residents manage it.
   The unit endpoints and `/me/vehicles` use the same residence rule. An approved resident must have
   an `OWNER_RESIDENT`, `TENANT` or `FAMILY` stay from the move-in date up to, but excluding, the
-  move-out date (Asia/Kolkata). A caretaker or a non-resident owner has no access through that
+  move-out date in the society’s time zone. A caretaker or a non-resident owner has no access through that
   relationship. Committee permissions and read-only auditor access are separate.
 - **One active registration number per society.** Numbers are compared after normalising: upper
   case, letters and digits only. `mh 12 ab-1234` and `MH12AB1234` are the same vehicle.
@@ -59,7 +59,7 @@ unit gets `404`, the same as for a unit that does not exist.
 { "kind": "FASTAG", "reference": "34161FA820328EE8", "issuedOn": "2026-12-01" }
 ```
 
-- `kind` is `RFID`, `FASTAG` or `STICKER`. `issuedOn` defaults to today.
+- `kind` is `RFID`, `FASTAG` or `STICKER`. `issuedOn` defaults to today in the society’s time zone.
 - Repeating the request with the same id changes nothing. The same id with a different tag, or a
   tag that is in use on another vehicle, answers `409`.
 - A returned tag can be issued again. Retiring a vehicle returns its tags.
