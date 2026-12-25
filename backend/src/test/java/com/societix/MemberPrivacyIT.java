@@ -44,7 +44,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 /** SOC-142: masked member list, logged phone reveal, consent choices and the resident directory. */
-@SpringBootTest
+// These tests drive claims sync themselves; the outbox poller would call the shared claims mock on its own thread.
+@SpringBootTest(properties = "societix.outbox.poller.enabled=false")
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class MemberPrivacyIT {
