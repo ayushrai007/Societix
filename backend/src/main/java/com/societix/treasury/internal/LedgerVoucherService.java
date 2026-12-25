@@ -24,7 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Manual vouchers (SOC-109). A treasurer drafts a voucher; a different user approves it, which posts
+ * Manual vouchers (SOC-109). A treasurer or accountant drafts a voucher; a different user approves it, which posts
  * one journal under the SOC-100 period rules (an open period for the voucher's date, or {@code 409})
  * and gives it the next number of its type's series for the financial year. A draft can be rejected;
  * a posted voucher is never deleted and is corrected by a reversing voucher, approved the same way.

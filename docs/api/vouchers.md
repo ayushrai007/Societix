@@ -1,18 +1,19 @@
 # Manual vouchers
 
 SOC-109. Bank charges, interest received, petty cash and year-end entries are posted as manual
-vouchers. A treasurer drafts a voucher; a different user approves it, which posts one ledger journal
-and gives the voucher its number. A voucher is never deleted. A draft that should not post is
+vouchers. A treasurer or an accountant drafts a voucher; a different user approves it, which posts
+one ledger journal and gives the voucher its number. An accountant drafts but never approves or
+rejects a voucher (SOC-51). A voucher is never deleted. A draft that should not post is
 rejected, and a posted voucher is corrected by a reversing voucher that is approved the same way.
 
 | Endpoint | Roles |
 |---|---|
-| `POST /api/v1/ledger/vouchers` (`Idempotency-Key`) | Treasurer |
-| `POST /api/v1/ledger/vouchers/{id}/reversal` (`Idempotency-Key`) | Treasurer |
-| `POST /api/v1/ledger/vouchers/{id}/approve` (`Idempotency-Key`) | Treasurer, Secretary, committee member, but never the voucher's maker |
-| `POST /api/v1/ledger/vouchers/{id}/reject` | Treasurer, Secretary, committee member (the maker may withdraw their own draft) |
-| `GET /api/v1/ledger/vouchers?status=&page=&size=` | Treasurer, Secretary, committee member, auditor |
-| `GET /api/v1/ledger/vouchers/{id}` | Treasurer, Secretary, committee member, auditor |
+| `POST /api/v1/ledger/vouchers` (`Idempotency-Key`) | Treasurer, accountant |
+| `POST /api/v1/ledger/vouchers/{id}/reversal` (`Idempotency-Key`) | Treasurer (whether an accountant may draft a reversal is not decided) |
+| `POST /api/v1/ledger/vouchers/{id}/approve` (`Idempotency-Key`) | Treasurer, Secretary, committee member, but never the voucher's maker and never an accountant |
+| `POST /api/v1/ledger/vouchers/{id}/reject` | Treasurer, Secretary, committee member (a treasurer may withdraw their own draft; whether an accountant may withdraw theirs is not decided, so they cannot yet) |
+| `GET /api/v1/ledger/vouchers?status=&page=&size=` | Treasurer, Secretary, committee member, auditor, accountant |
+| `GET /api/v1/ledger/vouchers/{id}` | Treasurer, Secretary, committee member, auditor, accountant |
 
 ## Create
 

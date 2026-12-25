@@ -110,6 +110,65 @@ class LedgerVoucherIT {
         get(f, VOUCHERS + "?status=DRAFT").andExpect(jsonPath("$.items.length()").value(0));
     }
 
+    /**
+     * Product decision on #73: an ACCOUNTANT drafts a manual voucher and reads it, but never approves
+     * or rejects one (SOC-51); a TREASURER or SECRETARY approves it, and the maker never does.
+     */
+    @Test
+    void anAccountantDraftsAVoucherThatOnlyACheckerApproves() throws Exception {
+        Fixture f = fixture();
+        UUID accountant = member(f.society);
+        RequestPostProcessor asAccountant = actor(f.society, accountant, "ACCOUNTANT");
+        UUID first = uuid(read(create(f, voucher("JOURNAL", TODAY, "Bank charges by the accountant", 2500),
+                        "accountant-1", accountant, "ACCOUNTANT")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("DRAFT"))
+                .andExpect(jsonPath("$.makerId").value(accountant.toString()))));
+        UUID second = uuid(read(create(f, voucher("PAYMENT", TODAY, "Petty cash by the accountant", 900),
+                        "accountant-2", accountant, "ACCOUNTANT")
+                .andExpect(status().isCreated())));
+        UUID byTreasurer = draft(f, "JOURNAL", TODAY, "treasurer-draft");
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(VOUCHERS + "/" + first)
+                        .with(asAccountant))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.narration").value("Bank charges by the accountant"));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(VOUCHERS + "?status=DRAFT")
+                        .with(asAccountant))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(3));
+
+        for (UUID id : List.of(first, second, byTreasurer)) {
+            approve(f, id, accountant, "ACCOUNTANT", "accountant-approve-" + id).andExpect(status().isForbidden());
+            mvc.perform(post(VOUCHERS + "/" + id + "/reject").with(asAccountant)
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"no\"}"))
+                    .andExpect(status().isForbidden());
+        }
+        mvc.perform(post(VOUCHERS + "/" + first + "/reversal").with(asAccountant)
+                        .header("Idempotency-Key", "accountant-reversal").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"date\":\"" + TODAY + "\"}"))
+                .andExpect(status().isForbidden());
+        approve(f, first, accountant, "TREASURER", "maker-as-treasurer")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("A different user must approve the voucher"));
+        assertThat(count(f.society, "ledger_transaction", "true")).isZero();
+
+        approve(f, first, f.treasurer, "TREASURER", "treasurer-approves")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("POSTED"))
+                .andExpect(jsonPath("$.checkerId").value(f.treasurer.toString()));
+        approve(f, second, f.checker, "SECRETARY", "secretary-approves")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("POSTED"))
+                .andExpect(jsonPath("$.checkerId").value(f.checker.toString()));
+        assertThat(count(f.society, "ledger_voucher", "status = 'POSTED' and maker_id = '" + accountant + "'"))
+                .isEqualTo(2);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(VOUCHERS + "/" + second)
+                        .with(asAccountant))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("POSTED"));
+    }
+
     /** AC 2: numbers run per society, type and financial year, without gaps or repeats. */
     @Test
     void numbersAreUniquePerTypeAndFinancialYear() throws Exception {

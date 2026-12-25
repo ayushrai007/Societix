@@ -23,21 +23,27 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Manual vouchers (SOC-109) in the request's verified society. A treasurer drafts a voucher or a
- * reversal; a different treasurer, Secretary or committee member approves it.
+ * Manual vouchers (SOC-109) in the request's verified society. A treasurer or an accountant drafts a
+ * voucher, and a treasurer drafts a reversal; a different treasurer, Secretary or committee member
+ * approves it. An accountant never approves or rejects one (SOC-51).
  */
 @RestController
 @RequestMapping("/api/v1/ledger/vouchers")
 public class LedgerVoucherController {
 
-    private static final String MAKER = "hasRole(T(com.societix.platform.identity.domain.Role).TREASURER.name())";
+    private static final String MAKER = "hasAnyRole(T(com.societix.platform.identity.domain.Role).TREASURER.name(), "
+            + "T(com.societix.platform.identity.domain.Role).ACCOUNTANT.name())";
+    /** Who may draft a reversal was not decided for accountants, so it stays with treasurers. */
+    private static final String REVERSAL_MAKER =
+            "hasRole(T(com.societix.platform.identity.domain.Role).TREASURER.name())";
     private static final String CHECKER = "hasAnyRole(T(com.societix.platform.identity.domain.Role).TREASURER.name(), "
             + "T(com.societix.platform.identity.domain.Role).SECRETARY.name(), "
             + "T(com.societix.platform.identity.domain.Role).COMMITTEE_MEMBER.name())";
     private static final String READER = "hasAnyRole(T(com.societix.platform.identity.domain.Role).TREASURER.name(), "
             + "T(com.societix.platform.identity.domain.Role).SECRETARY.name(), "
             + "T(com.societix.platform.identity.domain.Role).COMMITTEE_MEMBER.name(), "
-            + "T(com.societix.platform.identity.domain.Role).AUDITOR.name())";
+            + "T(com.societix.platform.identity.domain.Role).AUDITOR.name(), "
+            + "T(com.societix.platform.identity.domain.Role).ACCOUNTANT.name())";
     private static final int MAX_SIZE = 100;
 
     private final LedgerVoucherService vouchers;
@@ -62,7 +68,7 @@ public class LedgerVoucherController {
     }
 
     @PostMapping("/{voucherId}/reversal")
-    @PreAuthorize(MAKER)
+    @PreAuthorize(REVERSAL_MAKER)
     public ResponseEntity<LedgerVoucherResponse> reverse(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID voucherId,
