@@ -104,6 +104,6 @@ public enum SettingKey {
     }
 
     private static BadRequestException validation(String detail) {
-        return new BadRequestException("Validation failed", detail, "SOC-400-VALIDATION");
+        return new BadRequestException("Validation failed", detail, null);
     }
 }

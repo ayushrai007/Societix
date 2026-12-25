@@ -72,8 +72,8 @@ class MembershipAuthorizationServiceIT {
             jdbcTemplate.queryForObject(
                     "select set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
             jdbcTemplate.update(
-                    "INSERT INTO society_membership (id, tenant_id, identity_id, membership_type, status) "
-                            + "VALUES (?, ?, ?, 'RESIDENT', 'PENDING')",
+                    "INSERT INTO society_membership (id, tenant_id, identity_id, display_name, membership_type, status) "
+                            + "VALUES (?, ?, ?, 'Test Member', 'RESIDENT', 'PENDING')",
                     membershipId,
                     societyId,
                     userId);

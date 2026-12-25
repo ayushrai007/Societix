@@ -52,13 +52,14 @@ See [society settings](../api/society-settings.md) for the initial registry and 
 
 - [ ] Wait for the [reserved migrations](../database-migrations.md#order-of-the-reserved-versions)
       through V35 (V33 is unused). Keep V36 off shared databases until then.
-- [ ] Integrate master after #50. Keep its single `StaleVersionException` and global handlers with
+- [x] Integrate master after #50. Keep its single `StaleVersionException` and global handlers with
       `ProblemCode` and `traceId`. In `SettingKey` and `SocietySettingController`, pass `null` for the
       optional `BadRequestException` suffix so the shared handler emits `SOC-400-VALIDATION` once.
       Preserve the accounting advice at order 0 for period close and ledger adjustments as well
       as period and request controllers.
-- [ ] After V26, supply the required `display_name` in the `SocietySettingsIT` membership fixture.
+- [x] After V26, supply the required `display_name` in the `SocietySettingsIT` membership fixture.
 - [ ] Once #61 supplies V32, write `society_setting` and the revision ID unconditionally in
       `audit_society_setting()`. Remove the pre-V32 fallback and the test's temporary audit columns.
       Verify the resource and actor against the migrated audit log.
-- [ ] Run `./mvnw verify` in `backend/` on the integrated branch before requesting approval.
+- [x] Run `./mvnw verify` in `backend/` after integrating SOC-50.
+- [ ] Repeat full verification after the remaining migrations through V35 land.

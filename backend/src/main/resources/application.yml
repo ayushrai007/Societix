@@ -27,6 +27,9 @@ spring:
     open-in-view: false
   jackson:
     deserialization:
+      # SOC-50: a request field the endpoint does not define is rejected with 400 SOC-400-VALIDATION
+      # (docs/api/conventions.md section 8). Webhook payloads are read as JsonNode and are not affected.
+      fail-on-unknown-properties: true
       # Money is sent in whole minor units (paise). A JSON decimal such as 10.9 is refused with 400
       # instead of being truncated to 10, which would change a ledger amount without telling anyone.
       accept-float-as-int: false
@@ -85,6 +88,8 @@ societix:
       admin:
         enabled: ${FIREBASE_ADMIN_ENABLED:false}
     phone-encryption-key: ${SOCIETIX_PHONE_ENCRYPTION_KEY:}
+    # SOC-112: vendor PANs and bank account numbers. Falls back to the phone key when unset.
+    vendor-encryption-key: ${SOCIETIX_VENDOR_ENCRYPTION_KEY:}
     platform-admin:
       bootstrap:
         firebase-uid: ${SOCIETIX_PLATFORM_ADMIN_BOOTSTRAP_FIREBASE_UID:}
@@ -124,4 +129,4 @@ societix:
     outbox-lag-threshold: ${SOCIETIX_HEALTH_OUTBOX_LAG_THRESHOLD:PT5M}
   jobs:
     daily-cron: ${SOCIETIX_JOBS_DAILY_CRON:0 0 2 * * *}
-    zone: ${SOCIETIX_JOBS_ZONE:UTC}
+    zone: ${SOCIETIX_JOBS_ZONE:Asia/Kolkata}

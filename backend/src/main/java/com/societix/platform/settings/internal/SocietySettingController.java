@@ -50,8 +50,7 @@ public class SocietySettingController {
         long version() {
             if (!expectedVersion.isIntegralNumber() || !expectedVersion.canConvertToLong()
                     || expectedVersion.longValue() < 0) {
-                throw new BadRequestException("Validation failed", "expectedVersion must be a nonnegative integer",
-                        "SOC-400-VALIDATION");
+                throw new BadRequestException("Validation failed", "expectedVersion must be a nonnegative integer", null);
             }
             return expectedVersion.longValue();
         }

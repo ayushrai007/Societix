@@ -1,25 +1,43 @@
 package com.societix.platform.error;
 
 import com.societix.platform.BadRequestException;
+import com.societix.platform.idempotency.IdempotentCommands;
 import com.societix.platform.web.StaleVersionException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.DatabindException;
+import tools.jackson.databind.exc.UnrecognizedPropertyException;
 
+/**
+ * Turns every exception that reaches MVC into problem+json with a {@link ProblemCode} and a trace ID
+ * (docs/api/conventions.md section 5). Module advice classes take precedence for their own
+ * controllers; this one runs last.
+ */
 @RestControllerAdvice
 @Order(Ordered.LOWEST_PRECEDENCE)
 public class GlobalExceptionHandler {
+
+    private static final Logger logger = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<ProblemResponse> validation(MethodArgumentNotValidException exception, HttpServletRequest request) {
@@ -27,19 +45,7 @@ public class GlobalExceptionHandler {
                 .sorted(Comparator.comparing(org.springframework.validation.FieldError::getField))
                 .map(error -> new ProblemResponse.FieldError(error.getField(), error.getDefaultMessage()))
                 .toList();
-        return problem(
-                400,
-                "Validation failed",
-                "Request validation failed",
-                "SOC-400-VALIDATION",
-                request,
-                errors);
-    }
-
-    @ExceptionHandler(HttpMessageNotReadableException.class)
-    ResponseEntity<ProblemResponse> unreadableBody(HttpServletRequest request) {
-        return problem(400, "Validation failed", "The request body is not valid for this endpoint",
-                "SOC-400-VALIDATION", request, List.of());
+        return ProblemResponse.entity(ProblemCode.VALIDATION, null, null, "Request validation failed", request, errors);
     }
 
     @ExceptionHandler(ConstraintViolationException.class)
@@ -50,92 +56,169 @@ public class GlobalExceptionHandler {
                         violation.getPropertyPath().toString(), violation.getMessage()))
                 .sorted(Comparator.comparing(ProblemResponse.FieldError::field))
                 .toList();
-        return problem(
-                400,
-                "Validation failed",
-                "Request validation failed",
-                "SOC-400-VALIDATION",
+        return ProblemResponse.entity(ProblemCode.VALIDATION, null, null, "Request validation failed", request, errors);
+    }
+
+    /** Unparsable JSON, a wrong value type, or a field the endpoint does not define (rejected, SOC-50). */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    ResponseEntity<ProblemResponse> unreadable(HttpMessageNotReadableException exception, HttpServletRequest request) {
+        Throwable cause = exception.getMostSpecificCause();
+        if (cause instanceof UnrecognizedPropertyException unknown) {
+            String field = path(unknown);
+            return ProblemResponse.entity(
+                    ProblemCode.VALIDATION,
+                    null,
+                    null,
+                    "The request body has a field this endpoint does not accept",
+                    request,
+                    List.of(new ProblemResponse.FieldError(field, "unknown field")));
+        }
+        if (cause instanceof DatabindException binding && !binding.getPath().isEmpty()) {
+            return ProblemResponse.entity(
+                    ProblemCode.VALIDATION,
+                    null,
+                    null,
+                    "The request body has a value of the wrong type",
+                    request,
+                    List.of(new ProblemResponse.FieldError(path(binding), "invalid value")));
+        }
+        return ProblemResponse.entity(
+                ProblemCode.VALIDATION, null, null, "The request body is not valid JSON", request);
+    }
+
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    ResponseEntity<ProblemResponse> missingHeader(MissingRequestHeaderException exception, HttpServletRequest request) {
+        return ProblemResponse.entity(
+                ProblemCode.VALIDATION,
+                null,
+                null,
+                "Required header " + exception.getHeaderName() + " is missing",
                 request,
-                errors);
+                List.of(new ProblemResponse.FieldError(exception.getHeaderName(), "required")));
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    ResponseEntity<ProblemResponse> missingParameter(
+            MissingServletRequestParameterException exception, HttpServletRequest request) {
+        return ProblemResponse.entity(
+                ProblemCode.VALIDATION,
+                null,
+                null,
+                "Required parameter " + exception.getParameterName() + " is missing",
+                request,
+                List.of(new ProblemResponse.FieldError(exception.getParameterName(), "required")));
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    ResponseEntity<ProblemResponse> typeMismatch(MethodArgumentTypeMismatchException exception, HttpServletRequest request) {
+        return ProblemResponse.entity(
+                ProblemCode.VALIDATION,
+                null,
+                null,
+                "Parameter " + exception.getName() + " has an invalid value",
+                request,
+                List.of(new ProblemResponse.FieldError(exception.getName(), "invalid value")));
     }
 
     @ExceptionHandler(UnauthenticatedException.class)
     ResponseEntity<ProblemResponse> unauthenticated(HttpServletRequest request) {
-        return problem(401, "Unauthenticated", "Admin authentication is required", "SOC-401-UNAUTHENTICATED", request, List.of());
+        return ProblemResponse.entity(
+                ProblemCode.UNAUTHENTICATED, null, null, "Admin authentication is required", request);
     }
 
     @ExceptionHandler(ForbiddenException.class)
     ResponseEntity<ProblemResponse> forbidden(HttpServletRequest request) {
-        return problem(403, "Forbidden", "Platform admin permission is required", "SOC-403-FORBIDDEN", request, List.of());
+        return ProblemResponse.entity(
+                ProblemCode.FORBIDDEN, null, null, "Platform admin permission is required", request);
+    }
+
+    /** Method security refusals keep their 403 instead of falling through to the 500 handler. */
+    @ExceptionHandler(AccessDeniedException.class)
+    ResponseEntity<ProblemResponse> accessDenied(HttpServletRequest request) {
+        return ProblemResponse.entity(
+                ProblemCode.FORBIDDEN, null, null, "The authenticated account is not currently authorized", request);
+    }
+
+    @ExceptionHandler(AuthenticationException.class)
+    ResponseEntity<ProblemResponse> authentication(HttpServletRequest request) {
+        return ProblemResponse.entity(
+                ProblemCode.UNAUTHENTICATED, null, null, "A valid Firebase bearer token is required", request);
     }
 
     @ExceptionHandler(BadRequestException.class)
     ResponseEntity<ProblemResponse> badRequest(BadRequestException exception, HttpServletRequest request) {
-        return problem(
-                400,
-                exception.title(),
-                exception.getMessage(),
-                exception.code(),
-                request,
-                List.of());
+        return ProblemResponse.entity(
+                ProblemCode.VALIDATION, exception.suffix(), exception.title(), exception.getMessage(), request);
     }
 
     @ExceptionHandler(StaleVersionException.class)
     ResponseEntity<ProblemResponse> staleVersion(StaleVersionException exception, HttpServletRequest request) {
-        return problem(409, "Stale version", exception.getMessage(), "SOC-409-STALE-VERSION", request, List.of());
+        return ProblemResponse.entity(ProblemCode.STALE_VERSION, null, null, exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(IdempotentCommands.ConflictException.class)
+    ResponseEntity<ProblemResponse> idempotencyConflict(
+            IdempotentCommands.ConflictException exception, HttpServletRequest request) {
+        return ProblemResponse.entity(exception.code(), null, null, exception.getMessage(), request);
     }
 
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<ProblemResponse> responseStatus(ResponseStatusException exception, HttpServletRequest request) {
         int status = exception.getStatusCode().value();
-        String code = responseStatusCode(status);
         HttpStatus httpStatus = HttpStatus.resolve(status);
         String title = httpStatus == null ? "Request failed" : httpStatus.getReasonPhrase();
         String detail = exception.getReason() == null ? title : exception.getReason();
-        return problem(status, title, detail, code, request, List.of());
+        return problemFor(status, title, detail, request);
     }
 
-    private ResponseEntity<ProblemResponse> problem(
-            int status,
-            String title,
-            String detail,
-            String code,
-            HttpServletRequest request,
-            List<ProblemResponse.FieldError> errors) {
-        ProblemResponse body = new ProblemResponse(
-                errorType(code),
-                title,
-                status,
-                detail,
-                request.getRequestURI(),
-                code,
-                errors);
+    /**
+     * Anything else. Framework errors that carry their own status (unknown path, wrong method, media
+     * type) keep it; every other exception is {@code 500 SOC-500-INTERNAL} with no stack trace, SQL or
+     * personal data in the body.
+     */
+    @ExceptionHandler(Exception.class)
+    ResponseEntity<ProblemResponse> unexpected(Exception exception, HttpServletRequest request) {
+        if (exception instanceof ErrorResponse framework) {
+            int status = framework.getStatusCode().value();
+            HttpStatus httpStatus = HttpStatus.resolve(status);
+            String title = httpStatus == null ? "Request failed" : httpStatus.getReasonPhrase();
+            String detail = framework.getBody().getDetail() == null ? title : framework.getBody().getDetail();
+            return problemFor(status, title, detail, request);
+        }
+        logger.atError()
+                .setCause(exception)
+                .addKeyValue("traceId", TraceId.of(request))
+                .log("Unhandled exception");
+        return ProblemResponse.entity(
+                ProblemCode.INTERNAL, null, null, "An unexpected error occurred", request);
+    }
+
+    private static ResponseEntity<ProblemResponse> problemFor(
+            int status, String title, String detail, HttpServletRequest request) {
+        ProblemCode code = ProblemCode.forStatus(status);
+        if (code.status() == status) {
+            return ProblemResponse.entity(code, null, title, detail, request);
+        }
+        // A status without a catalogue entry keeps its real status (DNC-05) with the closest code.
         return ResponseEntity.status(status)
-                .contentType(MediaType.valueOf("application/problem+json"))
-                .body(body);
+                .contentType(ProblemResponse.MEDIA_TYPE)
+                .body(new ProblemResponse(
+                        code.type(),
+                        title,
+                        status,
+                        detail,
+                        request.getRequestURI(),
+                        "SOC-" + status + "-REQUEST",
+                        TraceId.of(request),
+                        List.of()));
     }
 
-    private String errorType(String code) {
-        return switch (code) {
-            case "SOC-400-VALIDATION" -> "https://errors.societix.dev/validation";
-            case "SOC-400-REQUEST" -> "https://errors.societix.dev/request";
-            case "SOC-401-UNAUTHENTICATED" -> "https://errors.societix.dev/unauthenticated";
-            case "SOC-403-FORBIDDEN" -> "https://errors.societix.dev/forbidden";
-            case "SOC-404-NOT-FOUND" -> "https://errors.societix.dev/not-found";
-            case "SOC-409-STALE-VERSION" -> "https://errors.societix.dev/stale-version";
-            case "SOC-409-CONFLICT" -> "https://errors.societix.dev/conflict";
-            case "SOC-400-FINANCIAL-STATEMENT" -> "https://errors.societix.dev/financial-statement-request";
-            default -> "https://errors.societix.dev/internal";
-        };
-    }
-
-    private String responseStatusCode(int status) {
-        return switch (status) {
-            case 400 -> "SOC-400-REQUEST";
-            case 403 -> "SOC-403-FORBIDDEN";
-            case 404 -> "SOC-404-NOT-FOUND";
-            case 409 -> "SOC-409-CONFLICT";
-            default -> "SOC-" + status + "-REQUEST";
-        };
+    private static String path(DatabindException exception) {
+        return exception.getPath().stream()
+                .map(reference -> reference.getPropertyName() != null
+                        ? reference.getPropertyName()
+                        : "[" + reference.getIndex() + "]")
+                .collect(Collectors.joining("."))
+                .replace(".[", "[");
     }
 }

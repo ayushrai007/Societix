@@ -43,6 +43,7 @@ collects them, and:
 | `treasury.bank-account.recorded` | 1 | `treasury` | `BankAccountService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
 | `treasury.bank-signatories.changed` | 1 | `treasury` | `BankAccountService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
 | `treasury.contract.recorded` | 1 | `treasury` | `VendorContractService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.contract.renewal-due` | 1 | `treasury` | `VendorContractRenewalReminderJob` | The notification consumer (not built yet) | `AWAITING_CONSUMER` |
 | `treasury.contract.terminated` | 1 | `treasury` | `VendorContractService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
 | `treasury.financial-year.closed` | 1 | `treasury` | `AccountingPeriodCloseService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
 | `treasury.period.close-rejected` | 1 | `treasury` | `AccountingPeriodCloseService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
@@ -260,13 +261,15 @@ Payload:
 {
   "payoutId": "uuid",
   "status": "REQUESTED | APPROVED | SUBMITTED | EXECUTED",
-  "vendorReference": "string",
+  "vendorId": "uuid (SOC-112)",
+  "vendorReference": "vendor display name at request time",
   "payoutDate": "YYYY-MM-DD",
   "baseAmountMinor": 100000,
   "gstInputTaxMinor": 18000,
   "tdsWithheldMinor": 2000,
   "netAmountMinor": 116000,
   "checkerId": "uuid, from approved onward",
+  "vendorBankRevisionId": "uuid of the approved bank account, from approved onward (SOC-112)",
   "providerReference": "string, executed only",
   "ledgerTransactionId": "uuid, executed only"
 }
@@ -282,19 +285,22 @@ reconciliation.
 
 ## `treasury.contract.*` and `treasury.bank-*` (SOC-164)
 
-**Producers:** `treasury.internal.VendorContractService`, `treasury.internal.BankAccountService`
+**Producers:** `treasury.internal.VendorContractService`, `treasury.internal.VendorContractRenewalReminderJob`,
+`treasury.internal.BankAccountService`
 
 | Event | When | Payload |
 |---|---|---|
-| `treasury.contract.recorded` | A vendor contract is recorded. | `contractId`, `vendorReference` |
+| `treasury.contract.recorded` | A vendor contract is recorded. | `contractId`, `vendorId`, `vendorReference` |
 | `treasury.contract.terminated` | A contract is ended early. | `contractId`, `terminatedOn` |
+| `treasury.contract.renewal-due` | An active contract reaches its renewal reminder date (`endsOn` less the notice days), once per contract and date. | `contractId`, `vendorId`, `endsOn`, `renewalType`, `reminderOn` |
 | `treasury.bank-account.recorded` | A bank account is recorded. | `bankAccountId` |
 | `treasury.bank-signatories.changed` | An account's signatories change, at creation, directly, or through a committee handover. | `changeId`, `bankAccountId`, `effectiveFrom`, `changeReference`, `signatoryMembershipIds` |
 
 `changeId` is the operation ID of the matching `BANK_SIGNATORIES_CHANGED` audit log entry.
 `changeReference` is `bank-account-created`, `signatory-change:<membershipId>` or
 `committee-handover:<handoverId>`. No event carries an account number, IFSC, name or phone number.
-No feature consumes these events yet; `TreasuryRecordEventHandlers` acknowledges each type on its
+Except `treasury.contract.renewal-due`, which waits for the notification consumer so no reminder is
+lost, no feature consumes these events yet; `TreasuryRecordEventHandlers` acknowledges each type on its
 first delivery so it is not parked (PLT-08).
 An event may schedule a future effective date. Current signatories are resolved using
 `effectiveFrom <= date < effectiveTo` (or no `effectiveTo`), while scheduled changes remain visible

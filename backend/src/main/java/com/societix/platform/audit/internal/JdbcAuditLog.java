@@ -38,17 +38,17 @@ class JdbcAuditLog implements AuditLog {
 
     @Override
     @Transactional(readOnly = true)
-    public List<Entry> page(UUID tenantId, long after) {
+    public List<Entry> page(UUID tenantId, long after, int limit) {
         requireTenant(tenantId);
         return jdbc.query("""
                 SELECT chain_position, action, operation_id, recorded_at,
                        encode(previous_hash, 'hex') AS previous_hash, encode(entry_hash, 'hex') AS entry_hash
                 FROM audit_log WHERE tenant_id = ? AND chain_position > ?
-                ORDER BY chain_position LIMIT 100
+                ORDER BY chain_position LIMIT ?
                 """, (row, index) -> new Entry(
                 row.getLong("chain_position"), row.getString("action"),
                 row.getObject("operation_id", UUID.class), row.getObject("recorded_at", OffsetDateTime.class),
-                row.getString("previous_hash"), row.getString("entry_hash")), tenantId, after);
+                row.getString("previous_hash"), row.getString("entry_hash")), tenantId, after, limit);
     }
 
     @Override

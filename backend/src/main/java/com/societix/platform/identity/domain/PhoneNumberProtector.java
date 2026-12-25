@@ -18,6 +18,8 @@ public class PhoneNumberProtector {
     private static final int NONCE_LENGTH = 12;
     private static final int TAG_LENGTH_BITS = 128;
     private static final byte[] ASSOCIATED_DATA = "societix.identity.phone.v1".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    private static final byte[] EMAIL_ASSOCIATED_DATA =
+            "societix.identity.email.v1".getBytes(java.nio.charset.StandardCharsets.UTF_8);
     private static final Pattern INDIAN_E164 = Pattern.compile("\\+91[6-9][0-9]{9}");
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
@@ -42,6 +44,48 @@ public class PhoneNumberProtector {
             return ByteBuffer.allocate(nonce.length + ciphertext.length).put(nonce).put(ciphertext).array();
         } catch (GeneralSecurityException exception) {
             throw new IllegalStateException("Could not protect phone contact data", exception);
+        }
+    }
+
+    /**
+     * Encrypts a member's optional email (SOC-16) with the same key and a different associated-data
+     * label, so a phone cipher can never be read back as an email or the other way round.
+     */
+    public byte[] encryptEmail(String email) {
+        if (email == null || email.isBlank()) {
+            throw new IllegalArgumentException("An email address is required");
+        }
+        requireConfiguredKey();
+        try {
+            byte[] nonce = new byte[NONCE_LENGTH];
+            SECURE_RANDOM.nextBytes(nonce);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(TAG_LENGTH_BITS, nonce));
+            cipher.updateAAD(EMAIL_ASSOCIATED_DATA);
+            byte[] ciphertext = cipher.doFinal(email.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return ByteBuffer.allocate(nonce.length + ciphertext.length).put(nonce).put(ciphertext).array();
+        } catch (GeneralSecurityException exception) {
+            throw new IllegalStateException("Could not protect email contact data", exception);
+        }
+    }
+
+    public String decryptEmail(byte[] encryptedEmail) {
+        requireConfiguredKey();
+        if (encryptedEmail == null || encryptedEmail.length <= NONCE_LENGTH) {
+            throw new IllegalArgumentException("Encrypted email contact data is invalid");
+        }
+        try {
+            ByteBuffer buffer = ByteBuffer.wrap(encryptedEmail);
+            byte[] nonce = new byte[NONCE_LENGTH];
+            buffer.get(nonce);
+            byte[] ciphertext = new byte[buffer.remaining()];
+            buffer.get(ciphertext);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(TAG_LENGTH_BITS, nonce));
+            cipher.updateAAD(EMAIL_ASSOCIATED_DATA);
+            return new String(cipher.doFinal(ciphertext), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (GeneralSecurityException exception) {
+            throw new IllegalStateException("Could not read protected email contact data", exception);
         }
     }
 

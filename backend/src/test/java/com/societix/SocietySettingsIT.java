@@ -99,7 +99,8 @@ class SocietySettingsIT {
         mvc.perform(update(treasurerA, key, "\"CHARGE\"", 0))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
         mvc.perform(update(treasurerA, key, "\"EXEMPT\"", 0))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SOC-409-STALE-VERSION"));
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SOC-409-STALE-VERSION"))
+                .andExpect(jsonPath("$.traceId").isNotEmpty());
         mvc.perform(update(treasurerA, key, "\"EXEMPT\"", 1))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(2));
         mvc.perform(update(treasurerA, key, "\"EXEMPT\"", 2))
@@ -129,7 +130,8 @@ class SocietySettingsIT {
         mvc.perform(update(treasurerA, "amenity.default_advance_days", "20", 0))
                 .andExpect(status().isForbidden());
         mvc.perform(update(secretaryA, "amenity.default_advance_days", "-1", 0))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"))
+                .andExpect(jsonPath("$.traceId").isNotEmpty());
         mvc.perform(update(treasurerA, "billing.invoice_day", "1.5", 0))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
         mvc.perform(update(treasurerA, "unknown.setting", "1", 0))
@@ -390,7 +392,8 @@ class SocietySettingsIT {
             tenantSql.setTenant(tenant);
             jdbc.update("""
                     INSERT INTO society_membership (id, tenant_id, identity_id, membership_type, status, roles,
-                        authorization_version) VALUES (?, ?, ?, 'RESIDENT', 'APPROVED', jsonb_build_array(CAST(? AS text)), 1)
+                        authorization_version, display_name)
+                    VALUES (?, ?, ?, 'RESIDENT', 'APPROVED', jsonb_build_array(CAST(? AS text)), 1, 'Settings member')
                     """, membership, tenant, identity, role.name());
         });
         return new Member(tenant, identity, membership, firebaseUid, role);

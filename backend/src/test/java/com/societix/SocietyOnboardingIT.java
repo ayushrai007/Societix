@@ -117,6 +117,48 @@ class SocietyOnboardingIT {
     }
 
     @Test
+    void aSocietyStoresItsTimeZoneAndDefaultsToKolkata() throws Exception {
+        mockMvc.perform(post("/api/v1/societies")
+                        .with(platformAdminToken())
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"Harbour View","address":"3 Marine Drive, Mumbai","state":"MH"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.timezone").value("Asia/Kolkata"));
+        String response = mockMvc.perform(post("/api/v1/societies")
+                        .with(platformAdminToken())
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"Gulf Towers","address":"9 Creek Road, Dubai","state":"DU",
+                                 "timezone":"Asia/Dubai"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.timezone").value("Asia/Dubai"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        UUID id = responseId(response);
+        assertThat(countAsTenant(id, "select count(*) from society where id = '" + id + "' and timezone = 'Asia/Dubai'"))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void anUnknownOrFixedOffsetTimeZoneIsRejected() throws Exception {
+        for (String timezone : java.util.List.of("Mars/Olympus", "+05:30", "UTC", "IST")) {
+            mockMvc.perform(post("/api/v1/societies")
+                            .with(platformAdminToken())
+                            .contentType("application/json")
+                            .content("{\"name\":\"Bad Zone\",\"address\":\"1 Road\",\"state\":\"MH\",\"timezone\":\""
+                                    + timezone + "\"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                    .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
+        }
+    }
+
+    @Test
     void invalidSocietyRequestReturnsProblemJson() throws Exception {
         mockMvc.perform(post("/api/v1/societies")
                         .with(platformAdminToken())
