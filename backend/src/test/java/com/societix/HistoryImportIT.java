@@ -377,6 +377,62 @@ class HistoryImportIT {
     }
 
     @Test
+    void anOverlappingImportSkipsUnchangedVouchersInAClosedPeriodAndPostsOnlyTheNewOnes() throws Exception {
+        Society society = society();
+        // An earlier month that joins up with the society's first generated period, as an imported year would.
+        LocalDate firstPeriod = fixtures.inTenant(society.tenant(), () -> jdbcTemplate.queryForObject(
+                "SELECT min(starts_on) FROM accounting_period", LocalDate.class));
+        LocalDate old = firstPeriod.minusMonths(1).plusDays(1);
+        long earlier = fixtures.inTenant(society.tenant(), () -> jdbcTemplate.queryForObject(
+                "INSERT INTO accounting_period(tenant_id, starts_on, ends_on) VALUES (?, ?, ?) RETURNING id",
+                Long.class, society.tenant(), firstPeriod.minusMonths(1), firstPeriod.minusDays(1)));
+        byte[] first = tally(old);
+        JsonNode job = created(society.treasurer(), first);
+        map(society.treasurer(), id(job), 0, MAPPINGS).andExpect(status().isOk());
+        commit(society.secretary(), id(job), 1, first)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.counts.postedJournals").value(3));
+
+        // Close that month the way the period close does: a second person finishes what the first started.
+        fixtures.inTenant(society.tenant(), () -> jdbcTemplate.update(
+                "UPDATE accounting_period SET status = 'CLOSING', closing_started_by = ?, closing_started_at = now() "
+                        + "WHERE id = ?", society.treasurer().userId(), earlier));
+        fixtures.inTenant(society.tenant(), () -> jdbcTemplate.update(
+                "UPDATE accounting_period SET status = 'CLOSED', closed_by = ?, closed_at = now() WHERE id = ?",
+                society.secretary().userId(), earlier));
+
+        // The next export still holds the old vouchers, unchanged, and adds one in an open period.
+        String newVoucher = """
+                 <TALLYMESSAGE><VOUCHER VCHTYPE="Receipt"><DATE>%s</DATE><GUID>v-4</GUID>
+                  <VOUCHERTYPENAME>Receipt</VOUCHERTYPENAME><VOUCHERNUMBER>3</VOUCHERNUMBER>
+                  <ALLLEDGERENTRIES.LIST><LEDGERNAME>Bank</LEDGERNAME><AMOUNT>-200.00</AMOUNT></ALLLEDGERENTRIES.LIST>
+                  <ALLLEDGERENTRIES.LIST><LEDGERNAME>A-101</LEDGERNAME><AMOUNT>200.00</AMOUNT></ALLLEDGERENTRIES.LIST>
+                 </VOUCHER></TALLYMESSAGE>
+                </REQUESTDATA>""".formatted(TALLY.format(day(1)));
+        byte[] overlapping = new String(first, StandardCharsets.UTF_8)
+                .replace("</REQUESTDATA>", newVoucher).getBytes(StandardCharsets.UTF_8);
+        JsonNode next = created(society.treasurer(), overlapping);
+        map(society.treasurer(), id(next), 0, MAPPINGS).andExpect(status().isOk());
+        commit(society.secretary(), id(next), 1, overlapping)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMMITTED"))
+                .andExpect(jsonPath("$.counts.postedJournals").value(1))
+                .andExpect(jsonPath("$.counts.alreadyPostedJournals").value(3));
+        assertThat(importedJournals(society.tenant())).isEqualTo(4);
+        assertThat(fixtures.count(society.tenant(), "ledger_transaction",
+                "idempotency_key = 'import:IMPORT_TALLY:v-4' AND txn_date = ?", day(1))).isEqualTo(1);
+
+        // A changed voucher in the closed period is still a content conflict, and nothing is posted.
+        byte[] changed = tally(old, "600.00");
+        JsonNode conflicting = created(society.treasurer(), changed);
+        map(society.treasurer(), id(conflicting), 0, MAPPINGS).andExpect(status().isOk());
+        commit(society.secretary(), id(conflicting), 1, changed)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("different content")));
+        assertThat(importedJournals(society.tenant())).isEqualTo(4);
+    }
+
+    @Test
     void anotherSocietyCannotSeeOrChangeTheJob() throws Exception {
         Society owner = society();
         Society other = society();

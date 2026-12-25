@@ -43,7 +43,9 @@ Branch `fm/soc-200-import-jobs`, stacked on #84. API: [imports.md](../../api/imp
 - **Commit rules:** refused while the job has read errors or is incomplete, while the opening balances
   do not balance, while a ledger with a non-zero balance or with vouchers is unmapped, when the caller
   created the job (`409 SOC-409-MAKER-CHECKER`: both kinds are financial), when the file differs, and
-  when a date has no `OPEN` period.
+  when a new journal's date has no `OPEN` period. A journal already posted with the same content needs
+  no open period, so an export that repeats an unchanged voucher from a closed period still imports
+  its new vouchers; a changed one is still a `409`.
 - **Posting** goes through a new treasury named interface, `treasury.posting.HistoryPostings`: the
   opening balances as one balanced `ORDINARY` journal (source key `opening`), then each non-cancelled
   voucher as an `ORDINARY` transaction on its own date, `source_type` `IMPORT_TALLY` or `IMPORT_SHEET`,
@@ -57,7 +59,8 @@ Branch `fm/soc-200-import-jobs`, stacked on #84. API: [imports.md](../../api/imp
 - **Tests:** `HistoryImportIT` (preview counts, ledger paging and errors without field values; stale
   mapping version; unmapped ledger; creator's commit; wrong file; a second reviewer's commit whose trial
   balance matches the source; retry and repeat post nothing twice; changed content is a conflict; a
-  date with no open period; another society sees nothing; a ledger sheet preview).
+  date with no open period; an overlapping export that repeats unchanged vouchers from a closed period
+  posts only its new ones, and a changed voucher there is still a conflict; another society sees nothing; a ledger sheet preview).
 
 ### Not built in part 2
 

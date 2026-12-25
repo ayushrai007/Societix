@@ -74,6 +74,13 @@ public class HistoryPostingService implements HistoryPostings {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
+    public boolean alreadyPosted(UUID tenantId, ImportedJournal journal) {
+        tenantSql.setTenant(tenantId);
+        return alreadyPosted(journal.idempotencyKey(), journal);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public Outcome post(UUID tenantId, UUID postedBy, ImportedJournal journal) {
         tenantSql.setTenant(tenantId);
         String key = journal.idempotencyKey();

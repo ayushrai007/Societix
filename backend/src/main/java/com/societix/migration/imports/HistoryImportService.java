@@ -215,8 +215,18 @@ public class HistoryImportService {
 
         SourceReadResult result = read(job.kind(), file);
         List<ImportedJournal> journals = journals(job, result, ledgers, accountOf, openingDate);
+        // A journal posted before with the same content is skipped by post(), so only new journals need an
+        // open period; a known key with different content is still a conflict.
         Set<LocalDate> dates = new HashSet<>();
-        journals.forEach(journal -> dates.add(journal.date()));
+        try {
+            for (ImportedJournal journal : journals) {
+                if (!postings.alreadyPosted(tenantId, journal)) {
+                    dates.add(journal.date());
+                }
+            }
+        } catch (ImportedJournalConflictException exception) {
+            throw new ImportConflictException(ProblemCode.CONFLICT, exception.getMessage());
+        }
         Optional<LocalDate> closed = postings.firstDateWithoutOpenPeriod(tenantId, dates);
         if (closed.isPresent()) {
             throw new ImportConflictException(ProblemCode.CONFLICT, "No open accounting period accepts " + closed.get()

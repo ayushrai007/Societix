@@ -117,7 +117,7 @@ Refused, in this order, with nothing posted:
 | `409 SOC-409-CONFLICT-IMPORT` | A required ledger (non-zero balance, or used by a voucher) is unmapped |
 | `409 SOC-409-CONFLICT-IMPORT` | A mapped account is no longer active |
 | `400 SOC-400-VALIDATION-IMPORT` | `openingDate` is after the first voucher, or missing when there are opening balances but no vouchers |
-| `409 SOC-409-CONFLICT-IMPORT` | A date that no `OPEN` accounting period accepts. Imports never move an entry to the current period (R7.5 does not apply); creating earlier financial years' periods is a later part. |
+| `409 SOC-409-CONFLICT-IMPORT` | A new journal's date that no `OPEN` accounting period accepts. A journal already posted with the same date and lines needs no open period, so an export that repeats unchanged vouchers from a closed period still imports its new ones. Imports never move an entry to the current period (R7.5 does not apply); creating earlier financial years' periods is a later part. |
 | `409 SOC-409-CONFLICT-IMPORT` | A source key that was posted before with different content (never overwritten; a correction is a reversal) |
 
 What it posts, as `ORDINARY` ledger transactions with `source_type` `IMPORT_TALLY` or `IMPORT_SHEET`:
@@ -133,7 +133,8 @@ What it posts, as `ORDINARY` ledger transactions with `source_type` `IMPORT_TALL
 Each journal's idempotency key is `import:<source_type>:<source key>` (the Tally GUID or REMOTEID, or a
 sheet's `sheet:<type>|<number>|<date>`). Posting a key that is already in the ledger with the same date
 and lines posts nothing and counts it in `alreadyPostedJournals`, so a retried or repeated import never
-posts twice.
+posts twice. Such a journal is matched before the open-period check, so it may lie in a period that has
+closed since; only the new journals need an `OPEN` period.
 
 `200` with the job: `status` `COMMITTED`, `committedBy`, `committedAt`, `counts.postedJournals` and
 `counts.alreadyPostedJournals`.

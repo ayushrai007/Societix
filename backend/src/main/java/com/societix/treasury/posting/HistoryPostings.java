@@ -22,6 +22,14 @@ public interface HistoryPostings {
     Optional<LocalDate> firstDateWithoutOpenPeriod(UUID tenantId, Collection<LocalDate> dates);
 
     /**
+     * True when the journal's idempotency key was posted before with the same date and lines, so
+     * {@link #post} would return {@link Outcome#ALREADY_POSTED}. Such a journal needs no open period.
+     *
+     * @throws ImportedJournalConflictException when the key was posted with different content
+     */
+    boolean alreadyPosted(UUID tenantId, ImportedJournal journal);
+
+    /**
      * Posts the journal, or returns {@link Outcome#ALREADY_POSTED} when its idempotency key was posted
      * before with the same date and lines.
      *
