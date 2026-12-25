@@ -475,12 +475,112 @@ class ModelRouterTest {
     }
 
     @Test
+    void anEndpointOverrideThatIsNotBedrockInIndiaFailsStartupBeforeAnyNetworkCall() {
+        String port = bedrock.endpoint().substring(bedrock.endpoint().lastIndexOf(':') + 1);
+        List<String> unverified = List.of(
+                // The fake itself, and the fake's port over https: no local server outside the test-only path.
+                bedrock.endpoint(),
+                "https://127.0.0.1:" + port,
+                "https://localhost:" + port,
+                // Any other https host.
+                "https://example.com",
+                "https://llm-proxy.internal.example",
+                // Look-alikes of the Mumbai endpoint.
+                "https://bedrock-runtime.ap-south-1.amazonaws.com.evil.example",
+                "https://bedrock-runtime.ap-south-1.amazonaws.com@evil.example",
+                "https://user:secret@bedrock-runtime.ap-south-1.amazonaws.com",
+                "https://evil.example#@bedrock-runtime.ap-south-1.amazonaws.com",
+                "https://evil.example?bedrock-runtime.ap-south-1.amazonaws.com",
+                "https://evil.example/bedrock-runtime.ap-south-1.amazonaws.com",
+                "https://bedrock-runtime.ap-south-1.amazonaws.com/../evil",
+                "https://bedrock-runtime.ap-south-1.amazonaws.com.",
+                "https://bedrock-runtime.ap-south-1.amazonaws.com:8443",
+                "http://bedrock-runtime.ap-south-1.amazonaws.com",
+                "https://evilbedrock-runtime.ap-south-1.amazonaws.com",
+                // Bedrock Runtime in another region, or in the other India region than the configured one.
+                "https://bedrock-runtime.us-east-1.amazonaws.com",
+                "https://bedrock-runtime.ap-south-2.amazonaws.com",
+                "https://vpce-0123456789abcdef0.bedrock-runtime.us-east-1.vpce.amazonaws.com",
+                // AWS hosts in Mumbai that are not Bedrock Runtime.
+                "https://s3.ap-south-1.amazonaws.com",
+                "https://bedrock.ap-south-1.amazonaws.com",
+                "https://bedrock-runtime-fips.ap-south-1.amazonaws.com",
+                "https://evil.bedrock-runtime.ap-south-1.vpce.amazonaws.com",
+                "https://vpce-0123456789abcdef0.s3.ap-south-1.vpce.amazonaws.com");
+        for (String endpoint : unverified) {
+            assertThatThrownBy(() -> productionRouter(Map.of("use-cases.answers.endpoint", endpoint)))
+                    .as(endpoint)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("use-cases.answers")
+                    .hasMessageContaining("endpoint")
+                    .hasMessageNotContaining("secret");
+            // A fallback is checked too.
+            assertThatThrownBy(() -> productionRouter(Map.of("use-cases.answers.fallbacks[0].endpoint", endpoint)))
+                    .as("fallback " + endpoint)
+                    .isInstanceOf(IllegalStateException.class);
+        }
+        // The test-only check accepts the fake and nothing else: a fallback to an unverified host still fails.
+        assertThatThrownBy(() -> router(Map.of(
+                "use-cases.answers.fallbacks[0].model", MODEL_B,
+                "use-cases.answers.fallbacks[0].endpoint", "https://example.com")))
+                .hasMessageContaining("not an approved Amazon Bedrock Runtime endpoint");
+        assertThat(bedrock.totalCalls()).isZero();
+        assertThat(bedrock.received()).isEmpty();
+    }
+
+    @Test
+    void theRegionalAndVpcBedrockEndpointsInIndiaAreAccepted() {
+        for (List<String> accepted : List.of(
+                List.of("ap-south-1", "https://bedrock-runtime.ap-south-1.amazonaws.com"),
+                List.of("ap-south-1", "https://bedrock-runtime.ap-south-1.amazonaws.com/"),
+                List.of("ap-south-1", "https://bedrock-runtime.ap-south-1.amazonaws.com:443"),
+                List.of("ap-south-1", "https://Bedrock-Runtime.AP-South-1.amazonaws.com"),
+                List.of("ap-south-2", "https://bedrock-runtime.ap-south-2.amazonaws.com"),
+                List.of("ap-south-1", "https://vpce-029dea71225152fde.bedrock-runtime.ap-south-1.vpce.amazonaws.com"),
+                List.of("ap-south-1",
+                        "https://vpce-029dea71225152fde-1a2b3c4d.bedrock-runtime.ap-south-1.vpce.amazonaws.com"),
+                List.of("ap-south-2", "https://vpce-029dea71225152fde-1a2b3c4d-ap-south-2a"
+                        + ".bedrock-runtime.ap-south-2.vpce.amazonaws.com"))) {
+            ModelTarget resolved = ModelTarget.resolve("answers", target(accepted.get(0), accepted.get(1)), false);
+            assertThat(resolved.endpoint()).as(accepted.toString()).hasToString(accepted.get(1));
+        }
+        // The application builds with one; building makes no call.
+        router = productionRouter(Map.of(
+                "use-cases.answers.endpoint", "https://bedrock-runtime.ap-south-1.amazonaws.com",
+                "use-cases.answers.fallbacks[0].region", "ap-south-2",
+                "use-cases.answers.fallbacks[0].endpoint", "https://bedrock-runtime.ap-south-2.amazonaws.com"));
+        assertThat(router).isNotNull();
+    }
+
+    @Test
+    void withNonIndiaInferenceAllowedAnyHttpsHostIsAcceptedButNeverPlainHttpOrALocalServer() {
+        for (List<String> accepted : List.of(
+                List.of("ap-south-1", "https://example.com"),
+                List.of("ap-south-1", "https://llm-proxy.internal.example:8443"),
+                List.of("us-east-1", "https://bedrock-runtime.us-east-1.amazonaws.com"),
+                List.of("ap-south-1", "https://bedrock-runtime.ap-south-1.amazonaws.com"))) {
+            ModelTarget resolved = ModelTarget.resolve("answers", target(accepted.get(0), accepted.get(1)), true);
+            assertThat(resolved.endpoint()).as(accepted.toString()).hasToString(accepted.get(1));
+        }
+        assertThatThrownBy(() -> ModelTarget.resolve("answers",
+                target("ap-south-1", "https://bedrock-runtime.us-east-1.amazonaws.com"), true))
+                .hasMessageContaining("not in region ap-south-1");
+        for (String endpoint : List.of(bedrock.endpoint(), "http://localhost:8080", "http://example.com",
+                "https://user@example.com", "https://example.com/path", "https://example.com?q")) {
+            assertThatThrownBy(() -> ModelTarget.resolve("answers", target("ap-south-1", endpoint), true))
+                    .as(endpoint)
+                    .hasMessageContaining("https URL with a host only");
+        }
+        assertThat(bedrock.totalCalls()).isZero();
+    }
+
+    @Test
     void settingsThatCouldNeverWorkFailStartup() {
         assertThatThrownBy(() -> router(Map.of("use-cases.answers.endpoint", "http://example.com")))
                 .hasMessageContaining("https");
         assertThatThrownBy(() -> router(Map.of("use-cases.answers.endpoint",
                 "https://bedrock-runtime.us-east-1.amazonaws.com")))
-                .hasMessageContaining("not in region ap-south-1");
+                .hasMessageContaining("not an approved Amazon Bedrock Runtime endpoint for region ap-south-1");
         assertThatThrownBy(() -> router(Map.of("use-cases.answers.provider", "gemini")))
                 .hasMessageContaining("provider");
         assertThatThrownBy(() -> router(Map.of("use-cases.answers.model", "../admin")))
@@ -544,19 +644,34 @@ class ModelRouterTest {
         return router.generate(request).get(5, TimeUnit.SECONDS);
     }
 
+    /** A router on the local fake, through the test-only endpoint check. */
     private ModelRouter router(Map<String, String> overrides) {
+        Map<String, String> settings = new HashMap<>(Map.of("use-cases.answers.endpoint", bedrock.endpoint()));
+        settings.putAll(overrides);
+        return ModelConfiguration.router(properties(settings), credentials, meters, bedrock.endpointCheck());
+    }
+
+    /** A router built the way the application builds it, with no endpoint override unless one is given. */
+    private ModelRouter productionRouter(Map<String, String> overrides) {
+        return ModelConfiguration.router(properties(overrides), credentials, meters);
+    }
+
+    private static ModelProperties properties(Map<String, String> overrides) {
         Map<String, String> settings = new HashMap<>(Map.of(
-                "use-cases.answers.endpoint", bedrock.endpoint(),
                 "use-cases.answers.model", MODEL_A,
                 "use-cases.answers.deadline", "PT3S",
                 "use-cases.answers.backoff", "PT0.01S"));
         settings.putAll(overrides);
         Map<String, String> prefixed = new HashMap<>();
         settings.forEach((name, value) -> prefixed.put("societix.copilot.models." + name, value));
-        ModelProperties properties = new Binder(new MapConfigurationPropertySource(prefixed))
+        return new Binder(new MapConfigurationPropertySource(prefixed))
                 .bind("societix.copilot.models", Bindable.of(ModelProperties.class))
                 .orElseThrow(() -> new IllegalStateException("not bound"));
-        return ModelConfiguration.router(properties, credentials, meters);
+    }
+
+    private static ModelProperties.Target target(String region, String endpoint) {
+        return new ModelProperties.Target(null, null, region, endpoint, null, null, null, null, null, null, null,
+                null).orElse(ModelProperties.Target.DEFAULTS);
     }
 
     private static void waitFor(BooleanSupplier condition) throws InterruptedException {

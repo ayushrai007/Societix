@@ -111,7 +111,7 @@ Per use case, under `use-cases.<name>` (`answers` and `drafts` are defined). `<U
 | `provider` | `SOCIETIX_COPILOT_<USE>_PROVIDER` | `bedrock` | `bedrock` | `bedrock` or `none` (always abstains) |
 | **`model`** | **`SOCIETIX_COPILOT_<USE>_MODEL`** | **`in.anthropic.claude-haiku-5-5`** | same | **The model setting.** A Bedrock model id or inference profile id. Default pending the product owner's choice |
 | `region` | `SOCIETIX_COPILOT_<USE>_REGION` | `ap-south-1` | `ap-south-1` | AWS Region the SDK calls and signs for |
-| `endpoint` | `SOCIETIX_COPILOT_<USE>_ENDPOINT` | empty | empty | Endpoint override: empty uses the AWS endpoint of the region. https only (a VPC endpoint, for example); tests use a local fake |
+| `endpoint` | `SOCIETIX_COPILOT_<USE>_ENDPOINT` | empty | empty | Endpoint override: empty uses the AWS endpoint of the region. With `allow-non-india-inference: false`, only the Bedrock Runtime endpoint of `region` in India or a Bedrock Runtime VPC endpoint there is accepted. See [Endpoint guard](#endpoint-guard-startup) |
 | `timeout` | `SOCIETIX_COPILOT_<USE>_TIMEOUT` | `PT4S` | `PT10S` | One attempt |
 | `retries` | `SOCIETIX_COPILOT_<USE>_RETRIES` | `1` | `1` | Extra attempts on timeout, throttling or 5xx (0 to 5) |
 | `backoff`, `backoff-max` | `SOCIETIX_COPILOT_<USE>_BACKOFF`, `_BACKOFF_MAX` | `PT0.2S`, `PT1S` | `PT0.5S`, `PT2S` | Local retry pause: doubles from the first up to the second. A longer `Retry-After` from the provider is waited out in full, or the retry is skipped if it cannot fit in the deadline |
@@ -123,8 +123,9 @@ Per use case, under `use-cases.<name>` (`answers` and `drafts` are defined). `<U
 | `fallbacks[0].*` | `SOCIETIX_COPILOT_<USE>_FALLBACK_PROVIDER`, `_REGION`, `_ENDPOINT`, `_TIMEOUT`, `_RETRIES`, `_MAX_OUTPUT_TOKENS`, `_TEMPERATURE`, `_CONCURRENCY`, `_ACQUIRE_WAIT` | retries `0`, concurrency `4`; the rest as the model above | retries `0`, concurrency `2`; the rest as the model above | Each unset variable takes the use case's value (temperature excepted: empty unless set). `provider: none` switches the fallback off. More fallbacks can be added as `fallbacks[1]` and so on; unset fields are inherited from the use case |
 
 Settings that could never work (an unknown provider, a model id with `/`, a region that is not an AWS
-Region name, a non-https endpoint, an endpoint in another region than `region`, a temperature outside 0
-to 1, a zero timeout) fail startup with the property named.
+Region name, a non-https endpoint, an endpoint with user info, a path, a query or a fragment, an AWS
+endpoint in another region than `region`, a temperature outside 0 to 1, a zero timeout) fail startup with
+the property named.
 
 **Credentials** come only from the AWS SDK's default credentials provider chain: environment variables
 (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`), web identity, the shared AWS files,
@@ -156,6 +157,37 @@ cards for both models say plain (in-Region) ids are **not** supported in Mumbai 
 `bedrock-runtime`; use the `in.` profiles. Setting `allow-non-india-inference: true` accepts any of the
 above and logs a warning at startup for each such model. Do not set it in an environment that holds
 residents' data without the data-protection owner's agreement.
+
+### Endpoint guard (startup)
+
+**On by default:** `allow-non-india-inference: false`.
+
+An `endpoint` override receives the whole request: system prompt, context and the user's text. So while
+`allow-non-india-inference` is `false`, startup fails, naming the use case, unless every override (the
+fallbacks' included) is `https`, has no user info, path, query or fragment, has no port or port 443, and
+its host is exactly one of these for the configured `region`, which must be `ap-south-1` or `ap-south-2`:
+
+| Region | Regional endpoint | Interface VPC endpoint (AWS PrivateLink) |
+|---|---|---|
+| `ap-south-1` (Mumbai) | `bedrock-runtime.ap-south-1.amazonaws.com` | `vpce-<id>[-<suffix>][-ap-south-1<zone>].bedrock-runtime.ap-south-1.vpce.amazonaws.com` |
+| `ap-south-2` (Hyderabad) | `bedrock-runtime.ap-south-2.amazonaws.com` | `vpce-<id>[-<suffix>][-ap-south-2<zone>].bedrock-runtime.ap-south-2.vpce.amazonaws.com` |
+
+The Regional endpoints are the ones AWS lists for Bedrock Runtime in these Regions
+([Amazon Bedrock endpoints and quotas](https://docs.aws.amazon.com/general/latest/gr/bedrock.html)), which
+list no FIPS or dual-stack Bedrock Runtime endpoint for either; FIPS hosts are therefore refused. The VPC
+endpoint form is the one AWS documents for `--endpoint-url` when private DNS is off
+([Bedrock interface VPC endpoints](https://docs.aws.amazon.com/bedrock/latest/userguide/vpc-interface-endpoints.html)).
+With private DNS on, no override is needed: leave `endpoint` empty. Any other host (a proxy, a look-alike
+such as `bedrock-runtime.ap-south-1.amazonaws.com.example`, another Region's Bedrock, another AWS service,
+or the other India Region than `region`) fails startup before any network call.
+
+With `allow-non-india-inference: true`, any `https` host with no user info, path, query or fragment is
+accepted, and an `amazonaws.com` host must still name `region`.
+
+No setting accepts plain `http` or a local server. The tests reach their local fake Converse server
+(`FakeBedrock`) through a package-private factory, `ModelConfiguration.router(..., EndpointCheck)`, that
+accepts exactly the fake's loopback address and passes every other value to the application's check; the
+application always uses `ModelTarget.checkEndpoint`.
 
 ### Context guard (each request)
 

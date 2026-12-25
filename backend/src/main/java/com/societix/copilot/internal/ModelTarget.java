@@ -1,6 +1,7 @@
 package com.societix.copilot.internal;
 
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Set;
@@ -45,9 +46,16 @@ record ModelTarget(
 
     /**
      * Checks one filled-in target and fails startup on a setting that could never work, or that could send a
-     * request to be processed outside India while {@code allowNonIndiaInference} is off.
+     * request to be processed outside India, or to an endpoint that is not Bedrock in India, while
+     * {@code allowNonIndiaInference} is off.
      */
     static ModelTarget resolve(String useCase, ModelProperties.Target target, boolean allowNonIndiaInference) {
+        return resolve(useCase, target, allowNonIndiaInference, ModelTarget::checkEndpoint);
+    }
+
+    /** {@link #resolve(String, ModelProperties.Target, boolean)} with another endpoint check, for tests. */
+    static ModelTarget resolve(String useCase, ModelProperties.Target target, boolean allowNonIndiaInference,
+                               EndpointCheck endpoints) {
         String where = "societix.copilot.models.use-cases." + useCase + " (" + target.model() + "): ";
         String provider = trim(target.provider()).toLowerCase(Locale.ROOT);
         if (!PROVIDERS.contains(provider)) {
@@ -62,7 +70,7 @@ record ModelTarget(
         if (!REGION.matcher(region).matches()) {
             throw new IllegalStateException(where + "region must be an AWS Region such as ap-south-1");
         }
-        URI endpoint = endpoint(where, trim(target.endpoint()), region);
+        URI endpoint = endpoints.check(where, trim(target.endpoint()), region, allowNonIndiaInference);
         Float temperature = temperature(where, trim(target.temperature()));
         positive(where, "timeout", target.timeout());
         positive(where, "backoff", target.backoff());
@@ -122,28 +130,82 @@ record ModelTarget(
         return provider + "/" + region + "/" + model;
     }
 
-    private static URI endpoint(String where, String value, String region) {
+    /**
+     * The application's check of an endpoint override; returns the URI to call, or {@code null} for the AWS
+     * endpoint of the region. An override must be an https URL with a host only (no user info, path, query or
+     * fragment). While {@code allowNonIndiaInference} is off, the host must also be an Amazon Bedrock Runtime
+     * endpoint for {@code region} in India: {@code bedrock-runtime.<region>.amazonaws.com}, or an interface VPC
+     * endpoint {@code vpce-<id>[-<suffix>][-<zone>].bedrock-runtime.<region>.vpce.amazonaws.com}, on port 443.
+     * There is no setting that accepts plain http or a local server: tests reach their fake through
+     * {@link EndpointCheck}.
+     */
+    static URI checkEndpoint(String where, String value, String region, boolean allowNonIndiaInference) {
         if (value.isEmpty()) {
             return null;
         }
         URI uri;
         try {
-            uri = URI.create(value);
-        } catch (IllegalArgumentException exception) {
+            uri = new URI(value);
+        } catch (URISyntaxException exception) {
             throw new IllegalStateException(where + "endpoint is not a URL");
         }
-        boolean loopback = "http".equals(uri.getScheme())
-                && ("localhost".equals(uri.getHost()) || "127.0.0.1".equals(uri.getHost()));
-        boolean bare = (uri.getPath() == null || uri.getPath().isEmpty() || uri.getPath().equals("/"))
-                && uri.getQuery() == null && uri.getUserInfo() == null;
-        if (uri.getHost() == null || !("https".equals(uri.getScheme()) || loopback) || !bare) {
-            throw new IllegalStateException(where + "endpoint must be an https URL with no path or query");
+        String host = uri.getHost() == null ? null : uri.getHost().toLowerCase(Locale.ROOT);
+        boolean bare = host != null
+                && "https".equalsIgnoreCase(uri.getScheme())
+                && uri.getRawUserInfo() == null
+                && (uri.getRawPath() == null || uri.getRawPath().isEmpty() || uri.getRawPath().equals("/"))
+                && uri.getRawQuery() == null
+                && uri.getRawFragment() == null;
+        if (!bare) {
+            throw new IllegalStateException(where + "endpoint must be an https URL with a host only "
+                    + "(no user info, path, query or fragment)");
         }
-        String host = uri.getHost().toLowerCase(Locale.ROOT);
+        if (!allowNonIndiaInference) {
+            // The authority must be exactly the host, or the host and port 443: nothing the URI parser might
+            // read differently from the HTTP client.
+            String authority = uri.getRawAuthority().toLowerCase(Locale.ROOT);
+            boolean onlyHost = authority.equals(host) || authority.equals(host + ":443");
+            if (!onlyHost || !approvedIndiaEndpoint(host, region)) {
+                throw new IllegalStateException(where + "endpoint " + host + " is not an approved Amazon Bedrock "
+                        + "Runtime endpoint for region " + region + " in India. While "
+                        + "allow-non-india-inference is false, an override must be https://bedrock-runtime."
+                        + region + ".amazonaws.com or a Bedrock Runtime VPC endpoint (https://vpce-<id>"
+                        + ".bedrock-runtime." + region + ".vpce.amazonaws.com) on port 443, with region one of "
+                        + String.join(", ", INDIA_REGIONS.stream().sorted().toList())
+                        + ". Leave it empty to use the AWS endpoint of the region");
+            }
+            return uri;
+        }
         if (host.endsWith(".amazonaws.com") && !host.contains("." + region + ".")) {
             throw new IllegalStateException(where + "endpoint " + host + " is not in region " + region);
         }
         return uri;
+    }
+
+    /**
+     * Whether {@code host} is an Amazon Bedrock Runtime endpoint for {@code region}, and that region is in
+     * India: the Regional endpoint AWS lists for the region, or an interface VPC endpoint's DNS name for it.
+     * Bedrock Runtime has no FIPS or dual-stack endpoint in either India Region.
+     */
+    static boolean approvedIndiaEndpoint(String host, String region) {
+        if (!INDIA_REGIONS.contains(region)) {
+            return false;
+        }
+        String regional = "bedrock-runtime." + region + ".amazonaws.com";
+        if (host.equals(regional)) {
+            return true;
+        }
+        return Pattern.matches("vpce-[0-9a-f]{8,17}(-[a-z0-9]{8})?(-" + Pattern.quote(region) + "[a-z])?"
+                + Pattern.quote(".bedrock-runtime." + region + ".vpce.amazonaws.com"), host);
+    }
+
+    /**
+     * Checks an endpoint override and returns the URI to call. The application always uses
+     * {@link ModelTarget#checkEndpoint}; only tests pass another, which accepts their local fake server.
+     */
+    @FunctionalInterface
+    interface EndpointCheck {
+        URI check(String where, String value, String region, boolean allowNonIndiaInference);
     }
 
     private static Float temperature(String where, String value) {

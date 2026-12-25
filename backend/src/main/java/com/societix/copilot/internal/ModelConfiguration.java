@@ -40,12 +40,22 @@ class ModelConfiguration {
      *     empty one in tests. The router closes it.
      */
     static ModelRouter router(ModelProperties properties, AwsCredentialsProvider credentials, MeterRegistry meters) {
+        return router(properties, credentials, meters, ModelTarget::checkEndpoint);
+    }
+
+    /**
+     * {@link #router(ModelProperties, AwsCredentialsProvider, MeterRegistry)} with another endpoint check. Only
+     * tests call this, to reach a local fake Bedrock; the application has no setting that does the same.
+     */
+    static ModelRouter router(ModelProperties properties, AwsCredentialsProvider credentials, MeterRegistry meters,
+                              ModelTarget.EndpointCheck endpoints) {
         AwsCredentials awsCredentials = new AwsCredentials(credentials);
         Map<String, List<ModelTarget>> chains = new HashMap<>();
         Map<String, Integer> limits = new HashMap<>();
         properties.useCases().forEach((useCase, settings) -> {
             List<ModelTarget> chain = settings.chain().stream()
-                    .map(target -> ModelTarget.resolve(useCase, target, properties.allowNonIndiaInference()))
+                    .map(target -> ModelTarget.resolve(useCase, target, properties.allowNonIndiaInference(),
+                            endpoints))
                     .toList();
             chain.forEach(target -> limits.merge(target.permitKey(), target.concurrency(), Math::min));
             chains.put(useCase, chain);

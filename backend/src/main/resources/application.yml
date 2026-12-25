@@ -155,7 +155,9 @@ societix:
           # India profile. The other candidate, OpenAI GPT-5.6 Luna (in.openai.gpt-5.6-luna), is the fallback.
           model: ${SOCIETIX_COPILOT_ANSWERS_MODEL:in.anthropic.claude-haiku-5-5}
           region: ${SOCIETIX_COPILOT_ANSWERS_REGION:ap-south-1}
-          # Empty: the AWS endpoint of the region. Set only for a VPC endpoint (or a local fake in tests).
+          # Empty: the AWS endpoint of the region. Set only for a Bedrock Runtime VPC endpoint in the same
+          # India region (https://vpce-<id>.bedrock-runtime.<region>.vpce.amazonaws.com); any other host fails
+          # startup while allow-non-india-inference is false. There is no setting for plain http or a local server.
           endpoint: ${SOCIETIX_COPILOT_ANSWERS_ENDPOINT:}
           timeout: ${SOCIETIX_COPILOT_ANSWERS_TIMEOUT:PT4S}
           retries: ${SOCIETIX_COPILOT_ANSWERS_RETRIES:1}
@@ -186,7 +188,9 @@ societix:
           # India profile. The other candidate, OpenAI GPT-5.6 Luna (in.openai.gpt-5.6-luna), is the fallback.
           model: ${SOCIETIX_COPILOT_DRAFTS_MODEL:in.anthropic.claude-haiku-5-5}
           region: ${SOCIETIX_COPILOT_DRAFTS_REGION:ap-south-1}
-          # Empty: the AWS endpoint of the region. Set only for a VPC endpoint (or a local fake in tests).
+          # Empty: the AWS endpoint of the region. Set only for a Bedrock Runtime VPC endpoint in the same
+          # India region (https://vpce-<id>.bedrock-runtime.<region>.vpce.amazonaws.com); any other host fails
+          # startup while allow-non-india-inference is false. There is no setting for plain http or a local server.
           endpoint: ${SOCIETIX_COPILOT_DRAFTS_ENDPOINT:}
           timeout: ${SOCIETIX_COPILOT_DRAFTS_TIMEOUT:PT10S}
           retries: ${SOCIETIX_COPILOT_DRAFTS_RETRIES:1}

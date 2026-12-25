@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -77,6 +78,16 @@ final class FakeBedrock implements AutoCloseable {
 
     String endpoint() {
         return "http://127.0.0.1:" + server.getAddress().getPort();
+    }
+
+    /**
+     * The test-only endpoint check: accepts exactly this fake's {@link #endpoint()} and hands every other value
+     * to the application's {@link ModelTarget#checkEndpoint}, so a test can reach the fake but nothing else.
+     */
+    ModelTarget.EndpointCheck endpointCheck() {
+        String fake = endpoint();
+        return (where, value, region, allowNonIndiaInference) -> value.equals(fake) ? URI.create(fake)
+                : ModelTarget.checkEndpoint(where, value, region, allowNonIndiaInference);
     }
 
     /** Sets the reply for (model id, 1-based call number of that model). */

@@ -96,7 +96,7 @@ OpenAI GPT-5.6 Luna as the first fallback.
 |---|---|---|---|
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | none; read by the AWS SDK's default credentials chain | empty | AWS credentials. Secret. Prefer an IAM role or instance profile when deployed. Without credentials the copilot abstains and the application still starts |
 | `SOCIETIX_COPILOT_MODELS_ALLOWED_CONTEXT_KINDS` | `societix.copilot.models.allowed-context-kinds` | `HELP` | Context guard: only these context kinds may be sent to a model |
-| `SOCIETIX_COPILOT_MODELS_ALLOW_NON_INDIA_INFERENCE` | `societix.copilot.models.allow-non-india-inference` | `false` | Residency guard: `false` fails startup on a `global.`, `us.`, `eu.`, `apac.` (or other non-India) profile or a region outside `ap-south-1` / `ap-south-2` |
+| `SOCIETIX_COPILOT_MODELS_ALLOW_NON_INDIA_INFERENCE` | `societix.copilot.models.allow-non-india-inference` | `false` | Residency guard: `false` fails startup on a `global.`, `us.`, `eu.`, `apac.` (or other non-India) profile, a region outside `ap-south-1` / `ap-south-2`, or an endpoint override that is not Bedrock Runtime in the configured India region |
 | `SOCIETIX_COPILOT_MODELS_REQUIRE_CREDENTIALS` | `societix.copilot.models.require-credentials` | `false` | `true` fails startup when no AWS credentials are found |
 | `SOCIETIX_COPILOT_MODELS_MAX_IN_FLIGHT` | `societix.copilot.models.max-in-flight` | `64` | Generations running at once; more fail fast with `RATE_LIMITED` |
 | `SOCIETIX_COPILOT_MODELS_CONNECT_TIMEOUT` | `societix.copilot.models.connect-timeout` | `PT2S` | Connect timeout to Bedrock |
@@ -104,7 +104,8 @@ OpenAI GPT-5.6 Luna as the first fallback.
 | `SOCIETIX_COPILOT_ANSWERS_FALLBACK_MODEL`, `SOCIETIX_COPILOT_DRAFTS_FALLBACK_MODEL` | `societix.copilot.models.use-cases.<use>.fallbacks[0].model` | `in.openai.gpt-5.6-luna` | First fallback model |
 | `SOCIETIX_COPILOT_ANSWERS_REGION`, `SOCIETIX_COPILOT_DRAFTS_REGION` | `societix.copilot.models.use-cases.<use>.region` | `ap-south-1` | AWS Region called (`ap-south-2` is Hyderabad) |
 | `SOCIETIX_COPILOT_ANSWERS_PROVIDER`, `SOCIETIX_COPILOT_DRAFTS_PROVIDER` | `societix.copilot.models.use-cases.<use>.provider` | `bedrock` | `bedrock`, or `none` to abstain |
-| `SOCIETIX_COPILOT_<USE>_DEADLINE`, `_TIMEOUT`, `_RETRIES`, `_BACKOFF`, `_BACKOFF_MAX`, `_MAX_OUTPUT_TOKENS`, `_TEMPERATURE`, `_CONCURRENCY`, `_ACQUIRE_WAIT`, `_ENDPOINT`, and the same with `_FALLBACK_` | `societix.copilot.models.use-cases.<use>.*` | see the reference | Limits, endpoint override and fallbacks per use case |
+| `SOCIETIX_COPILOT_ANSWERS_ENDPOINT`, `SOCIETIX_COPILOT_DRAFTS_ENDPOINT`, and the same with `_FALLBACK_` | `societix.copilot.models.use-cases.<use>.endpoint` | empty | Endpoint override; empty uses the AWS endpoint of the region. With `allow-non-india-inference: false`, only `https://bedrock-runtime.<region>.amazonaws.com` or a Bedrock Runtime VPC endpoint (`https://vpce-<id>.bedrock-runtime.<region>.vpce.amazonaws.com`) for the configured India region is accepted; anything else fails startup. No setting accepts plain http or a local server |
+| `SOCIETIX_COPILOT_<USE>_DEADLINE`, `_TIMEOUT`, `_RETRIES`, `_BACKOFF`, `_BACKOFF_MAX`, `_MAX_OUTPUT_TOKENS`, `_TEMPERATURE`, `_CONCURRENCY`, `_ACQUIRE_WAIT`, and the same with `_FALLBACK_` | `societix.copilot.models.use-cases.<use>.*` | see the reference | Limits and fallbacks per use case |
 
 ## Local services (docker compose only)
 
