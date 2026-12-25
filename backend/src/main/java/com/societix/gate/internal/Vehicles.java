@@ -43,12 +43,16 @@ public class Vehicles implements VehicleRegister {
                 AND vehicle.unit_id = ? AND (? OR vehicle.status = 'ACTIVE')
             ORDER BY vehicle.registration_no_normalised, vehicle.id
             """;
-    private static final String OCCUPIES = """
-            SELECT EXISTS (SELECT 1 FROM unit_occupancy occupancy
-                JOIN society_membership membership ON membership.tenant_id = occupancy.tenant_id
-                    AND membership.id = occupancy.membership_id
-                WHERE occupancy.tenant_id = ? AND occupancy.unit_id = ? AND occupancy.ended_at IS NULL
-                    AND membership.identity_id = ? AND membership.status = 'APPROVED')
+    // Vehicle access follows residence, never ownership alone. Keep listing and commands on the
+    // same rule until SOC-19 exposes a vehicle purpose through UnitAccessPolicy.
+    private static final String VEHICLE_UNITS = """
+            SELECT occupancy.unit_id FROM unit_occupancy occupancy
+            JOIN society_membership membership ON membership.tenant_id = occupancy.tenant_id
+                AND membership.id = occupancy.membership_id
+            WHERE occupancy.tenant_id = ? AND membership.identity_id = ?
+                AND membership.status = 'APPROVED' AND membership.membership_type = 'RESIDENT'
+                AND occupancy.relationship IN ('OWNER_RESIDENT', 'TENANT', 'FAMILY')
+                AND occupancy.moved_in_on <= ? AND (occupancy.moved_out_on IS NULL OR ? < occupancy.moved_out_on)
             """;
     private static final RowMapper<Vehicle> VEHICLE = (rs, row) -> new Vehicle(
             GateVisits.id(rs, "id"), GateVisits.id(rs, "unit_id"), rs.getString("unit_label"),
@@ -104,15 +108,11 @@ public class Vehicles implements VehicleRegister {
     @Transactional(readOnly = true)
     public List<Vehicle> mine(UUID tenant, UUID identity) {
         tenantSql.setTenant(tenant);
-        return jdbc.query(SELECT_VEHICLE + """
-                 AND vehicle.status = 'ACTIVE' AND EXISTS (SELECT 1 FROM unit_occupancy occupancy
-                    JOIN society_membership membership ON membership.tenant_id = occupancy.tenant_id
-                        AND membership.id = occupancy.membership_id
-                    WHERE occupancy.tenant_id = vehicle.tenant_id AND occupancy.unit_id = vehicle.unit_id
-                        AND occupancy.ended_at IS NULL AND membership.identity_id = ?
-                        AND membership.status = 'APPROVED')
-                ORDER BY vehicle.registration_no_normalised, vehicle.id
-                """, VEHICLE, tenant, identity).stream()
+        LocalDate on = today();
+        return jdbc.query(SELECT_VEHICLE
+                + " AND vehicle.status = 'ACTIVE' AND vehicle.unit_id IN (" + VEHICLE_UNITS + ")"
+                + " ORDER BY vehicle.registration_no_normalised, vehicle.id",
+                VEHICLE, tenant, tenant, identity, on, on).stream()
                 .map(vehicle -> vehicle.withTags(tags(tenant, vehicle.id()))).toList();
     }
 
@@ -250,10 +250,12 @@ public class Vehicles implements VehicleRegister {
 
     /** The committee reaches every unit; anyone else only a unit they live in. A hidden unit is a 404. */
     private void requireUnitAccess(UUID tenant, UUID identity, UUID unit, boolean manager) {
+        LocalDate on = today();
         boolean allowed = manager
                 ? jdbc.queryForObject("SELECT count(*) FROM society_unit WHERE tenant_id = ? AND id = ?",
                         Integer.class, tenant, unit) > 0
-                : Boolean.TRUE.equals(jdbc.queryForObject(OCCUPIES, Boolean.class, tenant, unit, identity));
+                : Boolean.TRUE.equals(jdbc.queryForObject("SELECT ? IN (" + VEHICLE_UNITS + ")",
+                        Boolean.class, unit, tenant, identity, on, on));
         if (!allowed) {
             throw notFound();
         }

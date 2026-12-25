@@ -76,7 +76,7 @@ public class VehicleController {
         try {
             VehicleRegister.normalise(request.registrationNumber());
         } catch (IllegalArgumentException exception) {
-            throw new BadRequestException("Validation failed", exception.getMessage(), "SOC-400-VALIDATION");
+            throw new BadRequestException("Validation failed", exception.getMessage(), null);
         }
         Vehicle vehicle;
         try {
@@ -125,8 +125,7 @@ public class VehicleController {
     public VehicleList forGuard(@RequestParam(required = false) String registration,
                                 @RequestParam(required = false) UUID unitId) {
         if ((registration == null) == (unitId == null)) {
-            throw new BadRequestException("Validation failed", "Give either registration or unitId",
-                    "SOC-400-VALIDATION");
+            throw new BadRequestException("Validation failed", "Give either registration or unitId", null);
         }
         return new VehicleList(vehicles.forGuard(RequestTenantContext.require(), registration, unitId).stream()
                 .map(VehicleResponse::masked).toList());

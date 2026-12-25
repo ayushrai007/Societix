@@ -83,7 +83,7 @@ class ScheduledJobsIT {
         assertThat(schedule.cron()).isEqualTo("${societix.jobs.daily-cron}");
         assertThat(environment.getProperty("societix.jobs.daily-cron")).isEqualTo("0 0 0 1 1 *");
         assertThat(schedule.zone()).isEqualTo("${societix.jobs.zone}");
-        assertThat(environment.getProperty("societix.jobs.zone")).isEqualTo("UTC");
+        assertThat(environment.getProperty("societix.jobs.zone")).isEqualTo("Asia/Kolkata");
 
         for (UUID tenantId : ScheduledJobsTestConfiguration.TENANTS) {
             insertWork(tenantId, "treasury", "1 day");
@@ -99,7 +99,8 @@ class ScheduledJobsIT {
                 .isZero();
         assertThat(dueWorkJobs)
                 .extracting(DueWorkJob::jobKey)
-                .containsExactlyInAnyOrder("treasury", "privacy", "treasury.accounting-periods", "gate.visit-maintenance");
+                .containsExactlyInAnyOrder("treasury", "privacy", "treasury.accounting-periods", "gate.visit-maintenance",
+                        "treasury.contract-renewal-reminders");
         assertThat(duePendingCount()).isEqualTo(4);
 
         scheduler.runDailyDueWork();

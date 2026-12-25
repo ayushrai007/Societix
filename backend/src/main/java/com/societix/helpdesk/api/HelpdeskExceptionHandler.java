@@ -2,14 +2,17 @@ package com.societix.helpdesk.api;
 
 import com.societix.helpdesk.domain.HelpdeskException;
 import com.societix.platform.error.ProblemResponse;
+import com.societix.platform.error.TraceId;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /** Maps helpdesk errors to problem+json. Details name the rule broken, never ticket text. */
+@Order(0)
 @RestControllerAdvice(assignableTypes = TicketController.class)
 public class HelpdeskExceptionHandler {
 
@@ -32,6 +35,7 @@ public class HelpdeskExceptionHandler {
                 exception.getMessage(),
                 request.getRequestURI(),
                 code,
+                TraceId.of(request),
                 List.of());
         return ResponseEntity.status(status)
                 .contentType(MediaType.valueOf("application/problem+json"))

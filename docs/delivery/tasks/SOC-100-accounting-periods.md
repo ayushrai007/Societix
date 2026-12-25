@@ -228,7 +228,7 @@ on `society` for `societix_outbox_queue_reader`. Reviewers should accept that gr
 `docs/database-migrations.md` must record it.
 
 **API.** Under `/api/v1`. The tenant always comes from the JWT. Every mutating call takes an
-`Idempotency-Key`. Errors use problem+json with code `SOC-409-ACCOUNTING-PERIOD`. SOC-106 keeps its
+`Idempotency-Key`. Errors use problem+json with code `SOC-409-CONFLICT-ACCOUNTING-PERIOD`. SOC-106 keeps its
 own `SOC-409-PAYOUT`.
 
 | Method and path | Role |

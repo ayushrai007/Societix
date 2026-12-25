@@ -1,5 +1,5 @@
 import { getIdTokenResult, type User } from '@react-native-firebase/auth';
-import type { CheckIn, Operation, PushResult, Unit } from './protocol';
+import type { CheckIn, Operation, PushResult, UnitPage } from './protocol';
 
 export type EntryPoint = { id: string; name: string };
 type Shift = { id: string; entryPointId: string; retentionDays: number };
@@ -39,11 +39,11 @@ export function gateApi(user: User, device?: { tenantId: string; id: string; sec
         operation.personalDataExpired ? operation : { ...operation, visitorName });
       return request<PushResult>('/gate/sync', { deviceId: device.id, deviceKey: device.secret, operations: payload });
     },
-    units: (after?: string) =>
-      request<Unit[]>('/gate/units' + (after ? '?after=' + encodeURIComponent(after) : '')),
+    units: (cursor?: string) =>
+      request<UnitPage>('/gate/units' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : '')),
     pull: (after: string) => request<Operation[]>('/gate/sync?after=' + encodeURIComponent(after)),
     pending: async () => (await request<{ items: PendingVisit[] }>('/me/visits?state=AWAITING_HOST')).items,
-    entryPoints: () => request<EntryPoint[]>('/gate/entry-points'),
+    entryPoints: async () => (await request<{ items: EntryPoint[] }>('/gate/entry-points')).items,
     retention: () => request<{ retentionDays: number }>('/gate/retention'),
     startShift: (entryPointId?: string) => {
       if (!device) throw new Error('Gate device registration required');

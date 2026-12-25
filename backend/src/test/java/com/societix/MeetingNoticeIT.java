@@ -1,5 +1,6 @@
 package com.societix;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -412,11 +413,12 @@ class MeetingNoticeIT {
         String noticeId = notice.get("id").asText();
         mockMvc.perform(get("/api/v1/me/meeting-notices").with(actor(society, whatsAppOwner, "OWNER")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].noticeId").value(noticeId))
-                .andExpect(jsonPath("$[0].meetingId").value(meetingId.toString()))
-                .andExpect(jsonPath("$[0].venue").value("Clubhouse"))
-                .andExpect(jsonPath("$[0].agenda").value("1. Adopt accounts\n2. Elect committee"));
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].noticeId").value(noticeId))
+                .andExpect(jsonPath("$.items[0].meetingId").value(meetingId.toString()))
+                .andExpect(jsonPath("$.items[0].venue").value("Clubhouse"))
+                .andExpect(jsonPath("$.items[0].agenda").value("1. Adopt accounts\n2. Elect committee"))
+                .andExpect(jsonPath("$.nextCursor").value(nullValue()));
         for (Map.Entry<UUID, String> reader : Map.of(whatsAppOwner, "OWNER", inAppTenant, "TENANT").entrySet()) {
             mockMvc.perform(get("/api/v1/me/meeting-notices/{id}", meetingId)
                             .with(actor(society, reader.getKey(), reader.getValue())))
@@ -442,7 +444,7 @@ class MeetingNoticeIT {
         // A resident who joined after the notice was issued was not sent it.
         mockMvc.perform(get("/api/v1/me/meeting-notices").with(actor(society, joinedLater, "OWNER")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(0));
+                .andExpect(jsonPath("$.items.length()").value(0));
         mockMvc.perform(get("/api/v1/me/meeting-notices/{id}", meetingId).with(actor(society, joinedLater, "OWNER")))
                 .andExpect(status().isNotFound());
 
@@ -473,7 +475,7 @@ class MeetingNoticeIT {
                         .content("{\"channel\": \"sms\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentType("application/problem+json"))
-                .andExpect(jsonPath("$.code").value("SOC-400-NOTIFICATION-CHANNEL-UNAVAILABLE"));
+                .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION-NOTIFICATION-CHANNEL-UNAVAILABLE"));
         assertThat(count(society, "resident_notification_preference", "resident_id = '" + smsResident + "'"))
                 .isZero();
 
@@ -491,7 +493,7 @@ class MeetingNoticeIT {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"channel\": \"whatsapp\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("SOC-400-NOTIFICATION-CHANNEL-UNAVAILABLE"));
+                .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION-NOTIFICATION-CHANNEL-UNAVAILABLE"));
         mockMvc.perform(get("/api/v1/me/notification-preference").with(actor(society, whatsAppResident, "OWNER")))
                 .andExpect(jsonPath("$.channel").value("whatsapp"))
                 .andExpect(jsonPath("$.channelAvailable").value(false))
@@ -632,7 +634,7 @@ class MeetingNoticeIT {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"channel\": \"pigeon\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("SOC-400-NOTIFICATION-PREFERENCE"));
+                .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION-NOTIFICATION-PREFERENCE"));
         mockMvc.perform(put("/api/v1/me/notification-preference")
                         .with(actor(society, guard, "GUARD"))
                         .contentType(MediaType.APPLICATION_JSON)

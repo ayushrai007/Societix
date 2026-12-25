@@ -5,7 +5,11 @@ readers (SOC-124) and the import (SOC-201) match against this register. Review i
 
 ## Rules
 
-- **A vehicle belongs to one unit.** Its occupants and the committee manage it.
+- **A vehicle belongs to one unit.** The committee and eligible residents manage it.
+  The unit endpoints and `/me/vehicles` use the same residence rule. An approved resident must have
+  an `OWNER_RESIDENT`, `TENANT` or `FAMILY` stay from the move-in date up to, but excluding, the
+  move-out date (Asia/Kolkata). A caretaker or a non-resident owner has no access through that
+  relationship. Committee permissions and read-only auditor access are separate.
 - **One active registration number per society.** Numbers are compared after normalising: upper
   case, letters and digits only. `mh 12 ab-1234` and `MH12AB1234` are the same vehicle.
 - **Retire, never delete.** A retired vehicle keeps its history and frees its number, so a sold car
@@ -22,10 +26,10 @@ Errors use `application/problem+json`.
 
 | Method | Path | Who | Result |
 |---|---|---|---|
-| `GET` | `/api/v1/units/{unitId}/vehicles?includeRetired` | Occupant of the unit, committee, Auditor | `{items}`: active vehicles, or all with `includeRetired=true` |
+| `GET` | `/api/v1/units/{unitId}/vehicles?includeRetired` | Eligible resident of the unit, committee, Auditor | `{items}`: active vehicles, or all with `includeRetired=true` |
 | `GET` | `/api/v1/units/{unitId}/vehicles/{vehicleId}` | Same | One vehicle, including a retired one |
-| `POST` | `/api/v1/units/{unitId}/vehicles` | Occupant of the unit, committee | `201` and the vehicle |
-| `DELETE` | `/api/v1/units/{unitId}/vehicles/{vehicleId}` | Occupant of the unit, committee | `204`. Retires the vehicle and returns its tags |
+| `POST` | `/api/v1/units/{unitId}/vehicles` | Eligible resident of the unit, committee | `201` and the vehicle |
+| `DELETE` | `/api/v1/units/{unitId}/vehicles/{vehicleId}` | Eligible resident of the unit, committee | `204`. Retires the vehicle and returns its tags |
 | `GET` | `/api/v1/me/vehicles` | Any resident or committee member | `{items}`: active vehicles of the units the caller lives in |
 | `PUT` | `/api/v1/units/{unitId}/vehicles/{vehicleId}/tags/{tagId}` | Committee | The vehicle with the tag issued |
 | `POST` | `/api/v1/units/{unitId}/vehicles/{vehicleId}/tags/{tagId}/return` | Committee | The vehicle with the tag returned |

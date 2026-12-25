@@ -18,6 +18,7 @@ import com.societix.gate.vehicles.VehicleRegister.KnownVehicle;
 import com.societix.gate.vehicles.VehicleRegister.NewVehicle;
 import com.societix.platform.society.internal.SocietyOnboardingService;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -51,6 +52,52 @@ class VehicleRegisterIT {
         this.jdbcTemplate = jdbcTemplate;
         this.register = register;
         this.fixtures = new SocietyFixtures(onboarding, jdbcTemplate, jsonMapper, transactionManager);
+    }
+
+    @Test
+    void personalListsAndUnitCommandsRequireAnEligibleStayOnTheSocietyDate() throws Exception {
+        UUID tenant = fixtures.society();
+        Member resident = fixtures.member(tenant, "TENANT");
+        Member landlord = fixtures.member(tenant, "OWNER");
+        UUID flat = unit(tenant, resident);
+        fixtures.inTenant(tenant, () -> jdbcTemplate.update("""
+                INSERT INTO unit_ownership (id, tenant_id, unit_id, membership_id, starts_on)
+                VALUES (?, ?, ?, ?, (now() AT TIME ZONE 'Asia/Kolkata')::date)
+                """, UUID.randomUUID(), tenant, flat, landlord.membershipId()));
+        add(fixtures.member(tenant, "SECRETARY"), flat, "MH12AB1234", "FOUR_WHEELER")
+                .andExpect(status().isCreated());
+        assertNoVehicleAccess(landlord, flat);
+
+        stay(tenant, flat, "CARETAKER", 0, null);
+        assertNoVehicleAccess(resident, flat);
+        stay(tenant, flat, "TENANT", 1, null);
+        assertNoVehicleAccess(resident, flat);
+        stay(tenant, flat, "TENANT", -1, 0);
+        assertNoVehicleAccess(resident, flat);
+
+        for (String relationship : List.of("TENANT", "FAMILY", "OWNER_RESIDENT")) {
+            stay(tenant, flat, relationship, 0, 1);
+            perform(get("/api/v1/me/vehicles"), resident).andExpect(jsonPath("$.items.length()").value(1));
+            perform(get("/api/v1/units/{id}/vehicles", flat), resident)
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1));
+        }
+    }
+
+    private void assertNoVehicleAccess(Member member, UUID flat) throws Exception {
+        perform(get("/api/v1/me/vehicles"), member).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(0));
+        perform(get("/api/v1/units/{id}/vehicles", flat), member).andExpect(status().isNotFound());
+        add(member, flat, "MH12ZZ9999", "OTHER").andExpect(status().isNotFound());
+    }
+
+    private void stay(UUID tenant, UUID flat, String relationship, int start, Integer end) {
+        fixtures.inTenant(tenant, () -> jdbcTemplate.update("""
+                UPDATE unit_occupancy SET relationship = ?,
+                    moved_in_on = (now() AT TIME ZONE 'Asia/Kolkata')::date + ?,
+                    moved_out_on = (now() AT TIME ZONE 'Asia/Kolkata')::date + CAST(? AS integer),
+                    ended_at = now() + CAST(? AS integer) * interval '1 day'
+                WHERE tenant_id = ? AND unit_id = ?
+                """, relationship, start, end, end, tenant, flat));
     }
 
     // Acceptance: GET/POST /units/{id}/vehicles, GET /me/vehicles and DELETE (soft retire) work.
@@ -161,7 +208,9 @@ class VehicleRegisterIT {
             assertThat(body).doesNotContain("MH12AB", "Nexon");
         }
         perform(get("/api/v1/gate/vehicles?registration=KA01ZZ0000"), guard).andExpect(jsonPath("$.items.length()").value(0));
-        perform(get("/api/v1/gate/vehicles"), guard).andExpect(status().isBadRequest());
+        perform(get("/api/v1/gate/vehicles"), guard).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"))
+                .andExpect(jsonPath("$.traceId").isNotEmpty());
         perform(get("/api/v1/gate/vehicles?unitId=" + flat), owner).andExpect(status().isForbidden());
         assertThat(VehicleRegister.mask("MH12AB1234")).isEqualTo("••••••1234");
         assertThat(VehicleRegister.mask("AB12")).isEqualTo("AB12");
@@ -291,7 +340,7 @@ class VehicleRegisterIT {
             jdbcTemplate.update("insert into society_unit (id, tenant_id, unit_label, wing, floor_label)"
                     + " values (?, ?, ?, 'North', '2')", unit, tenant, "Flat " + unit);
             return jdbcTemplate.update("insert into unit_occupancy (id, tenant_id, unit_id, membership_id, relationship)"
-                    + " values (?, ?, ?, ?, 'OWNER')", UUID.randomUUID(), tenant, unit, occupant.membershipId());
+                    + " values (?, ?, ?, ?, 'OWNER_RESIDENT')", UUID.randomUUID(), tenant, unit, occupant.membershipId());
         });
         return unit;
     }

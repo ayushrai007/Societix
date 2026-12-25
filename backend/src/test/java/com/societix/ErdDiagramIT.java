@@ -50,13 +50,15 @@ class ErdDiagramIT {
         Map<String, List<String>> modules = new LinkedHashMap<>();
         modules.put("platform-identity", List.of(
                 "identity_account", "platform_admin_account", "society_membership",
-                "society_unit", "unit_application", "unit_occupancy"));
-        modules.put("platform-society", List.of("society"));
-        modules.put("platform-outbox-and-jobs", List.of("outbox", "outbox_handler_receipt", "shedlock"));
+                "society_unit", "unit_application", "unit_occupancy", "unit_ownership", "society_block",
+                "unit_label_history", "unit_meter"));
+        modules.put("platform-society", List.of("society", "society_holiday"));
+        modules.put("platform-outbox-and-jobs", List.of("outbox", "outbox_handler_receipt", "shedlock", "job_run"));
         modules.put("platform-notification", List.of(
                 "resident_notification", "notification_delivery_attempt", "whatsapp_delivery_attempt",
                 "resident_notification_preference"));
         modules.put("platform-audit", List.of("audit_log"));
+        modules.put("platform-idempotency", List.of("idempotency_record"));
         modules.put("governance", List.of(
                 "governance_meeting", "governance_meeting_notice", "governance_notice_policy",
                 "governance_notice_recipient",
@@ -66,7 +68,9 @@ class ErdDiagramIT {
         modules.put("treasury", List.of(
                 "accounting_financial_year", "accounting_period", "accounting_period_event",
                 "accounting_period_policy", "accounting_period_request", "ledger_account", "ledger_transaction", "ledger_entry",
-                "vendor_payout", "payout_action", "vendor_contract", "bank_account", "bank_signatory"));
+                "vendor", "vendor_bank_revision", "vendor_legacy_reference", "vendor_payout", "payout_action", "vendor_contract",
+                "vendor_contract_renewal_reminder", "bank_account",
+                "bank_signatory"));
         modules.put("gate", List.of("gate_entry_point", "gate_device", "gate_guard_shift", "gate_policy",
                 "gate_visit", "gate_operation", "gate_visit_recipient", "gate_delivery_preference", "gate_parcel",
                 "gate_visit_hold", "vehicle", "vehicle_tag", "parking_area", "parking_slot", "parking_allotment"));

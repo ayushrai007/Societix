@@ -8,8 +8,8 @@ eligible decision wins. A locally saved check-in never grants entry while the de
 
 | Method and route | Caller | Request and result |
 | --- | --- | --- |
-| GET `/api/v1/gate/units?after={unitId}` | Guard | Up to 100 active, occupied units in UUID order. Each carries its label and `routingVersion`, without resident identities. |
-| GET / POST `/api/v1/gate/entry-points` | Read: guard or Secretary. Create: Secretary | List or create a named `PEDESTRIAN`, `VEHICLE` or `SERVICE` entry point. The first unconfigured device may use the default Main gate. |
+| GET `/api/v1/gate/units?cursor` | Guard | `{items, nextCursor}` with up to 100 active, occupied units in UUID order. Each carries its label, `wing`, floor and `routingVersion`, without resident identities. `wing` is the unit's block name, or the legacy free-text wing for a unit without a block, so flat 101 in Tower A and flat 101 in Tower B show as different units. Pass `nextCursor` back until it is `null`. |
+| GET / POST `/api/v1/gate/entry-points` | Read: guard or Secretary. Create: Secretary | `{items, nextCursor: null}`, or create a named `PEDESTRIAN`, `VEHICLE` or `SERVICE` entry point. The first unconfigured device may use the default Main gate. |
 | POST `/api/v1/gate/shifts` | Guard | Start or resume a shift using `deviceId`, `deviceKey` and optional `entryPointId`. An incoming guard needs fresh sign-in; their shift ends the previous open shift on that tablet. |
 | POST `/api/v1/gate/shifts/{id}/end` | Guard who owns the shift | End the shift. A retry returns the original end time. |
 | POST `/api/v1/gate/sync` | Guard | Push 1–100 operations with `deviceId` and `deviceKey`. Returns `accepted` and `rejected` operation IDs. |
