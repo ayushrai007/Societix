@@ -28,8 +28,10 @@ Restored from review item PLT-04. Field and state names are the starting design;
 - `stored_file(tenant_id, id, purpose ∈ {TICKET_PHOTO, DOCUMENT, CONTRACT, BILL_PDF, RECEIPT_PROOF, REPORT_EXPORT, MOVE_DOCUMENT}, owner_record_type, owner_record_id, declared_type, sniffed_type, size_bytes, sha256, status ∈ {PENDING_UPLOAD, SCANNING, AVAILABLE, REJECTED, DELETED}, retention_class, delete_after, created_by)`. Retained original import source files from `SOC-200` and `SOC-201` use `DOCUMENT` (or an `IMPORT_SOURCE` value if `SOC-200` adds it).
 - `POST /api/v1/uploads {purpose, contentType, size}` refuses a size over the per-purpose limit before issuing the upload URL.
 
-## Open questions (decide before building; do not guess)
-- Storage provider, malware scanner, and the retention period of each retention class.
+## Decided (2026-12-23, [ADR-0010](../../../adr/0010-private-file-storage-scan-and-retention.md))
+- Storage provider: a vendor-neutral interface with a local-disk adapter; cloud adapter in SOC-56.
+- Malware scanner: a scanner interface whose first implementation checks the real content type; antivirus engine in SOC-57.
+- Retention: report exports 7 days; ticket photos and move documents 1 year; bills, receipt proofs and contracts 8 years; society documents until removed; unowned files 24 hours. Counsel's confirmation in SOC-58.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook

@@ -9,6 +9,8 @@ application starts. That way every laptop, CI run, and server ends up with the i
 
 ## Where migrations live
 
+The tree shows the files through V35. The table below lists later migrations and their reserved versions.
+
 ```
 backend/src/main/resources/db/migration/
 ├── V1__baseline.sql                    # empty baseline: the start of the schema history
@@ -66,26 +68,32 @@ Recent and reserved versions:
 | V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39), merged) | `V20__create_committee_handover.sql`: vendor contracts, bank signatories, committee terms, handover packs, tickets; adds the two SOC-164 audit actions |
 | V21 | SOC-180 (no PR yet) | Proposed, not firmly reserved: pgvector and the knowledge index |
 | V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), merged) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close, and the idempotency key of a close step |
-| V23 | SOC-112 ([#48](https://github.com/ayushrai007/Societix/pull/48), open) | `V23__create_vendor_master.sql`: vendor master, maker-checker bank revisions, `vendor_payout.vendor_id` with a back-fill from `vendor_reference`, bank snapshot at approval, approval revocation on a bank change |
-| V24 | SOC-50 ([#50](https://github.com/ayushrai007/Societix/pull/50), open, stacked on #48) | `V24__add_versions_and_idempotency_records.sql`: `version` on payouts, bank revisions and units with a trigger that raises it on every update, and `idempotency_record` for Idempotency-Key replay |
+| V23 | SOC-112 ([#48](https://github.com/ayushrai007/Societix/pull/48), merged) | `V23__create_vendor_master.sql`: vendor master, maker-checker bank revisions, `vendor_payout.vendor_id` with a back-fill from `vendor_reference`, bank snapshot at approval, approval revocation on a bank change |
+| V24 | SOC-50 ([#50](https://github.com/ayushrai007/Societix/pull/50), merged) | `V24__add_versions_and_idempotency_records.sql`: `version` on payouts, bank revisions and units with a trigger that raises it on every update, and `idempotency_record` for Idempotency-Key replay |
 | V25 | SOC-23 ([#80](https://github.com/ayushrai007/Societix/pull/80), merged) | `V25__add_society_timezone_and_job_runs.sql`: `society.timezone` with a known-zone trigger, `society_holiday`, and `job_run` with one row per (tenant, job kind, occurrence) |
 | V26 | SOC-16 ([#54](https://github.com/ayushrai007/Societix/pull/54), merged) | `V26__add_member_display_name_and_email.sql`: `society_membership.display_name` (backfilled with a placeholder, then NOT NULL), `email_cipher`, and name-verification columns |
 | V27 | SOC-17 ([#55](https://github.com/ayushrai007/Societix/pull/55)) | `V27__separate_unit_ownership_and_residence.sql`: `unit_ownership` with shares up to 10000 basis points, residence relationships `OWNER_RESIDENT`, `TENANT`, `FAMILY`, `CARETAKER`, move dates, one active stay per unit and member, and a backfill of ownership from owners' stays |
 | V28 | SOC-18 ([#56](https://github.com/ayushrai007/Societix/pull/56)) | `V28__add_blocks_and_unit_attributes.sql`: `society_block`, unit identity (block, label) with `NULLS NOT DISTINCT`, `unit_label_history`, unit billing attributes, `unit_meter`, and blocks backfilled from typed wings |
-| V29 | SOC-15 ([#58](https://github.com/ayushrai007/Societix/pull/58), open; merges after SOC-17, whose changes it includes) | `V29__allow_membership_in_several_societies.sql`: one active membership per society for an identity, `identity_account.selected_society_id` back-filled from existing approved or suspended memberships, and `identity_memberships(identity)` for listing a person's societies |
+| V29 | SOC-15 ([#58](https://github.com/ayushrai007/Societix/pull/58), merged) | `V29__allow_membership_in_several_societies.sql`: one active membership per society for an identity, `identity_account.selected_society_id` back-filled from existing approved or suspended memberships, and `identity_memberships(identity)` for listing a person's societies |
 | V30 | SOC-32 ([#59](https://github.com/ayushrai007/Societix/pull/59)) | `V30__add_notification_read_state.sql`: `read_at` (the runtime role may update only this column, and a trigger keeps the first value), `resource_type` and `resource_id` as a deep link, and keyset indexes for the full and unread inbox |
 | V31 | SOC-33 ([#60](https://github.com/ayushrai007/Societix/pull/60)) | `V31__add_notification_quiet_hours.sql`: `society.quiet_hours_start` and `quiet_hours_end` (default 22:00 to 07:00, read in the society time zone) |
 | V32 | SOC-42 ([#61](https://github.com/ayushrai007/Societix/pull/61)) | `V32__add_audit_log_filters.sql`: `resource_type`, `resource_id` and `actor_membership_id` on `audit_log`, covered by a version 2 entry hash for new entries, with an index for each filter, producing triggers that name the record, an append trigger that records the acting membership, and a back-fill of existing entries |
 | V33 | SOC-51 ([#62](https://github.com/ayushrai007/Societix/pull/62)) | `V33__add_staff_membership_type.sql`: `STAFF` membership type for outsourced accountants and facility managers. The roles themselves live in `society_membership.roles` with no database list |
 | V34 | SOC-144 ([#63](https://github.com/ayushrai007/Societix/pull/63)) | `V34__create_access_log.sql`: append-only `access_log` and `access_log_checkpoint` under forced RLS, the day digest function, a narrow `SECURITY DEFINER` tenant list for the daily job, and the `ACCESS_LOG_CHECKPOINT` audit action |
 | V35 | SOC-142 ([#64](https://github.com/ayushrai007/Societix/pull/64)) | `V35__create_member_consent.sql`: append-only `member_consent_event` under forced RLS, and a GIN index on membership roles for the member-list filter |
-| V52 | SOC-200 part 2 ([#85](https://github.com/ayushrai007/Societix/pull/85), stacked on #84) | `V52__create_history_imports.sql`: `import_job` (kind, status, version, file SHA-256 and size, creator, counts), `import_ledger_mapping` (source ledger → account, unit or bill head placeholder) and `import_row_error` (location and message only), all with forced RLS and tenant-qualified keys. No file or raw rows: storage waits for SOC-52 (#69). Merges after V49–V51 (#81–#83). |
+| V36 | SOC-53 ([#65](https://github.com/ayushrai007/Societix/pull/65), merged) | `V36__create_society_setting.sql`: versioned settings and audit action |
+| V37 | SOC-52 ([#69](https://github.com/ayushrai007/Societix/pull/69)) | `V37__create_stored_file.sql`: private file metadata with forced tenant RLS, a forward-only lifecycle guard, and the society list the retention job reads |
+| V38 | SOC-141 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V38__create_gate_visit_hold.sql`: incident holds with forced tenant RLS, and a trigger that keeps a held visitor name |
+| V39 | SOC-126 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V39__create_vehicle_register.sql`: vehicles per unit with one active registration number per society, and hashed access tags |
+| V40 | SOC-127 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V40__create_parking.sql`: parking areas, slots and allotments with an exclusion constraint against overlap. Needs V39 |
+| V52 | SOC-200 part 2 ([#85](https://github.com/ayushrai007/Societix/pull/85)) | `V52__create_history_imports.sql`: `import_job` (kind, status, version, file SHA-256 and size, creator, counts), `import_ledger_mapping` (source ledger → account, unit or bill head placeholder) and `import_row_error` (location and message only), all with forced RLS and tenant-qualified keys. No file or raw rows: storage waits for SOC-52 (#69). Merges after V49–V51 (#81–#83). |
 
 ### Order of the reserved versions
 
-Versions must reach every shared database in ascending order:
+V31 through V35 have landed, including the STAFF membership migration in V33 (#62).
+Apply the next migrations in ascending order on every shared database.
 
-**V17 ([#43](https://github.com/ayushrai007/Societix/pull/43)) → V18 ([#32](https://github.com/ayushrai007/Societix/pull/32)) → V19 ([#38](https://github.com/ayushrai007/Societix/pull/38)) → V20 ([#39](https://github.com/ayushrai007/Societix/pull/39)) → V21 (proposed, SOC-180) → V22 ([#44](https://github.com/ayushrai007/Societix/pull/44))**
+**V35 → V36 (#65) → V37 (#69) → V38 → V39 → V40 (#70)**
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then
@@ -111,21 +119,7 @@ V21, every one of those still waiting takes a new number.
 **CI does not catch this.** Its tests migrate an empty database, where all the files run in order
 whatever order they merged in. Whoever merges a migration must check this table first.
 
-**Other merge constraints:**
-- #39 rebases onto #38 after it merges, with one unified `GovernanceExceptionHandler`.
-- SOC-180 is free to take a different number. If #44 is ready first, SOC-180 gives up V21.
-- V23 (SOC-112) and V24 (SOC-50) are above every reserved number, so they should merge after V17
-  to V22, V23 before V24. If they merge first, the PRs still waiting take numbers above V24, as
-  described above.
-- V25 to V35 are the follow-up tickets for the closed PRs of Ayush and Shree, built on 2026-12-20
-  on top of SOC-50 (#50). They merge after V24 and in number order. A ticket that turns out to need
-  no migration leaves its number unused.
-
-**New work takes V36 or later.** This includes the follow-up tickets added by the
-[NoBrokerHood comparison review](reviews/nobrokerhood-comparison-changes.md), for example SOC-15 to
-SOC-19, SOC-23, SOC-111, SOC-112 and SOC-126. They take the next free number when their PR is opened.
-Changes the review asks for in the open PRs #32, #38 and #39 stay inside their unmerged migrations.
-Once a migration is merged, a change to its schema is always a new migration.
+**New work takes V41 or later.** Once a migration is merged, a change to its schema is always a new migration.
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were

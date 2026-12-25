@@ -127,6 +127,16 @@ societix:
         verify-token: ${SOCIETIX_WHATSAPP_WEBHOOK_VERIFY_TOKEN:}
         # Meta App Secret; used to authenticate raw webhook payloads via X-Hub-Signature-256.
         app-secret: ${SOCIETIX_WHATSAPP_WEBHOOK_APP_SECRET:}
+  files:
+    # Where file bytes are kept. `local` is the only adapter today (SOC-52).
+    storage: ${SOCIETIX_FILES_STORAGE:local}
+    # Base64 key of at least 32 bytes that signs upload and download links. Without it no file can
+    # be uploaded or downloaded. Inject from a secret manager; never commit a real key.
+    signing-key: ${SOCIETIX_FILES_SIGNING_KEY:}
+    # The address clients reach this backend at; it prefixes every file link.
+    public-base-url: ${SOCIETIX_FILES_PUBLIC_BASE_URL:http://localhost:8080}
+    local:
+      root: ${SOCIETIX_FILES_LOCAL_ROOT:${java.io.tmpdir}/societix-files}
   health:
     # Readiness is DOWN without Firebase Admin unless an environment deliberately runs without it.
     firebase-admin-required: ${SOCIETIX_HEALTH_FIREBASE_ADMIN_REQUIRED:true}
