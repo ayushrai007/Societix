@@ -3,6 +3,7 @@ package com.societix.platform.audit;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -15,7 +16,12 @@ public interface AuditLog {
     void append(UUID tenantId, Action action, UUID operationId);
 
     /** Up to {@code limit} entries after chain position {@code after}, in chain order. */
-    List<Entry> page(UUID tenantId, long after, int limit);
+    default List<Entry> page(UUID tenantId, long after, int limit) {
+        return page(tenantId, Filter.NONE, after, limit);
+    }
+
+    /** As {@link #page(UUID, long, int)}, keeping only entries that match every given filter (SOC-42). */
+    List<Entry> page(UUID tenantId, Filter filter, long after, int limit);
 
     /** Export during a trusted session and retain outside the database. */
     Optional<Checkpoint> checkpoint(UUID tenantId);
@@ -25,8 +31,18 @@ public interface AuditLog {
     enum Action { LEDGER_POSTED, PAYOUT_REQUESTED, PAYOUT_APPROVED, PAYOUT_SUBMITTED,
         PAYOUT_EXECUTED, VOTE_RECORDED, DATA_DELETED, COMMITTEE_ACCESS_TRANSFERRED, BANK_SIGNATORIES_CHANGED }
 
+    /**
+     * The record an entry is about and the membership that acted (SOC-42). These are search fields
+     * outside the hash chain; {@code actorMembershipId} is null for background work and older entries.
+     */
     record Entry(long position, String action, UUID operationId, OffsetDateTime recordedAt,
-                 String previousHash, String entryHash) {}
+                 String previousHash, String entryHash, String resourceType, UUID resourceId,
+                 UUID actorMembershipId) {}
+
+    /** Optional filters; {@code from} is inclusive and {@code to} exclusive. Null means no filter. */
+    record Filter(String resourceType, UUID resourceId, UUID actorMembershipId, Instant from, Instant to) {
+        public static final Filter NONE = new Filter(null, null, null, null, null);
+    }
 
     record Checkpoint(@NotNull UUID tenantId, @Positive long position,
                       @NotNull @Pattern(regexp = "[0-9a-f]{64}") String hash) {}

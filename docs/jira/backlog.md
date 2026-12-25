@@ -401,7 +401,7 @@ _Tamper-proof audit log + basic health/metrics._
 
 ### SOC-42 — Audit-log queries by business record
 
-- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,audit,nbh-review`
+- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,audit,nbh-review`
 
 **Description:** GET /api/v1/audit-log only pages by position; an auditor cannot ask who changed one bill. Add indexed resourceType, resourceId, actorMembershipId, from and to filters. Bill history (joining audit and ledger reversals) follows with SOC-101. Follow-up of SOC-40. (Review items: FIN-20.)
 

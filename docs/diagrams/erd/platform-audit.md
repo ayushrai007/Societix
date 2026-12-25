@@ -14,6 +14,10 @@ erDiagram
         timestamptz recorded_at
         bytea previous_hash
         bytea entry_hash
+        text resource_type
+        uuid resource_id
+        uuid actor_membership_id
+        int2 hash_version
     }
     audit_log }o--|| society : "tenant_id"
 ```
