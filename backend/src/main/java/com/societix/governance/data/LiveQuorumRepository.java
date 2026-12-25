@@ -145,7 +145,7 @@ public class LiveQuorumRepository {
     public Optional<VoterRoll> roll(UUID tenantId, UUID meetingId) {
         return jdbc.query("""
                         SELECT meeting_id, record_date, voter_pool, vote_weighting, total_weight, quorum_required,
-                               quorum_rule, frozen_at, frozen_by
+                               quorum_rule, frozen_at, frozen_by, frozen_after_notice
                         FROM governance_voter_roll WHERE tenant_id = ? AND meeting_id = ?
                         """,
                         (rs, row) -> mapRoll(rs), tenantId, meetingId)
@@ -203,12 +203,12 @@ public class LiveQuorumRepository {
     public void insertRoll(UUID tenantId, VoterRoll roll, List<Voter> voters) {
         jdbc.update("""
                 INSERT INTO governance_voter_roll (tenant_id, meeting_id, record_date, voter_pool, vote_weighting,
-                    total_weight, quorum_required, quorum_rule, frozen_at, frozen_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    total_weight, quorum_required, quorum_rule, frozen_at, frozen_by, frozen_after_notice)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 tenantId, roll.meetingId(), Date.valueOf(roll.recordDate()), roll.voterPool().name(),
                 roll.voteWeighting().name(), roll.totalWeight(), roll.quorumRequired(), roll.quorumRule().name(),
-                Timestamp.from(roll.frozenAt()), roll.frozenBy());
+                Timestamp.from(roll.frozenAt()), roll.frozenBy(), roll.frozenAfterNotice());
         jdbc.batchUpdate("""
                 INSERT INTO governance_voter_roll_entry (id, tenant_id, meeting_id, membership_id, unit_id, weight)
                 VALUES (?, ?, ?, ?, ?, 1)
@@ -296,6 +296,7 @@ public class LiveQuorumRepository {
                 rs.getInt("quorum_required"),
                 QuorumRule.valueOf(rs.getString("quorum_rule")),
                 rs.getTimestamp("frozen_at").toInstant(),
-                rs.getObject("frozen_by", UUID.class));
+                rs.getObject("frozen_by", UUID.class),
+                rs.getBoolean("frozen_after_notice"));
     }
 }

@@ -6,7 +6,6 @@ import com.societix.governance.data.MeetingRepository;
 import com.societix.governance.domain.GovernanceException;
 import com.societix.governance.domain.Meeting;
 import com.societix.governance.domain.MeetingNotFoundException;
-import com.societix.governance.domain.MeetingNotice;
 import com.societix.governance.domain.MeetingVoting;
 import com.societix.governance.domain.QuorumRule;
 import com.societix.governance.domain.QuorumWarning;
@@ -16,6 +15,7 @@ import com.societix.governance.domain.VoterRoll;
 import com.societix.governance.domain.VoterRollEntry;
 import com.societix.governance.domain.VotingPolicy;
 import com.societix.platform.identity.domain.TenantSql;
+import com.societix.platform.jobs.BusinessCalendar;
 import com.societix.platform.paging.CursorPage;
 import com.societix.platform.paging.Cursors;
 import com.societix.platform.web.StaleVersionException;
@@ -38,9 +38,11 @@ import org.springframework.transaction.annotation.Transactional;
  * against that roll, so the quorum count is live.
  *
  * <p>A meeting whose notice was issued before SOC-161 (V48) has no roll and no voting set-up. Its set-up
- * is the default and cannot be edited, because the notice is out; its roll is frozen from that default
- * the first time its set-up, live quorum or roll is read or attendance is marked, with the notice's date
- * as the record date.
+ * is the default and cannot be edited, because the notice is out. Reading it freezes nothing: its live
+ * quorum, its roll and attendance are refused until the Secretary freezes the roll explicitly
+ * ({@link #freezeAfterNotice}), from the default set-up and the data as they are then, with that day as
+ * the record date and the roll marked as frozen after the notice. Taking the notice's date would label
+ * today's weighting and memberships with a date they were not in force on.
  */
 @Service
 public class LiveQuorumService {
@@ -53,17 +55,31 @@ public class LiveQuorumService {
     private final MeetingRepository meetings;
     private final LiveQuorumRepository quorum;
     private final MeetingNoticeRepository notices;
+    private final BusinessCalendar calendar;
 
     public LiveQuorumService(
-            TenantSql tenantSql, MeetingRepository meetings, LiveQuorumRepository quorum, MeetingNoticeRepository notices) {
+            TenantSql tenantSql,
+            MeetingRepository meetings,
+            LiveQuorumRepository quorum,
+            MeetingNoticeRepository notices,
+            BusinessCalendar calendar) {
         this.tenantSql = tenantSql;
         this.meetings = meetings;
         this.quorum = quorum;
         this.notices = notices;
+        this.calendar = calendar;
     }
 
-    /** A meeting's voting set-up, the roll once frozen, and the warnings for its pool. */
-    public record Setup(Meeting meeting, MeetingVoting voting, Optional<VoterRoll> roll, List<QuorumWarning> warnings) {}
+    /**
+     * A meeting's voting set-up, the roll once frozen, and the warnings for its pool. {@code freezeRequired}
+     * is true for a meeting noticed before V48 whose roll the Secretary has not frozen yet.
+     */
+    public record Setup(
+            Meeting meeting,
+            MeetingVoting voting,
+            Optional<VoterRoll> roll,
+            boolean freezeRequired,
+            List<QuorumWarning> warnings) {}
 
     /** The live count against a frozen roll. */
     public record Quorum(VoterRoll roll, int presentWeight, int presentMembers, boolean met, List<QuorumWarning> warnings) {}
@@ -93,15 +109,16 @@ public class LiveQuorumService {
         return quorum.policy(tenantId, false).orElseThrow();
     }
 
-    /** Not read-only: a meeting noticed before V48 has its roll frozen on the first read. */
-    @Transactional
+    /** Freezes nothing: a meeting noticed before V48 shows {@code freezeRequired} until the Secretary freezes it. */
+    @Transactional(readOnly = true)
     public Setup setup(UUID tenantId, UUID meetingId) {
         tenantSql.setTenant(tenantId);
         Meeting meeting = meeting(tenantId, meetingId);
-        Optional<VoterRoll> roll = rollOrFreeze(tenantId, meeting);
+        Optional<VoterRoll> roll = quorum.roll(tenantId, meetingId);
+        boolean freezeRequired = roll.isEmpty() && notices.findByMeeting(tenantId, meetingId).isPresent();
         MeetingVoting voting = quorum.meetingVoting(tenantId, meetingId, false).orElse(MeetingVoting.DEFAULT);
         VoterPool pool = roll.map(VoterRoll::voterPool).orElse(voting.voterPool());
-        return new Setup(meeting, voting, roll, QuorumWarning.forPool(meeting.type(), pool));
+        return new Setup(meeting, voting, roll, freezeRequired, QuorumWarning.forPool(meeting.type(), pool));
     }
 
     /**
@@ -134,6 +151,7 @@ public class LiveQuorumService {
                 meeting,
                 quorum.meetingVoting(tenantId, meetingId, false).orElseThrow(),
                 Optional.empty(),
+                false,
                 QuorumWarning.forPool(meeting.type(), pool));
     }
 
@@ -142,23 +160,43 @@ public class LiveQuorumService {
      * record date is the notice's date. A meeting's roll is frozen once.
      */
     VoterRoll freeze(UUID tenantId, Meeting meeting, UUID actorId, Instant issuedAt) {
-        return freeze(tenantId, meeting, actorId, issuedAt, issuedAt);
-    }
-
-    /**
-     * Freezes the roll on the record date of {@code issuedAt}, recording it as frozen at {@code frozenAt}:
-     * the issue time for a notice issued now, the time of the first read for one issued before V48.
-     */
-    private VoterRoll freeze(UUID tenantId, Meeting meeting, UUID actorId, Instant issuedAt, Instant frozenAt) {
         // An edit of the set-up in progress commits first and is read below, or waits and is then refused.
         quorum.lockMeetingVoting(tenantId, meeting.id());
         Optional<VoterRoll> existing = quorum.roll(tenantId, meeting.id());
         if (existing.isPresent()) {
             return existing.get();
         }
+        return insertRoll(tenantId, meeting, actorId, issuedAt.atZone(SOCIETY_ZONE).toLocalDate(), issuedAt, false);
+    }
+
+    /**
+     * The Secretary's explicit freeze of the roll of a meeting whose notice was issued before V48. The
+     * roll is built from the default set-up, the society's weighting and the memberships as they are now,
+     * with today (the society's local date) as the record date, the caller as who froze it and the roll
+     * marked as frozen after the notice. Refused before the notice is issued and once a roll exists.
+     */
+    @Transactional
+    public Quorum freezeAfterNotice(UUID tenantId, UUID actorId, UUID meetingId) {
+        tenantSql.setTenant(tenantId);
+        Meeting meeting = meeting(tenantId, meetingId);
+        // The same per-meeting lock as a notice issued now, so two freezes give one roll and one 409.
+        quorum.lockMeetingVoting(tenantId, meetingId);
+        if (quorum.roll(tenantId, meetingId).isPresent()) {
+            throw GovernanceException.conflict("The meeting's voter roll is already frozen");
+        }
+        if (notices.findByMeeting(tenantId, meetingId).isEmpty()) {
+            throw GovernanceException.conflict(
+                    "The voter roll is frozen when the meeting's notice is issued; the notice is not issued yet");
+        }
+        VoterRoll roll = insertRoll(tenantId, meeting, actorId, calendar.today(tenantId), now(), true);
+        return count(tenantId, meeting, roll);
+    }
+
+    /** Builds and stores the roll; the caller holds the per-meeting lock and has seen no roll. */
+    private VoterRoll insertRoll(
+            UUID tenantId, Meeting meeting, UUID actorId, LocalDate recordDate, Instant frozenAt, boolean afterNotice) {
         MeetingVoting voting = quorum.meetingVoting(tenantId, meeting.id(), false).orElse(MeetingVoting.DEFAULT);
         VoteWeighting weighting = quorum.policy(tenantId, false).orElse(VotingPolicy.DEFAULT).voteWeighting();
-        LocalDate recordDate = issuedAt.atZone(SOCIETY_ZONE).toLocalDate();
         List<LiveQuorumRepository.Voter> voters = quorum.voters(tenantId, recordDate, voting.voterPool(), weighting);
         int total = voters.size();
         boolean setBySecretary = voting.quorumRequired() != null;
@@ -171,23 +209,24 @@ public class LiveQuorumService {
                 setBySecretary ? voting.quorumRequired() : QuorumRule.maharashtraDefault(total),
                 setBySecretary ? QuorumRule.SET_BY_SECRETARY : QuorumRule.MAHARASHTRA_DEFAULT,
                 frozenAt,
-                actorId);
+                actorId,
+                afterNotice);
         quorum.insertRoll(tenantId, roll, voters);
         logger.atInfo()
                 .addKeyValue("meetingId", meeting.id())
                 .addKeyValue("voterPool", voting.voterPool().name())
                 .addKeyValue("voteWeighting", weighting.name())
                 .addKeyValue("totalWeight", total)
+                .addKeyValue("frozenAfterNotice", afterNotice)
                 .log("Voter roll frozen");
         return roll;
     }
 
     /**
      * The live quorum count. A frozen roll never changes, and the present weight and members are read in
-     * one statement, so they agree with the roll without a repeatable-read snapshot. Read committed, so a
-     * roll frozen for a pre-V48 notice by a concurrent request is seen once its advisory lock is taken.
+     * one statement, so they agree with the roll without a repeatable-read snapshot.
      */
-    @Transactional
+    @Transactional(readOnly = true)
     public Quorum quorum(UUID tenantId, UUID meetingId) {
         tenantSql.setTenant(tenantId);
         Meeting meeting = meeting(tenantId, meetingId);
@@ -218,7 +257,7 @@ public class LiveQuorumService {
     }
 
     /** A page of the frozen roll, with who is present now. */
-    @Transactional
+    @Transactional(readOnly = true)
     public CursorPage<VoterRollEntry> roll(UUID tenantId, UUID meetingId, String cursor, int limit) {
         tenantSql.setTenant(tenantId);
         requireRoll(tenantId, meeting(tenantId, meetingId));
@@ -246,23 +285,19 @@ public class LiveQuorumService {
         return new Quorum(roll, present[0], present[1], met, QuorumWarning.forPool(meeting.type(), roll.voterPool()));
     }
 
+    /** The frozen roll; never frozen here, so a read cannot fix who counts. */
     private VoterRoll requireRoll(UUID tenantId, Meeting meeting) {
-        return rollOrFreeze(tenantId, meeting).orElseThrow(() -> GovernanceException.conflict(
-                "The voter roll is frozen when the meeting's notice is issued; the notice is not issued yet"));
-    }
-
-    /**
-     * The meeting's roll; for a meeting whose notice was issued before V48, frozen now from the default
-     * set-up on the notice's date, under the same advisory lock as a notice issued now, by the notice's
-     * issuer. Empty while the notice is not issued.
-     */
-    private Optional<VoterRoll> rollOrFreeze(UUID tenantId, Meeting meeting) {
         Optional<VoterRoll> roll = quorum.roll(tenantId, meeting.id());
         if (roll.isPresent()) {
-            return roll;
+            return roll.get();
         }
-        Optional<MeetingNotice> notice = notices.findByMeeting(tenantId, meeting.id());
-        return notice.map(issued -> freeze(tenantId, meeting, issued.issuedBy(), issued.issuedAt(), now()));
+        if (notices.findByMeeting(tenantId, meeting.id()).isPresent()) {
+            throw GovernanceException.conflict("The meeting's notice was issued before live quorum, so it has no"
+                    + " voter roll; the Secretary must freeze the roll (POST /api/v1/meetings/{id}/voter-roll/freeze)"
+                    + " before the quorum, the roll or attendance can be used");
+        }
+        throw GovernanceException.conflict(
+                "The voter roll is frozen when the meeting's notice is issued; the notice is not issued yet");
     }
 
     private Meeting meeting(UUID tenantId, UUID meetingId) {

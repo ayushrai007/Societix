@@ -27,7 +27,8 @@ final class LiveQuorumResponses {
 
     /**
      * A meeting's voting set-up. Once the notice is issued, {@code rollFrozen} is true and the pool is the
-     * roll's. {@code tenantsIncluded} is the label the app shows on the meeting and its results.
+     * roll's. {@code rollFreezeRequired} is true for a meeting noticed before V48 whose roll the Secretary
+     * has not frozen yet. {@code tenantsIncluded} is the label the app shows on the meeting and its results.
      */
     record MeetingVotingResponse(
             UUID meetingId,
@@ -37,6 +38,7 @@ final class LiveQuorumResponses {
             long version,
             boolean tenantsIncluded,
             boolean rollFrozen,
+            boolean rollFreezeRequired,
             List<QuorumWarning> warnings) {
         static MeetingVotingResponse from(LiveQuorumService.Setup setup) {
             VoterPool pool = setup.roll().map(VoterRoll::voterPool).orElse(setup.voting().voterPool());
@@ -48,17 +50,22 @@ final class LiveQuorumResponses {
                     setup.voting().version(),
                     pool.includesTenants(),
                     setup.roll().isPresent(),
+                    setup.freezeRequired(),
                     setup.warnings());
         }
     }
 
-    /** The live quorum count for a meeting whose roll is frozen. */
+    /**
+     * The live quorum count for a meeting whose roll is frozen. {@code frozenAfterNotice} is true when the
+     * Secretary froze the roll after a notice issued before V48; its record date is the day it was frozen.
+     */
     record QuorumResponse(
             UUID meetingId,
             VoterPool voterPool,
             VoteWeighting voteWeighting,
             boolean tenantsIncluded,
             LocalDate recordDate,
+            boolean frozenAfterNotice,
             int totalWeight,
             int quorumRequired,
             QuorumRule quorumRule,
@@ -74,6 +81,7 @@ final class LiveQuorumResponses {
                     roll.voteWeighting(),
                     roll.voterPool().includesTenants(),
                     roll.recordDate(),
+                    roll.frozenAfterNotice(),
                     roll.totalWeight(),
                     roll.quorumRequired(),
                     roll.quorumRule(),

@@ -85,6 +85,7 @@ will use do not exist yet.
 | `GET /api/v1/meetings/{meetingId}/notices/proof` | | yes | yes | yes | | | | yes | | |
 | `GET /api/v1/meetings/{meetingId}/quorum` | | yes | yes | yes | | | | yes | | |
 | `GET /api/v1/meetings/{meetingId}/voter-roll` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/meetings/{meetingId}/voter-roll/freeze` | | yes | | | | | | | | |
 | `GET /api/v1/meetings/{meetingId}/voting` | | yes | yes | yes | | | | yes | | |
 | `PUT /api/v1/meetings/{meetingId}/voting` | | yes | | | | | | | | |
 | `GET /api/v1/membership-requests/pending` | | yes | | | | | | | | |

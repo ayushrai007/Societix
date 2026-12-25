@@ -26,6 +26,8 @@ CREATE TABLE governance_meeting_voting (
 );
 
 -- The voter roll, frozen in the same transaction as the meeting's notice. Append-only evidence.
+-- frozen_after_notice: a meeting noticed before V48 has no roll until the Secretary freezes one
+-- explicitly; that roll's record date is the day it was frozen, and this flag says so.
 CREATE TABLE governance_voter_roll (
     tenant_id       uuid NOT NULL REFERENCES society (id),
     meeting_id      uuid NOT NULL,
@@ -37,6 +39,7 @@ CREATE TABLE governance_voter_roll (
     quorum_rule     text NOT NULL CHECK (quorum_rule IN ('MAHARASHTRA_DEFAULT', 'SET_BY_SECRETARY')),
     frozen_at       timestamptz NOT NULL,
     frozen_by       uuid NOT NULL,
+    frozen_after_notice boolean NOT NULL DEFAULT false,
     PRIMARY KEY (tenant_id, meeting_id),
     FOREIGN KEY (tenant_id, meeting_id) REFERENCES governance_meeting (tenant_id, id)
 );

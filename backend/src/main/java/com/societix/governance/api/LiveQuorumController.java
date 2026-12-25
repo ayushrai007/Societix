@@ -18,6 +18,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -91,6 +92,17 @@ public class LiveQuorumController {
             @RequestParam(required = false) String cursor) {
         return quorum.roll(RequestTenantContext.require(), meetingId, Cursors.decode(cursor), Cursors.limit(limit))
                 .map(VoterRollEntryResponse::from);
+    }
+
+    /**
+     * Freezes the roll of a meeting whose notice was issued before live quorum (V48), with today as the
+     * record date. Not versioned: a meeting's roll is frozen once, and a second freeze returns 409.
+     */
+    @PostMapping("/meetings/{meetingId}/voter-roll/freeze")
+    @PreAuthorize(SECRETARY)
+    public QuorumResponse freezeRoll(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID meetingId) {
+        return QuorumResponse.from(quorum.freezeAfterNotice(
+                RequestTenantContext.require(), GovernanceActor.userId(jwt), meetingId));
     }
 
     /** Records the member as present. Not versioned: checking in someone already present changes nothing. */

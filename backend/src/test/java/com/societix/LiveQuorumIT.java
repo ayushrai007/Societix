@@ -283,14 +283,18 @@ class LiveQuorumIT {
                 .andExpect(jsonPath("$.version").value(1));
     }
 
-    /** A meeting noticed before V48, as V47 left it: a notice, no voting set-up and no roll. */
+    /**
+     * A meeting noticed before V48, as V47 left it: a notice, no voting set-up and no roll. The weighting
+     * changes and a member is suspended after the notice; no read freezes the roll with the notice's date.
+     * The Secretary freezes it explicitly, from the data as they are then, dated the day it is frozen.
+     */
     @Test
-    void aMeetingNoticedBeforeLiveQuorumKeepsItsSetupAndFreezesItsRollOnFirstUse() throws Exception {
+    void aMeetingNoticedBeforeLiveQuorumNeedsTheSecretaryToFreezeItsRollWithTodaysRecordDate() throws Exception {
         Society s = society();
         UUID meeting = meeting(s, "AGM");
         UUID farahUser = inTenant(s.id, () -> jdbc.queryForObject(
                 "SELECT identity_id FROM society_membership WHERE id = ?", UUID.class, s.farah.membership));
-        Instant issuedAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        Instant issuedAt = Instant.now().minus(Duration.ofDays(10)).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         inTenant(s.id, () -> jdbc.update("""
                 INSERT INTO governance_meeting_notice (id, tenant_id, meeting_id, title, body, required_notice_days,
                     recipient_count, issued_by, issued_at)
@@ -298,21 +302,76 @@ class LiveQuorumIT {
                 """, UUID.randomUUID(), s.id, meeting, farahUser, java.sql.Timestamp.from(issuedAt)));
 
         setVoting(s, meeting, "ALL_RESIDENTS", null, 0).andExpect(status().isConflict());
+        // After the notice and before anyone reads the quorum: the weighting changes and Chitra is suspended.
+        mvc.perform(put("/api/v1/governance/voting-policy").with(s.farah.token).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"voteWeighting\":\"PER_RESIDENT\",\"expectedVersion\":0}"))
+                .andExpect(status().isOk());
+        inTenant(s.id, () -> jdbc.update(
+                "UPDATE society_membership SET status = 'SUSPENDED' WHERE id = ?", s.chitra.membership));
+
+        for (ResultActions refused : List.of(
+                mvc.perform(get("/api/v1/meetings/{id}/quorum", meeting).with(s.farah.token)),
+                mvc.perform(get("/api/v1/meetings/{id}/voter-roll", meeting).with(s.farah.token)),
+                checkIn(s, meeting, s.asha))) {
+            refused.andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("SOC-409-GOVERNANCE"))
+                    .andExpect(jsonPath("$.detail").value(Matchers.containsString("must freeze the roll")));
+        }
+        voting(s, meeting)
+                .andExpect(jsonPath("$.rollFrozen").value(false))
+                .andExpect(jsonPath("$.rollFreezeRequired").value(true));
         assertThat(inTenant(s.id, () -> jdbc.queryForObject(
-                        "SELECT count(*) FROM governance_meeting_voting WHERE meeting_id = ?", Integer.class, meeting)))
+                        "SELECT count(*) FROM governance_voter_roll WHERE meeting_id = ?", Integer.class, meeting)))
                 .isZero();
-        quorum(s, meeting)
+        mvc.perform(post("/api/v1/meetings/{id}/voter-roll/freeze", meeting).with(s.asha.token))
+                .andExpect(status().isForbidden());
+
+        String today = java.time.LocalDate.now(java.time.ZoneId.of(inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT timezone FROM society WHERE id = ?", String.class, s.id)))).toString();
+        Instant beforeFreeze = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        mvc.perform(post("/api/v1/meetings/{id}/voter-roll/freeze", meeting).with(s.farah.token))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.voterPool").value("ALL_OWNERS"))
-                .andExpect(jsonPath("$.voteWeighting").value("PER_FLAT"))
-                .andExpect(jsonPath("$.recordDate").value(issuedAt.atZone(java.time.ZoneId.of("Asia/Kolkata")).toLocalDate().toString()))
+                .andExpect(jsonPath("$.voteWeighting").value("PER_RESIDENT"))
+                .andExpect(jsonPath("$.recordDate").value(today))
+                .andExpect(jsonPath("$.frozenAfterNotice").value(true))
+                // Asha, Bhavesh and Farah; Chitra is suspended.
                 .andExpect(jsonPath("$.totalWeight").value(3))
                 .andExpect(jsonPath("$.quorumRequired").value(2));
-        checkIn(s, meeting, s.asha).andExpect(status().isOk()).andExpect(jsonPath("$.presentWeight").value(1));
-        voting(s, meeting).andExpect(jsonPath("$.rollFrozen").value(true));
         assertThat(inTenant(s.id, () -> jdbc.queryForObject(
                         "SELECT frozen_by FROM governance_voter_roll WHERE meeting_id = ?", UUID.class, meeting)))
                 .isEqualTo(farahUser);
+        assertThat(inTenant(s.id, () -> jdbc.queryForObject(
+                        "SELECT frozen_at FROM governance_voter_roll WHERE meeting_id = ?", java.sql.Timestamp.class, meeting))
+                        .toInstant())
+                .isAfterOrEqualTo(beforeFreeze);
+        mvc.perform(post("/api/v1/meetings/{id}/voter-roll/freeze", meeting).with(s.farah.token))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-GOVERNANCE"));
+
+        checkIn(s, meeting, s.chitra).andExpect(status().isConflict());
+        checkIn(s, meeting, s.asha).andExpect(status().isOk()).andExpect(jsonPath("$.presentWeight").value(1));
+        checkIn(s, meeting, s.bhavesh).andExpect(status().isOk()).andExpect(jsonPath("$.quorumMet").value(true));
+        quorum(s, meeting)
+                .andExpect(jsonPath("$.recordDate").value(today))
+                .andExpect(jsonPath("$.frozenAfterNotice").value(true))
+                .andExpect(jsonPath("$.presentWeight").value(2));
+        voting(s, meeting)
+                .andExpect(jsonPath("$.rollFrozen").value(true))
+                .andExpect(jsonPath("$.rollFreezeRequired").value(false));
         setVoting(s, meeting, "ALL_RESIDENTS", null, 0).andExpect(status().isConflict());
+    }
+
+    @Test
+    void aRollFrozenAtTheNoticeIsNotFrozenAfterItAndCannotBeFrozenAgain() throws Exception {
+        Society s = society();
+        UUID meeting = meeting(s, "AGM");
+        mvc.perform(post("/api/v1/meetings/{id}/voter-roll/freeze", meeting).with(s.farah.token))
+                .andExpect(status().isConflict());
+        issueNotice(s, meeting);
+        quorum(s, meeting).andExpect(jsonPath("$.frozenAfterNotice").value(false));
+        mvc.perform(post("/api/v1/meetings/{id}/voter-roll/freeze", meeting).with(s.farah.token))
+                .andExpect(status().isConflict());
     }
 
     private UUID unitId(UUID society, String label) {

@@ -85,13 +85,26 @@ append-only in the database. Notices still go to every approved resident, whatev
 
 A meeting whose notice was issued before V48 has a notice but no voting set-up and no roll. Its
 set-up is the default (`ALL_OWNERS`, the society's weighting, the Maharashtra default quorum) and
-cannot be edited (`409 SOC-409-GOVERNANCE`). Its roll is frozen the first time its set-up, its live
-quorum or its roll is read, or attendance is marked, under the same per-meeting lock as a notice
-issued now, so two first reads freeze it once. The record date is the notice's date, so ownership and
-stays are taken as on that date; whether a member is approved, and who holds a committee role, are
-taken as at the freeze, because the database keeps no history of them. The roll records the time of
-the freeze and the notice's issuer as who froze it. Replaying the notice's `POST` returns the existing
-notice and freezes nothing; the first read does.
+cannot be edited (`409 SOC-409-GOVERNANCE`). No read freezes its roll: the society's weighting and who
+is an approved member may have changed since the notice, and the database keeps no history of them,
+so a roll built later and dated with the notice's date would misstate who counted on that date.
+
+Until the Secretary freezes the roll, `GET /quorum`, `GET /voter-roll` and attendance return
+`409 SOC-409-GOVERNANCE` with a `detail` saying that the Secretary must freeze the roll first, and
+`GET /voting` returns `"rollFrozen": false, "rollFreezeRequired": true`.
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| `POST` | `/api/v1/meetings/{id}/voter-roll/freeze` | `SECRETARY` | no body; returns the live count |
+
+The freeze builds the roll from the default set-up, the society's current weighting and the memberships
+and ownership as they are at that moment. Its record date is the day it is frozen (the society's local
+date), `frozenAt` is now, the caller is recorded as who froze it, and the roll is marked
+`frozenAfterNotice: true` (the `GET /quorum` and attendance answers carry it). It takes the same
+per-meeting lock as a notice, so two freezes give one roll; the second, and any freeze once a roll
+exists, return `409`. A freeze before the notice is issued returns `409`. The freeze is not versioned,
+because a meeting has no version and its roll is frozen once. A meeting noticed since V48 is frozen
+when its notice is issued, as above, with `frozenAfterNotice: false`.
 
 `GET /api/v1/meetings/{id}/voter-roll?limit=50&cursor=` (committee or `AUDITOR`) lists the roll as
 `{items, nextCursor}`, each line `{membershipId, unitId, unitLabel, weight, present}`. `unitId` and
@@ -106,14 +119,14 @@ notice and freezes nothing; the first read does.
 | `GET` | `/api/v1/meetings/{id}/quorum` | committee or `AUDITOR` | the live count |
 
 Attendance is not versioned: marking a present member present, or a member who left as left, changes
-nothing. A member not on the roll returns `409`. Before the notice is issued, attendance and the
-quorum return `409`. Every check-in and check-out is kept, so the history shows who came and left.
+nothing. A member not on the roll returns `409`. Before the notice is issued, and for a meeting noticed
+before V48 until the Secretary freezes its roll, attendance and the quorum return `409`. Every check-in and check-out is kept, so the history shows who came and left.
 
 Both attendance commands and the `GET` return:
 
 ```json
 {"meetingId": "uuid", "voterPool": "ALL_OWNERS", "voteWeighting": "PER_FLAT", "tenantsIncluded": false,
- "recordDate": "2027-01-04", "totalWeight": 120, "quorumRequired": 20, "quorumRule": "MAHARASHTRA_DEFAULT",
+ "recordDate": "2027-01-04", "frozenAfterNotice": false, "totalWeight": 120, "quorumRequired": 20, "quorumRule": "MAHARASHTRA_DEFAULT",
  "presentWeight": 21, "presentMembers": 21, "quorumMet": true, "warnings": []}
 ```
 

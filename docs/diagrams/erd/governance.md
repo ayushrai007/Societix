@@ -137,6 +137,7 @@ erDiagram
         text quorum_rule
         timestamptz frozen_at
         uuid frozen_by
+        bool frozen_after_notice
     }
     governance_voter_roll_entry {
         uuid id PK
