@@ -46,8 +46,13 @@ migrations. Diagrams under `archive/` are historical.
   idempotency and dates. Each shipped area has its own page under [`api/`](api/), including the
   [audit log](api/audit-log.md), the [access log](api/access-log.md), the [capability matrix](api/capabilities.md), the [directory and privacy choices](api/directory-and-privacy.md), the [notification inbox](api/notifications.md), the [report catalogue](api/reports.md), the [copilot model settings](api/copilot-models.md) and the planned
   [billing contract](api/billing.md) with its [worked journals](api/billing-journals.md).
+  See also [private files](api/files.md).
 - **[Non-functional requirements](standards/nfr.md)** — accessibility, languages and the measured
   (or still hypothetical) performance and availability targets.
+- **[Web-app rules](standards/web-app.md)** — success only from a server response, labelled
+  simulated flows, and no personal data in the browser.
+- **[No ads, no trackers](privacy/no-ads-no-trackers.md)** — the rule, the blocked SDK list and
+  the check that runs on every pull request.
 
 ## Why did the 2026-12 review change things?
 

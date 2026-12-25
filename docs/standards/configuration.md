@@ -33,6 +33,17 @@ variables, and secrets come from a secret manager.
 | `SOCIETIX_ONBOARDING_REQUESTS_PER_IP_PER_MINUTE` | `societix.security.rate-limit.onboarding-requests-per-ip-per-minute` | `60` | Onboarding requests one IP may make per minute (Redis) |
 | `SOCIETIX_MEMBERSHIP_REQUESTS_PER_USER_PER_HOUR` | `societix.security.rate-limit.membership-requests-per-user-per-hour` | `5` | Membership requests one user may make per hour (Redis) |
 
+## Files
+
+| Environment variable | Property | Default | Effect |
+|---|---|---|---|
+| `SOCIETIX_FILES_STORAGE` | `societix.files.storage` | `local` | Object storage adapter. `local` (disk) is the only one today |
+| `SOCIETIX_FILES_SIGNING_KEY` | `societix.files.signing-key` | empty | Base64 key of at least 32 bytes that signs upload and download links. Without it uploads and downloads answer `503`. Changing it invalidates every link already issued |
+| `SOCIETIX_FILES_PUBLIC_BASE_URL` | `societix.files.public-base-url` | `http://localhost:8080` | Address clients reach the backend at; the prefix of every file link |
+| `SOCIETIX_FILES_LOCAL_ROOT` | `societix.files.local.root` | `<temp dir>/societix-files` | Folder the `local` adapter keeps file bytes in. Must be a durable, backed-up volume outside development |
+
+See [private files](../api/files.md).
+
 ## Health and readiness
 
 | Environment variable | Property | Default | Effect |
