@@ -314,6 +314,43 @@ class PayoutLifecycleIT {
 
     // ---- helpers ---------------------------------------------------------------------------------
 
+    /**
+     * Product decision on #75: an ACCOUNTANT cancels a payout they requested while it is still
+     * {@code REQUESTED}, but not another user's payout or one already approved, and never rejects one.
+     */
+    @Test
+    void anAccountantCancelsOnlyTheirOwnRequestedPayout() throws Exception {
+        Fixture f = fixture();
+        UUID accountant = member(f.society);
+        VendorPayout own = payouts.request(f.society, accountant, f.vendor, YEAR.plusDays(10), 100_000, 18_000, 2_000,
+                "accountant-own");
+        VendorPayout ownApproved = approve(f, payouts.request(f.society, accountant, f.vendor, YEAR.plusDays(11),
+                100_000, 18_000, 2_000, "accountant-approved"));
+        VendorPayout treasurers = requested(f, "treasurers");
+
+        close(f, treasurers, "cancel", accountant, "ACCOUNTANT", null, "accountant-other")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Only the user who requested the payout can cancel it"));
+        close(f, ownApproved, "cancel", accountant, "ACCOUNTANT", null, "accountant-too-late")
+                .andExpect(status().isConflict());
+        close(f, own, "reject", accountant, "ACCOUNTANT", "{\"reason\":\"x\"}", "accountant-reject")
+                .andExpect(status().isForbidden());
+        close(f, own, "cancel", accountant, "ACCOUNTANT", "{\"reason\":\"Raised twice\"}", "accountant-cancel")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        mvc.perform(get("/api/v1/payouts/" + own.id()).with(actor(f.society, f.reader, "AUDITOR")))
+                .andExpect(jsonPath("$.closure.closedBy").value(accountant.toString()))
+                .andExpect(jsonPath("$.closure.reason").value("Raised twice"));
+        for (VendorPayout untouched : List.of(treasurers, ownApproved)) {
+            mvc.perform(get("/api/v1/payouts/" + untouched.id()).with(actor(f.society, f.reader, "AUDITOR")))
+                    .andExpect(jsonPath("$.payout.status").value(untouched == treasurers ? "REQUESTED" : "APPROVED"));
+        }
+        close(f, treasurers, "cancel", f.treasurer, "TREASURER", null, "treasurer-own")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+    }
+
     private record Fixture(UUID society, UUID treasurer, UUID checker, UUID other, UUID reader, UUID vendor) {}
 
     private Fixture fixture() {

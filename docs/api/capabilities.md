@@ -90,7 +90,7 @@ will use do not exist yet.
 | `POST /api/v1/payouts` | | | yes | | | | | | | yes |
 | `GET /api/v1/payouts/{payoutId}` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/payouts/{payoutId}/approve` | | | | yes | | | | | | |
-| `POST /api/v1/payouts/{payoutId}/cancel` | | | yes | | | | | | | |
+| `POST /api/v1/payouts/{payoutId}/cancel` | | | yes | | | | | | | yes |
 | `POST /api/v1/payouts/{payoutId}/execute` | | | yes | | | | | | | |
 | `POST /api/v1/payouts/{payoutId}/reject` | | yes | | yes | | | | | | |
 | `POST /api/v1/societies` | yes | | | | | | | | | |
