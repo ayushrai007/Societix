@@ -100,7 +100,7 @@ class MultiSocietyMembershipIT {
         String uid = "two-societies-" + UUID.randomUUID();
 
         MembershipResponse inA = memberships.requestMembership(
-                uid, "+919876543230", societyA, MembershipType.RESIDENT, proposedFlat("A-101"));
+                uid, "+919876543230", societyA, MembershipType.RESIDENT, proposedFlat("A-101"), "Test Member", null);
         MembershipResponse approvedA = memberships.approve(
                 societyA, inA.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
         syncClaims(societyA, inA.membershipId());
@@ -110,7 +110,7 @@ class MultiSocietyMembershipIT {
 
         // Before SOC-15 this second application was refused with 409.
         MembershipResponse inB = memberships.requestMembership(
-                uid, "+919876543230", societyB, MembershipType.RESIDENT, proposedFlat("B-202"));
+                uid, "+919876543230", societyB, MembershipType.RESIDENT, proposedFlat("B-202"), "Test Member", null);
         assertThat(inB.status()).isEqualTo(MembershipStatus.PENDING);
         MembershipResponse approvedB = memberships.approve(
                 societyB, inB.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
@@ -187,11 +187,11 @@ class MultiSocietyMembershipIT {
         UUID societyB = createSociety("Beta Towers");
         String uid = "overlapping-switch-" + UUID.randomUUID();
         MembershipResponse inA = memberships.requestMembership(
-                uid, "+919876543230", societyA, MembershipType.RESIDENT, proposedFlat("A-101"));
+                uid, "+919876543230", societyA, MembershipType.RESIDENT, proposedFlat("A-101"), "Test Member", null);
         memberships.approve(societyA, inA.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
         syncClaims(societyA, inA.membershipId());
         MembershipResponse inB = memberships.requestMembership(
-                uid, "+919876543230", societyB, MembershipType.RESIDENT, proposedFlat("B-202"));
+                uid, "+919876543230", societyB, MembershipType.RESIDENT, proposedFlat("B-202"), "Test Member", null);
         memberships.approve(societyB, inB.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
         syncClaims(societyB, inB.membershipId());
 
@@ -239,12 +239,12 @@ class MultiSocietyMembershipIT {
         UUID societyB = createSociety("Beta Towers");
         String uid = "sync-status-" + UUID.randomUUID();
         MembershipResponse inA = memberships.requestMembership(
-                uid, "+919876543230", societyA, MembershipType.RESIDENT, proposedFlat("A-101"));
+                uid, "+919876543230", societyA, MembershipType.RESIDENT, proposedFlat("A-101"), "Test Member", null);
         MembershipResponse approvedA = memberships.approve(
                 societyA, inA.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
         syncClaims(societyA, inA.membershipId());
         MembershipResponse inB = memberships.requestMembership(
-                uid, "+919876543230", societyB, MembershipType.RESIDENT, proposedFlat("B-202"));
+                uid, "+919876543230", societyB, MembershipType.RESIDENT, proposedFlat("B-202"), "Test Member", null);
         MembershipResponse approvedB = memberships.approve(
                 societyB, inB.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
         syncClaims(societyB, inB.membershipId());
@@ -274,11 +274,11 @@ class MultiSocietyMembershipIT {
         UUID strangerSociety = createSociety("Stranger Society");
         String uid = "select-not-found-" + UUID.randomUUID();
         MembershipResponse inHome = memberships.requestMembership(
-                uid, "+919876543231", home, MembershipType.RESIDENT, proposedFlat("H-1"));
+                uid, "+919876543231", home, MembershipType.RESIDENT, proposedFlat("H-1"), "Test Member", null);
         memberships.approve(home, inHome.membershipId(), Set.of(Role.OWNER), "platform-admin");
         syncClaims(home, inHome.membershipId());
         memberships.requestMembership(
-                uid, "+919876543231", pendingSociety, MembershipType.RESIDENT, proposedFlat("P-1"));
+                uid, "+919876543231", pendingSociety, MembershipType.RESIDENT, proposedFlat("P-1"), "Test Member", null);
 
         for (UUID society : List.of(pendingSociety, strangerSociety, UUID.randomUUID())) {
             mockMvc.perform(post("/api/v1/session/society").with(phoneToken(uid))
@@ -299,12 +299,12 @@ class MultiSocietyMembershipIT {
         UUID other = createSociety("Claims Other");
         String uid = "pending-elsewhere-" + UUID.randomUUID();
         MembershipResponse inHome = memberships.requestMembership(
-                uid, "+919876543232", home, MembershipType.RESIDENT, proposedFlat("C-1"));
+                uid, "+919876543232", home, MembershipType.RESIDENT, proposedFlat("C-1"), "Test Member", null);
         memberships.approve(home, inHome.membershipId(), Set.of(Role.OWNER), "platform-admin");
         syncClaims(home, inHome.membershipId());
 
         MembershipResponse inOther = memberships.requestMembership(
-                uid, "+919876543232", other, MembershipType.RESIDENT, proposedFlat("C-2"));
+                uid, "+919876543232", other, MembershipType.RESIDENT, proposedFlat("C-2"), "Test Member", null);
         clearInvocations(firebaseClaims);
         syncClaims(other, inOther.membershipId());
 
@@ -316,11 +316,12 @@ class MultiSocietyMembershipIT {
     void aSecondActiveRequestInTheSameSocietyIsStillAConflict() throws Exception {
         UUID society = createSociety("Same Society");
         String uid = "same-society-twice-" + UUID.randomUUID();
-        memberships.requestMembership(uid, "+919876543233", society, MembershipType.RESIDENT, proposedFlat("S-1"));
+        memberships.requestMembership(
+                uid, "+919876543233", society, MembershipType.RESIDENT, proposedFlat("S-1"), "Test Member", null);
 
         mockMvc.perform(post("/api/v1/onboarding/membership-requests").with(phoneToken(uid))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"societyId\":\"" + society + "\",\"membershipType\":\"RESIDENT\","
+                        .content("{\"societyId\":\"" + society + "\",\"membershipType\":\"RESIDENT\",\"displayName\":\"Test Member\","
                                 + "\"unitApplication\":{\"proposedUnit\":{\"unitLabel\":\"S-2\"},\"relationship\":\"OWNER\"}}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("SOC-409-CONFLICT"));
@@ -337,10 +338,10 @@ class MultiSocietyMembershipIT {
         String uid = "owner-elsewhere-" + UUID.randomUUID();
 
         MembershipResponse inHome = memberships.requestMembership(
-                uid, "+919876543240", home, MembershipType.RESIDENT, proposedFlat("G-11"));
+                uid, "+919876543240", home, MembershipType.RESIDENT, proposedFlat("G-11"), "Test Member", null);
         memberships.approve(home, inHome.membershipId(), Set.of(Role.OWNER), "platform-admin");
         MembershipResponse inInvestment = memberships.requestMembership(
-                uid, "+919876543240", investment, MembershipType.RESIDENT, proposedFlat("D-21"));
+                uid, "+919876543240", investment, MembershipType.RESIDENT, proposedFlat("D-21"), "Test Member", null);
         memberships.approve(investment, inInvestment.membershipId(), Set.of(Role.OWNER), "platform-admin");
 
         // The owner moves out of D-21 and keeps it; they also own D-22, which they never lived in.
