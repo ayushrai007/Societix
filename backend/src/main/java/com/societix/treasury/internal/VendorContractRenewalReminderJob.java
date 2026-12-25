@@ -1,13 +1,14 @@
 package com.societix.treasury.internal;
 
 import com.societix.platform.identity.domain.TenantSql;
+import com.societix.platform.jobs.BusinessCalendar;
 import com.societix.platform.jobs.DueWorkJob;
 import com.societix.platform.outbox.OutboxEvent;
 import com.societix.platform.outbox.OutboxWriter;
 import com.societix.treasury.data.AccountingPeriodRepository;
 import com.societix.treasury.data.VendorContractRepository;
-import com.societix.treasury.domain.AccountingCalendar;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -21,7 +22,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Announces vendor contract renewal reminders when they fall due (SOC-112). Each day, for every
- * society, it claims the reminders due by today and writes one {@code treasury.contract.renewal-due}
+ * society, it claims the reminders due by the society's own date (SOC-23) and writes one
+ * {@code treasury.contract.renewal-due}
  * event per claim. The claim and the event commit together, so a repeated, concurrent or missed run
  * announces each contract's reminder date exactly once.
  */
@@ -37,6 +39,7 @@ public class VendorContractRenewalReminderJob implements DueWorkJob {
     private final OutboxWriter outbox;
     private final JsonMapper jsonMapper;
     private final TransactionTemplate transactions;
+    private final BusinessCalendar calendar;
     private final Clock clock;
 
     @Autowired
@@ -46,8 +49,9 @@ public class VendorContractRenewalReminderJob implements DueWorkJob {
             VendorContractRepository contracts,
             OutboxWriter outbox,
             JsonMapper jsonMapper,
-            PlatformTransactionManager transactionManager) {
-        this(tenantSql, societies, contracts, outbox, jsonMapper, transactionManager, Clock.systemUTC());
+            PlatformTransactionManager transactionManager,
+            BusinessCalendar calendar) {
+        this(tenantSql, societies, contracts, outbox, jsonMapper, transactionManager, calendar, Clock.systemUTC());
     }
 
     public VendorContractRenewalReminderJob(
@@ -57,6 +61,7 @@ public class VendorContractRenewalReminderJob implements DueWorkJob {
             OutboxWriter outbox,
             JsonMapper jsonMapper,
             PlatformTransactionManager transactionManager,
+            BusinessCalendar calendar,
             Clock clock) {
         this.tenantSql = tenantSql;
         this.societies = societies;
@@ -64,6 +69,7 @@ public class VendorContractRenewalReminderJob implements DueWorkJob {
         this.outbox = outbox;
         this.jsonMapper = jsonMapper;
         this.transactions = new TransactionTemplate(transactionManager);
+        this.calendar = calendar;
         this.clock = clock;
     }
 
@@ -74,14 +80,15 @@ public class VendorContractRenewalReminderJob implements DueWorkJob {
 
     @Override
     public void runDueWork() {
-        LocalDate today = AccountingCalendar.today(clock);
+        // One instant for the run; each society turns it into its own local date.
+        Instant now = clock.instant();
         UUID after = null;
         while (true) {
             UUID cursor = after;
             List<UUID> page = transactions.execute(status -> societies.findSocieties(cursor, PAGE_SIZE));
             for (UUID societyId : page) {
                 try {
-                    transactions.executeWithoutResult(status -> remind(societyId, today));
+                    transactions.executeWithoutResult(status -> remind(societyId, now));
                 } catch (RuntimeException exception) {
                     logger.atError()
                             .addKeyValue("jobKey", jobKey())
@@ -97,8 +104,9 @@ public class VendorContractRenewalReminderJob implements DueWorkJob {
         }
     }
 
-    private void remind(UUID societyId, LocalDate today) {
+    private void remind(UUID societyId, Instant now) {
         tenantSql.setTenant(societyId);
+        LocalDate today = calendar.dateOf(societyId, now);
         for (UUID contractId : contracts.claimDueRenewalReminders(today)) {
             contracts.find(contractId).ifPresent(contract -> outbox.append(new OutboxEvent(
                     societyId,

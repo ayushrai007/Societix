@@ -19,6 +19,7 @@ import org.springframework.security.access.AccessDeniedException;
 public final class RequestTenantContext {
 
     private static final ThreadLocal<UUID> CURRENT = new ThreadLocal<>();
+    private static final ThreadLocal<UUID> ACTOR = new ThreadLocal<>();
 
     private RequestTenantContext() {}
 
@@ -28,6 +29,14 @@ public final class RequestTenantContext {
      * @throws IllegalStateException if a society is already bound, so one request can never carry two
      */
     public static Binding bind(UUID tenantId) {
+        return bind(tenantId, null);
+    }
+
+    /**
+     * Binds the verified society and the verified identity acting in it (SOC-42). The identity is the
+     * token's checked {@code userId}; the audit log turns it into the acting membership.
+     */
+    public static Binding bind(UUID tenantId, UUID actorIdentityId) {
         if (tenantId == null) {
             throw new IllegalArgumentException("A request tenant must not be null");
         }
@@ -35,12 +44,20 @@ public final class RequestTenantContext {
             throw new IllegalStateException("A request tenant is already bound on this thread");
         }
         CURRENT.set(tenantId);
+        if (actorIdentityId != null) {
+            ACTOR.set(actorIdentityId);
+        }
         return new Binding();
     }
 
     /** The verified society of the current request, or empty outside a society-scoped request. */
     public static Optional<UUID> current() {
         return Optional.ofNullable(CURRENT.get());
+    }
+
+    /** The verified identity acting in the current request, or empty. */
+    public static Optional<UUID> actorIdentity() {
+        return Optional.ofNullable(ACTOR.get());
     }
 
     /**
@@ -64,6 +81,7 @@ public final class RequestTenantContext {
         @Override
         public void close() {
             CURRENT.remove();
+            ACTOR.remove();
         }
     }
 }
