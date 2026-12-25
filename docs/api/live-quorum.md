@@ -54,6 +54,10 @@ primary owner. In the residents pool, a flat with no
 owner on the app votes through its first resident. Co-owners other than the primary owner are not on
 the roll.
 
+Only approved members are counted. If the first owner's membership is suspended or not yet approved
+on the record date, the next approved owner in the same order votes for the flat. This was the
+product owner's decision on 2026-12-25.
+
 `quorumRequired` is optional. Without it the roll uses the Maharashtra model bye-laws' general body
 quorum: two thirds of the roll's total weight, rounded up, and never more than 20
 (`quorumRule: MAHARASHTRA_DEFAULT`). With it, the Secretary's number applies (`SET_BY_SECRETARY`),
