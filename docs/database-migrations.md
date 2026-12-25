@@ -46,7 +46,8 @@ backend/src/main/resources/db/migration/
 ├── V35__create_member_consent.sql # SOC-142 consent choices
 ├── V41__add_committee_posts_and_delegations.sql # SOC-169 seat post titles and leave-cover delegations
 ├── V42__create_general_notices.sql   # SOC-166 general notices, frozen deliveries and read state
-└── V43__create_ledger_vouchers.sql   # SOC-109 manual vouchers, number series, voucher fields on journals
+├── V43__create_ledger_vouchers.sql   # SOC-109 manual vouchers, number series, voucher fields on journals
+└── V44__add_ledger_account_book.sql   # SOC-110 cash and bank book marks on ledger accounts, report indexes
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -91,6 +92,7 @@ Recent and reserved versions:
 | V41 | SOC-169 ([#71](https://github.com/ayushrai007/Societix/pull/71)) | `V41__add_committee_posts_and_delegations.sql`: post titles on committee term seats, `committee_delegation` leave covers under forced RLS with a narrow tenant list for the lift job, and the `COMMITTEE_DELEGATION_GRANTED` and `COMMITTEE_DELEGATION_REVOKED` audit actions |
 | V42 | SOC-166 ([#72](https://github.com/ayushrai007/Societix/pull/72)) | `V42__create_general_notices.sql`: `governance_notice` (published notices never change; a correction is a new notice) and `governance_notice_delivery` with frozen recipients and read state, both under forced RLS with guard triggers |
 | V43 | SOC-109 ([#73](https://github.com/ayushrai007/Societix/pull/73)) | `V43__create_ledger_vouchers.sql`: `ledger_voucher`, `ledger_voucher_line` and `ledger_voucher_series`; `voucher_type`, `voucher_financial_year` and `voucher_number` on `ledger_transaction`, unique per society, type and financial year |
+| V44 | SOC-110 ([#74](https://github.com/ayushrai007/Societix/pull/74)) | `V44__add_ledger_account_book.sql`: `ledger_account.book` (`CASH` or `BANK`, assets only; account `1000` is `BANK`), and indexes for the ledger reports |
 
 ### Order of the reserved versions
 

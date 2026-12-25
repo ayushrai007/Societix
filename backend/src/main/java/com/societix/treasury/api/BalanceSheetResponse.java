@@ -17,9 +17,11 @@ public record BalanceSheetResponse(
         BigInteger totalLiabilitiesMinor,
         BigInteger totalEquityMinor,
         BigInteger totalLiabilitiesAndEquityMinor,
-        boolean balanced) {
+        boolean balanced,
+        BalanceSheetResponse previousYear) {
 
-    static BalanceSheetResponse from(BalanceSheet statement) {
+    /** The balance sheet, with the same dates a year earlier as {@code previousYear}. */
+    static BalanceSheetResponse from(BalanceSheet statement, BalanceSheet previousYear) {
         return new BalanceSheetResponse(
                 "BALANCE_SHEET",
                 statement.from(),
@@ -31,7 +33,8 @@ public record BalanceSheetResponse(
                 statement.totalLiabilitiesMinor(),
                 statement.totalEquityMinor(),
                 statement.totalLiabilitiesAndEquityMinor(),
-                true);
+                true,
+                previousYear == null ? null : from(previousYear, null));
     }
 
     public record BalanceSheetLineResponse(

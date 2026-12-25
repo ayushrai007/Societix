@@ -79,7 +79,13 @@ will use do not exist yet.
 | `POST /api/v1/ledger/adjustments` | | | yes | | | | | | | |
 | `GET /api/v1/ledger/adjustments/{adjustmentId}` | | yes | yes | | | | | yes | | |
 | `GET /api/v1/ledger/reports/balance-sheet` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/ledger/reports/bank-book` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/ledger/reports/cash-book` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/ledger/reports/day-book` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/ledger/reports/general-ledger` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/ledger/reports/gst-summary` | | | yes | | | | | yes | | yes |
 | `GET /api/v1/ledger/reports/pnl` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/ledger/reports/tds-payable` | | | yes | | | | | yes | | yes |
 | `GET /api/v1/ledger/trial-balance` | | yes | yes | | | | | yes | | yes |
 | `GET /api/v1/ledger/vouchers` | | yes | yes | yes | | | | yes | | yes |
 | `POST /api/v1/ledger/vouchers` | | | yes | | | | | | | yes |

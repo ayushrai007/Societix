@@ -13,7 +13,7 @@ runs with that society as transaction-local `app.tenant_id` from its first state
 [request society context](request-tenancy.md)), and PostgreSQL forced RLS and tenant-qualified joins
 provide database-level isolation.
 
-Only `TREASURER`, `SECRETARY`, `AUDITOR` and `ACCOUNTANT` may read the trial balance, P&L, and balance sheet.
+Only `TREASURER`, `SECRETARY`, `AUDITOR` and `ACCOUNTANT` may read the trial balance, Income & Expenditure (the `pnl` path), and balance sheet.
 `OWNER`, `TENANT`, `GUARD`, `COMMITTEE_MEMBER`, and a platform administrator without one of those
 society roles receive `403`. This role set is a reviewable product decision.
 
@@ -43,27 +43,50 @@ curl -s \
 Reversed ranges return RFC 9457 `application/problem+json` with code
 `SOC-400-VALIDATION-FINANCIAL-STATEMENT` (`SOC-400-FINANCIAL-STATEMENT` before SOC-50).
 
-## Planned follow-ups
+## Income & Expenditure and comparatives (SOC-110)
 
-The endpoints above are built. The items below are **Planned (SOC-110)** unless another ticket is
-named. The reasons are in `docs/reviews/nobrokerhood-comparison-changes.md`.
+- `GET /api/v1/ledger/reports/pnl` is the **Income & Expenditure** account: its `statement` is
+  `INCOME_AND_EXPENDITURE` (it was `PROFIT_AND_LOSS`), because housing societies are non-profit. The
+  path stays the same.
+- `pnl` and `balance-sheet` add `previousYear`: the same statement for the same dates one year
+  earlier, with every field of the current one. Its own `previousYear` is `null`.
+  Both years are read in one repeatable-read transaction, so a journal posted while the statement
+  is built is in both years' figures or in neither.
 
-- **Income & Expenditure (FIN-09).** User-facing text will call the P&L report "Income &
-  Expenditure", because housing societies are non-profit and report I&E, not profit and loss
-  (inferred). The path `/api/v1/ledger/reports/pnl` stays the same.
-- **Report pack (FIN-09),** in this order:
-  1. member statement of account per unit (also resident-facing, see [billing](billing.md));
-  2. general ledger for one account, with a running balance;
-  3. cash book and bank book;
-  4. receivables ageing (0-30, 31-90, 91-180, over 180 days);
-  5. receipt register and bill register;
-  6. TDS payable by section and PAN (needs the vendor master, SOC-112);
-  7. GST output and input summary;
-  8. day book.
-- **Fiscal-year statements (RPT-05).** `GET /api/v1/ledger/trial-balance?financialYear=2026-27`
-  resolves the year from the accounting periods (SOC-100 part 2). It adds
-  `openingBalanceMinor` and `closingBalanceMinor` per account and an envelope with `balanced` and
-  `asOf`. The balance sheet and Income & Expenditure gain comparative columns for the previous
-  financial year.
+## Fiscal-year trial balance (SOC-110)
+
+`GET /api/v1/ledger/trial-balance?financialYear=2026-27` covers 1 April 2026 to 31 March 2027. Give
+either `financialYear` or `from` and `to`, not both (`400`).
+
+```json
+{
+  "financialYear": "2026-27",
+  "from": "2026-04-01",
+  "to": "2027-03-31",
+  "accounts": [
+    { "code": "1000", "name": "Bank - Operating", "type": "ASSET",
+      "openingBalanceMinor": 99000, "debitMinor": 0, "creditMinor": 4000, "closingBalanceMinor": 95000 }
+  ],
+  "totalDebitMinor": 4000,
+  "totalCreditMinor": 4000,
+  "totalOpeningDebitMinor": 100000,
+  "totalOpeningCreditMinor": 100000,
+  "totalClosingDebitMinor": 100000,
+  "totalClosingCreditMinor": 100000,
+  "balanced": true,
+  "asOf": "2026-12-23T20:30:00Z"
+}
+```
+
+Opening and closing balances are on each account's normal side, built from every journal before
+and through the year. `balanced` is true when the year's debits equal its credits and the opening
+and closing columns also balance. `asOf` is when the report was read.
+
+The other SOC-110 reports are in [ledger reports](ledger-reports.md).
+
+## Still planned
+
+- **Member statement, receivables ageing, receipt register and bill register** need billing
+  (SOC-101, SOC-103), which is not built.
 - **Large ranges (RPT-01).** Long date ranges and exports move to asynchronous report runs with
   expiring downloads (Planned, SOC-25). The synchronous endpoints stay for short ranges.
