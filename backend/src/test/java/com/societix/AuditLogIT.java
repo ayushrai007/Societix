@@ -136,6 +136,31 @@ class AuditLogIT {
         assertThat(tampered.firstInvalidPosition()).isEqualTo(1L);
     }
 
+    /** Who acted and which record an entry names are in the hash, so changing either breaks the chain. */
+    @Test
+    void changingAnEntrysActorOrRecordBreaksTheChain() throws SQLException {
+        for (String mutation : List.of(
+                "UPDATE audit_log SET actor_membership_id = gen_random_uuid() WHERE tenant_id = ?",
+                "UPDATE audit_log SET resource_id = gen_random_uuid() WHERE tenant_id = ?",
+                "UPDATE audit_log SET resource_type = 'ledger_transaction' WHERE tenant_id = ?",
+                "UPDATE audit_log SET resource_type = NULL, resource_id = NULL WHERE tenant_id = ?",
+                "UPDATE audit_log SET hash_version = 1 WHERE tenant_id = ?")) {
+            UUID tenant = society();
+            UUID record = UUID.randomUUID();
+            inTenant(tenant, () -> jdbc.update(
+                    "INSERT INTO audit_log (tenant_id, action, operation_id, resource_type, resource_id) "
+                            + "VALUES (?, 'DATA_DELETED', ?, 'vendor_payout', ?)",
+                    tenant, UUID.randomUUID(), record));
+            var checkpoint = inTenant(tenant, () -> reader.checkpoint(tenant)).orElseThrow();
+            assertThat(inTenant(tenant, () -> reader.verify(tenant, checkpoint)).valid()).isTrue();
+
+            tamper(tenant, mutation);
+            var tampered = inTenant(tenant, () -> reader.verify(tenant, checkpoint));
+            assertThat(tampered.valid()).as(mutation).isFalse();
+            assertThat(tampered.firstInvalidPosition()).as(mutation).isEqualTo(1L);
+        }
+    }
+
     @Test
     void replacingTheDatabaseHashFunctionCannotHideTampering() throws SQLException {
         UUID tenant = society();
@@ -146,15 +171,16 @@ class AuditLogIT {
                 var sql = owner.createStatement()) {
             String original;
             try (var result = sql.executeQuery(
-                    "SELECT pg_get_functiondef('audit_entry_hash(bytea,uuid,bigint,uuid,timestamptz,text)'::regprocedure)")) {
+                    "SELECT pg_get_functiondef('audit_entry_hash_v2(bytea,uuid,bigint,uuid,timestamptz,text,uuid,text,uuid)'::regprocedure)")) {
                 assertThat(result.next()).isTrue();
                 original = result.getString(1);
             }
             try {
                 tamper(tenant, "UPDATE audit_log SET operation_id = gen_random_uuid() WHERE tenant_id = ?");
                 sql.execute("""
-                        CREATE OR REPLACE FUNCTION audit_entry_hash(previous_hash bytea, tenant_id uuid,
-                            chain_position bigint, operation_id uuid, recorded_at timestamptz, action text)
+                        CREATE OR REPLACE FUNCTION audit_entry_hash_v2(previous_hash bytea, tenant_id uuid,
+                            chain_position bigint, operation_id uuid, recorded_at timestamptz, action text,
+                            actor_membership_id uuid, resource_type text, resource_id uuid)
                         RETURNS bytea LANGUAGE sql AS $$
                             SELECT entry_hash FROM public.audit_log
                             WHERE audit_log.tenant_id = $2 AND audit_log.chain_position = $3
@@ -388,8 +414,8 @@ class AuditLogIT {
                     """, identity, uid);
             return jdbc.update("""
                     INSERT INTO society_membership
-                        (id, tenant_id, identity_id, membership_type, status, roles, authorization_version)
-                    VALUES (?, ?, ?, 'RESIDENT', 'APPROVED', jsonb_build_array(?::text), 1)
+                        (id, tenant_id, identity_id, display_name, membership_type, status, roles, authorization_version)
+                    VALUES (?, ?, ?, 'Test Member', 'RESIDENT', 'APPROVED', jsonb_build_array(?::text), 1)
                     """, UUID.randomUUID(), tenant, identity, role);
         });
         return jwt().jwt(token -> token.subject(uid)

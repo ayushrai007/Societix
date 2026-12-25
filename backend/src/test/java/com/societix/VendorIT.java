@@ -616,8 +616,8 @@ class VendorIT {
                 firebaseUid(userId),
                 new byte[] {1});
         inTenant(tenantId, () -> jdbcTemplate.update(
-                "insert into society_membership (id, tenant_id, identity_id, membership_type, status, "
-                        + "authorization_version) values (?, ?, ?, 'RESIDENT', 'APPROVED', 1)",
+                "insert into society_membership (id, tenant_id, identity_id, display_name, membership_type, status, "
+                        + "authorization_version) values (?, ?, ?, 'Test Member', 'RESIDENT', 'APPROVED', 1)",
                 UUID.randomUUID(),
                 tenantId,
                 userId));

@@ -40,6 +40,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/payouts")
 public class PayoutController {
 
+    /** Who may request a payout. An accountant drafts; only a committee member approves (SOC-51). */
+    private static final String MAKERS = "hasAnyRole(" + "T(com.societix.platform.identity.domain.Role).TREASURER.name(), "
+            + "T(com.societix.platform.identity.domain.Role).ACCOUNTANT.name())";
+
     private final PayoutService payouts;
     private final IdempotentCommands idempotent;
 
@@ -53,7 +57,7 @@ public class PayoutController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole(T(com.societix.platform.identity.domain.Role).TREASURER.name())")
+    @PreAuthorize(MAKERS)
     public ResponseEntity<PayoutResponse> request(
             @AuthenticationPrincipal Jwt jwt,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
