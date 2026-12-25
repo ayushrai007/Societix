@@ -54,6 +54,7 @@ class PollIT {
         create(s, s.member(), "OWNER", "MEMBERS", "MEMBER", "LIVE", "own").andExpect(status().isForbidden());
         UUID poll = id(create(s, secretary, "SECRETARY", "MEMBERS", "MEMBER", "LIVE", "p1")
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.tenantsIncluded").value(true))
                 .andExpect(jsonPath("$.label").value("non-binding"))
                 .andExpect(jsonPath("$.binding").value(false))
                 .andExpect(jsonPath("$.acceptingResponses").value(true)));
@@ -72,6 +73,7 @@ class PollIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.label").value("non-binding"))
                 .andExpect(jsonPath("$.binding").value(false))
+                .andExpect(jsonPath("$.tenantsIncluded").value(true))
                 .andExpect(jsonPath("$.options[0].responses").value(2))
                 .andExpect(jsonPath("$.options[1].responses").value(0))
                 .andExpect(jsonPath("$.totalResponses").value(2));
@@ -90,7 +92,8 @@ class PollIT {
         s.own(owner, flat, 5_000);
         s.own(coOwner, flat, 5_000);
         s.live(tenant, flat, "TENANT");
-        UUID poll = id(create(s, s.member(), "COMMITTEE_MEMBER", "OWNERS", "UNIT", "LIVE", "unit"));
+        UUID poll = id(create(s, s.member(), "COMMITTEE_MEMBER", "OWNERS", "UNIT", "LIVE", "unit")
+                .andExpect(jsonPath("$.tenantsIncluded").value(false)));
 
         respond(s, owner, poll, 1, null, "no-unit").andExpect(status().isBadRequest());
         respond(s, tenant, poll, 1, flat, "tenant").andExpect(status().isForbidden());

@@ -40,6 +40,9 @@ token's verified society (SOC-13); a poll from another society returns `404`. Co
 - `audience`: `MEMBERS` is any approved member; `OWNERS` is members who own a unit today
   ([unit ownership](units.md), SOC-17); `RESIDENTS` is members who live in a unit (owner-residents,
   tenants and family, not caretakers).
+- `tenantsIncluded`, on the poll and its results, is true when tenants and family can answer (`MEMBERS`
+  or `RESIDENTS`). The app shows it as a "Tenants included" label. Polls are general and non-binding,
+  so any audience may be picked and no warning is given (SOC-161).
 
 ## Responding
 

@@ -72,6 +72,7 @@ public class PollController {
             String question,
             List<String> options,
             Poll.Audience audience,
+            boolean tenantsIncluded,
             Poll.RespondentUnit oneResponsePer,
             Instant opensAt,
             Instant closesAt,
@@ -85,7 +86,7 @@ public class PollController {
 
         static PollResponse from(Poll poll) {
             return new PollResponse(poll.id(), Poll.LABEL, poll.binding(), poll.question(), poll.options(),
-                    poll.audience(), poll.oneResponsePer(), poll.opensAt(), poll.closesAt(), poll.resultsVisibility(),
+                    poll.audience(), poll.audience().includesTenants(), poll.oneResponsePer(), poll.opensAt(), poll.closesAt(), poll.resultsVisibility(),
                     poll.status(), poll.closedAt(), poll.acceptsResponsesAt(Instant.now()), poll.createdBy(), poll.createdAt(),
                     poll.version());
         }
@@ -96,7 +97,8 @@ public class PollController {
     public record OptionResult(int option, String label, long responses) {}
 
     public record PollResultsResponse(
-            UUID pollId, String label, boolean binding, boolean closed, List<OptionResult> options, long totalResponses) {}
+            UUID pollId, String label, boolean binding, boolean tenantsIncluded, boolean closed, List<OptionResult> options,
+            long totalResponses) {}
 
     public record RespondedResponse(UUID pollId, String label, int option, Instant respondedAt) {}
 
@@ -172,7 +174,8 @@ public class PollController {
         for (int index = 0; index < results.counts().length; index++) {
             options.add(new OptionResult(index, results.poll().options().get(index), results.counts()[index]));
         }
-        return new PollResultsResponse(pollId, Poll.LABEL, false, results.poll().closedAt(Instant.now()), options,
+        return new PollResultsResponse(pollId, Poll.LABEL, false, results.poll().audience().includesTenants(),
+                results.poll().closedAt(Instant.now()), options,
                 results.total());
     }
 

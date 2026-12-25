@@ -27,7 +27,14 @@ public record Poll(
         long version) {
 
     /** Who may respond: any approved member, members who own a unit, or members who live in one. */
-    public enum Audience { MEMBERS, OWNERS, RESIDENTS }
+    public enum Audience {
+        MEMBERS, OWNERS, RESIDENTS;
+
+        /** Whether tenants and family can answer, which the app shows as a "Tenants included" label (SOC-161). */
+        public boolean includesTenants() {
+            return this != OWNERS;
+        }
+    }
 
     /** Whether each member answers, or each unit answers once for all its people. */
     public enum RespondentUnit { MEMBER, UNIT }
