@@ -139,7 +139,10 @@ public class PayoutLifecycleService {
         return rejected;
     }
 
-    /** The maker withdraws a payout before it is approved. */
+    /**
+     * The maker, a treasurer or an accountant, withdraws their own payout before it is approved. Only
+     * the maker may; checkers reject instead.
+     */
     @Transactional
     public VendorPayout cancel(UUID tenantId, UUID makerId, UUID payoutId, long expectedVersion, String reason,
             String idempotencyKey) {
@@ -147,9 +150,9 @@ public class PayoutLifecycleService {
         VendorPayout current = requested(payoutId, expectedVersion);
         if (!current.makerId().equals(makerId)) {
             throw new PayoutConflictException(PayoutConflictException.Kind.MAKER_CHECKER,
-                    "Only the treasurer who requested the payout can cancel it");
+                    "Only the user who requested the payout can cancel it");
         }
-        String text = reason == null || reason.isBlank() ? "Cancelled by the treasurer who requested it" : reason(reason);
+        String text = reason == null || reason.isBlank() ? "Cancelled by the user who requested it" : reason(reason);
         approvals.close(current);
         VendorPayout cancelled = close(current, PayoutStatus.CANCELLED, makerId, text, null, idempotencyKey, makerId);
         outbox.append(new OutboxEvent(tenantId, TreasuryEventTypes.PAYOUT_CANCELLED, payload(cancelled, null)));

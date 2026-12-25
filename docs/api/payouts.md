@@ -18,7 +18,7 @@ returns `404`, as for a payout that does not exist.
 | `POST` | `/api/v1/payouts/{id}/approve` with `If-Match: "<version>"` | `COMMITTEE_MEMBER` (checker, not the maker) | `200`, status `APPROVED` |
 | `POST` | `/api/v1/payouts/{id}/execute` with `If-Match: "<version>"` | `TREASURER` | `202`, status `SUBMITTED` |
 | `POST` | `/api/v1/payouts/{id}/reject` with `If-Match` and `{"reason": "..."}` | `COMMITTEE_MEMBER` or `SECRETARY`, not the maker | `200`, status `REJECTED` (SOC-111) |
-| `POST` | `/api/v1/payouts/{id}/cancel` with `If-Match` and optional `{"reason": "..."}` | `TREASURER`, the maker only | `200`, status `CANCELLED` (SOC-111) |
+| `POST` | `/api/v1/payouts/{id}/cancel` with `If-Match` and optional `{"reason": "..."}` | `TREASURER` or `ACCOUNTANT`, the maker only | `200`, status `CANCELLED` (SOC-111) |
 | `GET` | `/api/v1/payouts?status=&cursor=&size=` | `TREASURER`, `SECRETARY`, `COMMITTEE_MEMBER`, `AUDITOR` | `200`, newest first, `nextCursor` (SOC-111) |
 | `GET` | `/api/v1/payouts/{id}` | as the list | `200`, the payout with `closure`, `history` and `reconciliationCases` (SOC-111) |
 | `POST` | `/webhooks/payouts/{provider}` | none: the provider signs the body | `200` with `outcome` (SOC-111, see below) |
@@ -104,8 +104,10 @@ is not approved, or when no open accounting period covers the payout date. Retry
 ## Rejecting and cancelling (SOC-111)
 
 A committee member or the Secretary who is not the maker rejects a `REQUESTED` payout with a reason
-(`409` for the maker, `400` without a reason). The maker cancels a `REQUESTED` payout; another user
-gets `409`, and so does a payout that is already approved. Both name the version they act on in
+(`409` for the maker, `400` without a reason). The maker, a `TREASURER` or an `ACCOUNTANT`, cancels
+their own `REQUESTED` payout; another user gets `409`, and so does a payout that is already
+approved. An accountant cancels only a payout they requested and never approves or rejects one
+(SOC-51). Both name the version they act on in
 `If-Match`, take an `Idempotency-Key`, and close the payout for good: the database refuses any later
 change. `GET /api/v1/payouts/{id}` shows `closure` with `closedBy`, `closedAt` and `reason`, and the
 history row `REJECTED` or `CANCELLED`. The audit chain records `PAYOUT_REJECTED` or
