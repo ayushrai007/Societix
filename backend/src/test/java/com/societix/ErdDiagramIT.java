@@ -64,6 +64,7 @@ class ErdDiagramIT {
                 "committee_term", "committee_term_seat", "committee_handover", "committee_handover_pack",
                 "committee_handover_acknowledgement", "committee_handover_signatory_plan", "committee_access_change"));
         modules.put("helpdesk", List.of("ticket", "ticket_event"));
+        modules.put("migration", List.of("import_job", "import_ledger_mapping", "import_row_error"));
         modules.put("treasury", List.of(
                 "accounting_financial_year", "accounting_period", "accounting_period_event",
                 "accounting_period_policy", "accounting_period_request", "ledger_account", "ledger_transaction", "ledger_entry",
