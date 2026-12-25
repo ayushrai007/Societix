@@ -54,6 +54,16 @@ different body returns `409`.
   (the state does not allow the command), `409 SOC-409-IDEMPOTENCY-CONFLICT` and
   `409 SOC-409-STALE-VERSION`.
 
+## Approval rounds (SOC-114)
+
+Payouts run through the [approval engine](approvals.md) as subject type `PAYOUT`. A request opens an
+approval round, so the payout shows in the approvals inbox, and approve, reject and cancel record
+on that round. Under the default policy (one approval by someone other than the maker) the endpoints
+above behave exactly as before. A society that sets a payout policy with more levels or approvals
+keeps an approved-once payout `REQUESTED`, with `200` and the payout unchanged, until the round's
+last level is approved. A committee member can also decide from the inbox with
+`POST /api/v1/approvals/{roundId}/decisions`.
+
 ## Vendor and bank account (SOC-112)
 
 A payout names a vendor from the [vendor master](vendors.md) by `vendorId`. An unknown vendor
