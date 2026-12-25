@@ -33,6 +33,17 @@ variables, and secrets come from a secret manager.
 | `SOCIETIX_ONBOARDING_REQUESTS_PER_IP_PER_MINUTE` | `societix.security.rate-limit.onboarding-requests-per-ip-per-minute` | `60` | Onboarding requests one IP may make per minute (Redis) |
 | `SOCIETIX_MEMBERSHIP_REQUESTS_PER_USER_PER_HOUR` | `societix.security.rate-limit.membership-requests-per-user-per-hour` | `5` | Membership requests one user may make per hour (Redis) |
 
+## Files
+
+| Environment variable | Property | Default | Effect |
+|---|---|---|---|
+| `SOCIETIX_FILES_STORAGE` | `societix.files.storage` | `local` | Object storage adapter. `local` (disk) is the only one today |
+| `SOCIETIX_FILES_SIGNING_KEY` | `societix.files.signing-key` | empty | Base64 key of at least 32 bytes that signs upload and download links. Without it uploads and downloads answer `503`. Changing it invalidates every link already issued |
+| `SOCIETIX_FILES_PUBLIC_BASE_URL` | `societix.files.public-base-url` | `http://localhost:8080` | Address clients reach the backend at; the prefix of every file link |
+| `SOCIETIX_FILES_LOCAL_ROOT` | `societix.files.local.root` | `<temp dir>/societix-files` | Folder the `local` adapter keeps file bytes in. Must be a durable, backed-up volume outside development |
+
+See [private files](../api/files.md).
+
 ## Health and readiness
 
 | Environment variable | Property | Default | Effect |
@@ -49,6 +60,12 @@ Endpoints (all public; details only for platform administrators):
 | `/actuator/health` and `/health` | Everything | `UP` unless something is `DOWN`; `UNAVAILABLE` and `DEGRADED` do not change it |
 
 Use the liveness and readiness paths for platform probes.
+
+## Gate
+
+| Environment variable | Property | Default | Effect |
+|---|---|---|---|
+| `SOCIETIX_GATE_PURGE_ON_STARTUP` | `societix.gate.purge-on-startup` | `true` | Deletes expired visitor names before the web server starts, so a restored database never serves them. See [gate retention](../api/gate.md#purge-runs-backups-and-restore) |
 
 ## Notifications
 
@@ -84,6 +101,28 @@ SMS has no provider setting yet: the SMS channel is a fail-closed stub and readi
 | `SOCIETIX_OUTBOX_BATCH_SIZE` | `societix.outbox.batch-size` | `100` | Events read per tenant per poll; must be positive |
 | `SOCIETIX_JOBS_DAILY_CRON` | `societix.jobs.daily-cron` | `0 0 2 * * *` | When the daily due-work scheduler wakes |
 | `SOCIETIX_JOBS_ZONE` | `societix.jobs.zone` | `UTC` | Zone the daily cron is read in |
+
+## Copilot models
+
+The full reference, with every per-use-case setting, is [`../api/copilot-models.md`](../api/copilot-models.md)
+(SOC-181). The provider is Amazon Bedrock in India (Mumbai, with `in.` inference profiles that stay in
+Mumbai and Hyderabad). The default model is Claude Haiku 5.5, pending the product owner's choice, with
+OpenAI GPT-5.6 Luna as the first fallback.
+
+| Environment variable | Property | Default | Effect |
+|---|---|---|---|
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | none; read by the AWS SDK's default credentials chain | empty | AWS credentials. Secret. Prefer an IAM role or instance profile when deployed. Without credentials the copilot abstains and the application still starts |
+| `SOCIETIX_COPILOT_MODELS_ALLOWED_CONTEXT_KINDS` | `societix.copilot.models.allowed-context-kinds` | `HELP` | Context guard: only these context kinds may be sent to a model |
+| `SOCIETIX_COPILOT_MODELS_ALLOW_NON_INDIA_INFERENCE` | `societix.copilot.models.allow-non-india-inference` | `false` | Residency guard: `false` fails startup on a `global.`, `us.`, `eu.`, `apac.` (or other non-India) profile, a region outside `ap-south-1` / `ap-south-2`, or an endpoint override that is not Bedrock Runtime in the configured India region |
+| `SOCIETIX_COPILOT_MODELS_REQUIRE_CREDENTIALS` | `societix.copilot.models.require-credentials` | `false` | `true` fails startup when no AWS credentials are found |
+| `SOCIETIX_COPILOT_MODELS_MAX_IN_FLIGHT` | `societix.copilot.models.max-in-flight` | `64` | Generations running at once; more fail fast with `RATE_LIMITED` |
+| `SOCIETIX_COPILOT_MODELS_CONNECT_TIMEOUT` | `societix.copilot.models.connect-timeout` | `PT2S` | Connect timeout to Bedrock |
+| `SOCIETIX_COPILOT_ANSWERS_MODEL`, `SOCIETIX_COPILOT_DRAFTS_MODEL` | `societix.copilot.models.use-cases.<use>.model` | `in.anthropic.claude-haiku-5-5` | **The model setting** for Q&A answers and for drafts. Default pending the product owner's choice |
+| `SOCIETIX_COPILOT_ANSWERS_FALLBACK_MODEL`, `SOCIETIX_COPILOT_DRAFTS_FALLBACK_MODEL` | `societix.copilot.models.use-cases.<use>.fallbacks[0].model` | `in.openai.gpt-5.6-luna` | First fallback model |
+| `SOCIETIX_COPILOT_ANSWERS_REGION`, `SOCIETIX_COPILOT_DRAFTS_REGION` | `societix.copilot.models.use-cases.<use>.region` | `ap-south-1` | AWS Region called (`ap-south-2` is Hyderabad) |
+| `SOCIETIX_COPILOT_ANSWERS_PROVIDER`, `SOCIETIX_COPILOT_DRAFTS_PROVIDER` | `societix.copilot.models.use-cases.<use>.provider` | `bedrock` | `bedrock`, or `none` to abstain |
+| `SOCIETIX_COPILOT_ANSWERS_ENDPOINT`, `SOCIETIX_COPILOT_DRAFTS_ENDPOINT`, and the same with `_FALLBACK_` | `societix.copilot.models.use-cases.<use>.endpoint` | empty | Endpoint override. With `allow-non-india-inference: false`, only `https://bedrock-runtime.<region>.amazonaws.com` or a Bedrock Runtime VPC endpoint (`https://vpce-<id>.bedrock-runtime.<region>.vpce.amazonaws.com`) for the configured India region is accepted, anything else fails startup, and empty pins `https://bedrock-runtime.<region>.amazonaws.com`, so the AWS SDK's own endpoint settings (`AWS_ENDPOINT_URL`, `AWS_ENDPOINT_URL_BEDROCK_RUNTIME`, `aws.endpointUrl*` system properties, `endpoint_url` in an AWS profile) and `use_fips_endpoint` / `use_dualstack_endpoint` have no effect on the copilot. With `allow-non-india-inference: true`, empty leaves the endpoint to the AWS SDK, which honours those settings. No setting accepts plain http or a local server |
+| `SOCIETIX_COPILOT_<USE>_DEADLINE`, `_TIMEOUT`, `_RETRIES`, `_BACKOFF`, `_BACKOFF_MAX`, `_MAX_OUTPUT_TOKENS`, `_TEMPERATURE`, `_CONCURRENCY`, `_ACQUIRE_WAIT`, and the same with `_FALLBACK_` | `societix.copilot.models.use-cases.<use>.*` | see the reference | Limits and fallbacks per use case |
 
 ## Local services (docker compose only)
 

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOC-41 · Health and observability · Societix PR review</title>
+<link rel="stylesheet" href="review.css">
+</head>
+<body>
+<header><div class="wrap">
+<p>Societix pull request review</p>
+<h1>SOC-41 · Health and observability</h1>
+<p>Snapshot from 15 December 2026. This page is no longer updated.</p>
+</div></header>
+<div class="wrap layout">
+<aside class="sidebar"><h2>Review contents</h2><nav aria-label="Review contents"><a href="index.html">Overview</a>
+<a href="soc-2.html"><strong>SOC-2</strong>Backend scaffold</a>
+<a href="soc-11.html"><strong>SOC-11</strong>Firebase authentication</a>
+<a href="soc-12.html"><strong>SOC-12</strong>Role-based access</a>
+<a href="soc-14.html"><strong>SOC-14</strong>Unit and member records</a>
+<a href="soc-41.html" aria-current="page"><strong>SOC-41</strong>Health and observability</a>
+<a class="section-link" href="index.html#database-schema">Database schema</a></nav></aside>
+<main id="main-content">
+<section id="pull-requests"><h2>Pull request details</h2><article id="pr-15"><div class="pr-heading"><h3>PR #15 · Actuator observability</h3><span class="status merged">Merged</span></div>
+<p><strong>What it achieves.</strong> Exposes Actuator health and metrics on the application port and configures ECS JSON console logs. Tests confirm that an HTTP 400 appears in the request metrics and that a phone-like value submitted with the failing request stays out of the captured logs. This supports basic availability checks and error diagnosis.</p>
+<p><strong>Endpoints.</strong></p>
+<ul><li><code>GET /actuator/metrics</code> — Lists available metrics on the application port.</li><li><code>GET /actuator/metrics/{metricName}</code> — Returns measurements and available tags for a metric. For example, query <code>http.server.requests</code> with <code>tag=status:400</code> to see client errors.</li></ul>
+<p><strong>Database.</strong> No schema or runtime data changes.</p>
+<p><a href="https://github.com/ayushrai007/Societix/pull/15">GitHub PR #15</a></p>
+</article></section><section id="endpoint-access">
+<h2>Endpoint reads and writes</h2>
+
+<div class="table endpoint-table"><table><thead><tr><th scope="col">API</th><th scope="col">Tables and columns used</th></tr></thead><tbody>
+<tr><td><code>GET /health</code><br><code>GET /actuator/health</code></td><td>May run the configured datasource health check. No application table or column is queried by the health handler.</td></tr>
+<tr><td><code>GET /actuator/metrics</code><br><code>GET /actuator/metrics/{metricName}</code></td><td>Reads Micrometer metrics. The Platform Admin request guard performs the <a href="soc-11.html#endpoint-access">shared authorization lookup</a> when metrics access is enabled.</td></tr>
+</tbody></table></div>
+
+</section>
+</main>
+</div>
+</body>
+</html>

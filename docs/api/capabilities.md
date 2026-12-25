@@ -36,6 +36,7 @@ will use do not exist yet.
 | `GET /api/v1/blocks` | | yes | | | | | | | | |
 | `POST /api/v1/blocks` | | yes | | | | | | | | |
 | `GET /api/v1/blocks/{blockId}/units` | | yes | | | | | | | | |
+| `GET /api/v1/committee` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/committee-handovers` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/committee-handovers` | | yes | | | | | | | | |
 | `GET /api/v1/committee-handovers/{handoverId}` | | yes | yes | yes | | | | yes | | |
@@ -49,9 +50,18 @@ will use do not exist yet.
 | `GET /api/v1/committee-terms` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/committee-terms` | | yes | | | | | | | | |
 | `GET /api/v1/committee-terms/{termId}` | | yes | yes | yes | | | | yes | | |
+| `GET /api/v1/committee/delegations` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/committee/delegations` | | yes | | | | | | | | |
+| `GET /api/v1/committee/delegations/{delegationId}` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/committee/delegations/{delegationId}/revoke` | | yes | | | | | | | | |
 | `GET /api/v1/copilot/knowledge/search` | | yes | yes | yes | yes | yes | yes | yes | | |
+| `POST /api/v1/copilot/queries` | | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `GET /api/v1/copilot/query-templates` | | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `GET /api/v1/gate/entry-points` | | yes | | | | | yes | | | |
 | `POST /api/v1/gate/entry-points` | | yes | | | | | | | | |
+| `GET /api/v1/gate/holds` | | yes | | | | | | yes | | |
+| `GET /api/v1/gate/holds/{holdId}` | | yes | | | | | | yes | | |
+| `POST /api/v1/gate/holds/{holdId}/release` | | yes | | | | | | | | |
 | `PUT /api/v1/gate/parcels/{id}` | | | | | | | yes | | | |
 | `POST /api/v1/gate/parcels/{id}/collect` | | yes | yes | yes | yes | yes | | | | |
 | `PUT /api/v1/gate/policy` | | yes | | | | | | | | |
@@ -61,25 +71,53 @@ will use do not exist yet.
 | `GET /api/v1/gate/sync` | | | | | | | yes | | | |
 | `POST /api/v1/gate/sync` | | | | | | | yes | | | |
 | `GET /api/v1/gate/units` | | | | | | | yes | | | |
+| `GET /api/v1/gate/vehicles` | | | | | | | yes | | | |
 | `GET /api/v1/gate/visits` | | yes | yes | yes | | | | yes | | |
 | `PUT /api/v1/gate/visits/{visitId}/decision` | | yes | yes | yes | yes | yes | | yes | | |
 | `POST /api/v1/gate/visits/{visitId}/exit` | | | | | | | yes | | | |
 | `PUT /api/v1/gate/visits/{visitId}/fallback` | | yes | yes | yes | | | yes | | | |
+| `POST /api/v1/gate/visits/{visitId}/holds` | | yes | | | | | | | | |
 | `GET /api/v1/governance/notice-policy` | | yes | yes | yes | | | | yes | | |
 | `PUT /api/v1/governance/notice-policy` | | yes | | | | | | | | |
+| `GET /api/v1/governance/voting-policy` | | yes | yes | yes | | | | yes | | |
+| `PUT /api/v1/governance/voting-policy` | | yes | | | | | | | | |
 | `POST /api/v1/ledger/adjustments` | | | yes | | | | | | | |
 | `GET /api/v1/ledger/adjustments/{adjustmentId}` | | yes | yes | | | | | yes | | |
 | `GET /api/v1/ledger/reports/balance-sheet` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/ledger/reports/bank-book` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/ledger/reports/cash-book` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/ledger/reports/day-book` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/ledger/reports/general-ledger` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/ledger/reports/gst-summary` | | | yes | | | | | yes | | yes |
 | `GET /api/v1/ledger/reports/pnl` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/ledger/reports/tds-payable` | | | yes | | | | | yes | | yes |
+| `GET /api/v1/ledger/reports/vendor-ageing` | | yes | yes | yes | | | | yes | | |
 | `GET /api/v1/ledger/trial-balance` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/ledger/vouchers` | | yes | yes | yes | | | | yes | | yes |
+| `POST /api/v1/ledger/vouchers` | | | yes | | | | | | | yes |
+| `GET /api/v1/ledger/vouchers/{voucherId}` | | yes | yes | yes | | | | yes | | yes |
+| `POST /api/v1/ledger/vouchers/{voucherId}/approve` | | yes | yes | yes | | | | | | |
+| `POST /api/v1/ledger/vouchers/{voucherId}/reject` | | yes | yes | yes | | | | | | |
+| `POST /api/v1/ledger/vouchers/{voucherId}/reversal` | | | yes | | | | | | | |
 | `PUT /api/v1/me/delivery-preference` | | yes | yes | yes | yes | yes | | | | |
 | `GET /api/v1/me/meeting-notices` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `GET /api/v1/me/meeting-notices/{meetingId}` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `GET /api/v1/me/notices` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `GET /api/v1/me/notices/{noticeId}` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `POST /api/v1/me/notices/{noticeId}/read` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `GET /api/v1/me/vehicles` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/me/visits` | | yes | yes | yes | yes | yes | | yes | | |
 | `POST /api/v1/meetings` | | yes | | | | | | | | |
 | `GET /api/v1/meetings/{meetingId}` | | yes | yes | yes | | | | yes | | |
+| `DELETE /api/v1/meetings/{meetingId}/attendance/{membershipId}` | | yes | yes | yes | | | | | | |
+| `PUT /api/v1/meetings/{meetingId}/attendance/{membershipId}` | | yes | yes | yes | | | | | | |
 | `POST /api/v1/meetings/{meetingId}/notices` | | yes | | | | | | | | |
 | `GET /api/v1/meetings/{meetingId}/notices/proof` | | yes | yes | yes | | | | yes | | |
+| `GET /api/v1/meetings/{meetingId}/quorum` | | yes | yes | yes | | | | yes | | |
+| `GET /api/v1/meetings/{meetingId}/voter-roll` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/meetings/{meetingId}/voter-roll/freeze` | | yes | | | | | | | | |
+| `GET /api/v1/meetings/{meetingId}/voting` | | yes | yes | yes | | | | yes | | |
+| `PUT /api/v1/meetings/{meetingId}/voting` | | yes | | | | | | | | |
 | `GET /api/v1/membership-requests/pending` | | yes | | | | | | | | |
 | `POST /api/v1/membership-requests/{membershipId}/approve` | | yes | | | | | | | | |
 | `POST /api/v1/membership-requests/{membershipId}/reject` | | yes | | | | | | | | |
@@ -87,12 +125,42 @@ will use do not exist yet.
 | `POST /api/v1/memberships/{membershipId}/phone-reveal` | | yes | | | | | | | | |
 | `PUT /api/v1/memberships/{membershipId}/roles` | | yes | | | | | | | | |
 | `PUT /api/v1/memberships/{membershipId}/suspension` | | yes | | | | | | | | |
+| `GET /api/v1/notices` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/notices` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/notices/{noticeId}` | | yes | yes | yes | | | | yes | | |
+| `PATCH /api/v1/notices/{noticeId}` | | yes | yes | yes | | | | | | |
+| `POST /api/v1/notices/{noticeId}/corrections` | | yes | | | | | | | | |
+| `POST /api/v1/notices/{noticeId}/publish` | | yes | | | | | | | | |
+| `GET /api/v1/notices/{noticeId}/recipients` | | yes | yes | yes | | | | yes | | |
+| `GET /api/v1/parking-allotments` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/parking-allotments` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/parking-allotments/{allotmentId}` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/parking-allotments/{allotmentId}/release` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/parking-areas` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/parking-areas` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/parking-areas/{areaId}` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/parking-areas/{areaId}/retire` | | yes | yes | yes | | | | | | |
+| `POST /api/v1/parking-areas/{areaId}/slots:bulk` | | yes | yes | yes | | | | | | |
+| `POST /api/v1/parking-slots/{slotId}/retire` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/payouts` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/payouts` | | | yes | | | | | | | yes |
+| `GET /api/v1/payouts/{payoutId}` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/payouts/{payoutId}/approve` | | | | yes | | | | | | |
+| `POST /api/v1/payouts/{payoutId}/cancel` | | | yes | | | | | | | yes |
 | `POST /api/v1/payouts/{payoutId}/execute` | | | yes | | | | | | | |
+| `POST /api/v1/payouts/{payoutId}/reject` | | yes | | yes | | | | | | |
+| `GET /api/v1/polls` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/polls` | | yes | | yes | | | | | | |
+| `GET /api/v1/polls/{pollId}` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/polls/{pollId}/close` | | yes | | yes | | | | | | |
+| `POST /api/v1/polls/{pollId}/responses` | | yes | yes | yes | yes | yes | | yes | | |
+| `GET /api/v1/polls/{pollId}/responses/mine` | | yes | yes | yes | yes | yes | | yes | | |
+| `GET /api/v1/polls/{pollId}/results` | | yes | yes | yes | yes | yes | | yes | | |
 | `POST /api/v1/societies` | yes | | | | | | | | | |
 | `GET /api/v1/societies/{societyId}/first-secretary-candidates` | yes | | | | | | | | | |
 | `POST /api/v1/societies/{societyId}/membership-requests/{membershipId}/appoint-first-secretary` | yes | | | | | | | | | |
+| `GET /api/v1/society/settings` | | yes | yes | | | | | yes | | |
+| `PUT /api/v1/society/settings/{key}` | | yes | yes | | | | | | | |
 | `GET /api/v1/tickets` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/tickets` | | yes | yes | yes | yes | yes | yes | | | |
 | `GET /api/v1/tickets/mine` | | yes | yes | yes | yes | yes | yes | | | |
@@ -112,6 +180,20 @@ will use do not exist yet.
 | `PUT /api/v1/units/{unitId}/owners/shares` | | yes | | | | | | | | |
 | `POST /api/v1/units/{unitId}/owners/{membershipId}/confirmation` | | yes | | | | | | | | |
 | `GET /api/v1/units/{unitId}/residents` | | yes | | | | | | | | |
+| `GET /api/v1/units/{unitId}/vehicles` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/units/{unitId}/vehicles` | | yes | yes | yes | yes | yes | | | | |
+| `DELETE /api/v1/units/{unitId}/vehicles/{vehicleId}` | | yes | yes | yes | yes | yes | | | | |
+| `GET /api/v1/units/{unitId}/vehicles/{vehicleId}` | | yes | yes | yes | yes | yes | | yes | | |
+| `PUT /api/v1/units/{unitId}/vehicles/{vehicleId}/tags/{tagId}` | | yes | yes | yes | | | | | | |
+| `POST /api/v1/units/{unitId}/vehicles/{vehicleId}/tags/{tagId}/return` | | yes | yes | yes | | | | | | |
+| `POST /api/v1/uploads` | | yes | yes | yes | yes | yes | yes | | yes | yes |
+| `GET /api/v1/uploads/{fileId}` | | yes | yes | yes | yes | yes | yes | | yes | yes |
+| `POST /api/v1/uploads/{fileId}/complete` | | yes | yes | yes | yes | yes | yes | | yes | yes |
+| `GET /api/v1/vendor-bills` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/vendor-bills` | | | yes | | | | | | | |
+| `GET /api/v1/vendor-bills/{billId}` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/vendor-bills/{billId}/approve` | | | | yes | | | | | | |
+| `POST /api/v1/vendor-bills/{billId}/cancel` | | | yes | | | | | | | |
 | `GET /api/v1/vendor-contracts` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/vendor-contracts` | | yes | yes | | | | | | | |
 | `GET /api/v1/vendor-contracts/{contractId}` | | yes | yes | yes | | | | yes | | |
@@ -125,3 +207,4 @@ will use do not exist yet.
 | `GET /api/v1/vendors/{vendorId}/bank-revisions/{revisionId}` | | yes | yes | yes | | | | | | yes |
 | `POST /api/v1/vendors/{vendorId}/bank-revisions/{revisionId}/approve` | | | | yes | | | | | | |
 | `POST /api/v1/vendors/{vendorId}/deactivate` | | | yes | | | | | | | |
+| `GET /api/v1/vendors/{vendorId}/outstanding` | | yes | yes | yes | | | | yes | | |

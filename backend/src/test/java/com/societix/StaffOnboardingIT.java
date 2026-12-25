@@ -46,7 +46,8 @@ import tools.jackson.databind.json.JsonMapper;
  * SOC-51, review of #62: outsourced staff join through the ordinary onboarding request as {@code STAFF},
  * the Secretary gives them only staff roles, and an accountant never also holds a checker role.
  */
-@SpringBootTest
+// These tests drive claims sync themselves; the outbox poller would call the shared claims mock on its own thread.
+@SpringBootTest(properties = "societix.outbox.poller.enabled=false")
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class StaffOnboardingIT {

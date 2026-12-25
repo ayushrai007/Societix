@@ -23,6 +23,8 @@
         <testcontainers.version>2.0.5</testcontainers.version>
         <shedlock.version>7.11.0</shedlock.version>
         <firebase-admin.version>9.11.0</firebase-admin.version>
+        <aws-sdk.version>2.61.7</aws-sdk.version>
+        <poi.version>5.5.1</poi.version>
         <maven.compiler.release>25</maven.compiler.release>
     </properties>
 
@@ -32,6 +34,13 @@
                 <groupId>org.springframework.modulith</groupId>
                 <artifactId>spring-modulith-bom</artifactId>
                 <version>${spring-modulith.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>software.amazon.awssdk</groupId>
+                <artifactId>bom</artifactId>
+                <version>${aws-sdk.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -51,9 +60,31 @@
             <artifactId>firebase-admin</artifactId>
             <version>${firebase-admin.version}</version>
         </dependency>
+        <!-- Copilot models (SOC-181): Amazon Bedrock Converse, used only inside the copilot's adapter. -->
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>bedrockruntime</artifactId>
+            <exclusions>
+                <!-- The adapter uses the async client on Netty; the default sync HTTP client is not needed. -->
+                <exclusion>
+                    <groupId>software.amazon.awssdk</groupId>
+                    <artifactId>apache5-client</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>netty-nio-client</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
+        <dependency>
+            <!-- SOC-200: reads .xlsx ledger sheets for import; never evaluates formulas -->
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>${poi.version}</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
