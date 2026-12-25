@@ -742,7 +742,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-111 — Finish the payout lifecycle
 
-- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,payments,nbh-review`
+- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,payments,nbh-review`
 
 **Description:** Payouts are merged but cannot complete: their events have no consumer, there is no way to reject, cancel or record a failure, and a checker cannot list payouts awaiting approval. Add REJECTED, CANCELLED, FAILED and RETURNED with reversal journals, list and detail GETs, a provider inbox keyed by (provider, merchant_ref, event_id), and a reconciliation case for a provider success in a closed period. Follow-up of SOC-106. (Review items: FIN-11.)
 

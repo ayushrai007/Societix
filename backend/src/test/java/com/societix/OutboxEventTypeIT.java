@@ -75,14 +75,16 @@ class OutboxEventTypeIT {
     }
 
     @Test
-    void theAggregatorHandOffIsNeverAcknowledgedWithoutItsHandler() {
+    void theAggregatorHandOffIsConsumedByItsHandler() {
         UUID society = createSociety();
-        UUID eventId = append(society, "treasury.payout.submitted");
+        // A payout that no longer exists, or is no longer submitted, is left alone; the handler still runs.
+        UUID eventId = inTenant(society, () -> writer.append(new OutboxEvent(society, "treasury.payout.submitted",
+                jsonMapper.createObjectNode().put("payoutId", UUID.randomUUID().toString()))));
 
-        assertThatThrownBy(() -> processor.process(society, eventId))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("No handler registered");
-        assertThat(state(society, eventId)).containsEntry("processed", false);
+        processor.process(society, eventId);
+        assertThat(state(society, eventId))
+                .containsEntry("processed", true)
+                .containsEntry("receipts", 1L);
     }
 
     /** One of two declared consumers is installed: the event is not acknowledged and the installed one has not run. */

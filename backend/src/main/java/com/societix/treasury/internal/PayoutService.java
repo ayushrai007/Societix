@@ -308,7 +308,7 @@ public class PayoutService {
             return accountingPeriods.resolveForPosting(
                     payout.tenantId(), payout.payoutDate(), EntryKind.ORDINARY, PostingSource.USER);
         } catch (AccountingPeriodConflictException exception) {
-            throw new PayoutConflictException("No open accounting period contains the payout date");
+            throw new com.societix.treasury.domain.PayoutPeriodClosedException("No open accounting period contains the payout date");
         }
     }
 

@@ -7,8 +7,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Outbox event types written by treasury. The payout events other than {@code submitted} are records
- * only until SOC-111 adds consumers. {@code submitted} is the hand-off to the payment aggregator, so it
- * must never be acknowledged without a handler: it retries, is parked, and SOC-111 replays it.
+ * only. {@code submitted} is the hand-off to the payment aggregator: {@link PayoutHandOffs} consumes it,
+ * and its replay job hands off any submitted payout whose event was parked (SOC-111).
  */
 @Component
 class TreasuryEventTypes implements EventTypeDeclarations {
@@ -17,6 +17,10 @@ class TreasuryEventTypes implements EventTypeDeclarations {
     static final String PAYOUT_APPROVED = "treasury.payout.approved";
     static final String PAYOUT_SUBMITTED = "treasury.payout.submitted";
     static final String PAYOUT_EXECUTED = "treasury.payout.executed";
+    static final String PAYOUT_REJECTED = "treasury.payout.rejected";
+    static final String PAYOUT_CANCELLED = "treasury.payout.cancelled";
+    static final String PAYOUT_FAILED = "treasury.payout.failed";
+    static final String PAYOUT_RETURNED = "treasury.payout.returned";
     /** Waits for the notification consumer, so no reminder is lost before one exists. */
     static final String CONTRACT_RENEWAL_DUE = "treasury.contract.renewal-due";
     /** Acknowledged by {@link AccountingPeriodEventHandlers}; the history row is the lasting record. */
@@ -29,8 +33,12 @@ class TreasuryEventTypes implements EventTypeDeclarations {
         return List.of(
                 EventTypeDeclaration.auditOnly(PAYOUT_REQUESTED, 1, "treasury"),
                 EventTypeDeclaration.auditOnly(PAYOUT_APPROVED, 1, "treasury"),
-                EventTypeDeclaration.awaitingConsumer(PAYOUT_SUBMITTED, 1, "treasury"),
+                EventTypeDeclaration.consumed(PAYOUT_SUBMITTED, 1, "treasury", PayoutHandOffs.HANDLER_KEY),
                 EventTypeDeclaration.auditOnly(PAYOUT_EXECUTED, 1, "treasury"),
+                EventTypeDeclaration.auditOnly(PAYOUT_REJECTED, 1, "treasury"),
+                EventTypeDeclaration.auditOnly(PAYOUT_CANCELLED, 1, "treasury"),
+                EventTypeDeclaration.auditOnly(PAYOUT_FAILED, 1, "treasury"),
+                EventTypeDeclaration.auditOnly(PAYOUT_RETURNED, 1, "treasury"),
                 EventTypeDeclaration.consumed("treasury.period.created", 1, "treasury", PERIOD_HISTORY_CONSUMER),
                 EventTypeDeclaration.consumed("treasury.period.request-raised", 1, "treasury", PERIOD_HISTORY_CONSUMER),
                 EventTypeDeclaration.consumed("treasury.period.request-decided", 1, "treasury", PERIOD_HISTORY_CONSUMER),

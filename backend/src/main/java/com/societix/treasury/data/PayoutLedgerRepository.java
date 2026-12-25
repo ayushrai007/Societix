@@ -54,7 +54,7 @@ public class PayoutLedgerRepository {
                     postedBy);
         } catch (DataAccessException exception) {
             if (isPostingPeriodRejection(exception)) {
-                throw new PayoutConflictException("No open accounting period contains the payout date");
+                throw new com.societix.treasury.domain.PayoutPeriodClosedException("No open accounting period contains the payout date");
             }
             throw exception;
         }
@@ -66,6 +66,46 @@ public class PayoutLedgerRepository {
             credit(transactionId, payout.tenantId(), accounts.get("2100"), payout.tdsWithheldMinor());
         }
         credit(transactionId, payout.tenantId(), accounts.get("1000"), payout.netAmountMinor());
+        return transactionId;
+    }
+
+    /**
+     * Posts the reversal of a payout's journal: the same lines with debits and credits swapped, linked
+     * to the original by {@code reverses_txn}. Used when an executed payout fails or comes back.
+     */
+    public UUID reverse(VendorPayout payout, PostingPeriod period, String postedBy, String reason) {
+        UUID transactionId = UUID.randomUUID();
+        try {
+            jdbcTemplate.update(
+                    """
+                    INSERT INTO ledger_transaction(
+                        id, tenant_id, txn_date, description, source_type, source_ref,
+                        idempotency_key, reverses_txn, period_id, posted_by)
+                    VALUES (?, ?, ?, ?, 'VENDOR_PAYOUT_REVERSAL', ?, ?, ?, ?, ?)
+                    """,
+                    transactionId,
+                    payout.tenantId(),
+                    period.postingDate(),
+                    "Reversal of vendor payout " + payout.id() + ": " + reason,
+                    payout.id().toString(),
+                    "vendor-payout-reversal:" + payout.id(),
+                    payout.ledgerTransactionId(),
+                    period.periodId(),
+                    postedBy);
+        } catch (DataAccessException exception) {
+            if (isPostingPeriodRejection(exception)) {
+                throw new com.societix.treasury.domain.PayoutPeriodClosedException("No open accounting period accepts the reversal");
+            }
+            throw exception;
+        }
+        jdbcTemplate.update(
+                """
+                INSERT INTO ledger_entry(tenant_id, txn_id, account_id, debit_minor, credit_minor, memo)
+                SELECT tenant_id, ?, account_id, credit_minor, debit_minor, memo
+                FROM ledger_entry WHERE txn_id = ? ORDER BY id
+                """,
+                transactionId,
+                payout.ledgerTransactionId());
         return transactionId;
     }
 
