@@ -52,7 +52,7 @@ class ErdDiagramIT {
                 "identity_account", "platform_admin_account", "society_membership",
                 "society_unit", "unit_application", "unit_occupancy", "unit_ownership", "society_block",
                 "unit_label_history", "unit_meter", "member_consent_event"));
-        modules.put("platform-society", List.of("society", "society_holiday"));
+        modules.put("platform-society", List.of("society", "society_holiday", "society_setting"));
         modules.put("platform-outbox-and-jobs", List.of("outbox", "outbox_handler_receipt", "shedlock", "job_run"));
         modules.put("platform-notification", List.of(
                 "resident_notification", "notification_delivery_attempt", "whatsapp_delivery_attempt",

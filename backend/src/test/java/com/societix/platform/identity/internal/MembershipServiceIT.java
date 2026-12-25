@@ -45,7 +45,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
 
-@SpringBootTest
+// These tests drive claims sync themselves; the outbox poller would call the shared claims mock on its own thread.
+@SpringBootTest(properties = "societix.outbox.poller.enabled=false")
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class MembershipServiceIT {
