@@ -1,8 +1,9 @@
 package com.societix.platform.authorization;
 
 import com.societix.platform.identity.domain.TenantSql;
+import com.societix.platform.jobs.BusinessCalendar;
+import java.time.Clock;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -11,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -21,7 +23,9 @@ import org.springframework.web.server.ResponseStatusException;
  * Who may do what with a unit (PLT-02, SOC-19). Access comes only from the member's own dated
  * ownership and residence rows on the given day, never from a role alone: an owner of B-1204 may view
  * its dues and not B-1205's. A unit the member may not use for the purpose is reported as not found
- * (404), so its existence is not revealed. The matrix is documented in docs/api/authorization.md.
+ * (404), so its existence is not revealed. "Today" is the society's own local date, from its time zone
+ * through {@link BusinessCalendar} (SOC-23), never the server's. The matrix is documented in
+ * docs/api/authorization.md.
  */
 @Component
 public class UnitAccessPolicy {
@@ -29,20 +33,28 @@ public class UnitAccessPolicy {
     /** The purpose x relationship matrix. A purpose is allowed when any of the member's relationships allows it. */
     static final Map<UnitRelationshipKind, Set<UnitPurpose>> MATRIX = matrix();
 
-    private static final ZoneId SOCIETY_ZONE = ZoneId.of("Asia/Kolkata");
-
     private final NamedParameterJdbcTemplate jdbc;
     private final TenantSql tenantSql;
+    private final BusinessCalendar calendar;
+    private final Clock clock;
 
-    public UnitAccessPolicy(NamedParameterJdbcTemplate jdbc, TenantSql tenantSql) {
-        this.jdbc = jdbc;
-        this.tenantSql = tenantSql;
+    @Autowired
+    public UnitAccessPolicy(NamedParameterJdbcTemplate jdbc, TenantSql tenantSql, BusinessCalendar calendar) {
+        this(jdbc, tenantSql, calendar, Clock.systemUTC());
     }
 
-    /** What the member may do with the unit today; empty when they have no relationship to it. */
+    public UnitAccessPolicy(
+            NamedParameterJdbcTemplate jdbc, TenantSql tenantSql, BusinessCalendar calendar, Clock clock) {
+        this.jdbc = jdbc;
+        this.tenantSql = tenantSql;
+        this.calendar = calendar;
+        this.clock = clock;
+    }
+
+    /** What the member may do with the unit on the society's today; empty when they have no relationship to it. */
     @Transactional(readOnly = true)
     public Optional<UnitAccess> access(UUID tenantId, UUID membershipId, UUID unitId) {
-        return access(tenantId, membershipId, unitId, today());
+        return access(tenantId, membershipId, unitId, today(tenantId));
     }
 
     @Transactional(readOnly = true)
@@ -73,8 +85,10 @@ public class UnitAccessPolicy {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Society unit was not found"));
     }
 
-    public static LocalDate today() {
-        return LocalDate.now(SOCIETY_ZONE);
+    /** Today's date where the society is, in its own time zone (SOC-23), not the server's. */
+    @Transactional(readOnly = true)
+    public LocalDate today(UUID tenantId) {
+        return calendar.dateOf(tenantId, clock.instant());
     }
 
     private List<UnitAccess> units(UUID tenantId, UUID membershipId, UUID unitId, LocalDate on) {
@@ -89,11 +103,12 @@ public class UnitAccessPolicy {
                 SELECT r.unit_id, su.unit_label, r.kind
                 FROM (
                     SELECT unit_id,
-                           -- A confirmation counts from its own (society) date, never back in time:
-                           -- a voter roll frozen on an earlier date stays as it was.
+                           -- A confirmation counts from its own date in the society's time zone, never
+                           -- back in time: a voter roll frozen on an earlier date stays as it was.
                            CASE WHEN origin = 'LEGACY_RESIDENCE'
                                      AND (confirmed_at IS NULL
-                                          OR (confirmed_at AT TIME ZONE 'Asia/Kolkata')::date > :on)
+                                          OR (confirmed_at AT TIME ZONE (
+                                                  SELECT timezone FROM society WHERE id = :tenantId))::date > :on)
                                 THEN 'UNVERIFIED_OWNER' ELSE 'OWNER' END AS kind
                     FROM unit_ownership
                     WHERE tenant_id = :tenantId AND membership_id = :membershipId

@@ -27,7 +27,7 @@ public class MyUnitsService {
 
     @Transactional(readOnly = true)
     public List<UnitAccess> myUnits(UUID tenantId, UUID identityId) {
-        return policy.units(tenantId, membershipId(tenantId, identityId), UnitAccessPolicy.today());
+        return policy.units(tenantId, membershipId(tenantId, identityId), policy.today(tenantId));
     }
 
     @Transactional(readOnly = true)

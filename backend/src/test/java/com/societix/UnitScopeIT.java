@@ -10,7 +10,11 @@ import com.societix.platform.authorization.UnitAccessPolicy;
 import com.societix.platform.authorization.UnitPurpose;
 import com.societix.platform.authorization.UnitRelationshipKind;
 import com.societix.platform.society.internal.SocietyOnboardingService;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.EnumSet;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,6 +53,15 @@ class UnitScopeIT {
 
     @Autowired
     private com.societix.platform.identity.internal.UnitAdministrationService unitAdministration;
+
+    @Autowired
+    private org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate namedJdbc;
+
+    @Autowired
+    private com.societix.platform.identity.domain.TenantSql tenantSql;
+
+    @Autowired
+    private com.societix.platform.jobs.BusinessCalendar calendar;
 
     private UnitScopeFixture fixture;
 
@@ -95,7 +108,7 @@ class UnitScopeIT {
                 .containsExactly(UnitRelationshipKind.UNVERIFIED_OWNER);
 
         unitAdministration.confirmOwnership(fixture.society, fixture.unit, fixture.coOwner.membershipId(), "secretary");
-        LocalDate confirmedOn = UnitAccessPolicy.today();
+        LocalDate confirmedOn = policy.today(fixture.society);
 
         assertThat(purposes(fixture.coOwner, confirmedOn)).as("from the day it is confirmed")
                 .containsExactlyInAnyOrder(UnitPurpose.VIEW_DUES, UnitPurpose.PAY, UnitPurpose.RAISE_TICKET, UnitPurpose.VOTE);
@@ -133,6 +146,80 @@ class UnitScopeIT {
                 .isFalse();
         // The neighbour's own flat is untouched.
         assertThat(policy.access(fixture.society, fixture.unrelated.membershipId(), fixture.otherUnit, handOver)).isPresent();
+    }
+
+    /**
+     * The default "today" is the society's own date (SOC-23), not Asia/Kolkata's. At 20:00 UTC on
+     * 31 August 2026 it is still the 31st in London but already 1 September in Kolkata, so a London
+     * society's hand-over on 1 September has not happened yet.
+     */
+    @Test
+    void theDefaultDateIsTheSocietysOwnLocalDateAtAnEffectiveDateBoundary() {
+        LocalDate handOver = LocalDate.of(2026, 9, 1);
+        inTenant(() -> {
+            jdbc.update("UPDATE society SET timezone = 'Europe/London' WHERE id = ?", fixture.society);
+            jdbc.update("UPDATE unit_ownership SET ends_on = ? WHERE unit_id = ? AND membership_id = ?",
+                    handOver, fixture.unit, fixture.coOwner.membershipId());
+            return jdbc.update("INSERT INTO unit_ownership (id, tenant_id, unit_id, membership_id, share_basis_points, "
+                            + "starts_on) VALUES (gen_random_uuid(), ?, ?, ?, 4000, ?)",
+                    fixture.society, fixture.unit, fixture.unrelated.membershipId(), handOver);
+        });
+        Instant londonEvening = Instant.parse("2026-08-31T20:00:00Z");
+        assertThat(LocalDate.ofInstant(londonEvening, ZoneId.of("Asia/Kolkata"))).as("Kolkata's date").isEqualTo(handOver);
+
+        UnitAccessPolicy evening = policyAt(londonEvening);
+        assertThat(inTransaction(() -> evening.today(fixture.society))).isEqualTo(handOver.minusDays(1));
+        assertThat(inTransaction(() -> evening.require(
+                        fixture.society, fixture.coOwner.membershipId(), fixture.unit, UnitPurpose.VOTE)).unitLabel())
+                .as("the outgoing owner still votes on the evening of the 31st in London")
+                .isEqualTo("A-1204");
+        assertThatThrownBy(() -> inTransaction(() -> evening.require(
+                        fixture.society, fixture.unrelated.membershipId(), fixture.unit, UnitPurpose.VIEW_DUES)))
+                .as("the incoming owner has nothing yet")
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        exception -> assertThat(exception.getStatusCode().value()).isEqualTo(404));
+
+        // 23:30 UTC is 00:30 on 1 September in London: the hand-over has happened.
+        UnitAccessPolicy afterMidnight = policyAt(Instant.parse("2026-08-31T23:30:00Z"));
+        assertThat(inTransaction(() -> afterMidnight.access(
+                        fixture.society, fixture.coOwner.membershipId(), fixture.unit)))
+                .isEmpty();
+        assertThat(inTransaction(() -> afterMidnight.require(
+                        fixture.society, fixture.unrelated.membershipId(), fixture.unit, UnitPurpose.VOTE)).unitLabel())
+                .isEqualTo("A-1204");
+    }
+
+    /** A confirmation counts from its date in the society's time zone, not Kolkata's. */
+    @Test
+    void aConfirmationCountsFromItsDateInTheSocietysTimeZone() {
+        inTenant(() -> {
+            jdbc.update("UPDATE society SET timezone = 'Europe/London' WHERE id = ?", fixture.society);
+            jdbc.update("UPDATE unit_ownership SET ends_on = starts_on WHERE unit_id = ? AND membership_id = ?",
+                    fixture.unit, fixture.coOwner.membershipId());
+            // Confirmed at 21:00 on 31 August in London, which is 01:30 on 1 September in Kolkata.
+            return jdbc.update("INSERT INTO unit_ownership (id, tenant_id, unit_id, membership_id, share_basis_points, "
+                            + "starts_on, origin, confirmed_at, confirmed_by) VALUES (gen_random_uuid(), ?, ?, ?, 4000, "
+                            + "DATE '2026-01-01', 'LEGACY_RESIDENCE', TIMESTAMPTZ '2026-08-31 20:00:00+00', 'secretary')",
+                    fixture.society, fixture.unit, fixture.coOwner.membershipId());
+        });
+
+        assertThat(policy.allows(fixture.society, fixture.coOwner.membershipId(), fixture.unit, UnitPurpose.VOTE,
+                        LocalDate.of(2026, 8, 31)))
+                .as("confirmed on the 31st, London time")
+                .isTrue();
+        assertThat(policy.allows(fixture.society, fixture.coOwner.membershipId(), fixture.unit, UnitPurpose.VOTE,
+                        LocalDate.of(2026, 8, 30)))
+                .isFalse();
+    }
+
+    /** A policy on a fixed clock. Built by hand it has no transaction proxy, so calls run in {@link #inTransaction}. */
+    private UnitAccessPolicy policyAt(Instant instant) {
+        return new UnitAccessPolicy(namedJdbc, tenantSql, calendar, Clock.fixed(instant, ZoneOffset.UTC));
+    }
+
+    private <T> T inTransaction(java.util.function.Supplier<T> work) {
+        return new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+                .execute(status -> work.get());
     }
 
     private void inTenant(java.util.function.Supplier<Object> work) {

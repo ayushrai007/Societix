@@ -39,6 +39,13 @@ for an earlier date, such as a frozen voter roll's record date (SOC-161, SOC-162
 Ownership counts on `[starts_on, ends_on)`: a scheduled change gives the outgoing owner every owner
 purpose until the day before and none from the date, and the incoming owner none until the date.
 
+Dates are the society's own. When no date is given (`access(tenant, membership, unit)`, `require`,
+`GET /api/v1/me/units`), "today" is `UnitAccessPolicy.today(tenant)`, the current instant's date in the
+society's `timezone` through SOC-23's `BusinessCalendar`, never Asia/Kolkata or the server's zone. The
+date of a confirmation is taken in the same zone. So at 20:00 UTC on 31 August a hand-over on 1 September
+has already happened for a Pune society (01:30 on the 1st) but not for a London one (21:00 on the 31st).
+An explicit date (`access(..., on)`, `allows(..., on)`, `units(..., on)`) is used as given.
+
 So an owner who lives in the flat may do everything; a co-owner who lives elsewhere may see dues,
 pay, vote and raise tickets but not approve visitors or book; a tenant may approve visitors, raise
 tickets and book but never sees the owner's dues or votes. Someone who has moved out, a resident of
@@ -59,9 +66,5 @@ unrelated resident and a guard around one unit.
 
 ## Not covered yet
 
-- Today's date, and the date of a confirmation, are taken in Asia/Kolkata until SOC-23's per-society
-  calendar (#52) is in the same branch. Whichever of SOC-19 and SOC-23 merges second switches
-  `UnitAccessPolicy.today()`, `MyUnitsService` and the confirmation cutoff to `BusinessCalendar` and adds a
-  time-zone boundary test, so access starts and ends on the society's own date.
 - Committee roles (`SECRETARY`, `TREASURER`) act on all units through their own endpoints; they are not
   part of this matrix.
