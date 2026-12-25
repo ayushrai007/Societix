@@ -63,6 +63,8 @@ class LedgerReportIT {
     @Autowired PayoutService payouts;
     @Autowired LedgerReportService reportService;
     @MockitoSpyBean LedgerReportRepository reportRepository;
+    @Autowired com.societix.treasury.internal.FinancialStatementService statementService;
+    @MockitoSpyBean com.societix.treasury.data.FinancialStatementRepository statementRepository;
 
     /** AC 2: the fiscal-year trial balance gives opening and closing per account, balanced and asOf. */
     @Test
@@ -255,6 +257,45 @@ class LedgerReportIT {
         assertThat(reportService.generalLedger(f.society(), "1000", from, to, null, 100).closingBalanceMinor())
                 .as("a later read sees the new journal")
                 .isEqualTo(BigInteger.valueOf(94_300));
+    }
+
+    /**
+     * Review of #74: the comparative balance sheet reads this year and last year on one snapshot. A
+     * journal dated last year, posted between the two reads, is in neither, so last year's figures never
+     * show a journal that this year's cumulative balances leave out.
+     */
+    @Test
+    void aJournalPostedBetweenTheTwoYearsOfAComparativeStatementIsInNeither() throws Exception {
+        Fixture f = ledger();
+        LocalDate from = YEAR;
+        LocalDate to = YEAR.plusYears(1).minusDays(1);
+        java.util.concurrent.atomic.AtomicBoolean posted = new java.util.concurrent.atomic.AtomicBoolean();
+        Mockito.doAnswer(invocation -> {
+                    Object activity = invocation.callRealMethod();
+                    if (posted.compareAndSet(false, true)) {
+                        Thread poster = new Thread(() -> journal(f, EARLIER.plusDays(20), "5000", "1000", 700, "between"));
+                        poster.start();
+                        poster.join();
+                    }
+                    return activity;
+                })
+                .when(statementRepository)
+                .findActivityThrough(Mockito.any(), Mockito.any(), Mockito.any());
+        com.societix.treasury.internal.FinancialStatementService.Comparative<
+                        com.societix.treasury.domain.FinancialStatementCalculator.BalanceSheet> statement;
+        try {
+            statement = statementService.comparativeBalanceSheet(f.society(), from, to);
+        } finally {
+            Mockito.reset(statementRepository);
+        }
+        assertThat(posted).isTrue();
+        assertThat(statement.previousYear().totalAssetsMinor())
+                .as("last year's figures leave out the journal posted during the read")
+                .isEqualTo(statementService.balanceSheet(f.society(), from.minusYears(1), to.minusYears(1))
+                        .totalAssetsMinor().add(BigInteger.valueOf(700)));
+        assertThat(statement.current().totalAssetsMinor().subtract(statement.previousYear().totalAssetsMinor()))
+                .as("this year's balances move from last year's by this year's journals only")
+                .isEqualTo(BigInteger.valueOf(-4_000));
     }
 
     private record Fixture(UUID society, UUID reader, UUID treasurer, UUID checker) {}

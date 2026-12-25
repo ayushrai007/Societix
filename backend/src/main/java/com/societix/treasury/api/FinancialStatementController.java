@@ -59,9 +59,8 @@ public class FinancialStatementController {
     public ProfitAndLossResponse profitAndLoss(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        java.util.UUID society = RequestTenantContext.require();
-        return ProfitAndLossResponse.from(statements.profitAndLoss(society, from, to),
-                statements.profitAndLoss(society, from.minusYears(1), to.minusYears(1)));
+        var statement = statements.comparativeProfitAndLoss(RequestTenantContext.require(), from, to);
+        return ProfitAndLossResponse.from(statement.current(), statement.previousYear());
     }
 
     @GetMapping("/reports/balance-sheet")
@@ -69,8 +68,7 @@ public class FinancialStatementController {
     public BalanceSheetResponse balanceSheet(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        java.util.UUID society = RequestTenantContext.require();
-        return BalanceSheetResponse.from(statements.balanceSheet(society, from, to),
-                statements.balanceSheet(society, from.minusYears(1), to.minusYears(1)));
+        var statement = statements.comparativeBalanceSheet(RequestTenantContext.require(), from, to);
+        return BalanceSheetResponse.from(statement.current(), statement.previousYear());
     }
 }

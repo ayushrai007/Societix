@@ -50,6 +50,8 @@ Reversed ranges return RFC 9457 `application/problem+json` with code
   path stays the same.
 - `pnl` and `balance-sheet` add `previousYear`: the same statement for the same dates one year
   earlier, with every field of the current one. Its own `previousYear` is `null`.
+  Both years are read in one repeatable-read transaction, so a journal posted while the statement
+  is built is in both years' figures or in neither.
 
 ## Fiscal-year trial balance (SOC-110)
 
