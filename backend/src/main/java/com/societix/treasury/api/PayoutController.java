@@ -188,8 +188,12 @@ public class PayoutController {
                         tenant, checker, payoutId, expectedVersion, body.reason(), idempotencyKey))));
     }
 
+    /**
+     * The maker withdraws their own payout while it is {@code REQUESTED}: a treasurer, or an accountant
+     * who drafted it. Anyone else, or a payout past {@code REQUESTED}, gets {@code 409}.
+     */
     @PostMapping("/{payoutId}/cancel")
-    @PreAuthorize("hasRole(T(com.societix.platform.identity.domain.Role).TREASURER.name())")
+    @PreAuthorize(MAKERS)
     public ResponseEntity<PayoutResponse> cancel(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID payoutId,
