@@ -97,7 +97,9 @@ Payload:
   "title": "string",
   "body": "string",
   "summary": "string (optional)",
-  "messageClass": "EMERGENCY | ACTION_REQUIRED | TRANSACTIONAL | COMMUNITY"
+  "messageClass": "EMERGENCY | ACTION_REQUIRED | TRANSACTIONAL | COMMUNITY",
+  "resourceType": "optional, for example invoice",
+  "resourceId": "optional UUID, present exactly when resourceType is"
 }
 ```
 
@@ -111,6 +113,10 @@ body limit), whatever the producer sends.
 `messageClass` (SOC-33) is set from `NotificationRequest.messageClass`; a request that does not name
 one is `TRANSACTIONAL`, and an older event without the field is treated the same way. See
 [message classes and quiet hours](#message-classes-and-quiet-hours).
+
+`resourceType` and `resourceId` (SOC-32) name the record the notification is about. Modules pass
+them as `NotificationRequest.link`, a `DeepLink`. Only the in-app inbox stores them; see the
+[notification inbox](notifications.md).
 
 The outbox row supplies the `societyId` and stable event ID. `channelKey` is the preferred rung;
 the handler attempts channels in `in-app → whatsapp → sms` order starting from that rung, and stops

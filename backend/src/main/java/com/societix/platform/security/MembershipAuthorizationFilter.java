@@ -28,6 +28,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class MembershipAuthorizationFilter extends OncePerRequestFilter {
 
     private static final String ONBOARDING_PREFIX = "/api/v1/onboarding/";
+    // Choosing a society and listing one's societies happen before a token speaks for a society; their
+    // services identify the person from the verified token and check each society themselves (SOC-15).
+    private static final String SESSION_PREFIX = "/api/v1/session/";
+    private static final String MY_MEMBERSHIPS_PATH = "/api/v1/me/memberships";
     private static final String HEALTH_PATH = "/health";
     private static final String ACTUATOR_HEALTH_PATH = "/actuator/health";
     private final MembershipAuthorizationService memberships;
@@ -42,6 +46,8 @@ public class MembershipAuthorizationFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String path = request.getRequestURI();
         if (path.startsWith(ONBOARDING_PREFIX)
+                || path.startsWith(SESSION_PREFIX)
+                || MY_MEMBERSHIPS_PATH.equals(path)
                 || HEALTH_PATH.equals(path)
                 || ACTUATOR_HEALTH_PATH.equals(path)
                 || path.startsWith(ACTUATOR_HEALTH_PATH + "/")) {

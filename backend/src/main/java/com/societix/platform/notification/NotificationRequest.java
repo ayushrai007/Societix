@@ -12,24 +12,42 @@ import java.util.UUID;
  * carry the full text (WhatsApp template parameters, SMS). In-app always gets the full {@code body}.
  * When it is null, every channel gets {@code body}. {@code messageClass} decides whether a WhatsApp or
  * SMS send may wait for the end of quiet hours (SOC-33); requests that do not name one are
- * {@link MessageClass#TRANSACTIONAL}.
+ * {@link MessageClass#TRANSACTIONAL}. {@code link} is optional: the record the notification is about
+ * (SOC-32).
  */
 public record NotificationRequest(
         UUID societyId, UUID residentId, String channelKey, String title, String body, String summary,
-        MessageClass messageClass) {
+        MessageClass messageClass, DeepLink link) {
 
     public NotificationRequest(UUID societyId, UUID residentId, String channelKey, String title, String body) {
-        this(societyId, residentId, channelKey, title, body, null, MessageClass.TRANSACTIONAL);
+        this(societyId, residentId, channelKey, title, body, null, MessageClass.TRANSACTIONAL, null);
     }
 
     public NotificationRequest(
             UUID societyId, UUID residentId, String channelKey, String title, String body, String summary) {
-        this(societyId, residentId, channelKey, title, body, summary, MessageClass.TRANSACTIONAL);
+        this(societyId, residentId, channelKey, title, body, summary, MessageClass.TRANSACTIONAL, null);
     }
 
     public NotificationRequest(
             UUID societyId, UUID residentId, String channelKey, String title, String body, MessageClass messageClass) {
-        this(societyId, residentId, channelKey, title, body, null, messageClass);
+        this(societyId, residentId, channelKey, title, body, null, messageClass, null);
+    }
+
+    public NotificationRequest(
+            UUID societyId, UUID residentId, String channelKey, String title, String body, DeepLink link) {
+        this(societyId, residentId, channelKey, title, body, null, MessageClass.TRANSACTIONAL, link);
+    }
+
+    public NotificationRequest(
+            UUID societyId, UUID residentId, String channelKey, String title, String body, String summary,
+            MessageClass messageClass) {
+        this(societyId, residentId, channelKey, title, body, summary, messageClass, null);
+    }
+
+    public NotificationRequest(
+            UUID societyId, UUID residentId, String channelKey, String title, String body, String summary,
+            DeepLink link) {
+        this(societyId, residentId, channelKey, title, body, summary, MessageClass.TRANSACTIONAL, link);
     }
 
     public NotificationRequest {
@@ -56,6 +74,9 @@ public record NotificationRequest(
                 .put("messageClass", messageClass.name());
         if (summary != null) {
             payload.put("summary", summary);
+        }
+        if (link != null) {
+            payload.put("resourceType", link.resourceType()).put("resourceId", link.resourceId().toString());
         }
         return payload;
     }
