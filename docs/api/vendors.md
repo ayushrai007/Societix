@@ -13,14 +13,14 @@ revision of another society returns `404`, as for one that does not exist. Error
 
 | Method | Path | Role | Result |
 |---|---|---|---|
-| `GET` | `/api/v1/vendors?status=&page=0&size=50` | `TREASURER`, `COMMITTEE_MEMBER` or `SECRETARY` | `200`, `{items, page, size, totalElements}`; `size` at most 100; ordered by display name |
+| `GET` | `/api/v1/vendors?status=&page=0&size=50` | `TREASURER`, `COMMITTEE_MEMBER`, `SECRETARY` or `ACCOUNTANT` | `200`, `{items, page, size, totalElements}`; `size` at most 100; ordered by display name |
 | `GET` | `/api/v1/vendors/{id}` | same | `200` |
-| `POST` | `/api/v1/vendors` | `TREASURER` | `201` with `Location`; needs `Idempotency-Key` |
-| `PATCH` | `/api/v1/vendors/{id}` | `TREASURER` | `200`; needs `expectedVersion` |
+| `POST` | `/api/v1/vendors` | `TREASURER` or `ACCOUNTANT` | `201` with `Location`; needs `Idempotency-Key` |
+| `PATCH` | `/api/v1/vendors/{id}` | `TREASURER` or `ACCOUNTANT` | `200`; needs `expectedVersion` |
 | `POST` | `/api/v1/vendors/{id}/deactivate` | `TREASURER` | `200`; needs `expectedVersion` |
-| `GET` | `/api/v1/vendors/{id}/bank-revisions` | `TREASURER`, `COMMITTEE_MEMBER` or `SECRETARY` | `200`, `{items}`, newest first, at most 100 |
-| `GET` | `/api/v1/vendors/{id}/bank-revisions/{revisionId}` | `TREASURER`, `COMMITTEE_MEMBER` or `SECRETARY` | `200`, one revision (the proposal's `Location`); `404` for another vendor's |
-| `POST` | `/api/v1/vendors/{id}/bank-revisions` | `TREASURER` | `201`, status `PROPOSED`; needs `Idempotency-Key` |
+| `GET` | `/api/v1/vendors/{id}/bank-revisions` | `TREASURER`, `COMMITTEE_MEMBER`, `SECRETARY` or `ACCOUNTANT` | `200`, `{items}`, newest first, at most 100 |
+| `GET` | `/api/v1/vendors/{id}/bank-revisions/{revisionId}` | same | `200`, one revision (the proposal's `Location`); `404` for another vendor's |
+| `POST` | `/api/v1/vendors/{id}/bank-revisions` | `TREASURER` or `ACCOUNTANT` | `201`, status `PROPOSED`; needs `Idempotency-Key` |
 | `POST` | `/api/v1/vendors/{id}/bank-revisions/{revisionId}/approve` with `If-Match: "<version>"` | `COMMITTEE_MEMBER`, not the proposer | `200`, status `APPROVED` |
 
 ## Vendors
@@ -180,10 +180,11 @@ approving the vendor's first bank account revokes it for a new approval. See
 `vendor_contract.renewal_reminder_on` is `ends_on` less `renewal_notice_days` (a stored generated
 column; none without both), and contract responses return it as `renewalReminderOn`. The daily
 due-work job `treasury.contract-renewal-reminders` claims each active contract's reminder once in
-`vendor_contract_renewal_reminder` (one row per contract and reminder date) when the date has come and
+`vendor_contract_renewal_reminder` (one row per contract and reminder date) when the date has come in
+the society's own time zone (SOC-23's `BusinessCalendar.dateOf` for the run's instant) and
 the contract has not ended, and writes `treasury.contract.renewal-due` in the same transaction. A
-repeated, concurrent or late run announces nothing twice. SOC-23's `job_run` ledger is not on this
-branch, so the claim table is the record.
+repeated, concurrent or late run announces nothing twice. The claim table, written in the same
+transaction as the event, is the record, so the job needs no `job_run` claim of its own.
 
 ## Not built yet
 

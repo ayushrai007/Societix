@@ -15,7 +15,7 @@ the independent verification method are in [SOC-40](../tasks/SOC-40.md).
 
 | Method | Path | Result |
 |---|---|---|
-| `GET` | `/api/v1/audit-log?limit=50&cursor=<opaque>` | `200`, `{items, nextCursor}` in chain order |
+| `GET` | `/api/v1/audit-log?limit=50&cursor=<opaque>&resourceType&resourceId&actorMembershipId&from&to` | `200`, `{items, nextCursor}` in chain order |
 | `GET` | `/api/v1/audit-log/checkpoint` | `200` checkpoint file, or `204` for an empty chain |
 | `POST` | `/api/v1/audit-log/verification` | `200` verification result |
 
@@ -36,7 +36,10 @@ The response is a page of entries in chain order ([API conventions](conventions.
     "operationId": "uuid",
     "recordedAt": "2026-11-23T04:30:00.123456Z",
     "previousHash": "64 hex characters",
-    "entryHash": "64 hex characters"
+    "entryHash": "64 hex characters",
+    "resourceType": "vendor_payout",
+    "resourceId": "uuid",
+    "actorMembershipId": "uuid or null"
   }
   ],
   "nextCursor": "opaque or null"
@@ -54,6 +57,43 @@ derived from the payout ID and the bank revision involved, because the chain kee
 action and operation ID.
 
 A `limit` outside 1 to 100, or a cursor that the server did not issue, returns `400 SOC-400-VALIDATION`.
+
+## Filter entries (SOC-42)
+
+An auditor can ask who changed one record. Every filter is optional, they combine with AND, and
+paging and the page limit work as above. Filters only narrow the request society's chain; no
+filter can reach another society.
+
+| Parameter | Matches |
+|---|---|
+| `resourceType` | the kind of record: `vendor_payout`, `vendor_bank_revision` or `ledger_transaction` today. Lower-case letters, digits and underscores; anything else is `400`. |
+| `resourceId` | the record's ID. For a payout, every entry about it, including a revoked and a repeated approval, whose operation IDs are derived. |
+| `actorMembershipId` | the membership that acted |
+| `from` | entries recorded at or after this instant (ISO 8601, for example `2026-12-20T04:30:00Z`) |
+| `to` | entries recorded before this instant; it must be after `from` |
+
+Times are stored to the microsecond. A finer `from` or `to` is rounded up to the next microsecond, so
+`from` stays inclusive and `to` exclusive for every entry.
+
+Each filter has its own index: `(tenant_id, resource_type, resource_id, chain_position)`,
+`(tenant_id, actor_membership_id, chain_position)` and `(tenant_id, recorded_at, chain_position)`.
+
+**Where the fields come from.** The database triggers that write entries name the record. The actor
+is the approved membership of the request's verified identity in that society:
+`RequestTenantTransactionListener` sets `app.actor_identity_id` with `app.tenant_id`, and the append
+trigger looks the membership up; any value sent in the insert is ignored. Background work, such as an
+outbox handler or a scheduled job, has no actor, so `actorMembershipId` is null. Entries written
+before V32 name their record (filled in by V32) but have no actor.
+
+**Hash chain.** Entries written from V32 on (`hash_version` 2) also hash `actorMembershipId`,
+`resourceId` and `resourceType`, so changing who acted or which record was affected breaks the chain
+and verification reports that entry. The version 2 bytes are the version 1 fields, then `0x02`, the
+actor and the record ID (each a presence byte and 16 bytes), the record type's length and UTF-8 bytes,
+and the action. Entries written before V32 keep `hash_version` 1: their hash covers the action,
+operation ID, position and time only, and the record names V32 filled in are search fields.
+Verification checks each entry with its own version, and a changed version also breaks the chain.
+
+A bill's history, joining these entries with ledger reversals and notes, comes with SOC-101.
 
 ## Download a checkpoint
 

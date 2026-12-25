@@ -1,11 +1,14 @@
 package com.societix.platform.identity.internal;
 
 import com.societix.platform.identity.api.MembershipResponse;
+import com.societix.platform.identity.api.MyMembershipResponse;
+import com.societix.platform.identity.api.SelectedSocietyResponse;
 import com.societix.platform.identity.api.ManagedMembershipResponse;
 import com.societix.platform.identity.api.MemberListFilter;
 import com.societix.platform.identity.api.OnboardingStatusResponse;
 import com.societix.platform.identity.api.PendingMembershipResponse;
 import com.societix.platform.identity.api.UnitApplicationDetailsResponse;
+import com.societix.platform.identity.api.ProposedUnitDetails;
 import com.societix.platform.identity.api.UnitApplicationRequest;
 import com.societix.platform.identity.data.UnitApplicationRepository;
 import com.societix.platform.identity.domain.UnitApplicationDetails;
@@ -27,6 +30,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -92,6 +96,9 @@ public class MembershipService {
         if (jdbcTemplate.queryForObject("SELECT count(*) FROM society WHERE id = ?", Integer.class, societyId) == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Society was not found");
         }
+        if (unitApplication != null && unitApplication.proposedUnit() != null) {
+            requireProposedBlock(societyId, unitApplication.proposedUnit());
+        }
         if (unitApplication != null && unitApplication.unitId() != null) {
             UnitLifecycleState state = unitApplications.selectableUnitState(societyId, unitApplication.unitId())
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Society unit was not found"));
@@ -126,7 +133,7 @@ public class MembershipService {
                     encryptedEmail);
         } catch (DataIntegrityViolationException exception) {
             throw new ResponseStatusException(
-                    HttpStatus.CONFLICT, "A membership request for this account is already active", exception);
+                    HttpStatus.CONFLICT, "A membership request for this account is already active in this society", exception);
         }
         if (unitApplication != null) {
             unitApplications.createApplication(societyId, membershipId, unitApplication);
@@ -136,7 +143,9 @@ public class MembershipService {
 
     @Transactional(readOnly = true)
     public OnboardingStatusResponse onboardingStatus(
-            String firebaseUid, UUID societyId, Long tokenAuthorizationVersion) {
+            String firebaseUid, UUID societyId, Long tokenAuthorizationVersion, String tokenTenantId) {
+        // A token for another society never speaks for this one, even at the same authorization version.
+        boolean tokenForThisSociety = societyId.toString().equals(tokenTenantId);
         tenantSql.setTenant(societyId);
         List<OnboardingStatusResponse> results = jdbcTemplate.query(
                 """
@@ -151,6 +160,7 @@ public class MembershipService {
                     boolean claimsSyncPending = rs.getLong("claims_sync_version") < authorizationVersion;
                     boolean refreshRequired = (status == MembershipStatus.APPROVED || status == MembershipStatus.SUSPENDED)
                             && (tokenAuthorizationVersion == null
+                                    || !tokenForThisSociety
                                     || tokenAuthorizationVersion.longValue() != authorizationVersion);
                     return new OnboardingStatusResponse(
                             societyId,
@@ -368,7 +378,7 @@ public class MembershipService {
         if (membershipType == MembershipType.RESIDENT) {
             approveUnitApplication(societyId, membershipId, selectedUnitId);
         } else if (selectedUnitId != null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Security guard approvals cannot select a unit");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only a resident approval can select a unit");
         }
         return markApproved(societyId, membershipId, assignedRoles, approverFirebaseUid);
     }
@@ -640,6 +650,24 @@ public class MembershipService {
         return memberships.getFirst();
     }
 
+    /**
+     * A proposed unit is placed in a block only by an explicit {@code blockId} of this society. A wing typed
+     * without one, in a society that has blocks, is refused rather than guessed from its name, because the
+     * block is part of the unit's identity (SOC-18).
+     */
+    private void requireProposedBlock(UUID societyId, ProposedUnitDetails proposed) {
+        if (proposed.blockId() != null) {
+            if (!unitApplications.blockExists(societyId, proposed.blockId())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The block was not found in this society");
+            }
+            return;
+        }
+        if (proposed.wing() != null && !proposed.wing().isBlank() && unitApplications.hasBlocks(societyId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "This society has blocks: choose the unit's block by blockId");
+        }
+    }
+
     private void validateUnitApplication(MembershipType membershipType, UnitApplicationRequest application) {
         if (membershipType == MembershipType.RESIDENT) {
             if (application == null || !application.hasExactlyOneUnitSelection() || application.relationship() == null) {
@@ -650,7 +678,7 @@ public class MembershipService {
                         HttpStatus.BAD_REQUEST, "Family members and caretakers apply to an existing unit");
             }
         } else if (application != null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Security guard requests cannot include a unit");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Security guard and staff requests cannot include a unit");
         }
     }
 
@@ -662,6 +690,12 @@ public class MembershipService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Approval cannot replace the requested unit");
         }
         if (application.unitId() == null && selectedUnitId == null) {
+            if (application.blockId() == null && application.wing() != null && !application.wing().isBlank()
+                    && unitApplications.hasBlocks(societyId)) {
+                // An application from before blocks existed names a wing that matched none of them.
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "The proposed unit names no block; create the unit in its block and approve with its unitId");
+            }
             try {
                 unitId = unitApplications.createProposedUnit(societyId, application);
             } catch (DataIntegrityViolationException exception) {
@@ -702,7 +736,8 @@ public class MembershipService {
                         details.carpetAreaSqft(),
                         details.lifecycleState(),
                         details.relationship(),
-                        details.unitId() == null);
+                        details.unitId() == null,
+                        details.blockId());
         return new PendingMembershipResponse(
                 membershipId,
                 MembershipType.valueOf(rs.getString("membership_type")),
@@ -713,6 +748,8 @@ public class MembershipService {
                 application,
                 rs.getLong("authorization_version"));
     }
+
+    private static final Set<Role> STAFF_ROLES = Set.of(Role.FACILITY_MANAGER, Role.ACCOUNTANT);
 
     private Set<Role> validateRoles(MembershipType membershipType, Set<Role> roles) {
         if (roles == null || roles.isEmpty() || roles.stream().anyMatch(role -> !role.isAssignableToSocietyMembership())) {
@@ -725,7 +762,82 @@ public class MembershipService {
                 && !roles.equals(Set.of(Role.GUARD))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Security guard membership must have only the GUARD role");
         }
+        if (membershipType == MembershipType.STAFF && !STAFF_ROLES.containsAll(roles)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Staff membership can hold only the FACILITY_MANAGER and ACCOUNTANT roles");
+        }
+        if (Role.combineAccountantWithChecker(roles)) {
+            // SOC-51: an accountant drafts money commands and never approves or executes one, so the role
+            // is never combined with a role that does.
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "ACCOUNTANT cannot be combined with SECRETARY, TREASURER, COMMITTEE_MEMBER or AUDITOR");
+        }
         return Set.copyOf(new LinkedHashSet<>(roles));
+    }
+
+    /**
+     * Makes {@code societyId} the society the person's token speaks for (SOC-15). It must be a society
+     * where they hold an approved membership; otherwise it is not found. Their claims are rewritten for
+     * that membership through the outbox.
+     */
+    @Transactional
+    public SelectedSocietyResponse selectSociety(String firebaseUid, UUID societyId) {
+        requireFirebaseClaimsSyncConfigured();
+        tenantSql.setTenant(societyId);
+        // Lock the person before the membership, the same order as FirebaseClaimsSyncHandler, so a switch
+        // waits for a claims write already in flight and its own sync comes after it.
+        jdbcTemplate.queryForList("SELECT id FROM identity_account WHERE firebase_uid = ? FOR UPDATE", UUID.class,
+                firebaseUid);
+        List<Map.Entry<UUID, Long>> approved = jdbcTemplate.query(
+                """
+                SELECT sm.id, sm.authorization_version FROM society_membership sm
+                JOIN identity_account ia ON ia.id = sm.identity_id
+                WHERE sm.tenant_id = ? AND ia.firebase_uid = ? AND sm.status = 'APPROVED'
+                FOR UPDATE OF sm
+                """,
+                (rs, rowNum) -> Map.entry(rs.getObject("id", UUID.class), rs.getLong("authorization_version")),
+                societyId,
+                firebaseUid);
+        if (approved.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No approved membership in this society");
+        }
+        jdbcTemplate.update(
+                "UPDATE identity_account SET selected_society_id = ? WHERE firebase_uid = ?", societyId, firebaseUid);
+        UUID membershipId = approved.getFirst().getKey();
+        // The token speaks for another society until this sync runs, even if this membership was synchronized
+        // while it was selected before.
+        jdbcTemplate.update(
+                "UPDATE society_membership SET claims_sync_version = 0 WHERE tenant_id = ? AND id = ?",
+                societyId,
+                membershipId);
+        appendClaimsSync(societyId, membershipId);
+        return new SelectedSocietyResponse(societyId, membershipId, approved.getFirst().getValue(), true);
+    }
+
+    /** The caller's pending, approved and suspended memberships in every society (SOC-15). */
+    @Transactional(readOnly = true)
+    public List<MyMembershipResponse> myMemberships(String firebaseUid) {
+        List<Map.Entry<UUID, UUID>> identity = jdbcTemplate.query(
+                "SELECT id, selected_society_id FROM identity_account WHERE firebase_uid = ?",
+                (rs, rowNum) -> new java.util.AbstractMap.SimpleEntry<>(
+                        rs.getObject("id", UUID.class), rs.getObject("selected_society_id", UUID.class)),
+                firebaseUid);
+        if (identity.isEmpty()) {
+            return List.of();
+        }
+        UUID selected = identity.getFirst().getValue();
+        return jdbcTemplate.query(
+                "SELECT * FROM identity_memberships(?)",
+                (rs, rowNum) -> new MyMembershipResponse(
+                        rs.getObject("tenant_id", UUID.class),
+                        rs.getString("society_name"),
+                        rs.getObject("membership_id", UUID.class),
+                        MembershipType.valueOf(rs.getString("membership_type")),
+                        MembershipStatus.valueOf(rs.getString("status")),
+                        readRoles(rs.getString("roles")),
+                        List.of((String[]) rs.getArray("unit_labels").getArray()),
+                        rs.getObject("tenant_id", UUID.class).equals(selected)),
+                identity.getFirst().getKey());
     }
 
     private void appendClaimsSync(UUID societyId, UUID membershipId) {

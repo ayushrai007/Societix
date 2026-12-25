@@ -552,6 +552,38 @@ class CommitteeHandoverIT {
         assertThat(fixtures.count(scenario.tenant(), "audit_log", "action = 'BANK_SIGNATORIES_CHANGED'")).isEqualTo(1);
     }
 
+    /**
+     * Review of #62: an ACCOUNTANT never also holds a committee role (SOC-51), so a handover can't give
+     * them one. It is refused when the incoming committee is proposed, and again at the transfer if the
+     * member became an accountant in between; the failed transfer changes nothing.
+     */
+    @Test
+    void anAccountantCannotTakeACommitteeSeatThroughAHandover() throws Exception {
+        Scenario prepared = preparedScenario();
+        makeAccountant(prepared.tenant(), prepared.incomingSecretary());
+        perform(post("/api/v1/committee-handovers"), prepared.secretary(), handoverRequest(prepared))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("SOC-400-GOVERNANCE"));
+
+        Scenario scenario = scenario();
+        perform(post("/api/v1/committee-handovers/{id}/packs", scenario.handover()), scenario.secretary())
+                .andExpect(status().isCreated());
+        makeAccountant(scenario.tenant(), scenario.incomingSecretary());
+        perform(post("/api/v1/committee-handovers/{id}/transfer", scenario.handover()), scenario.secretary(),
+                        Map.of("packVersion", 1))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-GOVERNANCE"));
+        assertThat(fixtures.rolesOf(scenario.incomingSecretary())).containsExactlyInAnyOrder("OWNER", "ACCOUNTANT");
+        assertThat(fixtures.rolesOf(scenario.secretary())).containsExactly("OWNER", "SECRETARY");
+        assertThat(fixtures.count(scenario.tenant(), "committee_access_change", "true")).isZero();
+    }
+
+    private void makeAccountant(UUID tenant, Member member) {
+        fixtures.inTenant(tenant, () -> jdbcTemplate.update(
+                "update society_membership set roles = '[\"OWNER\", \"ACCOUNTANT\"]'::jsonb where id = ?",
+                member.membershipId()));
+    }
+
     @Test
     void transferNeedsTheOutgoingSecretaryAndTheLatestReviewedPack() throws Exception {
         Scenario scenario = scenario();

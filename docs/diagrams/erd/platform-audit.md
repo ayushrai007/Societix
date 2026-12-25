@@ -35,6 +35,10 @@ erDiagram
         timestamptz recorded_at
         bytea previous_hash
         bytea entry_hash
+        text resource_type
+        uuid resource_id
+        uuid actor_membership_id
+        int2 hash_version
     }
     access_log }o--|| society : "tenant_id"
     access_log_checkpoint }o--|| society : "tenant_id"
