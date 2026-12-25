@@ -38,6 +38,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import org.flywaydb.core.Flyway;
 import org.hamcrest.Matchers;
@@ -54,6 +56,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -79,6 +82,11 @@ import tools.jackson.databind.json.JsonMapper;
  *       {@link #onlyTheFrozenRollDecidesWhoVotesNeverRoles()}</li>
  *   <li>eligibility is checked against the frozen voter roll, never against roles: the last test, and
  *       {@link #votingNeedsAFrozenRollAndAnOpenWindow()}</li>
+ *   <li>a ballot is admitted only for a membership still approved when it is written:
+ *       {@link #aSuspensionCommittedDuringACastRefusesTheCast()},
+ *       {@link #aSuspensionStartedDuringACastWaitsForTheCast()}</li>
+ *   <li>a window that ends between the service's check and the insert is the documented refusal:
+ *       {@link #aWindowEndingDuringACastIsTheDocumentedRefusalAndIsLogged()}</li>
  * </ul>
  */
 @SpringBootTest(properties = "societix.outbox.poller.enabled=false")
@@ -373,6 +381,129 @@ class EVotingIT {
         assertThat(inTenant(s.id, () -> jdbc.queryForObject(
                 "SELECT count(*) FROM governance_ballot_rejection WHERE resolution_id = ? AND reason = 'ALREADY_VOTED'",
                 Integer.class, resolution))).isEqualTo(racers - 1);
+    }
+
+    /**
+     * The suspension has changed the row but not committed when the cast starts, so the cast's first,
+     * unlocked lookup still reads the membership as approved. The suspension commits before the cast
+     * writes anything: the cast must see it and be refused, never admit a ballot for a suspended member.
+     */
+    @Test
+    void aSuspensionCommittedDuringACastRefusesTheCast() throws Exception {
+        Society s = society();
+        UUID resolution = resolution(s, noticedMeeting(s), Instant.now().plus(Duration.ofDays(1)));
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch suspended = new CountDownLatch(1);
+        Held suspension = null;
+        try {
+            suspension = heldTransaction(pool, s.id, () -> {
+                memberships.setSuspended(s.id, s.chitra.membership, true);
+                suspended.countDown();
+            });
+            assertThat(suspended.await(10, TimeUnit.SECONDS)).isTrue();
+            Future<MvcResult> cast = pool.submit(() -> cast(s.chitra, resolution, null, 0, receipt(resolution, 0))
+                    .andReturn());
+            awaitBlockedBy(suspension.pid());
+            suspension.release().countDown();
+            suspension.done().get(10, TimeUnit.SECONDS);
+            MvcResult refused = cast.get(10, TimeUnit.SECONDS);
+            assertThat(refused.getResponse().getStatus()).isEqualTo(403);
+            assertThat(jsonMapper.readTree(refused.getResponse().getContentAsString()).get("code").stringValue())
+                    .isEqualTo("SOC-403-FORBIDDEN-BALLOT");
+        } finally {
+            if (suspension != null) {
+                suspension.release().countDown();
+            }
+            pool.shutdownNow();
+        }
+        assertThat(participations(s, resolution)).isZero();
+        assertThat(ballotsAsOwner(resolution)).isZero();
+        assertThat(rejectionReasons(s, resolution)).containsExactly("NOT_A_MEMBER");
+        assertThat(rejectedAudits(s, resolution)).isEqualTo(1);
+    }
+
+    /**
+     * A suspension that starts once the cast holds its share lock on the membership waits for the cast to
+     * commit (the vote was cast by an approved member), and the two never deadlock.
+     */
+    @Test
+    void aSuspensionStartedDuringACastWaitsForTheCast() throws Exception {
+        Society s = society();
+        UUID resolution = resolution(s, noticedMeeting(s), Instant.now().plus(Duration.ofDays(1)));
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        Held pause = null;
+        Held suspension = null;
+        try {
+            // Pauses the cast after it has locked the society row and before it gets the membership row.
+            pause = heldTransaction(pool, s.id, () -> jdbc.queryForList(
+                    "SELECT id FROM society_membership WHERE id = ? FOR UPDATE", UUID.class, s.chitra.membership));
+            Future<MvcResult> cast = pool.submit(() -> cast(s.chitra, resolution, null, 0, receipt(resolution, 0))
+                    .andReturn());
+            awaitBlockedBy(pause.pid());
+            suspension = heldTransaction(pool, s.id, () -> memberships.setSuspended(s.id, s.chitra.membership, true));
+            int waiting = suspension.pid();
+            awaitWaiting(waiting);
+            assertThat(jdbc.queryForObject("SELECT ? = ANY(pg_blocking_pids(?))", Boolean.class, pause.pid(), waiting))
+                    .as("the suspension waits for the cast, not for the pause").isFalse();
+            pause.release().countDown();
+            // The suspension stays uncommitted until the cast's answer (and its Location, read as the voter) is in.
+            assertThat(cast.get(10, TimeUnit.SECONDS).getResponse().getStatus()).isEqualTo(201);
+            suspension.release().countDown();
+            suspension.done().get(10, TimeUnit.SECONDS);
+        } finally {
+            if (pause != null) {
+                pause.release().countDown();
+            }
+            if (suspension != null) {
+                suspension.release().countDown();
+            }
+            pool.shutdownNow();
+        }
+        assertThat(participations(s, resolution)).isEqualTo(1);
+        assertThat(ballotsAsOwner(resolution)).isEqualTo(1);
+        assertThat(inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT status FROM society_membership WHERE id = ?", String.class, s.chitra.membership)))
+                .isEqualTo("SUSPENDED");
+    }
+
+    /**
+     * The cast passes the service's window check, then waits on the membership row while the window ends.
+     * The database's own window check refuses the insert; the answer is the documented 409 and the refusal
+     * is logged like any other, instead of escaping as a database error.
+     */
+    @Test
+    void aWindowEndingDuringACastIsTheDocumentedRefusalAndIsLogged() throws Exception {
+        Society s = society();
+        Instant closesAt = Instant.now().plus(Duration.ofSeconds(2));
+        UUID resolution = resolution(s, noticedMeeting(s), closesAt);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        Held pause = null;
+        try {
+            pause = heldTransaction(pool, s.id, () -> jdbc.queryForList(
+                    "SELECT id FROM society_membership WHERE id = ? FOR UPDATE", UUID.class, s.chitra.membership));
+            Future<MvcResult> cast = pool.submit(() -> cast(s.chitra, resolution, null, 0, receipt(resolution, 0))
+                    .andReturn());
+            // Blocked here means it is past the service's window check, which it passed before closesAt.
+            awaitBlockedBy(pause.pid());
+            Thread.sleep(Math.max(0, Duration.between(Instant.now(), closesAt).toMillis() + 300));
+            pause.release().countDown();
+            MvcResult refused = cast.get(10, TimeUnit.SECONDS);
+            assertThat(refused.getResponse().getStatus()).isEqualTo(409);
+            assertThat(jsonMapper.readTree(refused.getResponse().getContentAsString()).get("code").stringValue())
+                    .isEqualTo("SOC-409-INVALID-TRANSITION-BALLOT");
+        } finally {
+            if (pause != null) {
+                pause.release().countDown();
+            }
+            pool.shutdownNow();
+        }
+        assertThat(participations(s, resolution)).isZero();
+        assertThat(ballotsAsOwner(resolution)).isZero();
+        assertThat(rejectionReasons(s, resolution)).containsExactly("VOTING_NOT_OPEN");
+        assertThat(rejectedAudits(s, resolution)).isEqualTo(1);
+        assertThat(inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT membership_id FROM governance_ballot_rejection WHERE resolution_id = ?", UUID.class, resolution)))
+                .isEqualTo(s.chitra.membership);
     }
 
     @Test
@@ -700,6 +831,62 @@ class EVotingIT {
         return mvc.perform(post("/api/v1/resolutions/{id}/close", resolution).with(s.farah.token)
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .header("If-Match", "\"" + version + "\""));
+    }
+
+    /** A transaction on another thread, kept open until {@code release} counts down, and its backend. */
+    private record Held(int pid, CountDownLatch release, Future<?> done) {}
+
+    private Held heldTransaction(ExecutorService pool, UUID society, Runnable work) throws InterruptedException {
+        AtomicInteger pid = new AtomicInteger();
+        CountDownLatch begun = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Future<?> done = pool.submit(() -> transactions.executeWithoutResult(status -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, society.toString());
+            pid.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+            begun.countDown();
+            work.run();
+            try {
+                if (!release.await(30, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("never released");
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(interrupted);
+            }
+        }));
+        assertThat(begun.await(10, TimeUnit.SECONDS)).isTrue();
+        return new Held(pid.get(), release, done);
+    }
+
+    /** Waits until some backend is blocked on a lock that {@code pid} holds. */
+    private void awaitBlockedBy(int pid) throws InterruptedException {
+        Instant deadline = Instant.now().plus(Duration.ofSeconds(10));
+        while (jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))",
+                Integer.class, pid) == 0) {
+            assertThat(Instant.now()).as("a backend waits on %s", pid).isBefore(deadline);
+            Thread.sleep(20);
+        }
+    }
+
+    /** Waits until backend {@code pid} is itself blocked on a lock. */
+    private void awaitWaiting(int pid) throws InterruptedException {
+        Instant deadline = Instant.now().plus(Duration.ofSeconds(10));
+        while (jdbc.queryForObject("SELECT cardinality(pg_blocking_pids(?))", Integer.class, pid) == 0) {
+            assertThat(Instant.now()).as("backend %s waits", pid).isBefore(deadline);
+            Thread.sleep(20);
+        }
+    }
+
+    private List<String> rejectionReasons(Society s, UUID resolution) {
+        return inTenant(s.id, () -> jdbc.queryForList(
+                "SELECT reason FROM governance_ballot_rejection WHERE resolution_id = ? ORDER BY attempted_at",
+                String.class, resolution));
+    }
+
+    private int rejectedAudits(Society s, UUID resolution) {
+        return inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT count(*) FROM audit_log WHERE action = 'VOTE_REJECTED' AND resource_id = ?", Integer.class,
+                resolution));
     }
 
     private int participations(Society s, UUID resolution) {

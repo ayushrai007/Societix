@@ -8,6 +8,7 @@ import com.societix.governance.domain.BallotRejection;
 import com.societix.governance.domain.Resolution;
 import com.societix.governance.domain.VoteException;
 import com.societix.platform.audit.AuditLog;
+import com.societix.platform.identity.access.MembershipAccess;
 import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.paging.CursorPage;
 import com.societix.platform.paging.Cursors;
@@ -20,6 +21,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,14 +48,16 @@ public class ResolutionService {
     private final MeetingRepository meetings;
     private final LiveQuorumRepository quorum;
     private final ResolutionRepository resolutions;
+    private final MembershipAccess memberships;
     private final AuditLog auditLog;
 
     public ResolutionService(TenantSql tenantSql, MeetingRepository meetings, LiveQuorumRepository quorum,
-                             ResolutionRepository resolutions, AuditLog auditLog) {
+                             ResolutionRepository resolutions, MembershipAccess memberships, AuditLog auditLog) {
         this.tenantSql = tenantSql;
         this.meetings = meetings;
         this.quorum = quorum;
         this.resolutions = resolutions;
+        this.memberships = memberships;
         this.auditLog = auditLog;
     }
 
@@ -133,6 +137,12 @@ public class ResolutionService {
      * stored only in the ballot box, which names no voter. A refusal for eligibility, a second vote or the
      * window is thrown as a {@link VoteException} carrying what to log; this transaction rolls back and the
      * caller logs it in a new one.
+     *
+     * <p>The membership is checked again under a share lock just before the participation is written, so a
+     * suspension either commits first and the cast is refused as {@code NOT_A_MEMBER}, or waits until this
+     * cast commits. The database checks the window again on its own clock when the participation and the
+     * ballot are written; a window that ends after the check here is refused the same way, as
+     * {@code VOTING_NOT_OPEN}.
      */
     @Transactional
     public Cast cast(UUID tenantId, UUID identityId, UUID resolutionId, UUID unitId, int option, byte[] nonce,
@@ -152,12 +162,16 @@ public class ResolutionService {
         if (!BallotCrypto.opens(commitment, resolutionId, option, nonce)) {
             throw VoteException.invalid("The commitment does not match the option and nonce");
         }
-        UUID membership = resolutions.approvedMembership(tenantId, identityId).orElse(null);
+        // Unlocked, so it only names who tried; eligibility is decided under the lock below.
+        UUID seen = memberships.approvedMembershipOf(tenantId, identityId).orElse(null);
         if (!resolution.acceptsBallotsAt(now())) {
-            throw reject(resolutionId, membership, unitId, BallotRejection.Reason.VOTING_NOT_OPEN);
+            throw reject(resolutionId, seen, unitId, BallotRejection.Reason.VOTING_NOT_OPEN);
         }
+        // Held until this transaction ends: a suspension in flight commits first and is seen here, and one
+        // that starts later waits for this cast, so no ballot is admitted for a membership no longer approved.
+        UUID membership = memberships.lockApprovedMembershipOf(tenantId, identityId).orElse(null);
         if (membership == null) {
-            throw reject(resolutionId, null, unitId, BallotRejection.Reason.NOT_A_MEMBER);
+            throw reject(resolutionId, seen, unitId, BallotRejection.Reason.NOT_A_MEMBER);
         }
         List<ResolutionRepository.RollLine> lines = resolutions.rollLines(tenantId, resolution.meetingId(), membership);
         ResolutionRepository.RollLine line;
@@ -175,11 +189,18 @@ public class ResolutionService {
             throw reject(resolutionId, membership, unitId, BallotRejection.Reason.ALREADY_VOTED);
         }
         UUID participation = UUID.randomUUID();
-        Instant castAt = resolutions.insertParticipation(tenantId, participation, resolutionId, membership, line);
+        Instant castAt;
+        try {
+            castAt = resolutions.insertParticipation(tenantId, participation, resolutionId, membership, line);
+        } catch (DataAccessException refused) {
+            throw refusedByDatabase(refused, resolutionId, membership, unitId);
+        }
         try {
             resolutions.insertBallot(tenantId, resolutionId, commitment, option, line.weight(), nonce);
         } catch (DuplicateKeyException reused) {
             throw VoteException.commitmentUsed();
+        } catch (DataAccessException refused) {
+            throw refusedByDatabase(refused, resolutionId, membership, unitId);
         }
         // Who voted goes into the audit chain; what was voted never does.
         auditLog.append(tenantId, AuditLog.Action.VOTE_RECORDED, participation, RESOURCE_TYPE, resolutionId);
@@ -191,7 +212,7 @@ public class ResolutionService {
     public List<ResolutionRepository.MyLine> mine(UUID tenantId, UUID identityId, UUID resolutionId) {
         tenantSql.setTenant(tenantId);
         Resolution resolution = resolution(tenantId, resolutionId);
-        return resolutions.approvedMembership(tenantId, identityId)
+        return memberships.approvedMembershipOf(tenantId, identityId)
                 .map(membership -> resolutions.myLines(tenantId, resolutionId, resolution.meetingId(), membership))
                 .orElse(List.of());
     }
@@ -357,6 +378,18 @@ public class ResolutionService {
 
     private Resolution resolution(UUID tenantId, UUID resolutionId) {
         return resolutions.find(tenantId, resolutionId).orElseThrow(VoteException::notFound);
+    }
+
+    /**
+     * The documented refusal for a guard the database raised on the cast's insert (the window ended by its
+     * clock, or the membership is no longer approved), so it is answered and logged like the service's own
+     * check. Any other integrity failure is not a refusal and is rethrown as it is.
+     */
+    private static RuntimeException refusedByDatabase(DataAccessException refused, UUID resolutionId,
+                                                      UUID membership, UUID unitId) {
+        return ResolutionRepository.refusal(refused)
+                .<RuntimeException>map(reason -> reject(resolutionId, membership, unitId, reason))
+                .orElse(refused);
     }
 
     private static VoteException reject(UUID resolutionId, UUID membership, UUID unitId, BallotRejection.Reason reason) {

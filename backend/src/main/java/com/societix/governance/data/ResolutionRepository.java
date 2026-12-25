@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -109,13 +110,6 @@ public class ResolutionRepository {
                 """, Timestamp.from(at), actor, tenantId, id);
     }
 
-    public Optional<UUID> approvedMembership(UUID tenantId, UUID identityId) {
-        return jdbc.queryForList("""
-                SELECT id FROM society_membership WHERE tenant_id = ? AND identity_id = ? AND status = 'APPROVED'
-                ORDER BY id
-                """, UUID.class, tenantId, identityId).stream().findFirst();
-    }
-
     /** The lines of the meeting's frozen roll that the membership casts. */
     public List<RollLine> rollLines(UUID tenantId, UUID meetingId, UUID membershipId) {
         return jdbc.query("""
@@ -134,6 +128,29 @@ public class ResolutionRepository {
                 SELECT EXISTS (SELECT 1 FROM governance_ballot_participation
                                WHERE tenant_id = ? AND resolution_id = ? AND roll_entry_id = ?)
                 """, Boolean.class, tenantId, resolutionId, rollEntryId));
+    }
+
+    /** SQLSTATE the participation and ballot guards raise when the voting window has ended by the database's clock. */
+    public static final String VOTING_CLOSED_SQLSTATE = "23V01";
+    /** SQLSTATE the participation guard raises when the voter's membership is no longer approved. */
+    public static final String NOT_APPROVED_SQLSTATE = "23V02";
+
+    /**
+     * The refusal a participation or ballot insert was stopped for by the database, read from the
+     * SQLSTATE its guard raised, or empty for any other failure. The guards check the window on the
+     * database's own clock, so a window that ends between the service's check and the insert lands here.
+     */
+    public static Optional<BallotRejection.Reason> refusal(DataAccessException failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException sql && sql.getSQLState() != null) {
+                return switch (sql.getSQLState()) {
+                    case VOTING_CLOSED_SQLSTATE -> Optional.of(BallotRejection.Reason.VOTING_NOT_OPEN);
+                    case NOT_APPROVED_SQLSTATE -> Optional.of(BallotRejection.Reason.NOT_A_MEMBER);
+                    default -> Optional.empty();
+                };
+            }
+        }
+        return Optional.empty();
     }
 
     /** Records who voted; the database sets and returns the time. */

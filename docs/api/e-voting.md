@@ -23,6 +23,15 @@ All endpoints act on the society in the verified token ([request tenancy](reques
    The audit chain gets `VOTE_RECORDED` for the participation, never anything of the ballot.
 4. A refused cast (not on the roll, a second vote, outside the window) is logged in its own transaction
    with who tried and why, never the choice, and gets a `VOTE_REJECTED` audit entry.
+   - **Membership at the moment of the ballot.** Just before it writes the participation, the cast locks
+     the society row (`FOR KEY SHARE`) and the caller's membership (`FOR SHARE`), the order a suspension
+     takes them in, and checks again that the membership is `APPROVED`. A suspension already in flight
+     commits first and the cast is refused `403` (`NOT_A_MEMBER`, logged); one that starts later waits
+     until the cast commits. No ballot is ever admitted for a membership that is no longer approved.
+   - **The window on the database's clock.** The database checks the window again when it writes the
+     participation and the ballot. If the window ends after the server's own check, the database's
+     refusal is answered exactly like it: `409 SOC-409-INVALID-TRANSITION-BALLOT`, logged as
+     `VOTING_NOT_OPEN` with a `VOTE_REJECTED` entry. It never escapes as a database error.
 5. The Secretary closes the resolution. In the same transaction the server reads the ballots, re-checks
    every commitment, adds up the weights, builds a **Merkle tree** of the ballots, and stores the tally.
    The database checks that the stored totals match the ballots. The **tally digest**, which covers the
@@ -114,9 +123,9 @@ proof: [{side: LEFT|RIGHT, hash}]}`. Fold the leaf with each step (`node(hash, v
 | Code | When |
 |---|---|
 | `400 SOC-400-VALIDATION-RESOLUTION` | bad options or window; option out of range; nonce or commitment not 32 bytes; the commitment does not open; `unitId` missing for a voter with several flats |
-| `403 SOC-403-FORBIDDEN-BALLOT` | not an approved member, or not on the frozen roll (for that unit). Logged. |
+| `403 SOC-403-FORBIDDEN-BALLOT` | not an approved member (checked again under a lock when the ballot is written, so a suspension that commits during the cast counts), or not on the frozen roll (for that unit). Logged. |
 | `409 SOC-409-CONFLICT-BALLOT` | the roll line already voted (logged), or the commitment is already in the box (reuse of a nonce) |
-| `409 SOC-409-INVALID-TRANSITION-BALLOT` | before the window opens, after it ends, or once closed. Logged. |
+| `409 SOC-409-INVALID-TRANSITION-BALLOT` | before the window opens, after it ends, or once closed, by the server's clock or, when the ballot is written, the database's. Logged. |
 | `409 SOC-409-INVALID-TRANSITION-RESOLUTION` | a resolution on a meeting whose roll is not frozen; a close before the window ends and before everyone voted; a tally or ballots before the close |
 | `409 SOC-409-STALE-VERSION` | the close's `If-Match` is not the resolution's version |
 | `404 SOC-404-NOT-FOUND-RESOLUTION` | no such resolution or meeting in the caller's society |
@@ -133,8 +142,11 @@ proof: [{side: LEFT|RIGHT, hash}]}`. Fold the leaf with each step (`node(hash, v
 - **One vote per roll line and per unit.** `UNIQUE (tenant_id, resolution_id, roll_entry_id)` and a
   partial unique index on the unit. Casts and the close of a resolution take one advisory lock, scoped by
   society and resolution, so a second cast waits and is refused, and nothing commits after the close.
-- **A participation matches its roll line** (meeting, member, unit, weight), and is written only inside
-  the window; the database's clock sets `cast_at`.
+- **A participation matches its roll line** (meeting, member, unit, weight), is written only inside
+  the window, and only for a membership that is `APPROVED`, read `FOR SHARE`; the database's clock sets
+  `cast_at`. The two refusals the service can meet after its own checks have their own SQLSTATE so it
+  answers them as the documented refusals: `23V01` for the window (participation and ballot guards) and
+  `23V02` for a membership no longer approved. Every other guard raises `23514`.
 - **Ballots are append-only and honest.** No update or delete, even for the owner (trigger), and a check
   constraint refuses a ballot whose commitment does not open to its option.
 - **Balanced box.** A deferred constraint trigger checks at every commit that a resolution has as many

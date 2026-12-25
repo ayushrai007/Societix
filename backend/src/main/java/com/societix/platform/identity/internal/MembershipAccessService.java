@@ -66,6 +66,28 @@ class MembershipAccessService implements MembershipAccess {
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<UUID> lockApprovedMembershipOf(UUID societyId, UUID userId) {
+        tenantSql.setTenant(societyId);
+        // The same order as a suspension (MembershipService.setSuspended: the society FOR UPDATE, then the
+        // membership), so the two never deadlock. KEY SHARE on the society waits only for a FOR UPDATE.
+        jdbcTemplate.queryForList("SELECT id FROM society WHERE id = ? FOR KEY SHARE", UUID.class, societyId);
+        // FOR SHARE waits for an uncommitted status change and then re-checks the row as committed.
+        return jdbcTemplate.queryForList(
+                        """
+                        SELECT id FROM society_membership
+                        WHERE tenant_id = ? AND identity_id = ? AND status = 'APPROVED'
+                        ORDER BY id
+                        FOR SHARE
+                        """,
+                        UUID.class,
+                        societyId,
+                        userId)
+                .stream()
+                .findFirst();
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public void requireApprovedResidents(UUID societyId, Collection<UUID> membershipIds) {
         tenantSql.setTenant(societyId);

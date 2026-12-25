@@ -176,7 +176,15 @@ CREATE TRIGGER governance_resolution_guard BEFORE INSERT OR UPDATE OR DELETE ON 
     FOR EACH ROW EXECUTE FUNCTION guard_governance_resolution();
 
 -- A participation is written once, while the resolution is open, for a line of the meeting's roll, with
--- that line's member, unit and weight. The database's clock sets the time.
+-- that line's member, unit and weight, by a membership that is still approved. The database's clock sets
+-- the time.
+--
+-- Two refusals carry their own SQLSTATE so the service answers and logs them as the refusals they are:
+-- 23V01 when the window has ended (or not begun, or the resolution is closed) by the database's clock,
+-- which can happen after the service's own check, and 23V02 when the membership is no longer approved.
+-- The membership is read FOR SHARE, so a suspension in flight commits first and is seen, and one that
+-- starts later waits until the cast commits. The service takes the society row and then this lock before
+-- the insert, in the order a suspension takes them, so this only re-checks under a lock already held.
 CREATE FUNCTION guard_governance_ballot_participation() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 DECLARE
@@ -189,12 +197,18 @@ BEGIN
     NEW.cast_at := clock_timestamp();
     SELECT * INTO target FROM public.governance_resolution WHERE tenant_id = NEW.tenant_id AND id = NEW.resolution_id;
     IF target.status IS DISTINCT FROM 'OPEN' OR NEW.cast_at < target.opens_at OR NEW.cast_at >= target.closes_at THEN
-        RAISE EXCEPTION 'the resolution is not open for voting' USING ERRCODE = '23514';
+        RAISE EXCEPTION 'the resolution is not open for voting' USING ERRCODE = '23V01';
     END IF;
     SELECT * INTO line FROM public.governance_voter_roll_entry WHERE tenant_id = NEW.tenant_id AND id = NEW.roll_entry_id;
     IF line.meeting_id IS DISTINCT FROM target.meeting_id OR line.membership_id IS DISTINCT FROM NEW.membership_id
        OR line.unit_id IS DISTINCT FROM NEW.unit_id OR line.weight IS DISTINCT FROM NEW.weight THEN
         RAISE EXCEPTION 'a participation must match a line of the meeting''s frozen voter roll' USING ERRCODE = '23514';
+    END IF;
+    PERFORM 1 FROM public.society_membership
+    WHERE tenant_id = NEW.tenant_id AND id = NEW.membership_id AND status = 'APPROVED'
+    FOR SHARE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'only an approved membership can vote' USING ERRCODE = '23V02';
     END IF;
     RETURN NEW;
 END $$;
@@ -202,7 +216,8 @@ CREATE TRIGGER governance_ballot_participation_guard
     BEFORE INSERT OR UPDATE OR DELETE ON governance_ballot_participation
     FOR EACH ROW EXECUTE FUNCTION guard_governance_ballot_participation();
 
--- A ballot is written once, while the resolution is open, for one of its options. Never changed.
+-- A ballot is written once, while the resolution is open, for one of its options. Never changed. The
+-- window refusal is 23V01, as for a participation: the window can end between the two inserts.
 CREATE FUNCTION guard_governance_ballot() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 DECLARE target public.governance_resolution;
@@ -212,7 +227,7 @@ BEGIN
     END IF;
     SELECT * INTO target FROM public.governance_resolution WHERE tenant_id = NEW.tenant_id AND id = NEW.resolution_id;
     IF target.status IS DISTINCT FROM 'OPEN' OR clock_timestamp() < target.opens_at OR clock_timestamp() >= target.closes_at THEN
-        RAISE EXCEPTION 'the resolution is not open for voting' USING ERRCODE = '23514';
+        RAISE EXCEPTION 'the resolution is not open for voting' USING ERRCODE = '23V01';
     END IF;
     IF NEW.option_index >= jsonb_array_length(target.options) THEN
         RAISE EXCEPTION 'the resolution has no such option' USING ERRCODE = '23514';
