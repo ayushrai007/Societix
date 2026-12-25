@@ -348,7 +348,7 @@ gateway support for alphanumeric sender IDs, approved matching templates, and ha
 
 ### SOC-32 — Resident notification inbox with read state
 
-- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,notify,nbh-review`
+- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,notify,nbh-review`
 
 **Description:** resident_notification is written for every in-app notification, but it has no read column and no GET endpoint, so residents cannot see their inbox. Add read_at (column-level UPDATE grant), a deep link (resource type and id, not a URL) and the inbox endpoints. Follow-up of SOC-30. (Review items: PLT-05.)
 
