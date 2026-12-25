@@ -35,6 +35,7 @@ backend/src/main/resources/db/migration/
 ├── V26__add_member_display_name_and_email.sql # SOC-16 member display name, encrypted email, name verification
 ├── V27__separate_unit_ownership_and_residence.sql # SOC-17 unit ownership, wider residence, move dates
 ├── V28__add_blocks_and_unit_attributes.sql # SOC-18 blocks, label history, unit attributes and meters
+├── V29__allow_membership_in_several_societies.sql # SOC-15 membership in several societies and the selected society
 ├── V38__create_gate_visit_hold.sql     # SOC-141 incident holds on gate visits
 ├── V39__create_vehicle_register.sql    # SOC-126 vehicles and access tags
 └── V40__create_parking.sql             # SOC-127 parking areas, slots and allotments
@@ -67,7 +68,7 @@ Recent and reserved versions:
 | V26 | SOC-16 ([#54](https://github.com/ayushrai007/Societix/pull/54), merged) | `V26__add_member_display_name_and_email.sql`: `society_membership.display_name` (backfilled with a placeholder, then NOT NULL), `email_cipher`, and name-verification columns |
 | V27 | SOC-17 ([#55](https://github.com/ayushrai007/Societix/pull/55)) | `V27__separate_unit_ownership_and_residence.sql`: `unit_ownership` with shares up to 10000 basis points, residence relationships `OWNER_RESIDENT`, `TENANT`, `FAMILY`, `CARETAKER`, move dates, one active stay per unit and member, and a backfill of ownership from owners' stays |
 | V28 | SOC-18 ([#56](https://github.com/ayushrai007/Societix/pull/56)) | `V28__add_blocks_and_unit_attributes.sql`: `society_block`, unit identity (block, label) with `NULLS NOT DISTINCT`, `unit_label_history`, unit billing attributes, `unit_meter`, and blocks backfilled from typed wings |
-| V29 | SOC-15 ([#58](https://github.com/ayushrai007/Societix/pull/58), open) | Membership in multiple societies |
+| V29 | SOC-15 ([#58](https://github.com/ayushrai007/Societix/pull/58), merged) | `V29__allow_membership_in_several_societies.sql`: one active membership per society for an identity, `identity_account.selected_society_id` back-filled from existing approved or suspended memberships, and `identity_memberships(identity)` for listing a person's societies |
 | V30 | SOC-32 ([#59](https://github.com/ayushrai007/Societix/pull/59), open) | Notification read state |
 | V31 | SOC-33 ([#60](https://github.com/ayushrai007/Societix/pull/60), open) | Notification quiet hours |
 | V32 | SOC-42 ([#61](https://github.com/ayushrai007/Societix/pull/61), open) | Audit log resource and actor filters |
@@ -82,10 +83,10 @@ Recent and reserved versions:
 
 ### Order of the reserved versions
 
-After V28, apply the reserved migrations in this order on every shared database.
+After V29, apply the reserved migrations in this order on every shared database.
 V33 is unused because SOC-51 requires no migration.
 
-**V29 → V30 → V31 → V32 → V34 → V35 → V36 → V37 → V38 → V39 → V40**
+**V30 → V31 → V32 → V34 → V35 → V36 → V37 → V38 → V39 → V40**
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then
