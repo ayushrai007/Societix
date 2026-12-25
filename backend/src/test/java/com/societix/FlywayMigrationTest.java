@@ -357,8 +357,11 @@ class FlywayMigrationTest {
                         Boolean.class))
                 .isTrue();
         assertThat(jdbcTemplate.queryForObject(
+                        // V29's identity_memberships function, owned by the queue reader, lists society
+                        // names, so the reader may read society id and name and no other column.
                         "select has_column_privilege('societix_outbox_queue_reader', 'society', 'id', 'SELECT') "
-                                + "and not has_column_privilege('societix_outbox_queue_reader', 'society', 'name', 'SELECT') "
+                                + "and not has_column_privilege('societix_outbox_queue_reader', 'society', 'address', 'SELECT') "
+                                + "and not has_column_privilege('societix_outbox_queue_reader', 'society', 'state', 'SELECT') "
                                 + "and not has_table_privilege('societix_outbox_queue_reader', 'accounting_period', 'SELECT') "
                                 + "and not has_table_privilege('societix_outbox_queue_reader', 'outbox', 'INSERT') "
                                 + "and not has_schema_privilege('societix_outbox_queue_reader', 'public', 'CREATE')",
