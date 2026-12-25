@@ -85,6 +85,7 @@ Recent and reserved versions:
 | V38 | SOC-141 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V38__create_gate_visit_hold.sql`: incident holds with forced tenant RLS, and a trigger that keeps a held visitor name |
 | V39 | SOC-126 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V39__create_vehicle_register.sql`: vehicles per unit with one active registration number per society, and hashed access tags |
 | V40 | SOC-127 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V40__create_parking.sql`: parking areas, slots and allotments with an exclusion constraint against overlap. Needs V39 |
+| V53 | SOC-165 | `V53__create_society_documents.sql`: document folders with a visibility, documents and their append-only versions with `effective_from` and `superseded_by`, under forced tenant RLS; triggers keep version numbers contiguous, effective dates in order, a version's only change its one-time `superseded_by`, and nothing removable. Uses the existing `DOCUMENT` file purpose, so V37 is unchanged. Runs after V41 to V52 |
 
 ### Order of the reserved versions
 

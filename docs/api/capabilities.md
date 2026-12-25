@@ -49,6 +49,15 @@ will use do not exist yet.
 | `GET /api/v1/committee-terms` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/committee-terms` | | yes | | | | | | | | |
 | `GET /api/v1/committee-terms/{termId}` | | yes | yes | yes | | | | yes | | |
+| `GET /api/v1/document-folders` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/document-folders` | | yes | | | | | | | | |
+| `GET /api/v1/document-folders/{folderId}` | | yes | yes | yes | yes | yes | | yes | | |
+| `GET /api/v1/documents` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/documents` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/documents/{documentId}` | | yes | yes | yes | yes | yes | | yes | | |
+| `GET /api/v1/documents/{documentId}/download` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/documents/{documentId}/versions` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/documents/{documentId}/versions/{version}` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/gate/entry-points` | | yes | | | | | yes | | | |
 | `POST /api/v1/gate/entry-points` | | yes | | | | | | | | |
 | `PUT /api/v1/gate/parcels/{id}` | | | | | | | yes | | | |
