@@ -42,4 +42,12 @@ public interface NotificationChannel {
     }
 
     void send(UUID societyId, UUID residentId, String title, String body, UUID eventId);
+
+    /**
+     * Sends with the record the notification is about (SOC-32). Only the in-app inbox stores the link;
+     * other channels ignore it.
+     */
+    default void send(UUID societyId, UUID residentId, String title, String body, UUID eventId, DeepLink link) {
+        send(societyId, residentId, title, body, eventId);
+    }
 }
