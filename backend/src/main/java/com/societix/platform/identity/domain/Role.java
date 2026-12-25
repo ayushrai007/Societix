@@ -28,6 +28,15 @@ public enum Role {
     /** The roles a society's managing committee holds, and that a committee handover transfers. */
     public static final Set<Role> COMMITTEE_ROLES = Set.copyOf(EnumSet.of(SECRETARY, TREASURER, COMMITTEE_MEMBER));
 
+    /** Roles that approve or execute money commands, which an ACCOUNTANT never also holds (SOC-51). */
+    public static final Set<Role> MONEY_CHECKER_ROLES =
+            Set.copyOf(EnumSet.of(SECRETARY, TREASURER, COMMITTEE_MEMBER, AUDITOR));
+
+    /** Whether these roles together would let an accountant also approve or execute money commands. */
+    public static boolean combineAccountantWithChecker(Set<Role> roles) {
+        return roles.contains(ACCOUNTANT) && roles.stream().anyMatch(MONEY_CHECKER_ROLES::contains);
+    }
+
     public boolean isCommitteeRole() {
         return COMMITTEE_ROLES.contains(this);
     }

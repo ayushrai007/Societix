@@ -102,8 +102,10 @@ Role rules, checked at approval and at every role change (`400` otherwise):
 - A `STAFF` membership holds only `FACILITY_MANAGER` and `ACCOUNTANT`, and gets no unit. A resident
   may also be given either role, for example a resident who manages the facilities.
 - `ACCOUNTANT` is never combined with `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER` or `AUDITOR`, so an
-  accountant drafts money commands and never approves or executes one. The payout and bank-detail
-  approvals also refuse the member who made the request.
+  accountant drafts money commands and never approves or executes one. The same rule holds for a
+  committee handover: an accountant can't be proposed for a seat (`400`), and a transfer that would
+  give one a committee role is refused whole (`409`). The payout and bank-detail approvals also refuse
+  the member who made the request.
 
 Resident requests that were already `PENDING` before the unit-application migration have no unit
 application and cannot be approved. Before production rollout, reject and resubmit those requests

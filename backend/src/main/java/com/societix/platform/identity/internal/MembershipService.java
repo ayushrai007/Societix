@@ -600,8 +600,6 @@ public class MembershipService {
     }
 
     private static final Set<Role> STAFF_ROLES = Set.of(Role.FACILITY_MANAGER, Role.ACCOUNTANT);
-    private static final Set<Role> MONEY_CHECKER_ROLES =
-            Set.of(Role.SECRETARY, Role.TREASURER, Role.COMMITTEE_MEMBER, Role.AUDITOR);
 
     private Set<Role> validateRoles(MembershipType membershipType, Set<Role> roles) {
         if (roles == null || roles.isEmpty() || roles.stream().anyMatch(role -> !role.isAssignableToSocietyMembership())) {
@@ -618,7 +616,7 @@ public class MembershipService {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "Staff membership can hold only the FACILITY_MANAGER and ACCOUNTANT roles");
         }
-        if (roles.contains(Role.ACCOUNTANT) && roles.stream().anyMatch(MONEY_CHECKER_ROLES::contains)) {
+        if (Role.combineAccountantWithChecker(roles)) {
             // SOC-51: an accountant drafts money commands and never approves or executes one, so the role
             // is never combined with a role that does.
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,

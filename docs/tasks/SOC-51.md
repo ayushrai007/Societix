@@ -11,7 +11,10 @@ themselves live in `society_membership.roles` with no database list.
 - **Staff onboarding.** Outsourced staff request membership through the ordinary onboarding
   endpoint with `membershipType` `STAFF` and no unit. The Secretary approves them with staff roles
   only. A resident may also hold either role. `ACCOUNTANT` is never combined with `SECRETARY`,
-  `TREASURER`, `COMMITTEE_MEMBER` or `AUDITOR`, at approval or at a later role change.
+  `TREASURER`, `COMMITTEE_MEMBER` or `AUDITOR`, at approval, at a later role change, or through a
+  committee handover (`CommitteeHandoverIT.anAccountantCannotTakeACommitteeSeatThroughAHandover`).
+  SOC-169's leave cover (#71) gives committee roles too; whichever of #62 and #71 merges second applies
+  the same rule there.
 - **Accountant.** May request a payout, create or edit a vendor, propose bank details, and read
   vendors and the financial statements. May not approve a payout or bank change, execute a payout or
   deactivate a vendor. Maker-checker is unchanged: approvals stay with `COMMITTEE_MEMBER`.
