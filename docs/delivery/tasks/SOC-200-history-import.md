@@ -1,8 +1,8 @@
 # SOC-200 — Full-history import and retained source data (plan, not built)
 
-**Status:** Part 1 built: the file readers only (see [Built in this part](#built-in-this-part)). They
-save nothing, and no migration exists. The rest of SOC-200 waits for
-[SOC-100 part 2](SOC-100-accounting-periods.md), because nothing can post before periods exist.
+**Status:** Part 1 built the file readers; part 2 built import jobs with a preview, ledger mapping
+and a second reviewer's commit into existing open periods (see [Built in this part](#built-in-this-part)).
+Earlier years' periods, file storage, retained source data and verification are still to come.
 **Who should read it:** whoever builds SOC-200, SOC-201, SOC-202 or SOC-203, or reviews their privacy
 impact.
 
@@ -21,6 +21,55 @@ Rules marked **[Decided]** follow directly from that decision or its instruction
 **[Proposed]** are details worked out to make it safe, for the team to confirm in review.
 
 ## Built in this part
+
+### Part 2: import jobs, mapping and commit
+
+Branch `fm/soc-200-import-jobs`, stacked on #84. API: [imports.md](../../api/imports.md).
+
+- **Migration `V52__create_history_imports.sql`** (V49 to V51 are taken by #81 to #83, so it merges
+  after them): `import_job` (kind `TALLY_XML` or `LEDGER_SHEET`; status `PREVIEWED`, `COMMITTING`,
+  `COMMITTED`, `FAILED`, `CANCELLED`; `version` raised by the V24 trigger; file SHA-256 and size;
+  `created_by`, `committed_by`, which the database keeps different; counts),
+  `import_ledger_mapping` (source ledger name, opening balance, voucher count, and its target:
+  account code, plus a unit or a bill head placeholder) and `import_row_error` (location and message
+  only). Forced fail-closed RLS with the usual policy text and tenant-qualified foreign keys.
+- **No file and no raw rows are stored.** That waits for the private file service (SOC-52, #69). So the
+  commit takes the same file again and is refused unless its SHA-256 equals the job's: what is posted is
+  exactly the file that was previewed and mapped.
+- **Endpoints:** `POST /api/v1/imports` (multipart, `TREASURER` or `SECRETARY`, 20 MiB cap as a
+  setting) reads the file and returns `202` with the previewed job; `GET /api/v1/imports/{id}` with
+  `…/ledgers` and `…/errors` cursor pages; `PUT /api/v1/imports/{id}/mappings` with `expectedVersion`;
+  `POST /api/v1/imports/{id}/commit` with `expectedVersion` and the file.
+- **Commit rules:** refused while the job has read errors or is incomplete, while the opening balances
+  do not balance, while a ledger with a non-zero balance or with vouchers is unmapped, when the caller
+  created the job (`409 SOC-409-MAKER-CHECKER`: both kinds are financial), when the file differs, and
+  when a date has no `OPEN` period.
+- **Posting** goes through a new treasury named interface, `treasury.posting.HistoryPostings`: the
+  opening balances as one balanced `ORDINARY` journal (source key `opening`), then each non-cancelled
+  voucher as an `ORDINARY` transaction on its own date, `source_type` `IMPORT_TALLY` or `IMPORT_SHEET`,
+  `source_ref` the source key, idempotency key `import:<source_type>:<source key>`. A key already posted
+  with the same content posts nothing; with other content it is a `409` conflict, never an overwrite.
+  Narration is not posted (it may hold residents' personal data); the description is
+  `Imported <type> <number>`.
+- **One transaction, not `JobRuns`:** the commit is one reviewer's command, so it runs in the request
+  and one transaction with a row lock on the job. `JobRuns` claims recurring background occurrences.
+  `COMMITTING` and `FAILED` are reserved for an asynchronous commit once files are stored.
+- **Tests:** `HistoryImportIT` (preview counts, ledger paging and errors without field values; stale
+  mapping version; unmapped ledger; creator's commit; wrong file; a second reviewer's commit whose trial
+  balance matches the source; retry and repeat post nothing twice; changed content is a conflict; a
+  date with no open period; another society sees nothing; a ledger sheet preview).
+
+### Not built in part 2
+
+- Creating earlier financial years' periods through the import path, and the `409` for an existing
+  `CLOSED` period. Dates outside an open period are refused for now.
+- Storage of the file and retained source data (SOC-52), the retention job, and the download before
+  deletion.
+- A cancel command, an asynchronous commit, later files' opening balances compared with computed
+  balances, verification (SOC-202) and closing the imported periods.
+- Posting member dues per unit: a `UNIT` or `BILL_HEAD` mapping is recorded, but posts to its account.
+
+### Part 1: file readers
 
 Branch `fm/soc-200-source-readers`. Plain Java in the `migration` module, package
 `com.societix.migration.source`. No database, endpoint, job, storage or migration.
@@ -72,15 +121,13 @@ Branch `fm/soc-200-source-readers`. Plain Java in the `migration` module, packag
   malformed amounts and dates, opening balances, a CSV with quoted commas, a UTF-8 BOM CSV, an `.xlsx`
   with a formula cell, and a zip bomb.
 
-### Not built in this part, and why
+### Not built in part 1, and why
 
 - **Storage of the original file and of retained source data:** waits for the private file service
   (SOC-52, #69). The retention period is decided (open question 1 below): 1 year after verification,
   as a setting.
-- **Import jobs, preview, endpoints (`/api/v1/imports`), mapping (`external_account_map`) and commit
-  with `expectedVersion` and a second reviewer:** wait for the job model and the ledger and period work
-  in other open PRs (SOC-100 part 2 for periods).
-- **Migrations:** none, because nothing is stored yet.
+- **Import jobs, preview, endpoints, mapping and commit:** built in part 2 (above).
+- **Migrations:** none in part 1; part 2 adds V52.
 - **Units and members (`UNITS`, `MEMBERS` kinds), and Tally's optional or memo vouchers
   (`ISOPTIONAL`):** not read yet. Cancelled vouchers are read and marked `cancelled`, not posted.
 

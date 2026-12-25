@@ -31,7 +31,8 @@ backend/src/main/resources/db/migration/
 ├── V22__guard_accounting_period_close.sql # SOC-100 part 2B close, reopen and year-close guards
 ├── V23__create_vendor_master.sql      # SOC-112 vendor master, bank revisions, payouts by vendor_id
 ├── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
-└── V25__add_society_timezone_and_job_runs.sql # SOC-23 society time zone, holidays and job_run
+├── V25__add_society_timezone_and_job_runs.sql # SOC-23 society time zone, holidays and job_run
+└── V52__create_history_imports.sql   # SOC-200 part 2 import jobs, ledger mappings, read errors
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -68,6 +69,7 @@ Recent and reserved versions:
 | V33 | SOC-51 (PR to follow) | Facility-manager and accountant roles |
 | V34 | SOC-144 (PR to follow) | Append-only access log |
 | V35 | SOC-142 (PR to follow, stacked on SOC-144) | Directory consent choices |
+| V52 | SOC-200 part 2 (PR to follow, stacked on #84) | `V52__create_history_imports.sql`: `import_job` (kind, status, version, file SHA-256 and size, creator, counts), `import_ledger_mapping` (source ledger → account, unit or bill head placeholder) and `import_row_error` (location and message only), all with forced RLS and tenant-qualified keys. No file or raw rows: storage waits for SOC-52 (#69). Merges after V49–V51 (#81–#83). |
 
 ### Order of the reserved versions
 
