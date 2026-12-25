@@ -63,7 +63,8 @@ class ErdDiagramIT {
         modules.put("governance", List.of(
                 "governance_meeting", "governance_meeting_notice", "governance_notice", "governance_notice_delivery",
                 "governance_notice_policy",
-                "governance_notice_recipient",
+                "governance_notice_recipient", "governance_voting_policy", "governance_meeting_voting",
+                "governance_voter_roll", "governance_voter_roll_entry", "governance_meeting_attendance",
                 "committee_term", "committee_term_seat", "committee_delegation", "committee_handover", "committee_handover_pack",
                 "committee_handover_acknowledgement", "committee_handover_signatory_plan", "committee_access_change",
                 "poll", "poll_response"));

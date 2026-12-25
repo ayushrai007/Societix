@@ -76,6 +76,8 @@ will use do not exist yet.
 | `POST /api/v1/gate/visits/{visitId}/holds` | | yes | | | | | | | | |
 | `GET /api/v1/governance/notice-policy` | | yes | yes | yes | | | | yes | | |
 | `PUT /api/v1/governance/notice-policy` | | yes | | | | | | | | |
+| `GET /api/v1/governance/voting-policy` | | yes | yes | yes | | | | yes | | |
+| `PUT /api/v1/governance/voting-policy` | | yes | | | | | | | | |
 | `POST /api/v1/ledger/adjustments` | | | yes | | | | | | | |
 | `GET /api/v1/ledger/adjustments/{adjustmentId}` | | yes | yes | | | | | yes | | |
 | `GET /api/v1/ledger/reports/balance-sheet` | | yes | yes | | | | | yes | | yes |
@@ -104,8 +106,15 @@ will use do not exist yet.
 | `GET /api/v1/me/visits` | | yes | yes | yes | yes | yes | | yes | | |
 | `POST /api/v1/meetings` | | yes | | | | | | | | |
 | `GET /api/v1/meetings/{meetingId}` | | yes | yes | yes | | | | yes | | |
+| `DELETE /api/v1/meetings/{meetingId}/attendance/{membershipId}` | | yes | yes | yes | | | | | | |
+| `PUT /api/v1/meetings/{meetingId}/attendance/{membershipId}` | | yes | yes | yes | | | | | | |
 | `POST /api/v1/meetings/{meetingId}/notices` | | yes | | | | | | | | |
 | `GET /api/v1/meetings/{meetingId}/notices/proof` | | yes | yes | yes | | | | yes | | |
+| `GET /api/v1/meetings/{meetingId}/quorum` | | yes | yes | yes | | | | yes | | |
+| `GET /api/v1/meetings/{meetingId}/voter-roll` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/meetings/{meetingId}/voter-roll/freeze` | | yes | | | | | | | | |
+| `GET /api/v1/meetings/{meetingId}/voting` | | yes | yes | yes | | | | yes | | |
+| `PUT /api/v1/meetings/{meetingId}/voting` | | yes | | | | | | | | |
 | `GET /api/v1/membership-requests/pending` | | yes | | | | | | | | |
 | `POST /api/v1/membership-requests/{membershipId}/approve` | | yes | | | | | | | | |
 | `POST /api/v1/membership-requests/{membershipId}/reject` | | yes | | | | | | | | |

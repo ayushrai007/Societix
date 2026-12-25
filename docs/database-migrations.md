@@ -50,7 +50,8 @@ backend/src/main/resources/db/migration/
 ├── V44__add_ledger_account_book.sql   # SOC-110 cash and bank book marks on ledger accounts, report indexes
 ├── V45__finish_payout_lifecycle.sql   # SOC-111 payout endings, reversals, provider inbox, reconciliation cases, hand-offs
 ├── V46__create_vendor_bills.sql       # SOC-113 vendor bills, payout allocations, account 2000 Vendors Payable
-└── V47__create_polls.sql              # SOC-167 non-binding polls and their responses
+├── V47__create_polls.sql              # SOC-167 non-binding polls and their responses
+└── V48__create_live_quorum.sql        # SOC-161 vote weighting, voter pools, frozen voter roll, attendance
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -99,6 +100,7 @@ Recent and reserved versions:
 | V45 | SOC-111 ([#75](https://github.com/ayushrai007/Societix/pull/75)) | `V45__finish_payout_lifecycle.sql`: payout statuses `REJECTED`, `CANCELLED`, `FAILED`, `RETURNED` with closing details and a reversal journal; `payout_provider_event` (unique per provider, merchant reference and event id), `payout_reconciliation_case`, `payout_provider_submission`; two cross-society lookup functions for the webhook and the replay job |
 | V46 | SOC-113 ([#76](https://github.com/ayushrai007/Societix/pull/76), stacked on #75) | `V46__create_vendor_bills.sql`: `vendor_bill` (unique per vendor invoice number, immutable amounts, no delete), `payout_allocation` (no bill paid past what it owes), the bill's paid status following its executed payouts, and account `2000` Vendors Payable for every society |
 | V47 | SOC-167 ([#77](https://github.com/ayushrai007/Societix/pull/77)) | `V47__create_polls.sql`: `poll` (never binding, never changed except to close once, never deleted) and `poll_response` (one per member or unit key, written only while the poll is open) |
+| V48 | SOC-161 ([#79](https://github.com/ayushrai007/Societix/pull/79)) | `V48__create_live_quorum.sql`: society vote weighting, a voter pool and optional quorum per meeting, the voter roll frozen with the notice, attendance, and the `COMMITTEE_ELECTION` meeting type |
 
 ### Order of the reserved versions
 
