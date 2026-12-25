@@ -1,0 +1,10 @@
+DATE,voucher type,Voucher No.,Ledger,Debit,Credit,Narration
+01-04-2024,Receipt,R-1,Bank of India,"1,500.00",,"Paid by cheque, thanks"
+,,,A-101,,1500,
+2024-04-02,Journal,J-1,"Repairs, Lift",250.5,,"Line one
+line two"
+2024-04-02,Journal,J-1,Bank of India,,250.50,
+3-Apr-24,Payment,P-1,Electricity,100,,
+3-Apr-24,Payment,P-1,Bank of India,,90,
+04/04/2024,Payment,P-2,Electricity,abc,,
+04/04/2024,Payment,P-2,Bank of India,,10.123,
