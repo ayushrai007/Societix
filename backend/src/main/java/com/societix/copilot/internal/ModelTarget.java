@@ -6,52 +6,64 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** A validated model to call for one use case: where, how long, how often, and how many at once. */
+/**
+ * A validated model to call for one use case: where, how long, how often, and how many at once.
+ *
+ * @param endpoint an endpoint override, or {@code null} for the AWS endpoint of {@code region}
+ * @param temperature the sampling temperature to send, or {@code null} to send none
+ */
 record ModelTarget(
         String useCase,
         String provider,
         String model,
-        URI generateUri,
         String region,
-        String apiKeyVariable,
+        URI endpoint,
         Duration timeout,
         int retries,
         Duration backoff,
         Duration backoffMax,
         int maxOutputTokens,
-        String thinkingLevel,
+        Float temperature,
         int concurrency,
         Duration acquireWait) {
 
-    static final String GEMINI = "gemini";
+    static final String BEDROCK = "bedrock";
     static final String NONE = "none";
 
-    private static final Set<String> PROVIDERS = Set.of(GEMINI, NONE);
-    private static final Set<String> THINKING_LEVELS = Set.of("", "minimal", "low", "medium", "high");
-    private static final Pattern SAFE_SEGMENT = Pattern.compile("[A-Za-z0-9._-]*");
-    private static final Pattern VARIABLE = Pattern.compile("[A-Z][A-Z0-9_]*");
+    /** AWS Regions in India: Asia Pacific (Mumbai) and Asia Pacific (Hyderabad). */
+    static final Set<String> INDIA_REGIONS = Set.of("ap-south-1", "ap-south-2");
 
-    /** Checks one filled-in target and fails startup on a setting that could never work. */
-    static ModelTarget resolve(String useCase, ModelProperties.Target target) {
+    private static final Set<String> PROVIDERS = Set.of(BEDROCK, NONE);
+    /** A Bedrock model id or inference profile id; ARNs (with {@code /}) are not accepted. */
+    private static final Pattern MODEL_ID = Pattern.compile("[A-Za-z0-9._:-]{1,200}");
+    private static final Pattern REGION = Pattern.compile("[a-z]{2}(-[a-z]+)+-[0-9]");
+    /**
+     * The first segment of a cross-Region inference profile id: {@code global}, {@code apac}, or a
+     * two-letter geography such as {@code us}, {@code eu}, {@code jp} or {@code in}, optionally {@code -gov}.
+     */
+    private static final Pattern PROFILE_PREFIX = Pattern.compile("global|apac|[a-z]{2}(-gov)?");
+
+    /**
+     * Checks one filled-in target and fails startup on a setting that could never work, or that could send a
+     * request to be processed outside India while {@code allowNonIndiaInference} is off.
+     */
+    static ModelTarget resolve(String useCase, ModelProperties.Target target, boolean allowNonIndiaInference) {
         String where = "societix.copilot.models.use-cases." + useCase + " (" + target.model() + "): ";
-        String provider = target.provider().trim().toLowerCase(Locale.ROOT);
+        String provider = trim(target.provider()).toLowerCase(Locale.ROOT);
         if (!PROVIDERS.contains(provider)) {
             throw new IllegalStateException(where + "provider must be one of " + PROVIDERS);
         }
-        String model = segment(where, "model", target.model());
-        if (model.isEmpty()) {
-            throw new IllegalStateException(where + "model is required");
+        String model = trim(target.model());
+        if (!MODEL_ID.matcher(model).matches()) {
+            throw new IllegalStateException(where + "model must be a Bedrock model or inference profile id "
+                    + "(letters, digits, '.', '_', ':' and '-')");
         }
-        String region = segment(where, "region", target.region());
-        String version = segment(where, "api-version", target.apiVersion());
-        String project = segment(where, "project", target.project());
-        String thinking = target.thinkingLevel().trim().toLowerCase(Locale.ROOT);
-        if (!THINKING_LEVELS.contains(thinking)) {
-            throw new IllegalStateException(where + "thinking-level must be one of " + THINKING_LEVELS);
+        String region = trim(target.region());
+        if (!REGION.matcher(region).matches()) {
+            throw new IllegalStateException(where + "region must be an AWS Region such as ap-south-1");
         }
-        if (!VARIABLE.matcher(target.apiKeyVariable()).matches()) {
-            throw new IllegalStateException(where + "api-key-variable must be an environment variable name");
-        }
+        URI endpoint = endpoint(where, trim(target.endpoint()), region);
+        Float temperature = temperature(where, trim(target.temperature()));
         positive(where, "timeout", target.timeout());
         positive(where, "backoff", target.backoff());
         positive(where, "backoff-max", target.backoffMax());
@@ -67,48 +79,91 @@ record ModelTarget(
         if (target.maxOutputTokens() < 1) {
             throw new IllegalStateException(where + "max-output-tokens must be positive");
         }
-        URI uri = provider.equals(NONE) ? URI.create("none:" + model)
-                : generateUri(where, target.endpoint() + target.path(), version, model, region, project);
-        return new ModelTarget(useCase, provider, model, uri, region, target.apiKeyVariable(), target.timeout(),
-                target.retries(), target.backoff(), target.backoffMax(), target.maxOutputTokens(), thinking,
-                target.concurrency(), target.acquireWait());
-    }
-
-    /** The provider and model this target names; the concurrency limit is shared per pair. */
-    String permitKey() {
-        return provider + "/" + model;
-    }
-
-    private static URI generateUri(
-            String where, String template, String version, String model, String region, String project) {
-        for (String[] placeholder : new String[][] {
-                {"{version}", version}, {"{model}", model}, {"{region}", region}, {"{project}", project}}) {
-            if (template.contains(placeholder[0]) && placeholder[1].isEmpty()) {
-                throw new IllegalStateException(where + "endpoint or path uses " + placeholder[0]
-                        + " but it is not set");
+        if (provider.equals(BEDROCK) && !allowNonIndiaInference) {
+            String outside = outsideIndia(model, region);
+            if (outside != null) {
+                throw new IllegalStateException(where + outside + ". Use an in. inference profile (for example "
+                        + "in.anthropic.claude-haiku-5-5) from ap-south-1 or ap-south-2, or set "
+                        + "societix.copilot.models.allow-non-india-inference: true to accept processing "
+                        + "outside India");
             }
-            template = template.replace(placeholder[0], placeholder[1]);
+        }
+        return new ModelTarget(useCase, provider, model, region, endpoint, target.timeout(), target.retries(),
+                target.backoff(), target.backoffMax(), target.maxOutputTokens(), temperature, target.concurrency(),
+                target.acquireWait());
+    }
+
+    /**
+     * Why this model id and region could process a request outside India, or {@code null} when they cannot:
+     * an {@code in.} profile, or a plain model id, called in Mumbai or Hyderabad.
+     */
+    static String outsideIndia(String model, String region) {
+        if (!INDIA_REGIONS.contains(region)) {
+            return "region " + region + " is outside India (" + String.join(", ", INDIA_REGIONS.stream().sorted()
+                    .toList()) + ")";
+        }
+        String[] segments = model.split("\\.");
+        String first = segments[0].toLowerCase(Locale.ROOT);
+        if (first.equals("in")) {
+            return null;
+        }
+        if (first.equals("global")) {
+            return "model " + model + " is a global cross-Region inference profile, which may process the "
+                    + "request in any commercial AWS Region";
+        }
+        if (PROFILE_PREFIX.matcher(first).matches() || segments.length >= 3) {
+            return "model " + model + " is a cross-Region inference profile for a geography outside India";
+        }
+        return null;
+    }
+
+    /** The provider, region and model this target names; the concurrency limit is shared per triple. */
+    String permitKey() {
+        return provider + "/" + region + "/" + model;
+    }
+
+    private static URI endpoint(String where, String value, String region) {
+        if (value.isEmpty()) {
+            return null;
         }
         URI uri;
         try {
-            uri = URI.create(template);
+            uri = URI.create(value);
         } catch (IllegalArgumentException exception) {
-            throw new IllegalStateException(where + "endpoint and path do not form a URL");
+            throw new IllegalStateException(where + "endpoint is not a URL");
         }
         boolean loopback = "http".equals(uri.getScheme())
                 && ("localhost".equals(uri.getHost()) || "127.0.0.1".equals(uri.getHost()));
-        if (uri.getHost() == null || !("https".equals(uri.getScheme()) || loopback) || uri.getQuery() != null) {
-            throw new IllegalStateException(where + "endpoint must be an https URL with no query");
+        boolean bare = (uri.getPath() == null || uri.getPath().isEmpty() || uri.getPath().equals("/"))
+                && uri.getQuery() == null && uri.getUserInfo() == null;
+        if (uri.getHost() == null || !("https".equals(uri.getScheme()) || loopback) || !bare) {
+            throw new IllegalStateException(where + "endpoint must be an https URL with no path or query");
+        }
+        String host = uri.getHost().toLowerCase(Locale.ROOT);
+        if (host.endsWith(".amazonaws.com") && !host.contains("." + region + ".")) {
+            throw new IllegalStateException(where + "endpoint " + host + " is not in region " + region);
         }
         return uri;
     }
 
-    private static String segment(String where, String name, String value) {
-        String trimmed = value == null ? "" : value.trim();
-        if (!SAFE_SEGMENT.matcher(trimmed).matches()) {
-            throw new IllegalStateException(where + name + " may hold only letters, digits, '.', '_' and '-'");
+    private static Float temperature(String where, String value) {
+        if (value.isEmpty()) {
+            return null;
         }
-        return trimmed;
+        float parsed;
+        try {
+            parsed = Float.parseFloat(value);
+        } catch (NumberFormatException exception) {
+            throw new IllegalStateException(where + "temperature must be a number from 0 to 1, or empty");
+        }
+        if (!(parsed >= 0 && parsed <= 1)) {
+            throw new IllegalStateException(where + "temperature must be a number from 0 to 1, or empty");
+        }
+        return parsed;
+    }
+
+    private static String trim(String value) {
+        return value == null ? "" : value.trim();
     }
 
     private static void positive(String where, String name, Duration value) {

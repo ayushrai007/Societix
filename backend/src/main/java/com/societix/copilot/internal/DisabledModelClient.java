@@ -5,8 +5,8 @@ import com.societix.copilot.domain.GenerationRequest;
 import java.time.Duration;
 
 /**
- * Provider {@code none}, and any provider without an API key: always abstains, with no network call. It
- * lets the application start, and every other module run, with no model configured.
+ * Provider {@code none}: always abstains, with no network call. It lets the application start, and every
+ * other module run, with no model configured.
  */
 final class DisabledModelClient implements ModelClient {
 

@@ -14,11 +14,19 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * ordered fallbacks. Every field of a use case or a fallback may be left out; a use case falls back to
  * {@link Target#DEFAULTS} and a fallback to its use case. The reference is {@code docs/api/copilot-models.md}.
  *
- * <p>API keys are never properties: a target names the environment variable that holds its key.
+ * <p>AWS credentials are never properties: the Bedrock adapter reads them only from the AWS default
+ * credentials provider chain (environment variables, or an IAM role or instance profile).
+ *
+ * @param allowNonIndiaInference whether a model id or region that may process outside India is accepted;
+ *     {@code false} (the default) fails startup on one
+ * @param requireCredentials whether startup fails when the default chain finds no AWS credentials;
+ *     {@code false} (the default) lets the application start and every Bedrock model abstain
  */
 @ConfigurationProperties("societix.copilot.models")
 record ModelProperties(
         @DefaultValue("HELP") Set<ModelContextKind> allowedContextKinds,
+        @DefaultValue("false") boolean allowNonIndiaInference,
+        @DefaultValue("false") boolean requireCredentials,
         @DefaultValue("64") int maxInFlight,
         @DefaultValue("PT2S") Duration connectTimeout,
         Map<String, UseCase> useCases) {
@@ -39,18 +47,14 @@ record ModelProperties(
             @DefaultValue("PT10S") Duration deadline,
             String provider,
             String model,
-            String endpoint,
-            String apiVersion,
-            String path,
             String region,
-            String project,
-            String apiKeyVariable,
+            String endpoint,
             Duration timeout,
             Integer retries,
             Duration backoff,
             Duration backoffMax,
             Integer maxOutputTokens,
-            String thinkingLevel,
+            String temperature,
             Integer concurrency,
             Duration acquireWait,
             List<Target> fallbacks) {
@@ -61,9 +65,8 @@ record ModelProperties(
 
         /** The first model, then each fallback in order, every unset field filled in. */
         List<Target> chain() {
-            Target primary = new Target(provider, model, endpoint, apiVersion, path, region, project,
-                    apiKeyVariable, timeout, retries, backoff, backoffMax, maxOutputTokens, thinkingLevel,
-                    concurrency, acquireWait).orElse(Target.DEFAULTS);
+            Target primary = new Target(provider, model, region, endpoint, timeout, retries, backoff, backoffMax,
+                    maxOutputTokens, temperature, concurrency, acquireWait).orElse(Target.DEFAULTS);
             List<Target> chain = new ArrayList<>();
             chain.add(primary);
             fallbacks.forEach(fallback -> chain.add(fallback.orElse(primary)));
@@ -71,41 +74,39 @@ record ModelProperties(
         }
     }
 
-    /** One model to call. {@code null} fields are inherited. */
+    /**
+     * One model to call. {@code null} fields are inherited. An empty {@code endpoint} means the AWS endpoint
+     * for the region; an empty {@code temperature} means none is sent, so the model's default applies.
+     */
     record Target(
             String provider,
             String model,
-            String endpoint,
-            String apiVersion,
-            String path,
             String region,
-            String project,
-            String apiKeyVariable,
+            String endpoint,
             Duration timeout,
             Integer retries,
             Duration backoff,
             Duration backoffMax,
             Integer maxOutputTokens,
-            String thinkingLevel,
+            String temperature,
             Integer concurrency,
             Duration acquireWait) {
 
-        /** Gemini 3.5 Flash-Lite on the Gemini API: the product owner's choice (SOC-181). */
+        /**
+         * Claude Haiku 5.5 on Amazon Bedrock through the India inference profile, called from Mumbai. This
+         * default is pending the product owner's choice between it and OpenAI GPT-5.6 Luna (SOC-181).
+         */
         static final Target DEFAULTS = new Target(
-                "gemini",
-                "gemini-3.5-flash-lite",
-                "https://generativelanguage.googleapis.com",
-                "v1beta",
-                "/{version}/models/{model}:generateContent",
+                "bedrock",
+                "in.anthropic.claude-haiku-5-5",
+                "ap-south-1",
                 "",
-                "",
-                "SOCIETIX_COPILOT_GEMINI_API_KEY",
                 Duration.ofSeconds(5),
                 1,
                 Duration.ofMillis(200),
                 Duration.ofSeconds(2),
                 1024,
-                "minimal",
+                "",
                 16,
                 Duration.ofMillis(250));
 
@@ -113,18 +114,14 @@ record ModelProperties(
             return new Target(
                     pick(provider, parent.provider),
                     pick(model, parent.model),
-                    pick(endpoint, parent.endpoint),
-                    pick(apiVersion, parent.apiVersion),
-                    pick(path, parent.path),
                     pick(region, parent.region),
-                    pick(project, parent.project),
-                    pick(apiKeyVariable, parent.apiKeyVariable),
+                    pick(endpoint, parent.endpoint),
                     pick(timeout, parent.timeout),
                     pick(retries, parent.retries),
                     pick(backoff, parent.backoff),
                     pick(backoffMax, parent.backoffMax),
                     pick(maxOutputTokens, parent.maxOutputTokens),
-                    pick(thinkingLevel, parent.thinkingLevel),
+                    pick(temperature, parent.temperature),
                     pick(concurrency, parent.concurrency),
                     pick(acquireWait, parent.acquireWait));
         }

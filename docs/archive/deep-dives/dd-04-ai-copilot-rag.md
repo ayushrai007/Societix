@@ -21,7 +21,7 @@ the sinking fund for a lift?"), drafts minutes, advises on bylaws, and compares 
 ([Architecture §7](../01-architecture.md)). The model is reached through a **provider abstraction**;
 the default is **`claude-sonnet-5-5`**, swappable without touching call sites.
 
-> **Current answer (SOC-181):** the configured default model is Google Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`), set by configuration, not code. See [`../../api/copilot-models.md`](../../api/copilot-models.md).
+> **Current answer (SOC-181):** the copilot calls Amazon Bedrock in India (Mumbai and Hyderabad, `in.` inference profiles). The configured default model is Claude Haiku 5.5 (`in.anthropic.claude-haiku-5-5`), pending the product owner's choice, with OpenAI GPT-5.6 Luna (`in.openai.gpt-5.6-luna`) as the fallback, set by configuration, not code. See [`../../api/copilot-models.md`](../../api/copilot-models.md).
 
 Core principles:
 
@@ -228,7 +228,7 @@ interface LlmProvider {
 // config: societix.ai.provider.model = claude-sonnet-5-5   (default; overridable)
 ```
 
-> **Current answer (SOC-181):** the port is `TextGenerator` in `com.societix.copilot.domain`, configured under `societix.copilot.models.*`; the default is `gemini-3.5-flash-lite`. See [`../../api/copilot-models.md`](../../api/copilot-models.md).
+> **Current answer (SOC-181):** the port is `TextGenerator` in `com.societix.copilot.domain`, configured under `societix.copilot.models.*`; the default is Claude Haiku 5.5 on Amazon Bedrock in India (`in.anthropic.claude-haiku-5-5`), pending the product owner's choice. See [`../../api/copilot-models.md`](../../api/copilot-models.md).
 
 This isolates the rest of M3 from model/provider churn, lets different routes pick different models
 (e.g. a cheaper model for bulk extraction, the default for committee-facing answers), and keeps the

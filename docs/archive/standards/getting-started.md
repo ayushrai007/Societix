@@ -160,7 +160,7 @@ SERVER_PORT=8080
 JWT_ISSUER=https://local.societix.dev
 ```
 
-> **Current answer (SOC-181):** the configured default model is Google Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`), set by configuration, not code. See [`../../api/copilot-models.md`](../../api/copilot-models.md). The variables above are historical; the current ones are `SOCIETIX_COPILOT_*` in `.env.example`.
+> **Current answer (SOC-181):** the copilot calls Amazon Bedrock in India (Mumbai and Hyderabad, `in.` inference profiles). The configured default model is Claude Haiku 5.5 (`in.anthropic.claude-haiku-5-5`), pending the product owner's choice, with OpenAI GPT-5.6 Luna (`in.openai.gpt-5.6-luna`) as the fallback, set by configuration, not code. See [`../../api/copilot-models.md`](../../api/copilot-models.md). The variables above are historical; the current ones are `SOCIETIX_COPILOT_*` and the AWS credentials in `.env.example`.
 
 > **Never** commit a real `LLM_API_KEY`, `PA_KEY_SECRET`, or any production secret. CI and prod
 > inject these from the secret manager (see [`../delivery/cicd-devops.md`](../delivery/cicd-devops.md)).

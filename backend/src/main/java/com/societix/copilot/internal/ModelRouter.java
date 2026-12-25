@@ -28,7 +28,7 @@ import java.util.concurrent.TimeUnit;
  *   <li>refuses, before any network call, context whose kind the data-residency guard does not allow;
  *   <li>runs the work on a virtual thread, at most {@code max-in-flight} at once, never on the caller's thread;
  *   <li>tries the use case's models in order, each under its own concurrency limit, retrying only timeouts,
- *       429 and 5xx with capped exponential backoff;
+ *       throttling and 5xx with capped exponential backoff;
  *   <li>stops at the use case's deadline, cancelling the attempt in flight, so the caller always gets a
  *       result or a typed failure in time.
  * </ol>
@@ -42,15 +42,18 @@ final class ModelRouter implements TextGenerator, AutoCloseable {
     private final Set<ModelContextKind> allowedContextKinds;
     private final Semaphore inFlight;
     private final ModelMetrics metrics;
+    private final List<AutoCloseable> resources;
     private final ExecutorService executor =
             Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("copilot-model-", 0).factory());
 
+    /** @param resources SDK and HTTP clients the router owns, closed in order by {@link #close()} */
     ModelRouter(Map<String, Plan> plans, Set<ModelContextKind> allowedContextKinds, int maxInFlight,
-                ModelMetrics metrics) {
+                ModelMetrics metrics, List<AutoCloseable> resources) {
         this.plans = Map.copyOf(plans);
         this.allowedContextKinds = Set.copyOf(allowedContextKinds);
         this.inFlight = new Semaphore(maxInFlight);
         this.metrics = metrics;
+        this.resources = List.copyOf(resources);
     }
 
     /** A use case's deadline and its models in the order they are tried. */
@@ -74,8 +77,8 @@ final class ModelRouter implements TextGenerator, AutoCloseable {
         for (GenerationContextChunk chunk : request.contextChunks()) {
             if (!allowedContextKinds.contains(chunk.kind())) {
                 return finish(request, started, new GenerationFailure(Reason.REFUSED_BY_GUARD,
-                        "Context of kind " + chunk.kind() + " may not be sent to a model until in-India "
-                                + "processing is confirmed (societix.copilot.models.allowed-context-kinds)"));
+                        "Context of kind " + chunk.kind() + " may not be sent to a model "
+                                + "(societix.copilot.models.allowed-context-kinds)"));
             }
         }
         if (!inFlight.tryAcquire()) {
@@ -235,5 +238,12 @@ final class ModelRouter implements TextGenerator, AutoCloseable {
     @Override
     public void close() {
         executor.shutdownNow();
+        for (AutoCloseable resource : resources) {
+            try {
+                resource.close();
+            } catch (Exception ignored) {
+                // Shutting down: nothing useful to do with a failed close.
+            }
+        }
     }
 }

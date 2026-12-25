@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -17,23 +18,32 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 
-/** A local stand-in for Gemini's generateContent: no test ever calls the live API. */
-final class FakeGemini implements AutoCloseable {
+/**
+ * A local stand-in for Amazon Bedrock's Converse API ({@code POST /model/{modelId}/converse}), reached
+ * through the adapter's endpoint override. No test ever calls AWS.
+ */
+final class FakeBedrock implements AutoCloseable {
 
     /** What the fake answers: a status, a body and headers, or a hang until released. */
     record Reply(int status, String body, Map<String, String> headers, boolean hang) {
+
+        /** A Converse answer with a reasoning block (to be dropped) and a text block. */
         static Reply ok(String text, int tokensIn, int tokensOut) {
             return new Reply(200, """
-                    {"candidates":[{"content":{"role":"model","parts":[
-                      {"text":"thinking that must be dropped","thought":true},
-                      {"text":"%s"}]},"finishReason":"STOP"}],
-                     "usageMetadata":{"promptTokenCount":%d,"candidatesTokenCount":%d,"thoughtsTokenCount":2},
-                     "modelVersion":"fake"}
-                    """.formatted(text, tokensIn, tokensOut), Map.of(), false);
+                    {"output":{"message":{"role":"assistant","content":[
+                      {"reasoningContent":{"reasoningText":{"text":"thinking that must be dropped","signature":"s"}}},
+                      {"text":"%s"}]}},
+                     "stopReason":"end_turn",
+                     "usage":{"inputTokens":%d,"outputTokens":%d,"totalTokens":%d},
+                     "metrics":{"latencyMs":12}}
+                    """.formatted(text, tokensIn, tokensOut, tokensIn + tokensOut), Map.of(), false);
         }
 
-        static Reply status(int status, String body) {
-            return new Reply(status, body, Map.of(), false);
+        /** A Bedrock error, named the way the service names it in {@code x-amzn-ErrorType}. */
+        static Reply error(int status, String errorType, String message) {
+            return new Reply(status, "{\"message\":\"" + message + "\"}",
+                    Map.of("x-amzn-ErrorType", errorType + ":http://internal.amazon.com/coral/com.amazon.bedrock/"),
+                    false);
         }
 
         static Reply hanging() {
@@ -42,7 +52,7 @@ final class FakeGemini implements AutoCloseable {
     }
 
     /** One request the fake received. */
-    record Received(String model, String body, Map<String, List<String>> headers, String query) {}
+    record Received(String model, String body, Map<String, List<String>> headers) {}
 
     private final HttpServer server;
     private final Map<String, AtomicInteger> calls = new ConcurrentHashMap<>();
@@ -50,7 +60,7 @@ final class FakeGemini implements AutoCloseable {
     private final CountDownLatch release = new CountDownLatch(1);
     private volatile BiFunction<String, Integer, Reply> replies = (model, n) -> Reply.ok("ok", 1, 1);
 
-    FakeGemini() throws IOException {
+    FakeBedrock() throws IOException {
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         server.createContext("/", this::handle);
@@ -61,7 +71,7 @@ final class FakeGemini implements AutoCloseable {
         return "http://127.0.0.1:" + server.getAddress().getPort();
     }
 
-    /** Sets the reply for (model, 1-based call number of that model). */
+    /** Sets the reply for (model id, 1-based call number of that model). */
     void replies(BiFunction<String, Integer, Reply> replies) {
         this.replies = replies;
     }
@@ -85,23 +95,27 @@ final class FakeGemini implements AutoCloseable {
     }
 
     private void handle(HttpExchange exchange) throws IOException {
-        String path = exchange.getRequestURI().getPath();
-        String model = path.substring(path.indexOf("/models/") + 8, path.indexOf(':', path.indexOf("/models/")));
+        String path = exchange.getRequestURI().getRawPath();
+        String model = "unknown";
+        if (path.startsWith("/model/") && path.endsWith("/converse")) {
+            model = URLDecoder.decode(path.substring(7, path.length() - 9), StandardCharsets.UTF_8);
+        }
         int n = calls.computeIfAbsent(model, ignored -> new AtomicInteger()).incrementAndGet();
         String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-        received.add(new Received(model, body, Map.copyOf(exchange.getRequestHeaders()),
-                exchange.getRequestURI().getQuery()));
-        Reply reply = replies.apply(model, n);
+        received.add(new Received(model, body, Map.copyOf(exchange.getRequestHeaders())));
+        Reply reply = model.equals("unknown") ? Reply.error(404, "UnknownOperationException", "no such path")
+                : replies.apply(model, n);
         if (reply.hang()) {
             try {
                 release.await(10, TimeUnit.SECONDS);
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
             }
-            reply = Reply.status(503, "{}");
+            reply = Reply.error(503, "ServiceUnavailableException", "released");
         }
         byte[] bytes = reply.body().getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().add("Content-Type", "application/json");
+        exchange.getResponseHeaders().add("x-amzn-RequestId", "fake-" + n);
         reply.headers().forEach((name, value) -> exchange.getResponseHeaders().add(name, value));
         try {
             exchange.sendResponseHeaders(reply.status(), bytes.length == 0 ? -1 : bytes.length);

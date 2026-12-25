@@ -2,6 +2,7 @@ package com.societix.copilot.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.offset;
 
 import com.societix.copilot.domain.GenerationContextChunk;
 import com.societix.copilot.domain.GenerationFailure;
@@ -10,7 +11,7 @@ import com.societix.copilot.domain.GenerationOutcome;
 import com.societix.copilot.domain.GenerationRequest;
 import com.societix.copilot.domain.GenerationResult;
 import com.societix.copilot.domain.ModelContextKind;
-import com.societix.copilot.internal.FakeGemini.Reply;
+import com.societix.copilot.internal.FakeBedrock.Reply;
 import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
@@ -19,6 +20,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,27 +31,36 @@ import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.exception.SdkClientException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+/** The router and the Bedrock adapter against a local fake Converse server. Nothing here calls AWS. */
 @ExtendWith(OutputCaptureExtension.class)
 class ModelRouterTest {
 
-    private static final String KEY_VARIABLE = "TEST_GEMINI_KEY";
-    private static final String KEY = "test-key-never-logged";
+    private static final String ACCESS_KEY = "AKIATESTNEVERLOGGED0";
+    private static final String SECRET_KEY = "test-secret-key-never-logged";
     private static final String PROMPT = "PRIVATE-QUESTION-flat-B1204-owes";
     private static final String SYSTEM = "PRIVATE-SYSTEM-instructions";
     private static final String CHUNK = "PRIVATE-HELP-article-text";
+    private static final String MODEL_A = "in.test.model-a";
+    private static final String MODEL_B = "in.test.model-b";
+    private static final String MODEL_C = "in.test.model-c";
 
     private final JsonMapper json = JsonMapper.builder().build();
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
-    private final Map<String, String> environment = new HashMap<>(Map.of(KEY_VARIABLE, KEY));
-    private FakeGemini gemini;
+    private AwsCredentialsProvider credentials =
+            StaticCredentialsProvider.create(AwsBasicCredentials.create(ACCESS_KEY, SECRET_KEY));
+    private FakeBedrock bedrock;
     private ModelRouter router;
 
     @BeforeEach
     void start() throws Exception {
-        gemini = new FakeGemini();
+        bedrock = new FakeBedrock();
     }
 
     @AfterEach
@@ -56,15 +68,15 @@ class ModelRouterTest {
         if (router != null) {
             router.close();
         }
-        gemini.close();
+        bedrock.close();
     }
 
     @Test
-    void parsesTextAndTokensAndSendsTheConfiguredRequest() throws Exception {
-        gemini.replies((model, n) -> Reply.ok("Open Billing, then Dues.", 120, 30));
+    void parsesTextAndTokensAndSendsASignedConverseRequest() throws Exception {
+        bedrock.replies((model, n) -> Reply.ok("Open Billing, then Dues.", 120, 30));
         router = router(Map.of(
                 "use-cases.answers.max-output-tokens", "512",
-                "use-cases.answers.thinking-level", "minimal"));
+                "use-cases.answers.temperature", "0.2"));
 
         GenerationOutcome outcome = generate(new GenerationRequest("answers", SYSTEM,
                 List.of(new GenerationContextChunk(ModelContextKind.HELP, "help/billing@3", CHUNK)), PROMPT, 2000));
@@ -72,100 +84,137 @@ class ModelRouterTest {
         GenerationResult result = (GenerationResult) outcome;
         assertThat(result.text()).isEqualTo("Open Billing, then Dues.");
         assertThat(result.tokensIn()).isEqualTo(120);
-        assertThat(result.tokensOut()).isEqualTo(32);
-        assertThat(result.provider()).isEqualTo("gemini");
-        assertThat(result.model()).isEqualTo("gemini-a");
+        assertThat(result.tokensOut()).isEqualTo(30);
+        assertThat(result.provider()).isEqualTo("bedrock");
+        assertThat(result.model()).isEqualTo(MODEL_A);
         assertThat(result.latency()).isPositive();
 
-        FakeGemini.Received received = gemini.received().getFirst();
-        assertThat(received.query()).isNull();
-        assertThat(received.headers().get("X-goog-api-key")).containsExactly(KEY);
+        FakeBedrock.Received received = bedrock.received().getFirst();
+        assertThat(received.model()).isEqualTo(MODEL_A);
+        // SigV4, scoped to Mumbai and the bedrock service; the secret key itself is never sent.
+        assertThat(received.headers().get("Authorization")).singleElement().asString()
+                .startsWith("AWS4-HMAC-SHA256 Credential=" + ACCESS_KEY + "/")
+                .contains("/ap-south-1/bedrock/aws4_request")
+                .doesNotContain(SECRET_KEY);
         JsonNode body = json.readTree(received.body());
-        assertThat(body.path("systemInstruction").path("parts").get(0).path("text").asString()).isEqualTo(SYSTEM);
-        JsonNode parts = body.path("contents").get(0).path("parts");
-        assertThat(parts.get(0).path("text").asString()).isEqualTo("Source HELP help/billing@3:\n" + CHUNK);
-        assertThat(parts.get(1).path("text").asString()).isEqualTo(PROMPT);
+        assertThat(body.path("system").get(0).path("text").asString()).isEqualTo(SYSTEM);
+        JsonNode message = body.path("messages").get(0);
+        assertThat(message.path("role").asString()).isEqualTo("user");
+        assertThat(message.path("content").get(0).path("text").asString())
+                .isEqualTo("Source HELP help/billing@3:\n" + CHUNK);
+        assertThat(message.path("content").get(1).path("text").asString()).isEqualTo(PROMPT);
         // The request asked for 2000 tokens; the configured cap of 512 wins.
-        assertThat(body.path("generationConfig").path("maxOutputTokens").asInt()).isEqualTo(512);
-        assertThat(body.path("generationConfig").path("thinkingConfig").path("thinkingLevel").asString())
-                .isEqualTo("minimal");
+        assertThat(body.path("inferenceConfig").path("maxTokens").asInt()).isEqualTo(512);
+        assertThat(body.path("inferenceConfig").path("temperature").asDouble()).isCloseTo(0.2, offset(1e-6));
         assertThat(meters.get(ModelMetrics.TOKENS).tag("direction", "in").counter().count()).isEqualTo(120);
-        assertThat(meters.get(ModelMetrics.GENERATION).tag("outcome", "success").tag("model", "gemini-a")
+        assertThat(meters.get(ModelMetrics.GENERATION).tag("outcome", "success").tag("model", MODEL_A)
                 .timer().count()).isEqualTo(1);
     }
 
     @Test
+    void noTemperatureIsSentUnlessConfiguredAndAnEmptySystemPromptIsLeftOut() throws Exception {
+        router = router(Map.of());
+
+        generate(new GenerationRequest("answers", "", List.of(), PROMPT, null));
+
+        JsonNode body = json.readTree(bedrock.received().getFirst().body());
+        assertThat(body.path("inferenceConfig").has("temperature")).isFalse();
+        assertThat(body.has("system")).isFalse();
+    }
+
+    @Test
     void aTimeoutFallsBackToTheNextModel() throws Exception {
-        gemini.replies((model, n) -> model.equals("gemini-a") ? Reply.hanging() : Reply.ok("from b", 5, 5));
+        bedrock.replies((model, n) -> model.equals(MODEL_A) ? Reply.hanging() : Reply.ok("from b", 5, 5));
         router = router(Map.of(
                 "use-cases.answers.timeout", "PT0.3S",
                 "use-cases.answers.retries", "0",
-                "use-cases.answers.fallbacks[0].model", "gemini-b"));
+                "use-cases.answers.fallbacks[0].model", MODEL_B));
 
         GenerationOutcome outcome = generate(request());
 
         assertThat(outcome).isInstanceOfSatisfying(GenerationResult.class,
-                result -> assertThat(result.model()).isEqualTo("gemini-b"));
-        assertThat(gemini.calls("gemini-a")).isEqualTo(1);
-        assertThat(meters.get(ModelMetrics.CALL).tag("model", "gemini-a").tag("outcome", "timeout").timer().count())
+                result -> assertThat(result.model()).isEqualTo(MODEL_B));
+        assertThat(bedrock.calls(MODEL_A)).isEqualTo(1);
+        assertThat(meters.get(ModelMetrics.CALL).tag("model", MODEL_A).tag("outcome", "timeout").timer().count())
                 .isEqualTo(1);
     }
 
     @Test
-    void a429IsRetriedWithBackoffThenFallsBack() throws Exception {
-        gemini.replies((model, n) -> model.equals("gemini-a")
-                ? new Reply(429, "{\"error\":{\"status\":\"RESOURCE_EXHAUSTED\"}}", Map.of("Retry-After", "0"), false)
+    void throttlingIsRetriedWithBackoffThenFallsBack() throws Exception {
+        bedrock.replies((model, n) -> model.equals(MODEL_A)
+                ? Reply.error(429, "ThrottlingException", "Too many requests, please wait before trying again.")
                 : Reply.ok("from b", 5, 5));
         router = router(Map.of(
                 "use-cases.answers.retries", "2",
                 "use-cases.answers.backoff", "PT0.01S",
-                "use-cases.answers.fallbacks[0].model", "gemini-b"));
+                "use-cases.answers.fallbacks[0].model", MODEL_B));
 
         GenerationOutcome outcome = generate(request());
 
-        assertThat(outcome).isInstanceOf(GenerationResult.class);
-        assertThat(gemini.calls("gemini-a")).isEqualTo(3);
-        assertThat(gemini.calls("gemini-b")).isEqualTo(1);
+        assertThat(outcome).isInstanceOfSatisfying(GenerationResult.class,
+                result -> assertThat(result.model()).isEqualTo(MODEL_B));
+        assertThat(bedrock.calls(MODEL_A)).isEqualTo(3);
+        assertThat(bedrock.calls(MODEL_B)).isEqualTo(1);
+        assertThat(meters.get(ModelMetrics.CALL).tag("model", MODEL_A).tag("outcome", "rate_limited").timer()
+                .count()).isEqualTo(3);
     }
 
     @Test
-    void aClientErrorIsNotRetried() throws Exception {
-        gemini.replies((model, n) -> Reply.status(400, "{}"));
-        router = router(Map.of("use-cases.answers.retries", "3"));
+    void bedrockErrorsMapToTypedFailuresAndOnlyTransientOnesAreRetried() throws Exception {
+        record Case(int status, String type, Reason reason, int calls) {}
+        List<Case> cases = List.of(
+                new Case(400, "ValidationException", Reason.BAD_RESPONSE, 1),
+                new Case(403, "AccessDeniedException", Reason.UNAVAILABLE, 1),
+                new Case(404, "ResourceNotFoundException", Reason.UNAVAILABLE, 1),
+                new Case(429, "ThrottlingException", Reason.RATE_LIMITED, 3),
+                new Case(408, "ModelTimeoutException", Reason.TIMEOUT, 3),
+                new Case(500, "InternalServerException", Reason.UNAVAILABLE, 3),
+                new Case(503, "ServiceUnavailableException", Reason.UNAVAILABLE, 3),
+                new Case(502, "SomethingNewException", Reason.UNAVAILABLE, 3));
+        AtomicInteger current = new AtomicInteger();
+        bedrock.replies((model, n) -> {
+            Case c = cases.get(current.get());
+            return Reply.error(c.status(), c.type(), "detail");
+        });
+        router = router(Map.of("use-cases.answers.retries", "2", "use-cases.answers.backoff", "PT0.01S"));
 
-        GenerationOutcome outcome = generate(request());
-
-        assertThat(outcome).isEqualTo(new GenerationFailure(Reason.BAD_RESPONSE, "Gemini refused the request (400)"));
-        assertThat(((GenerationFailure) outcome).tryAgainLater()).isFalse();
-        assertThat(gemini.calls("gemini-a")).isEqualTo(1);
+        for (int i = 0; i < cases.size(); i++) {
+            current.set(i);
+            int before = bedrock.calls(MODEL_A);
+            GenerationFailure failure = (GenerationFailure) generate(request());
+            Case c = cases.get(i);
+            assertThat(failure.reason()).as(c.type()).isEqualTo(c.reason());
+            assertThat(bedrock.calls(MODEL_A) - before).as(c.type() + " attempts").isEqualTo(c.calls());
+        }
     }
 
     @Test
     void whenEveryModelFailsTheCallerGetsAClearFailureWithinTheDeadline() throws Exception {
-        gemini.replies((model, n) -> Reply.status(503, "{}"));
+        bedrock.replies((model, n) -> Reply.error(503, "ServiceUnavailableException", "down"));
         router = router(Map.of(
                 "use-cases.answers.deadline", "PT1S",
                 "use-cases.answers.retries", "1",
                 "use-cases.answers.backoff", "PT0.01S",
-                "use-cases.answers.fallbacks[0].model", "gemini-b"));
+                "use-cases.answers.fallbacks[0].model", MODEL_B));
 
         long started = System.nanoTime();
         GenerationFailure failure = (GenerationFailure) generate(request());
 
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(1));
         assertThat(failure.reason()).isEqualTo(Reason.UNAVAILABLE);
+        assertThat(failure.detail()).contains("ServiceUnavailableException");
         assertThat(failure.tryAgainLater()).isTrue();
-        assertThat(gemini.calls("gemini-a")).isEqualTo(2);
-        assertThat(gemini.calls("gemini-b")).isEqualTo(2);
+        assertThat(bedrock.calls(MODEL_A)).isEqualTo(2);
+        assertThat(bedrock.calls(MODEL_B)).isEqualTo(2);
     }
 
     @Test
     void aHangingProviderNeverOutlivesTheDeadline() throws Exception {
-        gemini.replies((model, n) -> Reply.hanging());
+        bedrock.replies((model, n) -> Reply.hanging());
         router = router(Map.of(
                 "use-cases.answers.deadline", "PT0.5S",
                 "use-cases.answers.timeout", "PT30S",
-                "use-cases.answers.fallbacks[0].model", "gemini-b"));
+                "use-cases.answers.fallbacks[0].model", MODEL_B));
 
         long started = System.nanoTime();
         GenerationFailure failure = (GenerationFailure) generate(request());
@@ -177,7 +226,7 @@ class ModelRouterTest {
 
     @Test
     void theConcurrencyLimitIsEnforcedPerModel() throws Exception {
-        gemini.replies((model, n) -> n == 1 ? Reply.hanging() : Reply.ok("second", 1, 1));
+        bedrock.replies((model, n) -> n == 1 ? Reply.hanging() : Reply.ok("second", 1, 1));
         router = router(Map.of(
                 "use-cases.answers.concurrency", "1",
                 "use-cases.answers.acquire-wait", "PT0S",
@@ -185,16 +234,16 @@ class ModelRouterTest {
                 "use-cases.answers.retries", "0"));
 
         CompletableFuture<GenerationOutcome> first = router.generate(request());
-        waitFor(() -> gemini.calls("gemini-a") == 1);
+        waitFor(() -> bedrock.calls(MODEL_A) == 1);
         GenerationOutcome second = router.generate(request()).get(2, TimeUnit.SECONDS);
 
         assertThat(second).isInstanceOfSatisfying(GenerationFailure.class, failure -> {
             assertThat(failure.reason()).isEqualTo(Reason.RATE_LIMITED);
             assertThat(failure.tryAgainLater()).isTrue();
         });
-        assertThat(gemini.calls("gemini-a")).isEqualTo(1);
+        assertThat(bedrock.calls(MODEL_A)).isEqualTo(1);
         assertThat(meters.get(ModelMetrics.CALL).tag("outcome", "busy").timer().count()).isEqualTo(1);
-        gemini.release();
+        bedrock.release();
         first.get(5, TimeUnit.SECONDS);
         // The permit is back: the next call goes through.
         assertThat(router.generate(request()).get(5, TimeUnit.SECONDS)).isInstanceOf(GenerationResult.class);
@@ -212,7 +261,7 @@ class ModelRouterTest {
             assertThat(failure.reason()).isEqualTo(Reason.REFUSED_BY_GUARD);
             assertThat(failure.tryAgainLater()).isFalse();
         });
-        assertThat(gemini.totalCalls()).isZero();
+        assertThat(bedrock.totalCalls()).isZero();
         assertThat(meters.get(ModelMetrics.GENERATION).tag("outcome", "refused_by_guard").timer().count())
                 .isEqualTo(1);
     }
@@ -225,26 +274,46 @@ class ModelRouterTest {
                 new GenerationContextChunk(ModelContextKind.LEDGER, "ledger/9", "balance")), PROMPT, null));
 
         assertThat(outcome).isInstanceOf(GenerationResult.class);
-        assertThat(gemini.totalCalls()).isEqualTo(1);
+        assertThat(bedrock.totalCalls()).isEqualTo(1);
     }
 
     @Test
-    void withoutAnApiKeyTheModelAbstainsAndNothingIsCalled() throws Exception {
-        environment.clear();
-        router = router(Map.of("use-cases.answers.fallbacks[0].model", "gemini-b"));
+    void withoutCredentialsEveryModelAbstainsAndNothingIsCalled(CapturedOutput output) throws Exception {
+        AtomicInteger lookups = new AtomicInteger();
+        credentials = () -> {
+            lookups.incrementAndGet();
+            throw SdkClientException.create("Unable to load credentials from any of the providers in the chain");
+        };
+        router = router(Map.of("use-cases.answers.fallbacks[0].model", MODEL_B));
 
-        GenerationOutcome outcome = generate(request());
+        for (int i = 0; i < 3; i++) {
+            GenerationOutcome outcome = generate(request());
+            assertThat(outcome).isInstanceOfSatisfying(GenerationFailure.class, failure -> {
+                assertThat(failure.reason()).isEqualTo(Reason.DISABLED);
+                assertThat(failure.tryAgainLater()).isFalse();
+            });
+        }
+        assertThat(bedrock.totalCalls()).isZero();
+        // The empty chain is looked at once, then remembered, and the warning is written once.
+        assertThat(lookups.get()).isEqualTo(1);
+        assertThat(output.getAll().split("found no credentials", -1)).hasSize(2);
+    }
 
-        assertThat(outcome).isInstanceOfSatisfying(GenerationFailure.class, failure -> {
-            assertThat(failure.reason()).isEqualTo(Reason.DISABLED);
-            assertThat(failure.tryAgainLater()).isFalse();
-        });
-        assertThat(gemini.totalCalls()).isZero();
+    @Test
+    void withRequireCredentialsAMissingChainFailsStartup() {
+        credentials = () -> {
+            throw SdkClientException.create("none");
+        };
+
+        assertThatThrownBy(() -> router(Map.of("require-credentials", "true")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("require-credentials")
+                .hasMessageContaining("AWS_ACCESS_KEY_ID");
     }
 
     @Test
     void aDisabledFallbackDoesNotHideWhyTheFirstModelFailed() throws Exception {
-        gemini.replies((model, n) -> Reply.status(503, "{}"));
+        bedrock.replies((model, n) -> Reply.error(503, "ServiceUnavailableException", "down"));
         router = router(Map.of(
                 "use-cases.answers.retries", "0",
                 "use-cases.answers.fallbacks[0].provider", "none"));
@@ -264,16 +333,16 @@ class ModelRouterTest {
 
     @Test
     void noPromptOrResponseTextReachesLogsMetricsOrToString(CapturedOutput output) throws Exception {
-        String echoed = "{\"error\":{\"message\":\"echo " + PROMPT + " " + SYSTEM + " " + KEY + "\"}}";
-        gemini.replies((model, n) -> switch (model) {
-            case "gemini-a" -> Reply.status(500, echoed);
-            case "gemini-b" -> Reply.status(403, echoed);
+        String echoed = "echo " + PROMPT + " " + SYSTEM + " " + CHUNK;
+        bedrock.replies((model, n) -> switch (model) {
+            case MODEL_A -> Reply.error(500, "InternalServerException", echoed);
+            case MODEL_B -> Reply.error(400, "ValidationException", echoed);
             default -> Reply.ok("PRIVATE-ANSWER-text", 3, 3);
         });
         router = router(Map.of(
                 "use-cases.answers.backoff", "PT0.01S",
-                "use-cases.answers.fallbacks[0].model", "gemini-b",
-                "use-cases.answers.fallbacks[1].model", "gemini-c"));
+                "use-cases.answers.fallbacks[0].model", MODEL_B,
+                "use-cases.answers.fallbacks[1].model", MODEL_C));
         GenerationRequest request = new GenerationRequest("answers", SYSTEM,
                 List.of(new GenerationContextChunk(ModelContextKind.HELP, "help/1", CHUNK)), PROMPT, null);
 
@@ -284,27 +353,64 @@ class ModelRouterTest {
             everything.append(meter.getId());
         }
         assertThat(everything.toString())
-                .doesNotContain(PROMPT, SYSTEM, CHUNK, KEY, "PRIVATE-ANSWER-text")
-                .contains("gemini-a", "gemini-c");
+                .doesNotContain(PROMPT, SYSTEM, CHUNK, SECRET_KEY, ACCESS_KEY, "PRIVATE-ANSWER-text")
+                .contains(MODEL_A, MODEL_C);
+    }
+
+    @Test
+    void theResidencyGuardRefusesProfilesAndRegionsOutsideIndiaAtStartup() {
+        for (String model : List.of("global.anthropic.claude-haiku-5-5", "us.anthropic.claude-haiku-5-5",
+                "eu.anthropic.claude-haiku-5-5", "apac.anthropic.claude-haiku-5-5", "jp.openai.gpt-5.6-luna",
+                "us-gov.openai.gpt-5.6-luna")) {
+            assertThatThrownBy(() -> router(Map.of("use-cases.answers.model", model)))
+                    .as(model)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining(model)
+                    .hasMessageContaining("allow-non-india-inference");
+        }
+        assertThatThrownBy(() -> router(Map.of("use-cases.answers.region", "us-east-1")))
+                .hasMessageContaining("region us-east-1 is outside India");
+        // A fallback is checked too.
+        assertThatThrownBy(() -> router(Map.of("use-cases.answers.fallbacks[0].model", "global.openai.gpt-5.6-luna")))
+                .hasMessageContaining("global cross-Region inference profile");
+        assertThat(bedrock.totalCalls()).isZero();
+    }
+
+    @Test
+    void theResidencyGuardAllowsIndiaProfilesAndPlainModelsInIndiaAndEverythingWhenSwitchedOff() throws Exception {
+        for (Map<String, String> settings : List.of(
+                Map.of("use-cases.answers.model", "in.openai.gpt-5.6-luna", "use-cases.answers.region", "ap-south-2"),
+                Map.of("use-cases.answers.model", "anthropic.claude-haiku-5-5"),
+                Map.of("use-cases.answers.model", "global.anthropic.claude-haiku-5-5",
+                        "allow-non-india-inference", "true"),
+                Map.of("use-cases.answers.region", "us-east-1", "allow-non-india-inference", "true"))) {
+            router = router(settings);
+            assertThat(generate(request())).as(settings.toString()).isInstanceOf(GenerationResult.class);
+            router.close();
+            router = null;
+        }
     }
 
     @Test
     void settingsThatCouldNeverWorkFailStartup() {
         assertThatThrownBy(() -> router(Map.of("use-cases.answers.endpoint", "http://example.com")))
                 .hasMessageContaining("https");
-        assertThatThrownBy(() -> router(Map.of("use-cases.answers.provider", "openai")))
+        assertThatThrownBy(() -> router(Map.of("use-cases.answers.endpoint",
+                "https://bedrock-runtime.us-east-1.amazonaws.com")))
+                .hasMessageContaining("not in region ap-south-1");
+        assertThatThrownBy(() -> router(Map.of("use-cases.answers.provider", "gemini")))
                 .hasMessageContaining("provider");
         assertThatThrownBy(() -> router(Map.of("use-cases.answers.model", "../admin")))
                 .hasMessageContaining("model");
-        assertThatThrownBy(() -> router(Map.of("use-cases.answers.path", "/v1/locations/{region}/x")))
-                .hasMessageContaining("{region}");
-        assertThatThrownBy(() -> router(Map.of("use-cases.answers.thinking-level", "extreme")))
-                .hasMessageContaining("thinking-level");
+        assertThatThrownBy(() -> router(Map.of("use-cases.answers.region", "mumbai")))
+                .hasMessageContaining("region");
+        assertThatThrownBy(() -> router(Map.of("use-cases.answers.temperature", "3")))
+                .hasMessageContaining("temperature");
     }
 
     @Test
     void backoffDoublesUpToItsCapAndHonoursRetryAfterWithinIt() {
-        ModelTarget target = ModelTarget.resolve("answers", ModelProperties.Target.DEFAULTS);
+        ModelTarget target = ModelTarget.resolve("answers", ModelProperties.Target.DEFAULTS, false);
 
         assertThat(ModelRouter.backoff(target, 0, Duration.ZERO)).isEqualTo(Duration.ofMillis(200));
         assertThat(ModelRouter.backoff(target, 2, Duration.ZERO)).isEqualTo(Duration.ofMillis(800));
@@ -323,9 +429,8 @@ class ModelRouterTest {
 
     private ModelRouter router(Map<String, String> overrides) {
         Map<String, String> settings = new HashMap<>(Map.of(
-                "use-cases.answers.endpoint", gemini.endpoint(),
-                "use-cases.answers.model", "gemini-a",
-                "use-cases.answers.api-key-variable", KEY_VARIABLE,
+                "use-cases.answers.endpoint", bedrock.endpoint(),
+                "use-cases.answers.model", MODEL_A,
                 "use-cases.answers.deadline", "PT3S",
                 "use-cases.answers.backoff", "PT0.01S"));
         settings.putAll(overrides);
@@ -334,10 +439,10 @@ class ModelRouterTest {
         ModelProperties properties = new Binder(new MapConfigurationPropertySource(prefixed))
                 .bind("societix.copilot.models", Bindable.of(ModelProperties.class))
                 .orElseThrow(() -> new IllegalStateException("not bound"));
-        return ModelConfiguration.router(properties, environment::get, meters, json);
+        return ModelConfiguration.router(properties, credentials, meters);
     }
 
-    private static void waitFor(java.util.function.BooleanSupplier condition) throws InterruptedException {
+    private static void waitFor(BooleanSupplier condition) throws InterruptedException {
         long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (!condition.getAsBoolean() && System.nanoTime() < until) {
             Thread.sleep(10);

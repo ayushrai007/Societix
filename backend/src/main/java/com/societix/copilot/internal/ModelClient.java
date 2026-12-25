@@ -24,8 +24,8 @@ interface ModelClient {
         }
 
         /**
-         * @param retryable whether the same model may be tried again (timeouts, 429 and 5xx only)
-         * @param retryAfter the provider's Retry-After, or {@link Duration#ZERO}
+         * @param retryable whether the same model may be tried again (timeouts, throttling and 5xx only)
+         * @param retryAfter a pause the provider asked for, or {@link Duration#ZERO}
          */
         record Failed(GenerationFailure.Reason reason, boolean retryable, Duration retryAfter, String detail)
                 implements ModelCall {}
