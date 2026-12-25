@@ -119,7 +119,7 @@ Story,,Foundations: Notifications,"[SOC-33] Message classes, quiet hours, digest
 - if GOV-02 is accepted, a READ callback is stored as READ with read_at; state precedence is READ > DELIVERED > FAILED > SENT > ACCEPTED > UNKNOWN and a late lower-precedence callback never overwrites a higher state
 - docs/api/events.md documents the class x channel matrix
 - a failed callback after SENT is stored as FAILED and starts the fallback; after ACCEPTED it does the same, and it never replaces DELIVERED or READ
-- if GOV-02 is accepted, the V14 status check on notification_delivery_attempt, which does not allow READ, is extended in a new migration",3,Medium,"phase-1,notify,nbh-review",Platform,Backlog,Aditya,To Do
+- if GOV-02 is accepted, the V14 status check on notification_delivery_attempt, which does not allow READ, is extended in a new migration",3,Medium,"phase-1,notify,nbh-review",Platform,Backlog,Aditya,In Progress
 Story,,Foundations: Audit & Monitoring,"[SOC-40] Append-only, tamper-evident audit log","A write-once audit table recording sensitive actions (money moves, votes, data deletions). Rows can't be edited or deleted; each links to the previous via a hash so tampering is detectable. Auditors read it. Why: trust + legal. See glossary (audit / hash-chain).","- sensitive actions write an audit row 
 - UPDATE/DELETE on the table is rejected 
 - the hash chain can be verified end-to-end",3,High,"phase-0,audit,privacy",Platform,W3,Ayush,Done

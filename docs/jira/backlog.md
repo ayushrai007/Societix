@@ -359,7 +359,7 @@ gateway support for alphanumeric sender IDs, approved matching templates, and ha
 
 ### SOC-33 — Message classes, quiet hours, digest and a READ delivery state
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,notify,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,notify,nbh-review`
 
 **Description:** Notifications have no message class or quiet hours, and a WhatsApp or SMS read callback is stored as DELIVERED (master behaviour carried by PR #38 and PR #41). Add message_class to notification.requested, defer non-urgent sends in society quiet hours, batch COMMUNITY messages into a daily digest unless the member opts in, and, if GOV-02 is accepted (proposed, not decided yet), record READ as its own state with explicit precedence for late callbacks. Follow-up of SOC-31. (Review items: PLT-15, GOV-02.)
 

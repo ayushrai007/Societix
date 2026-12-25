@@ -36,7 +36,8 @@ backend/src/main/resources/db/migration/
 ├── V27__separate_unit_ownership_and_residence.sql # SOC-17 unit ownership, wider residence, move dates
 ├── V28__add_blocks_and_unit_attributes.sql # SOC-18 blocks, label history, unit attributes and meters
 ├── V29__allow_membership_in_several_societies.sql # SOC-15 membership in several societies and the selected society
-└── V30__add_notification_read_state.sql # SOC-32 inbox read state and deep link
+├── V30__add_notification_read_state.sql # SOC-32 inbox read state and deep link
+└── V31__add_notification_quiet_hours.sql # SOC-33 society quiet hours
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -68,7 +69,7 @@ Recent and reserved versions:
 | V28 | SOC-18 ([#56](https://github.com/ayushrai007/Societix/pull/56)) | `V28__add_blocks_and_unit_attributes.sql`: `society_block`, unit identity (block, label) with `NULLS NOT DISTINCT`, `unit_label_history`, unit billing attributes, `unit_meter`, and blocks backfilled from typed wings |
 | V29 | SOC-15 ([#58](https://github.com/ayushrai007/Societix/pull/58), open; merges after SOC-17, whose changes it includes) | `V29__allow_membership_in_several_societies.sql`: one active membership per society for an identity, `identity_account.selected_society_id` back-filled from existing approved or suspended memberships, and `identity_memberships(identity)` for listing a person's societies |
 | V30 | SOC-32 ([#59](https://github.com/ayushrai007/Societix/pull/59)) | `V30__add_notification_read_state.sql`: `read_at` (the runtime role may update only this column, and a trigger keeps the first value), `resource_type` and `resource_id` as a deep link, and keyset indexes for the full and unread inbox |
-| V31 | SOC-33 (PR to follow, stacked on SOC-23) | Message classes, quiet hours and the community digest |
+| V31 | SOC-33 ([#60](https://github.com/ayushrai007/Societix/pull/60)) | `V31__add_notification_quiet_hours.sql`: `society.quiet_hours_start` and `quiet_hours_end` (default 22:00 to 07:00, read in the society time zone) |
 | V32 | SOC-42 (PR to follow) | Audit-log filter indexes |
 | V33 | SOC-51 (PR to follow) | Facility-manager and accountant roles |
 | V34 | SOC-144 (PR to follow) | Append-only access log |
