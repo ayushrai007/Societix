@@ -1,6 +1,6 @@
 # Societix — Jira Backlog (readable mirror)
 **What this is:** every epic and task for the whole project, mirroring `societix-backlog.csv` exactly (same IDs). Import the CSV into Jira, or read here to plan.
-**Totals:** 16 epics · 98 tasks · 311 story points (~1 point ≈ 1 developer-day). The scheduled v1 plan is the original 11 epics · 46 tasks · 135 points; the NoBrokerHood comparison review added 52 unscheduled tasks (176 points, Sprint `Backlog`, label `nbh-review`). Reasons for every review change: [`../reviews/nobrokerhood-comparison-changes.md`](../reviews/nobrokerhood-comparison-changes.md).
+**Totals:** 16 epics · 101 tasks · 319 story points (~1 point ≈ 1 developer-day). The scheduled v1 plan is the original 11 epics · 46 tasks · 135 points; the NoBrokerHood comparison review added 52 unscheduled tasks (176 points, Sprint `Backlog`, label `nbh-review`), and SOC-52 added 3 follow-up tasks (SOC-56 to SOC-58, 8 points). Reasons for every review change: [`../reviews/nobrokerhood-comparison-changes.md`](../reviews/nobrokerhood-comparison-changes.md).
 > Task size target: 1–3 days. A few genuinely bigger items are 5 points and marked **PAIR TASK** where two of us should build together.
 > Sprints W1–W8 are 1-week calendar sprints (Mon 9 Nov 2026 – Fri 1 Jan 2027) from the backend time plan in [05-building-it.md](../05-building-it.md); mobile tasks are scheduled for Post-1-Jan.
 
@@ -102,7 +102,7 @@ _Repo, build, local infra, CI skeleton, walking skeleton._
 
 ### SOC-9 — Label simulated demo flows
 
-- **Points:** 1  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,web,nbh-review`
+- **Points:** 1  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,web,nbh-review`
 
 **Description:** The root demo page shows success for payment, vote, invitation and AI flows without any API call and keeps lead-form contacts in local storage. Add a visible 'Demo - simulated' label to simulated flows, remove the local lead capture (or send it to a real, consented endpoint), and add the rule 'a success state is shown only from a server response' to the web-app spec. (Review items: PLT-21.)
 
@@ -227,7 +227,7 @@ _Login, roles, and keeping each society's data private (RLS)._
 
 ### SOC-19 — Unit-scoped object authorization
 
-- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,auth,privacy,nbh-review`
+- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,auth,privacy,nbh-review`
 
 **Description:** Authorization is role plus tenant only; nothing says an owner may read B-1204's dues but not B-1205's. Add a UnitAccessPolicy in platform that resolves (membership, unit, purpose) from dated ownership and residence rows, call it from every /me/units/{unitId}/... endpoint, return 404 for units the caller cannot see, and document the matrix in docs/api/authorization.md. Follow-up of SOC-12. (Review items: PLT-02.)
 
@@ -436,7 +436,7 @@ _Tamper-proof audit log + basic health/metrics._
 
 _Shared API conventions, object authorization helpers, files, settings and dashboards used by every module._
 
-**6 tasks · 15 points**
+**9 tasks · 23 points**
 
 ### SOC-50 — Align the code with the API conventions
 
@@ -464,9 +464,9 @@ _Shared API conventions, object authorization helpers, files, settings and dashb
 
 ### SOC-52 — Private file and attachment service
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,files,privacy,nbh-review`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,files,privacy,nbh-review`
 
-**Description:** There is no file storage, yet bill PDFs, ticket photos, documents and bylaws, receipt proofs, report exports, move documents and original import files (SOC-200, SOC-201) all need it, and PR #39 stores a contract document as free text. Add stored_file metadata (purpose, owner record, declared and sniffed type, sha256, status, retention class), object storage keyed by opaque id, signed upload intents, downloads only through the owning resource as 5-minute grants, an allow-list of content types with a malware scan, and a retention purge recorded in the audit log. (Review items: PLT-04.)
+**Description:** There is no file storage, yet bill PDFs, ticket photos, documents and bylaws, receipt proofs, report exports, move documents and original import files (SOC-200, SOC-201) all need it, and PR #39 stores a contract document as free text. Add stored_file metadata (purpose, owner record, declared and sniffed type, sha256, status, retention class), object storage keyed by opaque id, signed upload intents, downloads only through the owning resource as 5-minute grants, an allow-list of content types with a malware scan, and a retention purge recorded in the audit log. Decided 2026-12-23 (ADR-0010): storage is a vendor-neutral interface with a local-disk adapter (cloud adapter: SOC-56); the scan checks the real content type only, with no antivirus engine yet (SOC-57); retention defaults are 7 days, 1 year, 8 years or until removed by retention class, unconfirmed by counsel (SOC-58). (Review items: PLT-04.)
 
 **Acceptance criteria:**
 - POST /api/v1/uploads returns a signed upload URL and fileId; POST /api/v1/uploads/{fileId}/complete moves it to SCANNING then AVAILABLE or REJECTED
@@ -477,7 +477,7 @@ _Shared API conventions, object authorization helpers, files, settings and dashb
 
 ### SOC-53 — Per-society settings registry
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,settings,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,settings,nbh-review`
 
 **Description:** All configuration is global; billing cadence, gate retention, quiet hours and amenity rules need per-society values. Add society_setting with a typed registry in code (key, schema, default, allowed range, role allowed to change), audited changes and versions pinned by dependent records. (Review items: PLT-06.)
 
@@ -506,6 +506,43 @@ _Shared API conventions, object authorization helpers, files, settings and dashb
 - GET /api/v1/dashboard/summary returns only the counts the caller's roles may see
 - every figure carries an asOf timestamp
 - the summary is computed from Societix's own data, with no third-party analytics
+
+### SOC-56 — Cloud object storage adapter for private files
+
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-2,files,privacy`
+
+**Description:** SOC-52 keeps file bytes on a local disk behind the ObjectStorage interface (decided 2026-12-23, ADR-0010), which suits development and one backend node only. Once hosting is chosen, add an adapter for the chosen provider's object storage with provider-signed upload and download links, server-side encryption and private buckets, select it with societix.files.storage, and move existing objects. No caller of StoredFiles changes. (Follow-up of SOC-52.)
+
+**Acceptance criteria:**
+- a second ObjectStorage adapter passes the same contract tests as the local adapter (upload link, download link, size, open, delete)
+- upload and download links are signed by the provider, expire in 15 and 5 minutes, and enforce the content type and size given at upload start
+- buckets are private, encrypted at rest, and reachable only with the backend's credentials; no credential is committed
+- existing objects are copied from the local folder and verified by sha256 before the switch
+- backups of the storage follow the retention rule: a deleted file is gone from backups within a stated period
+
+### SOC-57 — Antivirus engine for uploaded files
+
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-2,files,privacy,security`
+
+**Description:** SOC-52's first scanner only checks that a file's bytes are the declared, allow-listed type (decided 2026-12-23, ADR-0010). It does not detect malware inside a valid PDF, image or spreadsheet. Plug an antivirus engine in behind the FileScanner interface, move the scan out of the complete request into a job so a slow scan cannot time out, and rescan nothing that is already AVAILABLE. Choose the engine first. (Follow-up of SOC-52.)
+
+**Acceptance criteria:**
+- an engine implementation of FileScanner rejects the EICAR test file with rejection reason MALWARE and still applies the content-type check
+- POST /api/v1/uploads/{fileId}/complete returns SCANNING at once and a job moves the file to AVAILABLE or REJECTED; a repeated or concurrent run scans a file once
+- if the engine is unreachable the file stays SCANNING and is retried; it never becomes AVAILABLE unscanned
+- readiness reports the engine's state, and docs/api/files.md no longer says there is no antivirus
+
+### SOC-58 — Confirm file retention periods and add per-society retention
+
+- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-2,files,privacy`
+
+**Description:** SOC-52 ships Societix default retention periods without legal confirmation (decided 2026-12-23, ADR-0010): report exports 7 days, ticket photos and move documents 1 year, bills, receipt proofs and contracts 8 years, society documents until removed, unowned files 24 hours. Have counsel confirm or correct each period against the DPDP Act and the accounting and society record-keeping rules, record the result in docs/api/files.md and the data map (SOC-143), and let a society shorten the operational period through the settings registry (SOC-53), never lengthen it. (Follow-up of SOC-52.)
+
+**Acceptance criteria:**
+- each retention class has a confirmed period with its legal basis recorded in docs/api/files.md, and ADR-0010 is updated
+- a changed period applies to files attached after the change; files already attached keep or shorten their delete_after as counsel directs, by a migration
+- a society setting can shorten the OPERATIONAL period within an allowed range and cannot lengthen it; FINANCIAL and PERMANENT cannot be changed by a society
+- an incident or legal hold can stop a file's deletion and is recorded in the audit log
 
 ## Epic: Residents & Units
 
@@ -680,7 +717,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-109 — Manual vouchers with types, series and maker-checker
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,nbh-review`
 
 **Description:** Ledger postings come only from code paths. Bank charges, interest received, petty cash and year-end entries need a manual path, and auditors expect voucher numbers (inferred). Add voucher_type and voucher_number to ledger transactions and a draft-then-approve voucher flow under the period rules. Follow-up of SOC-100. (Review items: FIN-08.)
 
@@ -693,7 +730,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-110 — Statutory report pack and fiscal-year statements
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,reports,nbh-review`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,reports,nbh-review`
 
 **Description:** Only trial balance, P&L and balance sheet exist. Add, in order: member statement of account, general ledger with running balance, cash and bank book, receivables ageing, receipt and bill registers, TDS payable by section and PAN, GST output and input summary, and day book. Rename the user-facing P&L to Income & Expenditure (keep the path), add a fiscal-year trial balance with opening and closing per account, and comparative columns. Follow-up of SOC-105. (Review items: FIN-09, RPT-05.)
 
@@ -705,7 +742,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-111 — Finish the payout lifecycle
 
-- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,payments,nbh-review`
+- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,payments,nbh-review`
 
 **Description:** Payouts are merged but cannot complete: their events have no consumer, there is no way to reject, cancel or record a failure, and a checker cannot list payouts awaiting approval. Add REJECTED, CANCELLED, FAILED and RETURNED with reversal journals, list and detail GETs, a provider inbox keyed by (provider, merchant_ref, event_id), and a reconciliation case for a provider success in a closed period. Follow-up of SOC-106. (Review items: FIN-11.)
 
@@ -732,7 +769,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-113 — Vendor bills and payment against bills
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,treasury,vendors,nbh-review`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,treasury,vendors,nbh-review`
 
 **Description:** A payout is a standalone amount with no underlying bill, partial payment or advance. Add vendor_bill (unique per vendor invoice number) whose approval posts expense, input tax, TDS payable and vendor payable, and payout_allocation so payouts settle bills. (Review items: VEN-02.)
 
@@ -866,7 +903,7 @@ to a real society.
 
 ### SOC-126 — Vehicle register
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Gate  |  **Labels:** `phase-1,m4,gate,parking,nbh-review`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Gate  |  **Labels:** `phase-1,m4,gate,parking,nbh-review`
 
 **Description:** SOC-124 (recognise a known plate) and SOC-201 (import residents and vehicles) both assume a vehicle table that does not exist. Add vehicle per unit with a normalised registration number unique while active, vehicle_tag (RFID, FASTag, sticker) with issue and return dates, and resident and committee endpoints. Registration numbers are personal data: mask them in guard and visitor lists, and keep visitor vehicle numbers under the 30-day rule. (Review items: PRK-01.)
 
@@ -879,7 +916,7 @@ to a real society.
 
 ### SOC-127 — Parking areas, slots and dated allotments
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Gate  |  **Labels:** `phase-2,m4,parking,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Gate  |  **Labels:** `phase-2,m4,parking,nbh-review`
 
 **Description:** Parking disputes are common and history matters. Add parking areas (resident or visitor), slots unique per area label, and dated allotments to units with an exclusion constraint against overlap; retire rather than delete. Publish docs/api/parking.md with the allotment state diagram and an ER fragment. (Review items: PRK-02, PRK-05.)
 
@@ -897,7 +934,7 @@ _No ads, 30-day auto-delete of visitor data, resident consent._
 
 ### SOC-140 — CI check: no ads or third-party trackers
 
-- **Points:** 2  |  **Priority:** Highest  |  **Sprint:** W2  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Privacy  |  **Labels:** `phase-0,m5,privacy,ci`
+- **Points:** 2  |  **Priority:** Highest  |  **Sprint:** W2  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Privacy  |  **Labels:** `phase-0,m5,privacy,ci`
 
 **Description:** Add an automated check in the build pipeline that fails if any ad/tracking SDK appears in the apps. This enforces our zero-ads promise forever. Why: brand + DPDP law. See docs/04-the-6-modules.md#m5. Review delta: the check also enforces the no-advertising and no-cross-selling rule for transactional and governance flows.
 
@@ -909,7 +946,7 @@ _No ads, 30-day auto-delete of visitor data, resident consent._
 
 ### SOC-141 — 30-day automatic deletion of visitor data
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** W4  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** W4  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy`
 
 **Description:** Visitor photos and phone numbers must be hard-deleted 30 days after the visit. Driven by the scheduled jobs. The deletion itself is audited (so we can prove it happened). See glossary (DPDP). Review deltas: define what the deletion keeps. At visit end + 30 days delete name, phone, photo, vehicle number and free-text notes; if no end is recorded within 24 hours of arrival (proposed default), the daily job closes the visit and the 30 days count from arrival; keep unit, category, entry point, times, decision actor and device event ids as non-personal history. A society may choose a shorter window, never longer. Each purge run is recorded in the audit chain, and a restore replays purge records before going live. The gate tablet's copies follow the same window: PR #32 keeps visitor names in the tablet's encrypted SQLite operation log, including check-ins pulled from other devices. They expire on the tablet even while it is offline, and a reconnect never restores a purged name. A check-in that expires before its first accepted upload is not deleted: it is uploaded without personal fields and kept as non-personal history.
 
@@ -1179,13 +1216,13 @@ _Import old data (Tally/Excel/MyGate), verify, parallel run._
 - the import sends no resident messages and creates no bills, reminders, late fees or payouts
 - the original export file is kept in private storage (SOC-52) with its checksum, and every unmapped record or field is kept per society, keyed by source key, queryable and re-processable by a later importer version
 - retained source data never appears in ledgers, statements, reports, search or copilot answers
-- retained source data has tenant RLS with a cross-tenant test, restricted and logged access, a stated purpose and a retention rule, and is covered by SOC-143 access and erasure requests; the retention period is an open question that must be answered before a real export is imported
+- retained source data has tenant RLS with a cross-tenant test, restricted and logged access, a stated purpose and a retention rule, and is covered by SOC-143 access and erasure requests; the retention period is 1 year after the import is verified, held as a setting, with a download offered before deletion (decided by the product owner on 2026-12-25; a lawyer confirms it before launch, and Ayush and Shree agree before a real export is imported)
 
 ### SOC-201 — Import from MyGate exports
 
 - **Points:** 2  |  **Priority:** Low  |  **Sprint:** W7  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Migration  |  **Labels:** `phase-2,m6,migration`
 
-**Description:** Add an importer for a competitor (MyGate) export - residents, vehicles, visitor history - so switching societies don't re-enter residents. Where to start: a MyGate format adapter reusing the SOC-200 pipeline. Review deltas: reuse the SOC-200 job model; vehicles import into the SOC-126 vehicle register. Leftover source data is kept the same way as in SOC-200 (docs/delivery/tasks/SOC-200-history-import.md), except visitor personal data, which follows the 30-day gate limit.
+**Description:** Add an importer for a competitor (MyGate) export - residents, vehicles, visitor history - so switching societies don't re-enter residents. Where to start: a MyGate format adapter reusing the SOC-200 pipeline. Review deltas: reuse the SOC-200 job model; vehicles import into the SOC-126 vehicle register. Leftover source data is kept the same way as in SOC-200 (docs/delivery/tasks/SOC-200-history-import.md), except visitor personal data, which follows the 30-day gate limit. Retained MyGate files and rows follow SOC-200's period: 1 year after the import is verified (decided 2026-12-25).
 
 **Acceptance criteria:**
 - a MyGate export imports residents and vehicles

@@ -57,10 +57,17 @@ collects them, and:
 | `treasury.period.mode-changed` | 1 | `treasury` | `AccountingPeriodRequestService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
 | `treasury.period.request-decided` | 1 | `treasury` | `AccountingPeriodRequestService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
 | `treasury.period.request-raised` | 1 | `treasury` | `AccountingPeriodRequestService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
-| `treasury.payout.approved` | 1 | `treasury` | `PayoutService` | None until SOC-111 | `AUDIT_ONLY` |
-| `treasury.payout.executed` | 1 | `treasury` | `PayoutService` | None until SOC-111 | `AUDIT_ONLY` |
-| `treasury.payout.requested` | 1 | `treasury` | `PayoutService` | None until SOC-111 | `AUDIT_ONLY` |
-| `treasury.payout.submitted` | 1 | `treasury` | `PayoutService` | The payment aggregator payout adapter (SOC-111) | `AWAITING_CONSUMER` |
+| `treasury.payout.approved` | 1 | `treasury` | `PayoutService` | None; the payout and audit rows are the record | `AUDIT_ONLY` |
+| `treasury.payout.cancelled` | 1 | `treasury` | `PayoutLifecycleService` | None | `AUDIT_ONLY` |
+| `treasury.payout.executed` | 1 | `treasury` | `PayoutService` | None | `AUDIT_ONLY` |
+| `treasury.payout.failed` | 1 | `treasury` | `PayoutLifecycleService` | None | `AUDIT_ONLY` |
+| `treasury.payout.rejected` | 1 | `treasury` | `PayoutLifecycleService` | None | `AUDIT_ONLY` |
+| `treasury.payout.requested` | 1 | `treasury` | `PayoutService` | None | `AUDIT_ONLY` |
+| `treasury.payout.returned` | 1 | `treasury` | `PayoutLifecycleService` | None | `AUDIT_ONLY` |
+| `treasury.payout.submitted` | 1 | `treasury` | `PayoutService` | The hand-off to the payment aggregator, SOC-111 (`treasury-payout-provider-v1`) | `CONSUMED` |
+| `treasury.vendor-bill.approved` | 1 | `treasury` | `VendorBillService` | None; the bill and its journal are the record | `AUDIT_ONLY` |
+| `treasury.vendor-bill.cancelled` | 1 | `treasury` | `VendorBillService` | None | `AUDIT_ONLY` |
+| `treasury.vendor-bill.recorded` | 1 | `treasury` | `VendorBillService` | None | `AUDIT_ONLY` |
 
 What each delivery means:
 
@@ -71,9 +78,9 @@ What each delivery means:
 | `AWAITING_CONSUMER` | One, not built yet | Retried, then parked for replay |
 
 `treasury.payout.submitted` is never `AUDIT_ONLY`: it is the hand-off to the payment aggregator, so
-acknowledging it without a handler would lose the payout. It keeps retrying, is then parked, and
-SOC-111 replays parked or `SUBMITTED` payouts when it adds the handler. When SOC-111 adds consumers
-for the other payout events, their delivery changes to `CONSUMED` in `TreasuryEventTypes` and here.
+acknowledging it without a handler would lose the payout. SOC-111's hand-off consumes it; when no
+provider is enabled it retries and is parked, and the daily `treasury.payout-hand-off-replay` job hands
+off every `SUBMITTED` payout that has no hand-off yet.
 
 **Adding an event type:** declare it in the owner module's `EventTypeDeclarations` with schema
 version 1, add a row here in the same change, and give it a section below with its payload. Bump the
@@ -83,7 +90,8 @@ schema version when a payload field changes meaning.
 
 **Producer:** `platform.notification.NotificationService.notifyResident` (SOC-160 meeting notices
 enqueue one event per approved resident with that resident's preferred channel as `channelKey`; see
-[meeting notices](meetings.md))
+[meeting notices](meetings.md). SOC-166 general notices enqueue one per frozen recipient the same way;
+see [notices](notices.md))
 
 **Handler key:** `platform-notification-requested-v1`
 
@@ -280,10 +288,9 @@ so no claims-sync event is written that could never be delivered.
 
 **Producer:** `treasury.internal.PayoutService`
 
-**Handler key:** none yet. `requested`, `approved` and `executed` are `AUDIT_ONLY` until SOC-111
-adds consumers, so the processor acknowledges them at once. `submitted` is `AWAITING_CONSUMER`: it is
-the hand-off to the payment aggregator, so it keeps retrying, is then parked, and SOC-111 replays
-parked or `SUBMITTED` payouts when it adds the handler.
+**Handler key:** `treasury-payout-provider-v1` for `submitted`, which hands the payout to the payment
+aggregator (SOC-111). The other payout events are `AUDIT_ONLY`; the payout, its history and the audit
+chain are the record.
 
 **Purpose:** record each SOC-106 vendor payout state change. See [`payouts.md`](payouts.md).
 
@@ -293,11 +300,18 @@ parked or `SUBMITTED` payouts when it adds the handler.
 | `treasury.payout.approved` | A different committee member approves it. |
 | `treasury.payout.submitted` | A treasurer submits the approved payout for PA execution. No money has moved yet. |
 | `treasury.payout.executed` | The PA confirmed the transfer and the ledger journal was posted. |
+| `treasury.payout.rejected` | A checker declined the request with a reason (SOC-111). |
+| `treasury.payout.cancelled` | The maker withdrew the request before approval (SOC-111). |
+| `treasury.payout.failed` | The PA reported a failure; a posted journal was reversed (SOC-111). |
+| `treasury.payout.returned` | The money came back after execution; the journal was reversed (SOC-111). |
 
-Until a handler exists, the outbox retries each of these events ten times and then parks it
-(`failed_at` is set). Parked events are not delivered when a handler is added, and there is no replay
-yet. The PA adapter task must add one for `treasury.payout.submitted`, or start from payouts in status
-`SUBMITTED`.
+Vendor bills (SOC-113) write `treasury.vendor-bill.recorded`, `.approved` (the accrual journal was
+posted) and `.cancelled` (with `reversalTransactionId` when an approved bill was reversed). See
+[vendor bills](vendor-bills.md).
+
+A parked `treasury.payout.submitted` is not redelivered; the replay job works from payouts in status
+`SUBMITTED` without a hand-off instead. The closing events also carry `reversalTransactionId` (or
+`null`) and `netAmountMinor`.
 
 Payload:
 

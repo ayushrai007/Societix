@@ -408,19 +408,19 @@
           </label>
         </div>
         <div class="df-actions">
-          <button type="submit" class="btn btn-primary">Book my demo</button>
+          <button type="submit" class="btn btn-primary">Try the booking form</button>
           <button type="button" class="btn btn-ghost" onclick="setView('app')">Explore the app</button>
         </div>
-        <p class="df-note" id="df-note">No ads, no spam — your details are used only to schedule the walkthrough.</p>
+        <p class="df-note" id="df-note">Demo · simulated — this form does not send or save your details.</p>
       </form>
 
       <div class="demo-done" id="demo-done" hidden>
         <div class="dd-check">
-          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M5 12l4 4L19 6"/></svg>
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M12 11v6"/><path d="M12 7h.01"/></svg>
         </div>
-        <h3 id="dd-title">You're on the list!</h3>
-        <p id="dd-msg">Thanks — we'll reach out within one business day to lock in your walkthrough.</p>
-        <button type="button" class="btn btn-ghost" onclick="resetDemo()">Book another</button>
+        <h3 id="dd-title">Demo · simulated</h3>
+        <p id="dd-msg">Nothing was sent or saved.</p>
+        <button type="button" class="btn btn-ghost" onclick="resetDemo()">Back to the form</button>
       </div>
     </div>
   </section>
@@ -470,7 +470,7 @@
   <section class="app-stage">
     <div class="wrap">
       <div class="app-intro">
-        <span class="eyebrow">Mobile prototype</span>
+        <span class="eyebrow">Mobile prototype · Demo · simulated</span>
         <h2>One app. Two sides of the community.</h2>
         <p>Residents pay, invite, and vote in a tap. Committees run treasury, governance, and security on autopilot. Switch roles to explore both.</p>
         <div class="role-toggle" role="tablist" aria-label="App persona">
@@ -496,6 +496,8 @@
                 <svg width="24" height="12" viewBox="0 0 28 14" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1" y="1" width="23" height="12" rx="3"/><rect x="3" y="3" width="17" height="8" rx="1.5" fill="currentColor"/><rect x="25" y="4.5" width="2" height="5" rx="1" fill="currentColor"/></svg>
               </span>
             </div>
+
+            <div class="sim-banner" role="note">Demo · simulated — sample data, nothing is sent or saved</div>
 
             <!-- header (dynamic) -->
             <div class="app-head">
