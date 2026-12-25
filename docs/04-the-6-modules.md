@@ -158,7 +158,9 @@ GDPR-equivalent data-protection law) makes that legally dangerous, and residents
 
 **What it does:**
 - **Guarantees no ads and no third-party trackers** — and we check this automatically so one can
-  never sneak in.
+  never sneak in. The rule and the blocked list are in
+  [`privacy/no-ads-no-trackers.md`](privacy/no-ads-no-trackers.md); the check runs on every pull
+  request (SOC-140).
 - **Auto-deletes visitor data** (names, photos, phone numbers, vehicle numbers) 30 days after the
   visit ends, or after arrival if nobody recorded the end, so nothing is hoarded. A society may choose
   a shorter window, never a longer one.

@@ -18,7 +18,7 @@ SOC-40.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
 ## Design notes
-- Keep the registry small and opinionated.
+- Keep the registry small and opinionated. SOC-120–122 owns visitor retention in `gate_policy.retention_days`; SOC-33 owns notification quiet hours in `society.quiet_hours_start` and `quiet_hours_end`. Keep one authoritative policy for each. The shared registry supplies the monthly billing configuration and amenity defaults.
 - Schema changes go in a new migration with the next free version from docs/database-migrations.md (V23 or later); never edit a merged migration.
 
 ## Do-not-copy rules

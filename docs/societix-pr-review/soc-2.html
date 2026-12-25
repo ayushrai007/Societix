@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOC-2 · Backend scaffold · Societix PR review</title>
+<link rel="stylesheet" href="review.css">
+</head>
+<body>
+<header><div class="wrap">
+<p>Societix pull request review</p>
+<h1>SOC-2 · Backend scaffold</h1>
+<p>Snapshot from 15 December 2026. This page is no longer updated.</p>
+</div></header>
+<div class="wrap layout">
+<aside class="sidebar"><h2>Review contents</h2><nav aria-label="Review contents"><a href="index.html">Overview</a>
+<a href="soc-2.html" aria-current="page"><strong>SOC-2</strong>Backend scaffold</a>
+<a href="soc-11.html"><strong>SOC-11</strong>Firebase authentication</a>
+<a href="soc-12.html"><strong>SOC-12</strong>Role-based access</a>
+<a href="soc-14.html"><strong>SOC-14</strong>Unit and member records</a>
+<a href="soc-41.html"><strong>SOC-41</strong>Health and observability</a>
+<a class="section-link" href="index.html#database-schema">Database schema</a></nav></aside>
+<main id="main-content">
+<section id="pull-requests"><h2>Pull request details</h2><article id="pr-3"><div class="pr-heading"><h3>PR #3 · Maven build conventions</h3><span class="status merged">Merged</span></div>
+<p><strong>What it achieves.</strong> Updates the README, engineering guides, and code-generation prompts from Gradle to Maven. ADR-0007 records the Maven and supported-version baseline. This gives SOC-2 and follow-on setup and CI work a common build convention.</p>
+<p><strong>Endpoints.</strong> No endpoints added or modified.</p>
+<p><strong>Database.</strong> No schema or runtime data changes.</p>
+<p><a href="https://github.com/ayushrai007/Societix/pull/3">GitHub PR #3</a></p>
+</article>
+<article id="pr-4"><div class="pr-heading"><h3>PR #4 · Spring Boot modular monolith</h3><span class="status merged">Merged</span></div>
+<p><strong>What it achieves.</strong> Adds the runnable Java 25 and Spring Boot backend, the Maven wrapper, and the initial Spring Modulith package structure. Architecture tests verify module boundaries. The scaffold exposes <code>/health</code> and <code>/actuator/health</code>, and tests that the application health endpoint returns HTTP 503 when health is down. This gives SOC-2 a buildable and testable starting point for the backend modules.</p>
+<p><strong>Endpoints.</strong></p>
+<ul><li><code>GET /health</code> — Returns application health and responds with HTTP 503 when health is down.</li><li><code>GET /actuator/health</code> — Exposes Spring Boot Actuator’s health status.</li></ul>
+<p><strong>Database.</strong> No schema or runtime data changes. Testcontainers dependencies establish the testing baseline.</p>
+<p><a href="https://github.com/ayushrai007/Societix/pull/4">GitHub PR #4</a></p>
+</article></section><section id="endpoint-access">
+<h2>Endpoint reads and writes</h2>
+
+<div class="table endpoint-table"><table><thead><tr><th scope="col">API</th><th scope="col">Tables and columns used</th></tr></thead><tbody>
+<tr><td><code>GET /health</code><br><code>GET /actuator/health</code></td><td>May run the configured datasource health check. No application table or column is queried by the health handler.</td></tr>
+</tbody></table></div>
+
+</section>
+</main>
+</div>
+</body>
+</html>
