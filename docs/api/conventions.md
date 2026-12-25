@@ -290,6 +290,6 @@ These archived rules no longer apply:
 | `SOC-404-RESOURCE`, `SOC-409-STATE`, `SOC-429-RATE-LIMIT` | §5: `SOC-404-NOT-FOUND`, `SOC-409-INVALID-TRANSITION`, `SOC-429-RATE-LIMITED` |
 | Idempotency keys stored in Redis for 24 hours | §7: stored in PostgreSQL with a request hash |
 | OIDC token with a `tenant_id` claim and an `X-Tenant-Id` gateway header | §2: Firebase ID token, `tenantId` claim checked against the membership, no tenant header |
-| Role list includes `RESIDENT` | Roles are `PLATFORM_ADMIN`, `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER`, `OWNER`, `TENANT`, `GUARD`, `AUDITOR` (`Role.java`) |
+| Role list includes `RESIDENT` | Roles are `PLATFORM_ADMIN`, `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER`, `OWNER`, `TENANT`, `GUARD`, `AUDITOR`, `FACILITY_MANAGER`, `ACCOUNTANT` (`Role.java`); see [capabilities.md](capabilities.md) |
 | `ETag` + `If-Match`, `423` on conflict | §6: `expectedVersion` or `If-Match`, `409 SOC-409-STALE-VERSION` |
 | OpenAPI published at `/v3/api-docs` or `/api/v1/openapi.json` | Not built. Planned (SOC-7) |

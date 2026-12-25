@@ -359,7 +359,7 @@ gateway support for alphanumeric sender IDs, approved matching templates, and ha
 
 ### SOC-33 — Message classes, quiet hours, digest and a READ delivery state
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,notify,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,notify,nbh-review`
 
 **Description:** Notifications have no message class or quiet hours, and a WhatsApp or SMS read callback is stored as DELIVERED (master behaviour carried by PR #38 and PR #41). Add message_class to notification.requested, defer non-urgent sends in society quiet hours, batch COMMUNITY messages into a daily digest unless the member opts in, and, if GOV-02 is accepted (proposed, not decided yet), record READ as its own state with explicit precedence for late callbacks. Follow-up of SOC-31. (Review items: PLT-15, GOV-02.)
 
@@ -401,7 +401,7 @@ _Tamper-proof audit log + basic health/metrics._
 
 ### SOC-42 — Audit-log queries by business record
 
-- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,audit,nbh-review`
+- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,audit,nbh-review`
 
 **Description:** GET /api/v1/audit-log only pages by position; an auditor cannot ask who changed one bill. Add indexed resourceType, resourceId, actorMembershipId, from and to filters. Bill history (joining audit and ledger reversals) follows with SOC-101. Follow-up of SOC-40. (Review items: FIN-20.)
 
@@ -453,7 +453,7 @@ _Shared API conventions, object authorization helpers, files, settings and dashb
 
 ### SOC-51 — Capability matrix, facility-manager and accountant roles
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,auth,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,auth,nbh-review`
 
 **Description:** Many societies employ a facility manager and an outsourced accountant (inferred); today they would have to be made Secretary or Treasurer, which breaks maker-checker. Add FACILITY_MANAGER (helpdesk, amenities, assets, gate oversight; no finance) and ACCOUNTANT (finance maker only; never approves), generate docs/api/capabilities.md from the @PreAuthorize annotations in a test, and add GET /api/v1/me/capabilities. (Review items: PLT-03.)
 
@@ -965,7 +965,7 @@ _No ads, 30-day auto-delete of visitor data, resident consent._
 
 ### SOC-142 — Resident consent and directory masking
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W4  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W4  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy`
 
 **Description:** Let residents choose who can see their details (e.g. hide phone number) without losing access to security features. Store granular consent. Where to start: a consent model + applying masking in the directory API. Review deltas: the admin member list returns every verified phone in clear; mask phones by default, add a purpose-limited reveal that writes an access-log row, page the list with filters, and add a resident directory that applies the consent choices. Exports need a separate permission and carry a watermark.
 
@@ -994,7 +994,7 @@ _No ads, 30-day auto-delete of visitor data, resident consent._
 
 ### SOC-144 — Access log for reveals, exports and downloads
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy,audit,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy,audit,nbh-review`
 
 **Description:** The audit log records mutations only, yet GET /api/v1/memberships returns every verified phone in clear. Add an append-only access_log (phone reveal, export, download, copilot query, directory search, read of retained import data) separate from the mutation chain, optionally checkpointed daily into audit_log, and an auditor read endpoint. (Review items: PLT-14.)
 

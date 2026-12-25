@@ -9,7 +9,7 @@ application starts. That way every laptop, CI run, and server ends up with the i
 
 ## Where migrations live
 
-The tree shows the files through V30. The table below lists later migrations and their reserved versions.
+The tree shows the files through V35. The table below lists later migrations and their reserved versions.
 
 ```
 backend/src/main/resources/db/migration/
@@ -38,7 +38,12 @@ backend/src/main/resources/db/migration/
 ├── V27__separate_unit_ownership_and_residence.sql # SOC-17 unit ownership, wider residence, move dates
 ├── V28__add_blocks_and_unit_attributes.sql # SOC-18 blocks, label history, unit attributes and meters
 ├── V29__allow_membership_in_several_societies.sql # SOC-15 membership in several societies and the selected society
-└── V30__add_notification_read_state.sql # SOC-32 inbox read state and deep link
+├── V30__add_notification_read_state.sql # SOC-32 inbox read state and deep link
+├── V31__add_notification_quiet_hours.sql # SOC-33 society quiet hours
+├── V32__add_audit_log_filters.sql # SOC-42 audit-log filters by record, actor and time
+├── V33__add_staff_membership_type.sql # SOC-51 STAFF membership type
+├── V34__create_access_log.sql # SOC-144 access log and daily checkpoints
+└── V35__create_member_consent.sql # SOC-142 consent choices
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -70,11 +75,11 @@ Recent and reserved versions:
 | V28 | SOC-18 ([#56](https://github.com/ayushrai007/Societix/pull/56)) | `V28__add_blocks_and_unit_attributes.sql`: `society_block`, unit identity (block, label) with `NULLS NOT DISTINCT`, `unit_label_history`, unit billing attributes, `unit_meter`, and blocks backfilled from typed wings |
 | V29 | SOC-15 ([#58](https://github.com/ayushrai007/Societix/pull/58), merged) | `V29__allow_membership_in_several_societies.sql`: one active membership per society for an identity, `identity_account.selected_society_id` back-filled from existing approved or suspended memberships, and `identity_memberships(identity)` for listing a person's societies |
 | V30 | SOC-32 ([#59](https://github.com/ayushrai007/Societix/pull/59)) | `V30__add_notification_read_state.sql`: `read_at` (the runtime role may update only this column, and a trigger keeps the first value), `resource_type` and `resource_id` as a deep link, and keyset indexes for the full and unread inbox |
-| V31 | SOC-33 (PR to follow, stacked on SOC-23) | Message classes, quiet hours and the community digest |
-| V32 | SOC-42 (PR to follow) | Audit-log filter indexes |
-| V33 | SOC-51 ([#62](https://github.com/ayushrai007/Societix/pull/62)) | Unused; SOC-51 has no migration |
-| V34 | SOC-144 ([#63](https://github.com/ayushrai007/Societix/pull/63), open) | Access log |
-| V35 | SOC-142 ([#64](https://github.com/ayushrai007/Societix/pull/64), open) | Member consent |
+| V31 | SOC-33 ([#60](https://github.com/ayushrai007/Societix/pull/60)) | `V31__add_notification_quiet_hours.sql`: `society.quiet_hours_start` and `quiet_hours_end` (default 22:00 to 07:00, read in the society time zone) |
+| V32 | SOC-42 ([#61](https://github.com/ayushrai007/Societix/pull/61)) | `V32__add_audit_log_filters.sql`: `resource_type`, `resource_id` and `actor_membership_id` on `audit_log`, covered by a version 2 entry hash for new entries, with an index for each filter, producing triggers that name the record, an append trigger that records the acting membership, and a back-fill of existing entries |
+| V33 | SOC-51 ([#62](https://github.com/ayushrai007/Societix/pull/62)) | `V33__add_staff_membership_type.sql`: `STAFF` membership type for outsourced accountants and facility managers. The roles themselves live in `society_membership.roles` with no database list |
+| V34 | SOC-144 ([#63](https://github.com/ayushrai007/Societix/pull/63)) | `V34__create_access_log.sql`: append-only `access_log` and `access_log_checkpoint` under forced RLS, the day digest function, a narrow `SECURITY DEFINER` tenant list for the daily job, and the `ACCESS_LOG_CHECKPOINT` audit action |
+| V35 | SOC-142 ([#64](https://github.com/ayushrai007/Societix/pull/64)) | `V35__create_member_consent.sql`: append-only `member_consent_event` under forced RLS, and a GIN index on membership roles for the member-list filter |
 | V36 | SOC-53 ([#65](https://github.com/ayushrai007/Societix/pull/65), open) | `V36__create_society_setting.sql`: versioned settings and audit action |
 | V37 | SOC-52 ([#69](https://github.com/ayushrai007/Societix/pull/69)) | `V37__create_stored_file.sql`: private file metadata with forced tenant RLS, a forward-only lifecycle guard, and the society list the retention job reads |
 | V38 | SOC-141 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V38__create_gate_visit_hold.sql`: incident holds with forced tenant RLS, and a trigger that keeps a held visitor name |
@@ -83,11 +88,10 @@ Recent and reserved versions:
 
 ### Order of the reserved versions
 
-Apply migrations in this order on every shared database. V31 and V32 are tracked in
-[#60](https://github.com/ayushrai007/Societix/pull/60) and [#61](https://github.com/ayushrai007/Societix/pull/61).
-V33 is unused because SOC-51 requires no migration.
+V31 through V35 have landed, including the STAFF membership migration in V33 (#62).
+Apply the next migrations in ascending order on every shared database.
 
-**V29 → V30 → V31 → V32 → V34 → V35 → V36 → V37 → V38 → V39 → V40**
+**V35 → V36 (#65) → V37 (#69) → V38 → V39 → V40 (#70)**
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then
