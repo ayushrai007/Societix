@@ -52,9 +52,9 @@ Item ids such as PLT-01 point to the NoBrokerHood comparison register,
   approved membership, then binds it for the request. The society is never read from a body, path,
   query parameter or header on a society-scoped request (DNC-06). See
   [request society context](request-tenancy.md).
-- **Planned (SOC-15).** When one person can belong to more than one society, the selected society
-  becomes a server-validated session choice. It is never a trusted request parameter (RES-01,
-  DNC-06).
+- **Current (SOC-15).** One person can belong to more than one society. The token speaks for the
+  selected society, a server-validated choice made with `POST /api/v1/session/society`. It is never a
+  trusted request parameter (RES-01, DNC-06).
 - **Current (SOC-50).** A record from another society returns `404`, as if it did not exist (see
   [request-tenancy.md](request-tenancy.md)).
 - **Target (SOC-19).** The same rule applies inside a society. A unit-scoped object that the caller
@@ -235,9 +235,16 @@ markers `POST /api/v1/me/notifications/{id}/read` and `POST /api/v1/me/notificat
   society's local calendar. Examples: `payoutDate`, and `from`/`to` on the financial statements.
 - **Current.** An instant is ISO-8601 in UTC (`2026-11-23T04:30:00Z`). Never a locale string or
   epoch milliseconds.
-- **Planned (SOC-23).** Each society gets a stored timezone (default `Asia/Kolkata`) and a business
-  calendar. Due dates, reminders and interest use the society's local date (PLT-07). Today the
-  daily job runs in `SOCIETIX_JOBS_ZONE`, which defaults to `UTC`.
+- **Current (SOC-23).** Each society stores an IANA `timezone` (default `Asia/Kolkata`). Dates are
+  society-local `LocalDate`s and instants are UTC: code gets "today" and due dates from
+  `platform.jobs.BusinessCalendar` (`today`, `dateOf`, `dueDate`), never from the server clock or
+  `LocalDate.now()`. Due dates, reminders and interest use the society's local date (PLT-07).
+- **Current (SOC-23).** A recurring job claims each (society, job kind, occurrence) in `job_run`
+  through `platform.jobs.JobRuns` before it works, using the society-local date as the occurrence
+  key for daily work. A job whose effect must happen once records success with
+  `JobRuns.succeedWith(claim)` in the same transaction as the effect (its ledger posting, outbox event
+  or message). That call locks the occurrence and checks the claim still holds it, so a run whose
+  lease ran out and was taken over rolls its effect back, and a takeover waits and then skips. The scheduler wakes at 02:00 in `SOCIETIX_JOBS_ZONE` (default `Asia/Kolkata`).
 - **Current.** Money is an integer number of paise in a field ending in `Minor`
   (`netAmountMinor: 116000` is ₹1,160.00). Never a float. All v1 amounts are INR, so no
   `currency` field is sent.

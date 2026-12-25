@@ -176,7 +176,7 @@ _Login, roles, and keeping each society's data private (RLS)._
 
 ### SOC-15 — Membership in more than one society
 
-- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,auth,tenancy,nbh-review`
+- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,auth,tenancy,nbh-review`
 
 **Description:** Today one identity can hold only one active society membership (V9 unique index) and custom claims carry one tenantId. Allow one person to belong to several societies: swap the index to (tenant_id, identity_id), keep the Firebase token society-agnostic (or a memberships claim map) and add a server-validated society selection. Do this before production data exists. Follow-up of SOC-11. (Review items: RES-01.)
 
@@ -189,7 +189,7 @@ _Login, roles, and keeping each society's data private (RLS)._
 
 ### SOC-16 — Member display name and optional email
 
-- **Points:** 2  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
+- **Points:** 2  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
 
 **Description:** Neither identity_account nor society_membership has a name, so a Secretary approves a phone number. Add society_membership.display_name (required, backfilled), an optional encrypted email and name-verification fields; collect the name in the membership request; return it with the unit label in pending and managed membership responses. Follow-up of SOC-14. (Review items: RES-02.)
 
@@ -201,7 +201,7 @@ _Login, roles, and keeping each society's data private (RLS)._
 
 ### SOC-17 — Separate unit ownership, residence and membership
 
-- **Points:** 5  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
+- **Points:** 5  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
 
 **Description:** unit_occupancy allows one active occupancy per membership, conflates owning and living, and vacating a unit suspends its owners. Add dated unit_ownership with shares, widen occupancy relationships (OWNER_RESIDENT, TENANT, FAMILY, CARETAKER), key active occupancy by (tenant, unit, membership), and make vacating end residence only. SOC-101 billing, SOC-161/162 voting and SOC-19 authorization depend on it. Follow-up of SOC-14. (Review items: RES-03.)
 
@@ -214,7 +214,7 @@ _Login, roles, and keeping each society's data private (RLS)._
 
 ### SOC-18 — Blocks/wings in unit identity, and unit billing attributes
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
 
 **Description:** Unit labels are unique per society while the wing is free text, so two towers cannot both have flat 101 and imports cannot reconcile. Add society_block and society_unit.block_id with UNIQUE NULLS NOT DISTINCT (tenant_id, block_id, unit_label), keep a label history for bills, and add the attributes billing formulas read (unit type, super built-up area, bedrooms, intercom extension, billing address, utility meters). Follow-up of SOC-14. (Review items: RES-08, RES-09.)
 
@@ -278,7 +278,7 @@ _The outbox table + background jobs that power automatic behaviour._
 
 ### SOC-23 — Society timezone, business date and tenant job-run ledger
 
-- **Points:** 3  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,events,jobs,nbh-review`
+- **Points:** 3  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,events,jobs,nbh-review`
 
 **Description:** The daily job runs at 02:00 in a zone that defaults to UTC, society has no timezone, and recurring jobs have no per-tenant deduplication. Add society.timezone (default Asia/Kolkata), a BusinessCalendar with today(tenant) and holidays, and job_run(tenant_id, job_kind, occurrence_key, ...) that every recurring job claims first. SOC-101/104 due dates and SLA timers depend on it. Follow-up of SOC-22. (Review items: PLT-07.)
 
