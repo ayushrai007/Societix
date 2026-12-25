@@ -30,7 +30,8 @@ backend/src/main/resources/db/migration/
 ├── V20__create_committee_handover.sql  # SOC-164 contracts, signatories, committee terms, handover packs, tickets
 ├── V22__guard_accounting_period_close.sql # SOC-100 part 2B close, reopen and year-close guards
 ├── V23__create_vendor_master.sql      # SOC-112 vendor master, bank revisions, payouts by vendor_id
-└── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
+├── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
+└── V49__create_copilot_query_layer.sql # SOC-182 copilot views and the copilot query log
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -58,6 +59,7 @@ Recent and reserved versions:
 | V24 | SOC-50 ([#50](https://github.com/ayushrai007/Societix/pull/50), open, stacked on #48) | `V24__add_versions_and_idempotency_records.sql`: `version` on payouts, bank revisions and units with a trigger that raises it on every update, and `idempotency_record` for Idempotency-Key replay |
 | V25 | SOC-23 (PR to follow) | Society time zone, holidays and the `job_run` ledger |
 | V26 | SOC-16 (PR to follow) | Member display name and optional encrypted email |
+| V49 | SOC-182 (PR to follow) | `V49__create_copilot_query_layer.sql`: `copilot_view_ledger_activity`, a `security_invoker` view the runtime role may only read, and `copilot_query_log`, insert-only, with each query's outcome and the SHA-256 and length of its request. It merges after V48 (SOC-161, #79). |
 | V27 | SOC-17 (PR to follow) | Unit ownership and wider residence relationships |
 | V28 | SOC-18 (PR to follow) | Blocks, unit label history and unit billing attributes |
 | V29 | SOC-15 (PR to follow) | Membership in more than one society |

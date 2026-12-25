@@ -396,7 +396,7 @@ Story,,M3 AI Copilot,[SOC-182] Safe natural-language to data queries,"Make the N
 - all generated queries are validated + parameterised + tenant-scoped
 - an injection attempt is blocked and logged
 - every query template is a SELECT-only view run under the runtime role with RLS and the caller's unit scope
-- no copilot tool can write data",3,Medium,"phase-2,m3,copilot,ai",Copilot,W6,Aditya,To Do
+- no copilot tool can write data",3,Medium,"phase-2,m3,copilot,ai",Copilot,W6,Aditya,In Progress
 Story,,M3 AI Copilot,[SOC-183] Auto-draft meeting minutes + tender comparison,"Two smaller copilot features: turn meeting notes into a formatted draft of minutes, and turn a set of vendor quotes into a comparison table. Where to start: a summarise prompt + a structured-extraction prompt. Review deltas: draft minutes land as a DRAFT revision in the minutes record (SOC-168); tender comparison reads structured quotation rows (SOC-115) rather than free text.","- notes produce a readable draft of minutes
 - multiple vendor quotes produce a comparison table
 - outputs are editable by the user before saving

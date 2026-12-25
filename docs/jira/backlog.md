@@ -1131,7 +1131,7 @@ _Plain-English Q&A, auto minutes, bylaw & tender help._
 
 ### SOC-182 — Safe natural-language to data queries
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W6  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W6  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
 
 **Description:** Make the NL->data path safe: never run raw AI-generated SQL on production. Use an allow-listed, parameterised, tenant-scoped query layer. Build as a pair with SOC-181. Why: an AI writing arbitrary SQL is a security hole. Review delta: all query templates are SELECT-only views run under the runtime role with RLS, filtered by role and unit scope; no tool can write.
 
