@@ -1,5 +1,6 @@
 package com.societix.treasury.internal;
 
+import com.societix.platform.approval.ApprovalRoundStatus;
 import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.outbox.OutboxEvent;
 import com.societix.platform.outbox.OutboxWriter;
@@ -169,6 +170,16 @@ public class PayoutService {
             return current;
         }
 
+        // SOC-114: a key that already recorded this checker's decision on the payout's round replays it,
+        // as long as the round still counts; under a multi-level policy that decision may have left the
+        // payout requested, with no APPROVED action to find the key by.
+        switch (approvals.keyed(current, checkerId, key)) {
+            case STANDS -> {
+                return current;
+            }
+            case REVOKED -> throw revokedKey();
+            case NONE -> { }
+        }
         if (payouts.acceptedForAnyApproval(payoutId, key)) {
             throw revokedKey();
         }
@@ -177,10 +188,11 @@ public class PayoutService {
 
         Instant now = Instant.now();
         VendorPayout approved = current.approve(checkerId, bankAccount.id(), now);
-        // SOC-114: the decision is recorded on the payout's approval round. Under the default policy one
-        // approval completes the round; a policy with more levels or approvals keeps the payout requested
-        // until the round's last level is approved.
-        if (approvals.approve(current, checkerId).status() != com.societix.platform.approval.ApprovalRoundStatus.APPROVED) {
+        // SOC-114: the decision is recorded, with its key, on the payout's round for this bank account; a
+        // round opened for an earlier account is superseded first. Under the default policy one approval
+        // completes the round; a policy with more levels or approvals keeps the payout requested until
+        // the round's last level is approved.
+        if (approvals.approve(current, checkerId, key).status() != ApprovalRoundStatus.APPROVED) {
             return current;
         }
         payouts.saveApproval(approved);
@@ -195,13 +207,17 @@ public class PayoutService {
      * before an idempotent replay, so a retried key never returns a revoked approval.
      */
     @Transactional
-    public void refuseRevokedApprovalKey(UUID tenantId, UUID payoutId, String idempotencyKey) {
+    public void refuseRevokedApprovalKey(UUID tenantId, UUID checkerId, UUID payoutId, String idempotencyKey) {
         tenantSql.setTenant(tenantId);
         String key = idempotencyKey(idempotencyKey);
+        VendorPayout current = payouts.findForUpdate(payoutId).orElseThrow(PayoutNotFoundException::new);
+        // A decision this key recorded on a round that a bank-account change superseded no longer counts.
+        if (approvals.keyed(current, checkerId, key) == PayoutApprovals.KeyedDecision.REVOKED) {
+            throw revokedKey();
+        }
         if (!payouts.acceptedForAnyApproval(payoutId, key)) {
             return;
         }
-        VendorPayout current = payouts.findForUpdate(payoutId).orElseThrow(PayoutNotFoundException::new);
         if (current.status() == PayoutStatus.REQUESTED || !payouts.acceptedForCurrentApproval(payoutId, key)) {
             throw revokedKey();
         }

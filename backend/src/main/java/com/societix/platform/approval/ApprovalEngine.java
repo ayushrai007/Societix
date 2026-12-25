@@ -162,13 +162,25 @@ public class ApprovalEngine {
     @Transactional
     public ApprovalRound record(UUID tenantId, UUID roundId, UUID deciderId, ApprovalDecisionType decision,
             String reason) {
+        return record(tenantId, roundId, deciderId, decision, reason, null);
+    }
+
+    /**
+     * As {@link #record(UUID, UUID, UUID, ApprovalDecisionType, String)}, keeping the caller's
+     * Idempotency-Key with the decision, so a retry can find the decision it already made
+     * ({@link #decidedWithKey}) and replay it instead of deciding again.
+     */
+    @Transactional
+    public ApprovalRound record(UUID tenantId, UUID roundId, UUID deciderId, ApprovalDecisionType decision,
+            String reason, String idempotencyKey) {
         tenantSql.setTenant(tenantId);
         String[] subject = repository.subjectOf(roundId).orElseThrow(ApprovalEngine::notFound);
         repository.lock(subjectLock(tenantId, subject[0], UUID.fromString(subject[1])));
         ApprovalRound round = repository.round(roundId).orElseThrow(ApprovalEngine::notFound);
         check(round, deciderId, decision, reason);
         Instant now = now();
-        repository.insertDecision(round, deciderId, decision.name(), reason == null ? null : reason.trim(), now);
+        repository.insertDecision(round, deciderId, decision.name(), reason == null ? null : reason.trim(), now,
+                idempotencyKey);
         boolean moved;
         if (decision == ApprovalDecisionType.REJECT) {
             moved = repository.advance(roundId, round.version(), ApprovalRoundStatus.REJECTED, round.currentLevel(), now);
@@ -184,6 +196,21 @@ public class ApprovalEngine {
             throw new ApprovalConflictException("The approval round changed while the decision was recorded");
         }
         return repository.round(roundId).orElseThrow();
+    }
+
+    /** The subject's round on which this person recorded a decision under this Idempotency-Key, if any. */
+    @Transactional(readOnly = true)
+    public Optional<ApprovalRound> decidedWithKey(UUID tenantId, String subjectType, UUID subjectId, UUID deciderId,
+            String idempotencyKey) {
+        tenantSql.setTenant(tenantId);
+        return repository.decidedWithKey(subjectType(subjectType), subjectId, deciderId, idempotencyKey);
+    }
+
+    /** The subject's most recently opened round, whatever its status. */
+    @Transactional(readOnly = true)
+    public Optional<ApprovalRound> latest(UUID tenantId, String subjectType, UUID subjectId) {
+        tenantSql.setTenant(tenantId);
+        return repository.latest(subjectType(subjectType), subjectId);
     }
 
     /** Closes the subject's pending round, if any, when the subject ends outside the engine. */

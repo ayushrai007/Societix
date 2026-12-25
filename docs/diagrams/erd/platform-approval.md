@@ -17,6 +17,7 @@ erDiagram
         varchar reason
         int8 round_version
         timestamptz decided_at
+        varchar idempotency_key
     }
     approval_level {
         uuid tenant_id PK, FK

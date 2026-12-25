@@ -51,6 +51,10 @@ class ApprovalChainIT {
     private final TransactionTemplate transactions;
     private final ApprovalEngine engine;
     private final Map<UUID, UUID> vendors = new java.util.concurrent.ConcurrentHashMap<>();
+    @Autowired
+    private com.societix.treasury.internal.PayoutService payoutService;
+    @Autowired
+    private com.societix.treasury.internal.VendorService vendorService;
 
     @Autowired
     ApprovalChainIT(MockMvc mockMvc, SocietyOnboardingService onboarding, JdbcTemplate jdbcTemplate,
@@ -239,7 +243,130 @@ class ApprovalChainIT {
         assertThat(inbox(fixture.tenant(), fixture.checker()).get("items")).isEmpty();
     }
 
+    /**
+     * Review of PR #83: a partial approval under a two-level policy leaves the payout requested. A retry
+     * with the same Idempotency-Key, after the first response was lost, replays that decision: over HTTP
+     * and in the payout service itself, and no second decision is recorded.
+     */
+    @Test
+    void aRetriedPartialApprovalReplaysAndRecordsNoSecondDecision() throws Exception {
+        Fixture fixture = fixture();
+        UUID secondChecker = member(fixture.tenant());
+        twoLevelPolicy(fixture);
+        UUID payoutId = requestPayout(fixture, "partial-request");
+        UUID roundId = UUID.fromString(onlyInboxItem(fixture.tenant(), fixture.checker()).get("id").asText());
+        String version = payoutVersion(fixture.tenant(), payoutId);
+
+        String first = approvePayout(fixture.tenant(), fixture.checker(), payoutId, "partial-approve", version)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REQUESTED"))
+                .andReturn().getResponse().getContentAsString();
+        // The response is lost and the client retries with the same key.
+        String retried = approvePayout(fixture.tenant(), fixture.checker(), payoutId, "partial-approve", version)
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(jsonMapper.readTree(retried)).isEqualTo(jsonMapper.readTree(first));
+        // The service replays it too, without the HTTP idempotency record.
+        com.societix.treasury.domain.VendorPayout again = payoutService.approve(fixture.tenant(), fixture.checker(),
+                payoutId, Long.parseLong(version), "partial-approve");
+        assertThat(again.status()).isEqualTo(com.societix.treasury.domain.PayoutStatus.REQUESTED);
+        assertThat(decisions(fixture.tenant(), roundId)).isEqualTo(1);
+        assertThat(keyOfDecision(fixture.tenant(), roundId, fixture.checker())).isEqualTo("partial-approve");
+
+        approvePayout(fixture.tenant(), secondChecker, payoutId, "partial-second", version)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"));
+        assertThat(decisions(fixture.tenant(), roundId)).isEqualTo(2);
+    }
+
+    /**
+     * Review of PR #83: approval rounds are pinned to the vendor's bank account. An approval given while
+     * account A was current does not count once account B is approved: the round is superseded, the
+     * next checker starts a new round that needs both levels again, the old key is refused, and the
+     * payout is submitted to account B only after full re-approval.
+     */
+    @Test
+    void aBankAccountChangeRestartsAMultiCheckerApproval() throws Exception {
+        Fixture fixture = fixture();
+        UUID secondChecker = member(fixture.tenant());
+        twoLevelPolicy(fixture);
+        UUID vendorId = vendors.get(fixture.tenant());
+        UUID payoutId = requestPayout(fixture, "bank-change-request");
+        UUID firstRound = UUID.fromString(onlyInboxItem(fixture.tenant(), fixture.checker()).get("id").asText());
+
+        approvePayout(fixture.tenant(), fixture.checker(), payoutId, "account-a-first",
+                payoutVersion(fixture.tenant(), payoutId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REQUESTED"));
+
+        UUID accountB = vendorService.proposeBankRevision(fixture.tenant(), fixture.maker(), vendorId, "account-b",
+                        "50100999999999", "HDFC0001234", "Sparkle Housekeeping LLP")
+                .id();
+        vendorService.approveBankRevision(fixture.tenant(), fixture.secretary(), vendorId, accountB, 0);
+        assertThat(roundStatus(fixture.tenant(), firstRound)).isEqualTo("SUPERSEDED");
+        JsonNode secondRound = onlyInboxItem(fixture.tenant(), secondChecker);
+        assertThat(secondRound.get("id").asText()).isNotEqualTo(firstRound.toString());
+        assertThat(secondRound.get("currentLevel").asInt()).isEqualTo(1);
+
+        // The second checker's approval is the first of the new round: the payout stays requested.
+        approvePayout(fixture.tenant(), secondChecker, payoutId, "account-b-second",
+                payoutVersion(fixture.tenant(), payoutId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REQUESTED"));
+        assertThat(payoutStatus(fixture.tenant(), payoutId)).isEqualTo("REQUESTED");
+        // The first checker's key approved account A and is refused, replay or not.
+        approvePayout(fixture.tenant(), fixture.checker(), payoutId, "account-a-first",
+                payoutVersion(fixture.tenant(), payoutId))
+                .andExpect(status().isConflict());
+
+        approvePayout(fixture.tenant(), fixture.checker(), payoutId, "account-b-first",
+                payoutVersion(fixture.tenant(), payoutId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"))
+                .andExpect(jsonPath("$.vendorBankRevisionId").value(accountB.toString()));
+        mockMvc.perform(post("/api/v1/payouts/{id}/execute", payoutId)
+                        .with(actor(fixture.tenant(), fixture.maker(), "TREASURER"))
+                        .header("Idempotency-Key", "account-b-execute")
+                        .header("If-Match", payoutVersion(fixture.tenant(), payoutId)))
+                .andExpect(status().is2xxSuccessful())
+                .andExpect(jsonPath("$.status").value("SUBMITTED"));
+        assertThat(inTenant(fixture.tenant(), () -> jdbcTemplate.queryForObject(
+                "select vendor_bank_revision_id from vendor_payout where id = ?", UUID.class, payoutId)))
+                .isEqualTo(accountB);
+    }
+
     // ---- helpers -------------------------------------------------------------------------------------
+
+    private void twoLevelPolicy(Fixture fixture) throws Exception {
+        // The payouts here net 116000 paise, above the 50000 threshold of level 2.
+        mockMvc.perform(put("/api/v1/approvals/policies/PAYOUT")
+                        .with(actor(fixture.tenant(), fixture.secretary(), "SECRETARY"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"levels": [{"thresholdMinor": null, "requiredApprovals": 1},
+                                            {"thresholdMinor": 50000, "requiredApprovals": 1}]}
+                                """))
+                .andExpect(status().isOk());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions approvePayout(UUID tenant, UUID checker, UUID payoutId,
+            String key, String version) throws Exception {
+        return mockMvc.perform(post("/api/v1/payouts/{id}/approve", payoutId)
+                .with(actor(tenant, checker, "COMMITTEE_MEMBER"))
+                .header("Idempotency-Key", key)
+                .header("If-Match", version));
+    }
+
+    private int decisions(UUID tenant, UUID roundId) {
+        return inTenant(tenant, () -> jdbcTemplate.queryForObject(
+                "select count(*) from approval_decision where round_id = ?", Integer.class, roundId));
+    }
+
+    private String keyOfDecision(UUID tenant, UUID roundId, UUID decider) {
+        return inTenant(tenant, () -> jdbcTemplate.queryForObject(
+                "select idempotency_key from approval_decision where round_id = ? and decider_id = ?", String.class,
+                roundId, decider));
+    }
 
     private org.springframework.test.web.servlet.ResultActions decide(UUID tenant, UUID user, UUID roundId,
             String decision, long expectedVersion, String reason, String key) throws Exception {

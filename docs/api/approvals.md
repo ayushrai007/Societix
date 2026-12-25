@@ -62,6 +62,8 @@ The round's `version` goes up with every decision.
   `approval_decision` carries the round's maker and checks that the decider is someone else.
 - A person decides once per round, whatever the level. A round that is no longer `PENDING` returns
   `409`.
+- A decision keeps the `Idempotency-Key` it was made under (`approval_decision.idempotency_key`). A
+  retry with the same key finds that decision and replays it; nothing new is recorded.
 - Enough approvals at a level move the round to the next applicable level. At the last level they
   approve it. A rejection closes it.
 
@@ -88,10 +90,19 @@ decide on.
 ## Payouts on the engine
 
 - `POST /api/v1/payouts` opens the payout's round. The amount is the net amount paid to the vendor.
-- `POST /api/v1/payouts/{id}/approve` records an approval on the round. Under the default policy that
-  completes the round and the payout is `APPROVED`, as before. Under a policy with more levels or
-  approvals the payout stays `REQUESTED` until the last level is approved.
+  The subject digest covers the payout's request fields and the vendor's current approved bank
+  account revision (SOC-112), so a round is pinned to one bank account.
+- `POST /api/v1/payouts/{id}/approve` records an approval on the round, with its `Idempotency-Key`.
+  Under the default policy that completes the round and the payout is `APPROVED`, as before. Under a
+  policy with more levels or approvals the payout stays `REQUESTED` until the last level is approved.
+  A retry of such a partial approval with the same key returns the same `200` and records no second
+  decision.
 - `reject` records a rejection and closes the round; `cancel` closes it.
-- A bank-account change that sends an approved payout back to `REQUESTED` (SOC-112) leaves the old
-  round `APPROVED`. The next approval opens a new round, so approval starts again.
+- Approving a bank-account change (SOC-112) restarts approval of every `REQUESTED` payout of the
+  vendor: a pending round opened for the earlier account is `SUPERSEDED` and a new round for the new
+  account opens, needing every level again. A payout the change sent back from `APPROVED` keeps its
+  old round `APPROVED` and gets a new round too. Approvals given for the earlier account never count
+  towards the new one, and their keys return `409 SOC-409-IDEMPOTENCY-CONFLICT`; approve again with
+  a new key. An approve that meets a round for an account that is no longer current supersedes it
+  the same way.
 - A payout requested before V51 gets its round on its first approve or reject.

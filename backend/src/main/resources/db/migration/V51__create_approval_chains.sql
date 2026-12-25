@@ -65,6 +65,9 @@ CREATE TABLE approval_decision (
     reason VARCHAR(500),
     round_version BIGINT NOT NULL,
     decided_at TIMESTAMPTZ NOT NULL,
+    -- The Idempotency-Key the decision was made under, when the caller sent one, so that a retry of the
+    -- same request finds this decision and replays it instead of deciding again.
+    idempotency_key VARCHAR(200) CHECK (idempotency_key IS NULL OR length(btrim(idempotency_key)) > 0),
     PRIMARY KEY (tenant_id, id),
     -- One decision per person per round: a person counts once, whatever the level.
     UNIQUE (tenant_id, round_id, decider_id),
@@ -73,6 +76,8 @@ CREATE TABLE approval_decision (
     CHECK (decider_id <> round_maker_id),
     CHECK (decision <> 'REJECT' OR (reason IS NOT NULL AND length(btrim(reason)) > 0))
 );
+CREATE INDEX approval_decision_by_key ON approval_decision (tenant_id, decider_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
 
 DO $$
 DECLARE table_name TEXT;

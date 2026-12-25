@@ -61,8 +61,14 @@ approval round, so the payout shows in the approvals inbox, and approve, reject 
 on that round. Under the default policy (one approval by someone other than the maker) the endpoints
 above behave exactly as before. A society that sets a payout policy with more levels or approvals
 keeps an approved-once payout `REQUESTED`, with `200` and the payout unchanged, until the round's
-last level is approved. A committee member can also decide from the inbox with
+last level is approved. A retry of that partial approval with the same `Idempotency-Key` returns the
+same `200` and records nothing new. A committee member can also decide from the inbox with
 `POST /api/v1/approvals/{roundId}/decisions`.
+
+A round is pinned to the vendor's approved bank account. When a bank-account change is approved,
+every `REQUESTED` payout of the vendor starts approval again on a new round for the new account: the
+approvals given while the earlier account was current no longer count, and the keys they were made
+under return `409 SOC-409-IDEMPOTENCY-CONFLICT`.
 
 ## Vendor and bank account (SOC-112)
 

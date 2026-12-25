@@ -129,13 +129,33 @@ public class ApprovalRepository {
                 Long.class, roundId, deciderId).stream().findFirst();
     }
 
-    public void insertDecision(ApprovalRound round, UUID deciderId, String decision, String reason, Instant at) {
+    public void insertDecision(ApprovalRound round, UUID deciderId, String decision, String reason, Instant at,
+            String idempotencyKey) {
         jdbc.update("""
                 INSERT INTO approval_decision (tenant_id, id, round_id, round_maker_id, level_no, decider_id, decision,
-                    reason, round_version, decided_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    reason, round_version, decided_at, idempotency_key)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, round.tenantId(), UUID.randomUUID(), round.id(), round.makerId(), round.currentLevel(), deciderId,
-                decision, reason, round.version(), Timestamp.from(at));
+                decision, reason, round.version(), Timestamp.from(at), idempotencyKey);
+    }
+
+    /** The subject's round on which this person recorded a decision under this Idempotency-Key, if any. */
+    public Optional<ApprovalRound> decidedWithKey(String subjectType, UUID subjectId, UUID deciderId,
+            String idempotencyKey) {
+        return jdbc.query("SELECT " + ROUND_COLUMNS + """
+                 WHERE r.subject_type = ? AND r.subject_id = ?
+                   AND EXISTS (SELECT 1 FROM approval_decision d WHERE d.tenant_id = r.tenant_id AND d.round_id = r.id
+                       AND d.decider_id = ? AND d.idempotency_key = ?)
+                 ORDER BY r.opened_at DESC, r.id DESC
+                """, ApprovalRepository::round, subjectType, subjectId, deciderId, idempotencyKey)
+                .stream().findFirst();
+    }
+
+    /** The subject's most recently opened round, whatever its status. */
+    public Optional<ApprovalRound> latest(String subjectType, UUID subjectId) {
+        return jdbc.query("SELECT " + ROUND_COLUMNS
+                        + " WHERE r.subject_type = ? AND r.subject_id = ? ORDER BY r.opened_at DESC, r.id DESC LIMIT 1",
+                ApprovalRepository::round, subjectType, subjectId).stream().findFirst();
     }
 
     /** Pending rounds the caller may decide on: not their own, and not yet decided by them. Oldest first. */
