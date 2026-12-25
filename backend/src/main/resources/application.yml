@@ -144,3 +144,93 @@ societix:
   jobs:
     daily-cron: ${SOCIETIX_JOBS_DAILY_CRON:0 0 2 * * *}
     zone: ${SOCIETIX_JOBS_ZONE:Asia/Kolkata}
+  copilot:
+    models:
+      # Amazon Bedrock in India (SOC-181, docs/api/copilot-models.md). AWS credentials come only from the
+      # AWS default provider chain (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, or an IAM role or instance
+      # profile), never from this file. Without them every model abstains and the application still starts.
+      # Data-residency guard: only context chunks of these kinds may be sent to a model. HELP holds no tenant
+      # data. Add a society-owned kind (LEDGER, BYLAW, NOTICE, MOM, QUOTE) only with the data-protection
+      # owner's agreement, recorded in the PR that changes it.
+      allowed-context-kinds: ${SOCIETIX_COPILOT_MODELS_ALLOWED_CONTEXT_KINDS:HELP}
+      # Startup refuses a global., us., eu., apac. (or other non-India) inference profile, and a region other
+      # than ap-south-1 (Mumbai) or ap-south-2 (Hyderabad), unless this is true.
+      allow-non-india-inference: ${SOCIETIX_COPILOT_MODELS_ALLOW_NON_INDIA_INFERENCE:false}
+      # true: startup fails when the default chain finds no AWS credentials. false: the models abstain.
+      require-credentials: ${SOCIETIX_COPILOT_MODELS_REQUIRE_CREDENTIALS:false}
+      # Generations running at once across all use cases; more fail fast with RATE_LIMITED.
+      max-in-flight: ${SOCIETIX_COPILOT_MODELS_MAX_IN_FLIGHT:64}
+      connect-timeout: ${SOCIETIX_COPILOT_MODELS_CONNECT_TIMEOUT:PT2S}
+      use-cases:
+        answers:
+          deadline: ${SOCIETIX_COPILOT_ANSWERS_DEADLINE:PT8S}
+          provider: ${SOCIETIX_COPILOT_ANSWERS_PROVIDER:bedrock}
+          # ==> MODEL for answers. Default pending the product owner's choice: Claude Haiku 5.5 through the
+          # India profile. The other candidate, OpenAI GPT-5.6 Luna (in.openai.gpt-5.6-luna), is the fallback.
+          model: ${SOCIETIX_COPILOT_ANSWERS_MODEL:in.anthropic.claude-haiku-5-5}
+          region: ${SOCIETIX_COPILOT_ANSWERS_REGION:ap-south-1}
+          # Empty: https://bedrock-runtime.<region>.amazonaws.com, pinned while allow-non-india-inference is
+          # false so that AWS_ENDPOINT_URL*, aws.endpointUrl* and endpoint_url in an AWS profile are ignored
+          # (with it true, the AWS SDK resolves the endpoint and honours them). Set only for a Bedrock Runtime
+          # VPC endpoint in the same India region (https://vpce-<id>.bedrock-runtime.<region>.vpce.amazonaws.com);
+          # any other host fails startup while allow-non-india-inference is false. There is no setting for plain
+          # http or a local server.
+          endpoint: ${SOCIETIX_COPILOT_ANSWERS_ENDPOINT:}
+          timeout: ${SOCIETIX_COPILOT_ANSWERS_TIMEOUT:PT4S}
+          retries: ${SOCIETIX_COPILOT_ANSWERS_RETRIES:1}
+          backoff: ${SOCIETIX_COPILOT_ANSWERS_BACKOFF:PT0.2S}
+          backoff-max: ${SOCIETIX_COPILOT_ANSWERS_BACKOFF_MAX:PT1S}
+          max-output-tokens: ${SOCIETIX_COPILOT_ANSWERS_MAX_OUTPUT_TOKENS:1024}
+          # Empty sends no temperature (the model's default). Set 0 to 1 only for a model that accepts it.
+          temperature: ${SOCIETIX_COPILOT_ANSWERS_TEMPERATURE:}
+          concurrency: ${SOCIETIX_COPILOT_ANSWERS_CONCURRENCY:16}
+          acquire-wait: ${SOCIETIX_COPILOT_ANSWERS_ACQUIRE_WAIT:PT0.25S}
+          fallbacks:
+            # ==> FALLBACK MODEL for answers. Each unset variable takes the value of the model above.
+            # Provider none switches the fallback off.
+            - provider: ${SOCIETIX_COPILOT_ANSWERS_FALLBACK_PROVIDER:bedrock}
+              model: ${SOCIETIX_COPILOT_ANSWERS_FALLBACK_MODEL:in.openai.gpt-5.6-luna}
+              region: ${SOCIETIX_COPILOT_ANSWERS_FALLBACK_REGION:${SOCIETIX_COPILOT_ANSWERS_REGION:ap-south-1}}
+              endpoint: ${SOCIETIX_COPILOT_ANSWERS_FALLBACK_ENDPOINT:${SOCIETIX_COPILOT_ANSWERS_ENDPOINT:}}
+              timeout: ${SOCIETIX_COPILOT_ANSWERS_FALLBACK_TIMEOUT:${SOCIETIX_COPILOT_ANSWERS_TIMEOUT:PT4S}}
+              retries: ${SOCIETIX_COPILOT_ANSWERS_FALLBACK_RETRIES:0}
+              max-output-tokens: ${SOCIETIX_COPILOT_ANSWERS_FALLBACK_MAX_OUTPUT_TOKENS:${SOCIETIX_COPILOT_ANSWERS_MAX_OUTPUT_TOKENS:1024}}
+              temperature: ${SOCIETIX_COPILOT_ANSWERS_FALLBACK_TEMPERATURE:}
+              concurrency: ${SOCIETIX_COPILOT_ANSWERS_FALLBACK_CONCURRENCY:4}
+              acquire-wait: ${SOCIETIX_COPILOT_ANSWERS_FALLBACK_ACQUIRE_WAIT:${SOCIETIX_COPILOT_ANSWERS_ACQUIRE_WAIT:PT0.25S}}
+        drafts:
+          deadline: ${SOCIETIX_COPILOT_DRAFTS_DEADLINE:PT20S}
+          provider: ${SOCIETIX_COPILOT_DRAFTS_PROVIDER:bedrock}
+          # ==> MODEL for drafts. Default pending the product owner's choice: Claude Haiku 5.5 through the
+          # India profile. The other candidate, OpenAI GPT-5.6 Luna (in.openai.gpt-5.6-luna), is the fallback.
+          model: ${SOCIETIX_COPILOT_DRAFTS_MODEL:in.anthropic.claude-haiku-5-5}
+          region: ${SOCIETIX_COPILOT_DRAFTS_REGION:ap-south-1}
+          # Empty: https://bedrock-runtime.<region>.amazonaws.com, pinned while allow-non-india-inference is
+          # false so that AWS_ENDPOINT_URL*, aws.endpointUrl* and endpoint_url in an AWS profile are ignored
+          # (with it true, the AWS SDK resolves the endpoint and honours them). Set only for a Bedrock Runtime
+          # VPC endpoint in the same India region (https://vpce-<id>.bedrock-runtime.<region>.vpce.amazonaws.com);
+          # any other host fails startup while allow-non-india-inference is false. There is no setting for plain
+          # http or a local server.
+          endpoint: ${SOCIETIX_COPILOT_DRAFTS_ENDPOINT:}
+          timeout: ${SOCIETIX_COPILOT_DRAFTS_TIMEOUT:PT10S}
+          retries: ${SOCIETIX_COPILOT_DRAFTS_RETRIES:1}
+          backoff: ${SOCIETIX_COPILOT_DRAFTS_BACKOFF:PT0.5S}
+          backoff-max: ${SOCIETIX_COPILOT_DRAFTS_BACKOFF_MAX:PT2S}
+          max-output-tokens: ${SOCIETIX_COPILOT_DRAFTS_MAX_OUTPUT_TOKENS:2048}
+          # Empty sends no temperature (the model's default). Set 0 to 1 only for a model that accepts it.
+          temperature: ${SOCIETIX_COPILOT_DRAFTS_TEMPERATURE:}
+          concurrency: ${SOCIETIX_COPILOT_DRAFTS_CONCURRENCY:4}
+          acquire-wait: ${SOCIETIX_COPILOT_DRAFTS_ACQUIRE_WAIT:PT1S}
+          fallbacks:
+            # ==> FALLBACK MODEL for drafts. Each unset variable takes the value of the model above.
+            # Provider none switches the fallback off.
+            - provider: ${SOCIETIX_COPILOT_DRAFTS_FALLBACK_PROVIDER:bedrock}
+              model: ${SOCIETIX_COPILOT_DRAFTS_FALLBACK_MODEL:in.openai.gpt-5.6-luna}
+              region: ${SOCIETIX_COPILOT_DRAFTS_FALLBACK_REGION:${SOCIETIX_COPILOT_DRAFTS_REGION:ap-south-1}}
+              endpoint: ${SOCIETIX_COPILOT_DRAFTS_FALLBACK_ENDPOINT:${SOCIETIX_COPILOT_DRAFTS_ENDPOINT:}}
+              timeout: ${SOCIETIX_COPILOT_DRAFTS_FALLBACK_TIMEOUT:${SOCIETIX_COPILOT_DRAFTS_TIMEOUT:PT10S}}
+              retries: ${SOCIETIX_COPILOT_DRAFTS_FALLBACK_RETRIES:0}
+              max-output-tokens: ${SOCIETIX_COPILOT_DRAFTS_FALLBACK_MAX_OUTPUT_TOKENS:${SOCIETIX_COPILOT_DRAFTS_MAX_OUTPUT_TOKENS:2048}}
+              temperature: ${SOCIETIX_COPILOT_DRAFTS_FALLBACK_TEMPERATURE:}
+              concurrency: ${SOCIETIX_COPILOT_DRAFTS_FALLBACK_CONCURRENCY:2}
+              acquire-wait: ${SOCIETIX_COPILOT_DRAFTS_FALLBACK_ACQUIRE_WAIT:${SOCIETIX_COPILOT_DRAFTS_ACQUIRE_WAIT:PT1S}}
