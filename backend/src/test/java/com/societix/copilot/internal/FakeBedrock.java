@@ -8,6 +8,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -46,13 +47,20 @@ final class FakeBedrock implements AutoCloseable {
                     false);
         }
 
+        /** This reply with one more response header, such as a provider's {@code Retry-After}. */
+        Reply withHeader(String name, String value) {
+            Map<String, String> more = new HashMap<>(headers);
+            more.put(name, value);
+            return new Reply(status, body, Map.copyOf(more), hang);
+        }
+
         static Reply hanging() {
             return new Reply(0, "", Map.of(), true);
         }
     }
 
-    /** One request the fake received. */
-    record Received(String model, String body, Map<String, List<String>> headers) {}
+    /** One request the fake received, with the {@link System#nanoTime()} it arrived at. */
+    record Received(String model, String body, Map<String, List<String>> headers, long arrivedNanos) {}
 
     private final HttpServer server;
     private final Map<String, AtomicInteger> calls = new ConcurrentHashMap<>();
@@ -100,9 +108,10 @@ final class FakeBedrock implements AutoCloseable {
         if (path.startsWith("/model/") && path.endsWith("/converse")) {
             model = URLDecoder.decode(path.substring(7, path.length() - 9), StandardCharsets.UTF_8);
         }
+        long arrived = System.nanoTime();
         int n = calls.computeIfAbsent(model, ignored -> new AtomicInteger()).incrementAndGet();
         String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-        received.add(new Received(model, body, Map.copyOf(exchange.getRequestHeaders())));
+        received.add(new Received(model, body, Map.copyOf(exchange.getRequestHeaders()), arrived));
         Reply reply = model.equals("unknown") ? Reply.error(404, "UnknownOperationException", "no such path")
                 : replies.apply(model, n);
         if (reply.hang()) {

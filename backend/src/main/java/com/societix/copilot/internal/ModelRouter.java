@@ -28,7 +28,8 @@ import java.util.concurrent.TimeUnit;
  *   <li>refuses, before any network call, context whose kind the data-residency guard does not allow;
  *   <li>runs the work on a virtual thread, at most {@code max-in-flight} at once, never on the caller's thread;
  *   <li>tries the use case's models in order, each under its own concurrency limit, retrying only timeouts,
- *       throttling and 5xx with capped exponential backoff;
+ *       throttling and 5xx with capped exponential backoff, never sooner than the provider's Retry-After, and
+ *       moving on to the next model when that pause cannot fit in the deadline;
  *   <li>stops at the use case's deadline, cancelling the attempt in flight, so the caller always gets a
  *       result or a typed failure in time.
  * </ol>
@@ -37,6 +38,9 @@ final class ModelRouter implements TextGenerator, AutoCloseable {
 
     /** Extra time the safety net gives the chain, which watches the deadline itself, before it cuts it off. */
     private static final Duration SAFETY_MARGIN = Duration.ofMillis(100);
+
+    /** The least time a retry needs after its pause to be worth making; with less left, the model is skipped. */
+    static final Duration MIN_ATTEMPT = Duration.ofMillis(100);
 
     private final Map<String, Plan> plans;
     private final Set<ModelContextKind> allowedContextKinds;
@@ -173,7 +177,9 @@ final class ModelRouter implements TextGenerator, AutoCloseable {
                 return failure;
             }
             Duration pause = backoff(target, attempt, failed.retryAfter());
-            if (pause.compareTo(remaining(deadline)) >= 0 || !sleep(pause)) {
+            // A pause the deadline cannot hold (with room for one more attempt) means no retry on this model:
+            // the chain moves on to the next one at once instead of sleeping into the deadline.
+            if (pause.plus(MIN_ATTEMPT).compareTo(remaining(deadline)) > 0 || !sleep(pause)) {
                 return failure;
             }
         }
@@ -190,11 +196,15 @@ final class ModelRouter implements TextGenerator, AutoCloseable {
         }
     }
 
-    /** Doubles from {@code backoff} up to {@code backoff-max}; a provider's Retry-After counts up to that cap. */
+    /**
+     * The pause before retry {@code attempt + 1}: the local backoff, which doubles from {@code backoff} and is
+     * capped at {@code backoff-max}, or the provider's Retry-After when that is longer. {@code backoff-max}
+     * caps only the local backoff; the provider's delay is a minimum and is never shortened. Whether the
+     * pause fits in the request deadline is the caller's check.
+     */
     static Duration backoff(ModelTarget target, int attempt, Duration retryAfter) {
-        Duration exponential = target.backoff().multipliedBy(1L << Math.min(attempt, 20));
-        Duration wanted = retryAfter.compareTo(exponential) > 0 ? retryAfter : exponential;
-        return min(wanted, target.backoffMax());
+        Duration exponential = min(target.backoff().multipliedBy(1L << Math.min(attempt, 20)), target.backoffMax());
+        return retryAfter != null && retryAfter.compareTo(exponential) > 0 ? retryAfter : exponential;
     }
 
     private static boolean sleep(Duration pause) {

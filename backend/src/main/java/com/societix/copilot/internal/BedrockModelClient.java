@@ -3,9 +3,14 @@ package com.societix.copilot.internal;
 import com.societix.copilot.domain.GenerationContextChunk;
 import com.societix.copilot.domain.GenerationFailure.Reason;
 import com.societix.copilot.domain.GenerationRequest;
+import java.time.DateTimeException;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -16,6 +21,7 @@ import software.amazon.awssdk.awscore.AwsRequestOverrideConfiguration;
 import software.amazon.awssdk.awscore.exception.AwsServiceException;
 import software.amazon.awssdk.core.exception.ApiCallAttemptTimeoutException;
 import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
+import software.amazon.awssdk.http.SdkHttpResponse;
 import software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeAsyncClient;
 import software.amazon.awssdk.services.bedrockruntime.model.AccessDeniedException;
 import software.amazon.awssdk.services.bedrockruntime.model.ContentBlock;
@@ -45,11 +51,19 @@ import software.amazon.awssdk.services.bedrockruntime.model.ValidationException;
  * given. Credentials come only from the provider chain behind {@link AwsCredentials}; when it has none, the
  * model abstains with no network call. Nothing here logs, and no failure detail carries request or response
  * text or a provider's error message, which can echo the prompt.
+ *
+ * <p>A retryable failure carries the provider's retry hint, read from the error response's headers:
+ * {@code Retry-After} (delta-seconds or an HTTP-date) and {@code x-amz-retry-after} (milliseconds, as the AWS
+ * SDK itself reads it). The longer one wins; with neither, the hint is zero. The router treats it as the
+ * least pause before the next attempt on the same model.
  */
 final class BedrockModelClient implements ModelClient {
 
     /** How long past the SDK's own timeout the adapter waits before it gives up on the future itself. */
     private static final Duration GRACE = Duration.ofMillis(250);
+
+    /** Retry hints are capped here only to keep the arithmetic safe; any hint this long misses every deadline. */
+    private static final Duration MAX_RETRY_AFTER = Duration.ofHours(1);
 
     private final BedrockRuntimeAsyncClient bedrock;
     private final AwsCredentials credentials;
@@ -138,6 +152,59 @@ final class BedrockModelClient implements ModelClient {
         while (cause instanceof CompletionException && cause.getCause() != null) {
             cause = cause.getCause();
         }
+        ModelCall.Failed failed = classify(cause);
+        if (failed.retryable() && cause instanceof AwsServiceException service
+                && service.awsErrorDetails() != null) {
+            Duration hint = retryAfter(service.awsErrorDetails().sdkHttpResponse(), Instant.now());
+            if (hint.isPositive()) {
+                return new ModelCall.Failed(failed.reason(), true, hint, failed.detail());
+            }
+        }
+        return failed;
+    }
+
+    /**
+     * The pause the provider asked for in an error response: the longer of {@code Retry-After} (seconds or an
+     * HTTP-date, relative to {@code now}) and {@code x-amz-retry-after} (milliseconds). Zero when neither is
+     * present or readable, or a date is already past.
+     */
+    static Duration retryAfter(SdkHttpResponse response, Instant now) {
+        if (response == null) {
+            return Duration.ZERO;
+        }
+        Duration standard = header(response, "Retry-After").map(value -> retryAfterValue(value, now))
+                .orElse(Duration.ZERO);
+        Duration amazon = header(response, "x-amz-retry-after").map(BedrockModelClient::millis)
+                .orElse(Duration.ZERO);
+        Duration longer = standard.compareTo(amazon) >= 0 ? standard : amazon;
+        return longer.compareTo(MAX_RETRY_AFTER) > 0 ? MAX_RETRY_AFTER : longer;
+    }
+
+    private static Optional<String> header(SdkHttpResponse response, String name) {
+        return response.firstMatchingHeader(name).map(String::trim).filter(value -> !value.isEmpty());
+    }
+
+    private static Duration retryAfterValue(String value, Instant now) {
+        if (value.chars().allMatch(Character::isDigit)) {
+            return value.length() > 7 ? MAX_RETRY_AFTER : Duration.ofSeconds(Long.parseLong(value));
+        }
+        try {
+            Duration until = Duration.between(now,
+                    ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant());
+            return until.isNegative() ? Duration.ZERO : until;
+        } catch (DateTimeException exception) {
+            return Duration.ZERO;
+        }
+    }
+
+    private static Duration millis(String value) {
+        if (!value.chars().allMatch(Character::isDigit)) {
+            return Duration.ZERO;
+        }
+        return value.length() > 10 ? MAX_RETRY_AFTER : Duration.ofMillis(Long.parseLong(value));
+    }
+
+    private static ModelCall.Failed classify(Throwable cause) {
         return switch (cause) {
             case ThrottlingException ignored ->
                     failed(Reason.RATE_LIMITED, true, "Bedrock throttled the request (ThrottlingException)");

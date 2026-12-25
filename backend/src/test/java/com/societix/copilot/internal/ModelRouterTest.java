@@ -15,6 +15,10 @@ import com.societix.copilot.internal.FakeBedrock.Reply;
 import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +39,7 @@ import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.exception.SdkClientException;
+import software.amazon.awssdk.http.SdkHttpResponse;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -157,6 +162,84 @@ class ModelRouterTest {
         assertThat(bedrock.calls(MODEL_B)).isEqualTo(1);
         assertThat(meters.get(ModelMetrics.CALL).tag("model", MODEL_A).tag("outcome", "rate_limited").timer()
                 .count()).isEqualTo(3);
+    }
+
+    @Test
+    void aRetryAfterAboveTheBackoffCapIsWaitedOutBeforeTheRetry() throws Exception {
+        bedrock.replies((model, n) -> n == 1
+                ? Reply.error(429, "ThrottlingException", "Too many requests").withHeader("Retry-After", "3")
+                : Reply.ok("after the pause", 2, 2));
+        router = router(Map.of(
+                "use-cases.answers.deadline", "PT8S",
+                "use-cases.answers.retries", "1",
+                "use-cases.answers.backoff", "PT0.01S",
+                "use-cases.answers.backoff-max", "PT0.1S"));
+
+        GenerationOutcome outcome = router.generate(request()).get(15, TimeUnit.SECONDS);
+
+        assertThat(outcome).isInstanceOfSatisfying(GenerationResult.class, result -> {
+            assertThat(result.model()).isEqualTo(MODEL_A);
+            assertThat(result.text()).isEqualTo("after the pause");
+        });
+        assertThat(bedrock.calls(MODEL_A)).isEqualTo(2);
+        List<FakeBedrock.Received> received = bedrock.received();
+        // backoff-max is 100 ms, but the provider asked for 3 s: the retry waits the 3 s.
+        assertThat(Duration.ofNanos(received.get(1).arrivedNanos() - received.get(0).arrivedNanos()))
+                .isGreaterThanOrEqualTo(Duration.ofSeconds(3));
+    }
+
+    @Test
+    void aRetryAfterBeyondTheDeadlineSkipsTheRetryAndFallsBackAtOnce() throws Exception {
+        String inThirtySeconds = DateTimeFormatter.RFC_1123_DATE_TIME
+                .format(ZonedDateTime.now(ZoneOffset.UTC).plusSeconds(30));
+        List<Reply> refusals = List.of(
+                Reply.error(429, "ThrottlingException", "Too many requests").withHeader("Retry-After", "30"),
+                Reply.error(503, "ServiceUnavailableException", "down").withHeader("Retry-After", inThirtySeconds),
+                Reply.error(429, "ThrottlingException", "Too many requests").withHeader("x-amz-retry-after", "30000"));
+        AtomicInteger current = new AtomicInteger();
+        bedrock.replies((model, n) -> model.equals(MODEL_A) ? refusals.get(current.get())
+                : Reply.ok("from b", 5, 5));
+        router = router(Map.of(
+                "use-cases.answers.deadline", "PT2S",
+                "use-cases.answers.retries", "2",
+                "use-cases.answers.backoff", "PT0.01S",
+                "use-cases.answers.backoff-max", "PT0.1S",
+                "use-cases.answers.fallbacks[0].model", MODEL_B));
+
+        for (int i = 0; i < refusals.size(); i++) {
+            current.set(i);
+            int beforeA = bedrock.calls(MODEL_A);
+            int beforeB = bedrock.calls(MODEL_B);
+            long started = System.nanoTime();
+            GenerationOutcome outcome = generate(request());
+            Duration took = Duration.ofNanos(System.nanoTime() - started);
+
+            assertThat(outcome).as("case %d", i).isInstanceOfSatisfying(GenerationResult.class,
+                    result -> assertThat(result.model()).isEqualTo(MODEL_B));
+            // Without the hint, the 10 ms local backoff would have retried model A twice.
+            assertThat(bedrock.calls(MODEL_A) - beforeA).as("case %d attempts on A", i).isEqualTo(1);
+            assertThat(bedrock.calls(MODEL_B) - beforeB).as("case %d attempts on B", i).isEqualTo(1);
+            assertThat(took).as("case %d", i).isLessThan(Duration.ofSeconds(1));
+        }
+    }
+
+    @Test
+    void aRetryAfterBeyondTheDeadlineWithNoFallbackFailsAtOnceInsteadOfSleeping() throws Exception {
+        bedrock.replies((model, n) ->
+                Reply.error(429, "ThrottlingException", "Too many requests").withHeader("Retry-After", "30"));
+        router = router(Map.of(
+                "use-cases.answers.deadline", "PT2S",
+                "use-cases.answers.retries", "2",
+                "use-cases.answers.backoff", "PT0.01S",
+                "use-cases.answers.backoff-max", "PT0.1S"));
+
+        long started = System.nanoTime();
+        GenerationFailure failure = (GenerationFailure) generate(request());
+
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(1));
+        assertThat(failure.reason()).isEqualTo(Reason.RATE_LIMITED);
+        assertThat(failure.tryAgainLater()).isTrue();
+        assertThat(bedrock.calls(MODEL_A)).isEqualTo(1);
     }
 
     @Test
@@ -409,14 +492,48 @@ class ModelRouterTest {
     }
 
     @Test
-    void backoffDoublesUpToItsCapAndHonoursRetryAfterWithinIt() {
+    void localBackoffDoublesUpToItsCapAndARetryAfterIsAMinimumTheCapDoesNotShorten() {
         ModelTarget target = ModelTarget.resolve("answers", ModelProperties.Target.DEFAULTS, false);
 
         assertThat(ModelRouter.backoff(target, 0, Duration.ZERO)).isEqualTo(Duration.ofMillis(200));
         assertThat(ModelRouter.backoff(target, 2, Duration.ZERO)).isEqualTo(Duration.ofMillis(800));
         assertThat(ModelRouter.backoff(target, 9, Duration.ZERO)).isEqualTo(Duration.ofSeconds(2));
+        // A shorter Retry-After does not cut the local backoff short.
+        assertThat(ModelRouter.backoff(target, 2, Duration.ofMillis(300))).isEqualTo(Duration.ofMillis(800));
         assertThat(ModelRouter.backoff(target, 0, Duration.ofSeconds(1))).isEqualTo(Duration.ofSeconds(1));
-        assertThat(ModelRouter.backoff(target, 0, Duration.ofSeconds(60))).isEqualTo(Duration.ofSeconds(2));
+        // backoff-max (2 s here) caps only the local backoff, never the provider's delay.
+        assertThat(ModelRouter.backoff(target, 0, Duration.ofSeconds(60))).isEqualTo(Duration.ofSeconds(60));
+        assertThat(ModelRouter.backoff(target, 9, Duration.ofSeconds(30))).isEqualTo(Duration.ofSeconds(30));
+    }
+
+    @Test
+    void theAdapterReadsTheProvidersRetryHintFromTheErrorResponse() {
+        Instant now = Instant.parse("2026-12-25T10:00:00Z");
+
+        assertThat(BedrockModelClient.retryAfter(response(Map.of()), now)).isZero();
+        assertThat(BedrockModelClient.retryAfter(null, now)).isZero();
+        assertThat(BedrockModelClient.retryAfter(response(Map.of("Retry-After", "3")), now))
+                .isEqualTo(Duration.ofSeconds(3));
+        assertThat(BedrockModelClient.retryAfter(response(Map.of("retry-after", " 7 ")), now))
+                .isEqualTo(Duration.ofSeconds(7));
+        assertThat(BedrockModelClient.retryAfter(response(Map.of("Retry-After", "Fri, 25 Dec 2026 10:00:30 GMT")),
+                now)).isEqualTo(Duration.ofSeconds(30));
+        assertThat(BedrockModelClient.retryAfter(response(Map.of("Retry-After", "Fri, 25 Dec 2026 09:59:00 GMT")),
+                now)).isZero();
+        assertThat(BedrockModelClient.retryAfter(response(Map.of("x-amz-retry-after", "1500")), now))
+                .isEqualTo(Duration.ofMillis(1500));
+        assertThat(BedrockModelClient.retryAfter(response(Map.of("Retry-After", "2", "x-amz-retry-after", "4500")),
+                now)).isEqualTo(Duration.ofMillis(4500));
+        assertThat(BedrockModelClient.retryAfter(response(Map.of("Retry-After", "soon", "x-amz-retry-after", "-1")),
+                now)).isZero();
+        assertThat(BedrockModelClient.retryAfter(response(Map.of("Retry-After", "99999999999999999999")), now))
+                .isEqualTo(Duration.ofHours(1));
+    }
+
+    private static SdkHttpResponse response(Map<String, String> headers) {
+        SdkHttpResponse.Builder builder = SdkHttpResponse.builder().statusCode(429);
+        headers.forEach(builder::putHeader);
+        return builder.build();
     }
 
     private GenerationRequest request() {

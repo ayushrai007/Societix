@@ -68,10 +68,16 @@ message, which can echo the prompt.
    `acquire-wait` for a permit (`PT0S` fails fast); without one it moves on to the next model.
 5. **Retries.** Only timeouts (`ModelTimeoutException`, SDK timeouts, 408), throttling
    (`ThrottlingException`, 429, `ModelNotReadyException`) and 5xx are retried on the same model, `retries`
-   times, with backoff that starts at `backoff`, doubles and stops at `backoff-max`. `ValidationException`,
-   `AccessDeniedException`, `ResourceNotFoundException` and `ServiceQuotaExceededException` are not retried;
-   they move on to the next model. A retry that would not fit in the remaining deadline is skipped. The
-   SDK's own retries are off (`AwsRetryStrategy.doNotRetry()`), so the router decides alone.
+   times. The pause before each retry is the local backoff, which starts at `backoff`, doubles and is capped
+   at `backoff-max`, or the provider's own retry hint when that is longer: `backoff-max` caps only the local
+   backoff, and the provider's delay is a minimum that is never shortened. The adapter reads the hint from
+   the error response's `Retry-After` header (delta-seconds or an HTTP-date) and `x-amz-retry-after`
+   (milliseconds, as the AWS SDK reads it), taking the longer; with neither, it is zero. If the pause and a
+   minimal attempt (100 ms) do not fit in the time left before the deadline, that model is not retried: the
+   router moves on to the next model at once, or, with none left, returns the failure at once instead of
+   sleeping into the deadline. `ValidationException`, `AccessDeniedException`, `ResourceNotFoundException`
+   and `ServiceQuotaExceededException` are not retried; they move on to the next model. The SDK's own
+   retries are off (`AwsRetryStrategy.doNotRetry()`), so the router decides alone.
 6. **Deadline.** Each attempt's SDK call timeout is the smaller of `timeout` and the time left. A safety net
    completes the future with `TIMEOUT` 100 ms after the deadline and cancels the attempt in flight.
 
@@ -108,7 +114,7 @@ Per use case, under `use-cases.<name>` (`answers` and `drafts` are defined). `<U
 | `endpoint` | `SOCIETIX_COPILOT_<USE>_ENDPOINT` | empty | empty | Endpoint override: empty uses the AWS endpoint of the region. https only (a VPC endpoint, for example); tests use a local fake |
 | `timeout` | `SOCIETIX_COPILOT_<USE>_TIMEOUT` | `PT4S` | `PT10S` | One attempt |
 | `retries` | `SOCIETIX_COPILOT_<USE>_RETRIES` | `1` | `1` | Extra attempts on timeout, throttling or 5xx (0 to 5) |
-| `backoff`, `backoff-max` | `SOCIETIX_COPILOT_<USE>_BACKOFF`, `_BACKOFF_MAX` | `PT0.2S`, `PT1S` | `PT0.5S`, `PT2S` | Retry pause: doubles from the first up to the second |
+| `backoff`, `backoff-max` | `SOCIETIX_COPILOT_<USE>_BACKOFF`, `_BACKOFF_MAX` | `PT0.2S`, `PT1S` | `PT0.5S`, `PT2S` | Local retry pause: doubles from the first up to the second. A longer `Retry-After` from the provider is waited out in full, or the retry is skipped if it cannot fit in the deadline |
 | `max-output-tokens` | `SOCIETIX_COPILOT_<USE>_MAX_OUTPUT_TOKENS` | `1024` | `2048` | Output cap (`inferenceConfig.maxTokens`) |
 | `temperature` | `SOCIETIX_COPILOT_<USE>_TEMPERATURE` | empty | empty | 0 to 1, sent only when set. Empty sends none, so the model's default applies; neither model card documents temperature, so leave it empty unless the model is known to accept it |
 | `concurrency` | `SOCIETIX_COPILOT_<USE>_CONCURRENCY` | `16` | `4` | Calls at once to this provider, region and model |
