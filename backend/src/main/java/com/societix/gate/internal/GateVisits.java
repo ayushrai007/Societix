@@ -377,29 +377,38 @@ public class GateVisits {
                 time(rs, "redact_at"));
     }
 
-    record VisitState(UUID unit, State state, Category category, TimeoutAction timeoutAction) {}
+    record VisitState(UUID unit, State state, Category category, TimeoutAction timeoutAction, boolean workerVisit) {}
 
     VisitState state(UUID tenant, UUID visit) {
-        return jdbc.query("SELECT unit_id, state, category, timeout_action FROM gate_visit WHERE tenant_id = ? AND id = ?",
+        return jdbc.query("""
+                SELECT unit_id, state, category, timeout_action, worker_entry_id
+                FROM gate_visit WHERE tenant_id = ? AND id = ?
+                """,
                 (rs, row) -> new VisitState(id(rs, "unit_id"), State.valueOf(rs.getString("state")),
                         Category.valueOf(rs.getString("category")),
-                        rs.getString("timeout_action") == null ? null : TimeoutAction.valueOf(rs.getString("timeout_action"))),
+                        rs.getString("timeout_action") == null ? null : TimeoutAction.valueOf(rs.getString("timeout_action")),
+                        rs.getObject("worker_entry_id") != null),
                 tenant, visit).stream().findFirst().orElse(null);
     }
 
     void advanceDue(UUID tenant, Instant now) {
+        record ExpiringVisit(UUID id, UUID unit, boolean workerVisit) {}
         var stale = jdbc.query("""
-                SELECT id, unit_id FROM gate_visit WHERE tenant_id = ?
+                SELECT id, unit_id, worker_entry_id FROM gate_visit WHERE tenant_id = ?
                     AND ((state = 'INVITED' AND expected_until <= ?)
                         OR (state IN ('ARRIVED', 'AWAITING_HOST', 'TIMED_OUT', 'ADMITTED')
                             AND arrived_at <= ?))
-                """, (rs, row) -> new DueVisit(id(rs, "id"), id(rs, "unit_id"), null), tenant, stamp(now), stamp(now.minus(24, ChronoUnit.HOURS)));
+                """, (rs, row) -> new ExpiringVisit(id(rs, "id"), id(rs, "unit_id"), rs.getObject("worker_entry_id") != null),
+                tenant, stamp(now), stamp(now.minus(24, ChronoUnit.HOURS)));
         for (var visit : stale) {
             jdbc.update("""
                     UPDATE gate_visit SET state = 'EXPIRED', version = version + 1, ended_at = ?
                     WHERE tenant_id = ? AND id = ?
                     """, stamp(now), tenant, visit.id());
-            recordState(tenant, visit.id(), visit.unit(), "EXPIRED", null);
+            // The tablet has no worker check-in to attach an expiry to until SOC-128.
+            if (!visit.workerVisit()) {
+                recordState(tenant, visit.id(), visit.unit(), "EXPIRED", null);
+            }
         }
         // A worker entry with no recorded exit closes with its visits (SOC-125). It is marked expired,
         // not exited: nobody saw the worker leave.
@@ -461,6 +470,9 @@ public class GateVisits {
                 WHERE op.tenant_id = visit.tenant_id AND op.visit_id = visit.id AND op.visitor_name IS NOT NULL
                     AND visit.tenant_id = ? AND (%s) <= ?
                     AND (?::text IS NULL OR op.operation_id = ?)
+                    AND NOT EXISTS (SELECT 1 FROM gate_visit_hold hold
+                        WHERE hold.tenant_id = visit.tenant_id AND hold.visit_id = visit.id
+                            AND hold.released_at IS NULL)
                 """.formatted(REDACT_AT), tenant, stamp(now), operationId, operationId);
     }
 

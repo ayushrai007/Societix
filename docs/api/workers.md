@@ -189,10 +189,10 @@ exit, an expiry, or still inside.
 
 ## Not built yet
 
-- **The tablet side (SOC-128).** There is no passcode screen in the gate app. Worker visits are
-  written without check-in operations, so they are not in the tablet sync feed. The passcode is
-  checked by the server only; the gate design lets a tablet decide a staff passcode while offline.
+- **The tablet side (SOC-128).** The server checks passcodes online. Worker check-in, exit and
+  expiry stay outside the tablet sync feed until the tablet can handle all three. Use the worker
+  entry endpoint for checkout. The generic visitor exit endpoint cannot close a worker visit.
 - **Attendance reports** (GATE-06, parked). The entries endpoint is the raw record.
 - **Worker photo and ID verification.** The starting design had a photo reference; it is left out
-  until the file service (SOC-52) is merged and the rule for ID outcomes is decided.
+  until the rule for ID outcomes is decided.
 - **Editing a worker's name or phone number.**

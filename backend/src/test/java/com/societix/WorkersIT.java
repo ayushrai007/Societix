@@ -11,6 +11,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.societix.SocietyFixtures.Member;
+import com.societix.gate.api.GateController.Category;
+import com.societix.gate.api.GateController.CheckIn;
+import com.societix.gate.api.GateController.Push;
+import com.societix.gate.internal.GateOperations;
 import com.societix.gate.internal.Workers;
 import com.societix.platform.society.internal.SocietyOnboardingService;
 import java.sql.SQLException;
@@ -338,6 +342,55 @@ class WorkersIT {
         assertThat(notices(tenant, owner)).hasSize(2);
     }
 
+    @Test
+    void workerVisitsStayOutOfTabletSyncThroughExitAndExpiry(@Autowired GateOperations gate) throws Exception {
+        UUID tenant = fixtures.society();
+        Member owner = fixtures.member(tenant, "OWNER");
+        Member secretary = fixtures.member(tenant, "SECRETARY");
+        Member guard = fixtures.member(tenant, "GUARD");
+        UUID flat = unit(tenant, owner);
+        String code = passcode(secretary, approvedHelp(owner, secretary, flat));
+        UUID device = UUID.randomUUID();
+        UUID first = UUID.randomUUID();
+        String visit = fixtures.read(enter(guard, first, device, code).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).get("visits").get(0).get("visitId").asString();
+        assertEmptySync(guard);
+        // A tablet cannot attach a CHECK_IN to an existing worker visit, even with the right unit.
+        String routing = fixtures.read(perform(get("/api/v1/gate/units"), guard).andReturn().getResponse()
+                .getContentAsString()).get("items").get(0).get("routingVersion").asString();
+        CheckIn scan = new CheckIn(UUID.fromString(visit), flat, routing, guard.userId(), "Visitor",
+                device + ":000000000001", System.currentTimeMillis() + ":000000000000", null, Category.DAILY_HELP, false);
+        assertThat(fixtures.inTenant(tenant, () -> gate.push(tenant, guard.userId(),
+                new Push(device, DEVICE_KEY, List.of(scan)))).rejected()).containsExactly(scan.operationId());
+        perform(post("/api/v1/gate/visits/{id}/exit", visit), guard).andExpect(status().isNotFound());
+        assertThat(fixtures.count(tenant, "gate_visit", "worker_entry_id = ? AND state = 'ADMITTED'", first)).isOne();
+        perform(post("/api/v1/gate/worker-entries/{id}/exit", first), guard).andExpect(status().isOk());
+        assertThat(fixtures.count(tenant, "gate_visit", "worker_entry_id = ? AND state = 'EXITED'", first)).isOne();
+        assertEmptySync(guard);
+
+        UUID missed = UUID.randomUUID();
+        enter(guard, missed, device, code).andExpect(status().isOk());
+        ageWorkerEntry(tenant, missed);
+        // Pull itself runs expiry. It must still close attendance without emitting a standalone EXPIRED.
+        assertEmptySync(guard);
+        assertThat(fixtures.count(tenant, "worker_entry", "id = ? AND expired_at IS NOT NULL AND exited_at IS NULL",
+                missed)).isOne();
+        assertThat(fixtures.count(tenant, "gate_visit", "worker_entry_id = ? AND state = 'EXPIRED'", missed)).isOne();
+        assertThat(fixtures.count(tenant, "gate_operation", "true")).isZero();
+        assertThat(notices(tenant, owner)).hasSize(2);
+    }
+
+    private void assertEmptySync(Member guard) throws Exception {
+        perform(get("/api/v1/gate/sync"), guard).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+    }
+
+    private void ageWorkerEntry(UUID tenant, UUID entry) {
+        schemaOwner.update("UPDATE worker_entry SET arrived_at = arrived_at - interval '25 hours'"
+                + " WHERE tenant_id = ? AND id = ?", tenant, entry);
+        schemaOwner.update("UPDATE gate_visit SET arrived_at = arrived_at - interval '25 hours', decided_at = decided_at"
+                + " - interval '25 hours' WHERE tenant_id = ? AND worker_entry_id = ?", tenant, entry);
+    }
+
     // Review: a missed checkout must not swallow the next arrival, and is not recorded as an exit.
     @Test
     void anEntryWithNoRecordedExitExpiresAndTheNextArrivalIsRecorded() throws Exception {
@@ -350,10 +403,7 @@ class WorkersIT {
         String passcode = passcode(secretary, help);
         UUID missed = UUID.randomUUID();
         enter(guard, missed, device, passcode).andExpect(status().isOk());
-        schemaOwner.update("UPDATE worker_entry SET arrived_at = arrived_at - interval '25 hours'"
-                + " WHERE tenant_id = ? AND id = ?", tenant, missed);
-        schemaOwner.update("UPDATE gate_visit SET arrived_at = arrived_at - interval '25 hours', decided_at = decided_at"
-                + " - interval '25 hours' WHERE tenant_id = ? AND worker_entry_id = ?", tenant, missed);
+        ageWorkerEntry(tenant, missed);
 
         UUID next = UUID.randomUUID();
         enter(guard, next, device, passcode)

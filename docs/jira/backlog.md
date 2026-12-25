@@ -717,7 +717,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-109 — Manual vouchers with types, series and maker-checker
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,nbh-review`
 
 **Description:** Ledger postings come only from code paths. Bank charges, interest received, petty cash and year-end entries need a manual path, and auditors expect voucher numbers (inferred). Add voucher_type and voucher_number to ledger transactions and a draft-then-approve voucher flow under the period rules. Follow-up of SOC-100. (Review items: FIN-08.)
 
@@ -903,7 +903,7 @@ to a real society.
 
 ### SOC-126 — Vehicle register
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Gate  |  **Labels:** `phase-1,m4,gate,parking,nbh-review`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Gate  |  **Labels:** `phase-1,m4,gate,parking,nbh-review`
 
 **Description:** SOC-124 (recognise a known plate) and SOC-201 (import residents and vehicles) both assume a vehicle table that does not exist. Add vehicle per unit with a normalised registration number unique while active, vehicle_tag (RFID, FASTag, sticker) with issue and return dates, and resident and committee endpoints. Registration numbers are personal data: mask them in guard and visitor lists, and keep visitor vehicle numbers under the 30-day rule. (Review items: PRK-01.)
 
@@ -916,7 +916,7 @@ to a real society.
 
 ### SOC-127 — Parking areas, slots and dated allotments
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Gate  |  **Labels:** `phase-2,m4,parking,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Gate  |  **Labels:** `phase-2,m4,parking,nbh-review`
 
 **Description:** Parking disputes are common and history matters. Add parking areas (resident or visitor), slots unique per area label, and dated allotments to units with an exclusion constraint against overlap; retire rather than delete. Publish docs/api/parking.md with the allotment state diagram and an ER fragment. (Review items: PRK-02, PRK-05.)
 
@@ -958,7 +958,7 @@ _No ads, 30-day auto-delete of visitor data, resident consent._
 
 ### SOC-141 — 30-day automatic deletion of visitor data
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** W4  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** W4  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy`
 
 **Description:** Visitor photos and phone numbers must be hard-deleted 30 days after the visit. Driven by the scheduled jobs. The deletion itself is audited (so we can prove it happened). See glossary (DPDP). Review deltas: define what the deletion keeps. At visit end + 30 days delete name, phone, photo, vehicle number and free-text notes; if no end is recorded within 24 hours of arrival (proposed default), the daily job closes the visit and the 30 days count from arrival; keep unit, category, entry point, times, decision actor and device event ids as non-personal history. A society may choose a shorter window, never longer. Each purge run is recorded in the audit chain, and a restore replays purge records before going live. The gate tablet's copies follow the same window: PR #32 keeps visitor names in the tablet's encrypted SQLite operation log, including check-ins pulled from other devices. They expire on the tablet even while it is offline, and a reconnect never restores a purged name. A check-in that expires before its first accepted upload is not deleted: it is uploaded without personal fields and kept as non-personal history.
 
@@ -1228,13 +1228,13 @@ _Import old data (Tally/Excel/MyGate), verify, parallel run._
 - the import sends no resident messages and creates no bills, reminders, late fees or payouts
 - the original export file is kept in private storage (SOC-52) with its checksum, and every unmapped record or field is kept per society, keyed by source key, queryable and re-processable by a later importer version
 - retained source data never appears in ledgers, statements, reports, search or copilot answers
-- retained source data has tenant RLS with a cross-tenant test, restricted and logged access, a stated purpose and a retention rule, and is covered by SOC-143 access and erasure requests; the retention period is an open question that must be answered before a real export is imported
+- retained source data has tenant RLS with a cross-tenant test, restricted and logged access, a stated purpose and a retention rule, and is covered by SOC-143 access and erasure requests; the retention period is 1 year after the import is verified, held as a setting, with a download offered before deletion (decided by the product owner on 2026-12-25; a lawyer confirms it before launch, and Ayush and Shree agree before a real export is imported)
 
 ### SOC-201 — Import from MyGate exports
 
 - **Points:** 2  |  **Priority:** Low  |  **Sprint:** W7  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Migration  |  **Labels:** `phase-2,m6,migration`
 
-**Description:** Add an importer for a competitor (MyGate) export - residents, vehicles, visitor history - so switching societies don't re-enter residents. Where to start: a MyGate format adapter reusing the SOC-200 pipeline. Review deltas: reuse the SOC-200 job model; vehicles import into the SOC-126 vehicle register. Leftover source data is kept the same way as in SOC-200 (docs/delivery/tasks/SOC-200-history-import.md), except visitor personal data, which follows the 30-day gate limit.
+**Description:** Add an importer for a competitor (MyGate) export - residents, vehicles, visitor history - so switching societies don't re-enter residents. Where to start: a MyGate format adapter reusing the SOC-200 pipeline. Review deltas: reuse the SOC-200 job model; vehicles import into the SOC-126 vehicle register. Leftover source data is kept the same way as in SOC-200 (docs/delivery/tasks/SOC-200-history-import.md), except visitor personal data, which follows the 30-day gate limit. Retained MyGate files and rows follow SOC-200's period: 1 year after the import is verified (decided 2026-12-25).
 
 **Acceptance criteria:**
 - a MyGate export imports residents and vehicles

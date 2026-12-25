@@ -174,7 +174,8 @@ public class GateOperations {
             return false;
         }
         var visit = visits.state(tenant, candidate.visitId());
-        if (visit != null && (!visit.unit().equals(candidate.unitId()) || visit.category() != candidate.category())) {
+        if (visit != null && (visit.workerVisit() || !visit.unit().equals(candidate.unitId())
+                || visit.category() != candidate.category())) {
             return false;
         }
         if (!Boolean.TRUE.equals(jdbc.queryForObject(
@@ -267,7 +268,8 @@ public class GateOperations {
         serializeWrites(jdbc, tenant);
         visits.advanceDue(tenant, Instant.now());
         return jdbc.query(OPERATIONS + """
-                WHERE operation.tenant_id = ? AND operation.cursor > ? ORDER BY operation.cursor LIMIT 100
+                WHERE operation.tenant_id = ? AND operation.cursor > ? AND visit.worker_entry_id IS NULL
+                ORDER BY operation.cursor LIMIT 100
                 """, MAP, tenant, after);
     }
 
@@ -358,7 +360,8 @@ public class GateOperations {
 
     private GateVisits.VisitState requireVisit(UUID tenant, UUID visit) {
         var state = visits.state(tenant, visit);
-        if (state == null) {
+        // Worker checkout must close the entry and every linked visit together through Workers.exit.
+        if (state == null || state.workerVisit()) {
             throw new GateDecisionException(GateDecisionException.Reason.NOT_FOUND);
         }
         return state;

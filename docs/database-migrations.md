@@ -9,7 +9,7 @@ application starts. That way every laptop, CI run, and server ends up with the i
 
 ## Where migrations live
 
-The tree shows the files through V37. The table below lists later migrations and their reserved versions.
+The tree shows the files through V43. The table below lists later migrations and their reserved versions.
 
 ```
 backend/src/main/resources/db/migration/
@@ -45,7 +45,13 @@ backend/src/main/resources/db/migration/
 ├── V34__create_access_log.sql # SOC-144 access log and daily checkpoints
 ├── V35__create_member_consent.sql # SOC-142 consent choices
 ├── V36__create_society_setting.sql # SOC-53 versioned settings and audit action
-└── V37__create_stored_file.sql # SOC-52 private file metadata
+├── V37__create_stored_file.sql # SOC-52 private file metadata
+├── V38__create_gate_visit_hold.sql # SOC-141 visitor incident holds
+├── V39__create_vehicle_register.sql # SOC-126 vehicle register and access tags
+├── V40__create_parking.sql # SOC-127 parking areas, slots and allotments
+├── V41__add_committee_posts_and_delegations.sql # SOC-169 seat post titles and leave-cover delegations
+├── V42__create_general_notices.sql   # SOC-166 general notices, frozen deliveries and read state
+└── V43__create_ledger_vouchers.sql   # SOC-109 manual vouchers, number series, voucher fields on journals
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -84,17 +90,25 @@ Recent and reserved versions:
 | V35 | SOC-142 ([#64](https://github.com/ayushrai007/Societix/pull/64)) | `V35__create_member_consent.sql`: append-only `member_consent_event` under forced RLS, and a GIN index on membership roles for the member-list filter |
 | V36 | SOC-53 ([#65](https://github.com/ayushrai007/Societix/pull/65), merged) | `V36__create_society_setting.sql`: versioned settings and audit action |
 | V37 | SOC-52 ([#69](https://github.com/ayushrai007/Societix/pull/69), merged) | `V37__create_stored_file.sql`: private file metadata with forced tenant RLS, a forward-only lifecycle guard, and the society list the retention job reads |
-| V38 | SOC-141 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V38__create_gate_visit_hold.sql`: incident holds with forced tenant RLS, and a trigger that keeps a held visitor name |
-| V39 | SOC-126 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V39__create_vehicle_register.sql`: vehicles per unit with one active registration number per society, and hashed access tags |
-| V40 | SOC-127 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V40__create_parking.sql`: parking areas, slots and allotments with an exclusion constraint against overlap. Needs V39 |
-| V41 | SOC-125 ([#88](https://github.com/ayushrai007/Societix/pull/88)) | `V41__create_workers.sql`: workers, dated assignments, passcode hashes, gate entries and the outcome of each entry request with forced tenant RLS, and `gate_visit.worker_entry_id` |
+| V38 | SOC-141 ([#70](https://github.com/ayushrai007/Societix/pull/70), merged) | `V38__create_gate_visit_hold.sql`: incident holds with forced tenant RLS, and a trigger that keeps a held visitor name |
+| V39 | SOC-126 ([#70](https://github.com/ayushrai007/Societix/pull/70), merged) | `V39__create_vehicle_register.sql`: vehicles per unit with one active registration number per society, and hashed access tags |
+| V40 | SOC-127 ([#70](https://github.com/ayushrai007/Societix/pull/70), merged) | `V40__create_parking.sql`: parking areas, slots and allotments with an exclusion constraint against overlap. Needs V39 |
+| V41 | SOC-169 ([#71](https://github.com/ayushrai007/Societix/pull/71), merged) | `V41__add_committee_posts_and_delegations.sql`: post titles on committee term seats, `committee_delegation` leave covers under forced RLS with a narrow tenant list for the lift job, and the `COMMITTEE_DELEGATION_GRANTED` and `COMMITTEE_DELEGATION_REVOKED` audit actions |
+| V42 | SOC-166 ([#72](https://github.com/ayushrai007/Societix/pull/72), merged) | `V42__create_general_notices.sql`: `governance_notice` (published notices never change; a correction is a new notice) and `governance_notice_delivery` with frozen recipients and read state, both under forced RLS with guard triggers |
+| V43 | SOC-109 ([#73](https://github.com/ayushrai007/Societix/pull/73), merged) | `V43__create_ledger_vouchers.sql`: `ledger_voucher`, `ledger_voucher_line` and `ledger_voucher_series`; `voucher_type`, `voucher_financial_year` and `voucher_number` on `ledger_transaction`, unique per society, type and financial year |
+| V44–V53 | #74, #75, #76, #77, #79, #81, #82, #83, #85 and #89 respectively | Reserved. Apply in version order. |
+| V54 | SOC-260 ([#90](https://github.com/ayushrai007/Societix/pull/90)) | `V54__create_asset_register.sql`: asset categories, assets and an append-only asset history under forced tenant RLS |
+| V55 | SOC-125 ([#88](https://github.com/ayushrai007/Societix/pull/88)) | `V55__create_workers.sql` adds workers, assignments, credentials, entries and request outcomes |
 
 ### Order of the reserved versions
 
-V31 through V37 have landed, including the STAFF membership migration in V33 (#62).
-Apply the next migrations in ascending order on every shared database.
+Master contains migrations through V43. Apply the remaining reserved migrations in ascending order
+on every shared database.
 
-**V37 → V38 → V39 → V40 (#70) → V41 (#88)**
+**V43 → V44–V53 → V54 (#90) → V55 (#88)**
+
+The V41 reservation for SOC-125 ([#88](https://github.com/ayushrai007/Societix/pull/88)) lapsed when
+SOC-169 landed at V41. SOC-125 now uses V55.
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then
@@ -120,7 +134,7 @@ V21, every one of those still waiting takes a new number.
 **CI does not catch this.** Its tests migrate an empty database, where all the files run in order
 whatever order they merged in. Whoever merges a migration must check this table first.
 
-**New work takes V42 or later.** Once a migration is merged, a change to its schema is always a new migration.
+**New work takes V56 or later.** Once a migration is merged, a change to its schema is always a new migration.
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were
