@@ -13,4 +13,5 @@ public record UnitApplicationDetailsResponse(
         BigDecimal carpetAreaSqft,
         UnitLifecycleState lifecycleState,
         UnitRelationship relationship,
-        boolean proposed) {}
+        boolean proposed,
+        UUID blockId) {}

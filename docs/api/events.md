@@ -96,7 +96,9 @@ Payload:
   "channelKey": "in-app | whatsapp | sms",
   "title": "string",
   "body": "string",
-  "summary": "string (optional)"
+  "summary": "string (optional)",
+  "resourceType": "optional, for example invoice",
+  "resourceId": "optional UUID, present exactly when resourceType is"
 }
 ```
 
@@ -106,6 +108,10 @@ SMS get `summary`; otherwise every channel gets `body`. SOC-160 meeting notices 
 WhatsApp adapter also makes title and body template parameters single-line and length-capped
 (`WhatsAppTemplateText`: title 120 and body 400 characters, within Meta's 1024-character template
 body limit), whatever the producer sends.
+
+`resourceType` and `resourceId` (SOC-32) name the record the notification is about. Modules pass
+them as `NotificationRequest.link`, a `DeepLink`. Only the in-app inbox stores them; see the
+[notification inbox](notifications.md).
 
 The outbox row supplies the `societyId` and stable event ID. `channelKey` is the preferred rung;
 the handler attempts channels in `in-app → whatsapp → sms` order starting from that rung, and stops
