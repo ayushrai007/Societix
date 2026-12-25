@@ -5,6 +5,7 @@ import com.societix.platform.identity.access.MembershipAccess;
 import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.jobs.BusinessCalendar;
 import com.societix.platform.paging.CursorPage;
+import com.societix.platform.paging.Cursors;
 import com.societix.platform.web.StaleVersionException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -57,6 +58,24 @@ public class Assets {
     private static final String INSERT_EVENT = """
             INSERT INTO asset_event (tenant_id, id, asset_id, kind, from_status, to_status, note, actor)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """;
+    /** Adds nothing when the level already has the name: the unique constraint decides, not a lookup. */
+    private static final String INSERT_CATEGORY = """
+            INSERT INTO asset_category (tenant_id, id, parent_id, name) VALUES (?, ?, ?, ?)
+            ON CONFLICT (tenant_id, parent_id, name) DO NOTHING
+            """;
+    /**
+     * Whether {@code asset} is the parent or sits above it. UNION drops a row already seen, so the walk
+     * ends even if the stored hierarchy already holds a cycle.
+     */
+    private static final String IS_ANCESTOR = """
+            WITH RECURSIVE ancestors AS (
+                SELECT id, parent_asset_id FROM asset WHERE tenant_id = ? AND id = ?
+                UNION
+                SELECT up.id, up.parent_asset_id FROM asset up JOIN ancestors
+                    ON up.id = ancestors.parent_asset_id WHERE up.tenant_id = ?
+            )
+            SELECT count(*) FILTER (WHERE id = ?) > 0 FROM ancestors
             """;
     private static final RowMapper<Asset> ASSET = Assets::asset;
     private static final RowMapper<Category> CATEGORY = (rs, row) -> new Category(rs.getObject("id", UUID.class),
@@ -118,13 +137,11 @@ public class Assets {
         if (parent != null) {
             findCategory(tenant, parent);
         }
-        if (jdbc.queryForObject("SELECT count(*) FROM asset_category WHERE tenant_id = ? AND name = ?"
-                + " AND parent_id IS NOT DISTINCT FROM ?", Integer.class, tenant, name.strip(), parent) > 0) {
+        UUID id = UUID.randomUUID();
+        // Two creates of the same name at one level: the second waits for the first, then adds nothing.
+        if (jdbc.update(INSERT_CATEGORY, tenant, id, parent, name.strip()) == 0) {
             throw conflict("A category with this name already exists at this level");
         }
-        UUID id = UUID.randomUUID();
-        jdbc.update("INSERT INTO asset_category (tenant_id, id, parent_id, name) VALUES (?, ?, ?, ?)", tenant, id,
-                parent, name.strip());
         return findCategory(tenant, id);
     }
 
@@ -137,10 +154,10 @@ public class Assets {
             // The key is the last item's name and id, so equal names still page in a fixed order.
             int split = cursorKey.lastIndexOf('|');
             if (split < 0) {
-                throw new BadRequestException("Validation failed", "The cursor is not valid", null);
+                throw Cursors.invalidCursor();
             }
             name = cursorKey.substring(0, split);
-            id = cursorKey.substring(split + 1);
+            id = uuid(cursorKey.substring(split + 1));
         }
         String state = status == null ? null : status.name();
         return CursorPage.of(jdbc.query(LIST, ASSET, tenant, state, state, category, category, name, name, id,
@@ -162,7 +179,8 @@ public class Assets {
             throw invalid("An asset is retired with the retire command, not created retired");
         }
         UUID id = UUID.randomUUID();
-        requireReferences(tenant, id, details);
+        serializeHierarchyChange(tenant, details.parentAssetId());
+        requireReferences(tenant, id, null, details);
         jdbc.update(INSERT_ASSET, tenant, id, details.parentAssetId(), details.categoryId(), details.name().strip(),
                 text(details.make()), text(details.model()), text(details.serialNo()), text(details.locationLabel()),
                 details.vendorId(), details.amcContractId(), details.purchasedOn(), details.purchaseCostMinor(),
@@ -181,6 +199,7 @@ public class Assets {
     public Asset update(UUID tenant, UUID identity, UUID asset, long expectedVersion, Details changes, String note) {
         tenantSql.setTenant(tenant);
         UUID member = member(tenant, identity);
+        serializeHierarchyChange(tenant, changes.parentAssetId());
         Asset current = find(tenant, asset, true);
         if (current.version() != expectedVersion) {
             throw new StaleVersionException("asset", current.version());
@@ -191,8 +210,11 @@ public class Assets {
         if (changes.status() == Status.RETIRED) {
             throw invalid("Retire an asset with the retire command");
         }
+        if (changes.name() != null && changes.name().isBlank()) {
+            throw invalid("name must not be blank");
+        }
         Details merged = merge(current, changes);
-        requireReferences(tenant, asset, merged);
+        requireReferences(tenant, asset, current, merged);
         jdbc.update(UPDATE_ASSET, merged.parentAssetId(), merged.categoryId(), merged.name().strip(),
                 text(merged.make()), text(merged.model()), text(merged.serialNo()), text(merged.locationLabel()),
                 merged.vendorId(), merged.amcContractId(), merged.purchasedOn(), merged.purchaseCostMinor(),
@@ -244,49 +266,69 @@ public class Assets {
         return changed == null ? current : changed;
     }
 
-    /** Every record the asset points at must be in this society and usable. */
-    private void requireReferences(UUID tenant, UUID asset, Details details) {
-        if (jdbc.queryForObject("SELECT count(*) FROM asset_category WHERE tenant_id = ? AND id = ? AND active",
+    /**
+     * Every record the asset newly points at must be in this society and usable. A link the asset
+     * already has ({@code current}, null for a new asset) is kept as it is: a part stays editable
+     * after its parent retires, and an asset after its category or account stops being used.
+     */
+    private void requireReferences(UUID tenant, UUID asset, Asset current, Details details) {
+        if (isNew(details.categoryId(), current == null ? null : current.categoryId()) && jdbc.queryForObject(
+                "SELECT count(*) FROM asset_category WHERE tenant_id = ? AND id = ? AND active",
                 Integer.class, tenant, details.categoryId()) == 0) {
             throw invalid("categoryId must be an active category of this society");
         }
-        requireParent(tenant, asset, details.parentAssetId());
-        if (details.vendorId() != null && jdbc.queryForObject(
+        if (isNew(details.parentAssetId(), current == null ? null : current.parentAssetId())) {
+            requireParent(tenant, asset, details.parentAssetId());
+        }
+        requireFinanceReferences(tenant, current, details);
+    }
+
+    private void requireFinanceReferences(UUID tenant, Asset current, Details details) {
+        if (isNew(details.vendorId(), current == null ? null : current.vendorId()) && jdbc.queryForObject(
                 "SELECT count(*) FROM vendor WHERE tenant_id = ? AND id = ?", Integer.class, tenant,
                 details.vendorId()) == 0) {
             throw invalid("vendorId was not found in this society");
         }
-        if (details.amcContractId() != null && jdbc.queryForObject(
+        if (isNew(details.amcContractId(), current == null ? null : current.amcContractId()) && jdbc.queryForObject(
                 "SELECT count(*) FROM vendor_contract WHERE tenant_id = ? AND id = ?", Integer.class, tenant,
                 details.amcContractId()) == 0) {
             throw invalid("amcContractId was not found in this society");
         }
-        if (details.fixedAssetAccountId() != null && jdbc.queryForObject("SELECT count(*) FROM ledger_account"
+        if (isNew(details.fixedAssetAccountId(), current == null ? null : current.fixedAssetAccountId())
+                && jdbc.queryForObject("SELECT count(*) FROM ledger_account"
                 + " WHERE tenant_id = ? AND id = ? AND type = 'ASSET' AND active", Integer.class, tenant,
                 details.fixedAssetAccountId()) == 0) {
             throw invalid("fixedAssetAccountId must be an active asset account of this society");
         }
     }
 
-    /** The parent must exist, be in use, and not sit below this asset. */
+    /** A reference that is set and differs from the one the asset already has. */
+    private static boolean isNew(Object wanted, Object existing) {
+        return wanted != null && !wanted.equals(existing);
+    }
+
+    /**
+     * Every request that names a parent runs one at a time within the society, so two changes in
+     * separate branches cannot each pass the ancestor check and together close a cycle: the second
+     * one sees the first one's link. Taken before any asset row is locked, so the order never varies.
+     */
+    private void serializeHierarchyChange(UUID tenant, UUID parent) {
+        if (parent != null) {
+            jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", row -> {},
+                    "societix.asset-hierarchy:" + tenant);
+        }
+    }
+
+    /** A new parent must exist, be in use, and not sit below this asset. */
     private void requireParent(UUID tenant, UUID asset, UUID parent) {
-        if (parent == null) {
-            return;
-        }
-        if (parent.equals(asset) || jdbc.queryForObject("""
-                WITH RECURSIVE ancestors AS (
-                    SELECT id, parent_asset_id, status FROM asset WHERE tenant_id = ? AND id = ?
-                    UNION ALL
-                    SELECT up.id, up.parent_asset_id, up.status FROM asset up JOIN ancestors
-                        ON up.id = ancestors.parent_asset_id WHERE up.tenant_id = ?
-                )
-                SELECT count(*) FILTER (WHERE id = ?) > 0 FROM ancestors
-                """, Boolean.class, tenant, parent, tenant, asset)) {
-            throw invalid("An asset cannot be a part of itself");
-        }
-        if (jdbc.queryForObject("SELECT count(*) FROM asset WHERE tenant_id = ? AND id = ? AND status <> 'RETIRED'",
-                Integer.class, tenant, parent) == 0) {
+        // Shared with retire, which locks the row: a parent retired first is refused here.
+        if (jdbc.queryForList("SELECT id FROM asset WHERE tenant_id = ? AND id = ? AND status <> 'RETIRED' FOR SHARE",
+                UUID.class, tenant, parent).isEmpty()) {
             throw invalid("parentAssetId must be an asset of this society that is not retired");
+        }
+        if (parent.equals(asset) || Boolean.TRUE.equals(
+                jdbc.queryForObject(IS_ANCESTOR, Boolean.class, tenant, parent, tenant, asset))) {
+            throw invalid("An asset cannot be a part of itself");
         }
     }
 
@@ -317,6 +359,14 @@ public class Assets {
     private UUID member(UUID tenant, UUID identity) {
         return memberships.approvedMembershipOf(tenant, identity)
                 .orElseThrow(() -> new AccessDeniedException("An approved society member is required"));
+    }
+
+    private static String uuid(String value) {
+        try {
+            return UUID.fromString(value).toString();
+        } catch (IllegalArgumentException _) {
+            throw Cursors.invalidCursor();
+        }
     }
 
     private static String text(String value) {

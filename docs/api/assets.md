@@ -24,7 +24,8 @@ service schedules (SOC-261) build on it. Review items: INV-01, INV-02.
 ## Endpoints
 
 Errors use `application/problem+json`. Lists follow the [API conventions](conventions.md):
-`{items, nextCursor}` with `limit` (default 50, at most 100) and an opaque `cursor`.
+`{items, nextCursor}` with `limit` (default 50, at most 100) and an opaque `cursor`. A cursor that
+was not issued by this endpoint answers `400 SOC-400-VALIDATION`.
 
 | Method | Path | Result |
 |---|---|---|
@@ -40,7 +41,8 @@ Errors use `application/problem+json`. Lists follow the [API conventions](conven
 ### Categories
 
 `{ "name": "Lifts", "parentId": null }`. A name is unique within its level; a second category with
-the same name there answers `409`. Categories can nest, for example Lifts and, under it, Motors.
+the same name there answers `409`, also when two requests arrive at the same moment: the database
+constraint decides, so exactly one is created. Categories can nest, for example Lifts and, under it, Motors.
 
 ### Create an asset
 
@@ -64,8 +66,10 @@ the same name there answers `409`. Categories can nest, for example Lifts and, u
 ```
 
 - Only `categoryId` and `name` are required.
-- `parentAssetId` makes this asset a part of another, for example a motor inside a lift. The parent
-  must not be retired.
+- `parentAssetId` makes this asset a part of another, for example a motor inside a lift. A new
+  parent must not be retired, and an asset cannot be a part of itself or of one of its own parts.
+  Requests that set a parent run one at a time within a society, so two of them cannot together
+  form a loop.
 - `vendorId` is a vendor from the vendor master and `amcContractId` a vendor contract.
 - `fixedAssetAccountId` must be an active ledger account of type `ASSET`.
 - `depreciationRateBps` is the yearly rate in basis points, from 0 to 10000: `1500` is 15%.
@@ -80,6 +84,9 @@ the same name there answers `409`. Categories can nest, for example Lifts and, u
 { "expectedVersion": 3, "status": "UNDER_REPAIR", "note": "Radiator leak" }
 ```
 
+- `name`, when sent, must not be blank; a blank one answers `400 SOC-400-VALIDATION`.
+- A reference the asset already has is not checked again, so an asset stays editable after its
+  parent retires or its category stops being used.
 - A field left out keeps its value. A field cannot be cleared; retire the asset and add it again
   if it was recorded wrongly.
 - If the asset has changed since `expectedVersion`, the answer is `409 SOC-409-STALE-VERSION`.
@@ -91,7 +98,8 @@ the same name there answers `409`. Categories can nest, for example Lifts and, u
 `POST .../retire` with an optional body `{ "retiredOn": "2026-12-20", "note": "Replaced" }`.
 `retiredOn` defaults to today in the society's time zone and cannot be before the purchase date.
 Retiring again changes nothing. A retired asset answers `409` to any further change and cannot be
-the parent of a new asset; its existing parts keep pointing at it.
+the parent of a new asset; its existing parts keep pointing at it and can still be changed. Only
+moving an asset under a retired parent is refused.
 
 ### History
 

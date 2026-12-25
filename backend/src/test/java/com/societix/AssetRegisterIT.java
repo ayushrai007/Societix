@@ -10,12 +10,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.societix.SocietyFixtures.Member;
+import com.societix.platform.paging.Cursors;
 import com.societix.platform.society.internal.SocietyOnboardingService;
 import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -38,12 +46,15 @@ class AssetRegisterIT {
     private final MockMvc mockMvc;
     private final SocietyFixtures fixtures;
     private final JdbcTemplate jdbcTemplate;
+    /** The schema owner, to store a cycle the service itself refuses to write. */
+    private final JdbcTemplate schemaOwner;
 
     @Autowired
     AssetRegisterIT(MockMvc mockMvc, SocietyOnboardingService onboarding, JdbcTemplate jdbcTemplate,
-                    JsonMapper jsonMapper, PlatformTransactionManager transactionManager) {
+                    JsonMapper jsonMapper, PlatformTransactionManager transactionManager, Flyway flyway) {
         this.mockMvc = mockMvc;
         this.jdbcTemplate = jdbcTemplate;
+        this.schemaOwner = new JdbcTemplate(flyway.getConfiguration().getDataSource());
         this.fixtures = new SocietyFixtures(onboarding, jdbcTemplate, jsonMapper, transactionManager);
     }
 
@@ -301,6 +312,167 @@ class AssetRegisterIT {
         assertSqlState("42501", () -> fixtures.inTenant(tenantB, () -> jdbcTemplate.update(
                 "insert into asset_event (tenant_id, id, asset_id, kind, to_status, actor) values (?, ?, ?, 'UPDATED', 'IN_SERVICE', ?)",
                 tenantA, UUID.randomUUID(), assetA, secretaryA.membershipId())));
+    }
+
+    // Review: the unique constraint decides a duplicate category, so two creates at once give one category.
+    @Test
+    void twoCreatesOfOneCategoryNameAtOnceGiveOneCategoryAndOneConflict() throws Exception {
+        UUID tenant = fixtures.society();
+        Member secretary = fixtures.member(tenant, "SECRETARY");
+        Member treasurer = fixtures.member(tenant, "TREASURER");
+        UUID parent = id(createCategory(secretary, UUID.randomUUID().toString(), "Plant", null));
+
+        for (int round = 0; round < 4; round++) {
+            String name = "Pumps " + round;
+            // At the root, then under a parent, each with two different idempotency keys.
+            for (UUID level : new UUID[] {null, parent}) {
+                assertThat(together(
+                        () -> createCategory(secretary, UUID.randomUUID().toString(), name, level).andReturn().getResponse().getStatus(),
+                        () -> createCategory(treasurer, UUID.randomUUID().toString(), name, level).andReturn().getResponse().getStatus()))
+                        .containsExactlyInAnyOrder(201, 409);
+                assertThat(fixtures.count(tenant, "asset_category", "name = ? and parent_id is not distinct from ?", name, level))
+                        .isEqualTo(1);
+            }
+        }
+        // The same key and request is still a replay of the first answer, not a conflict.
+        String key = UUID.randomUUID().toString();
+        UUID created = id(createCategory(secretary, key, "Lifts", parent).andExpect(status().isCreated()));
+        createCategory(secretary, key, "Lifts", parent)
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.id").value(created.toString()));
+        createCategory(secretary, UUID.randomUUID().toString(), "Lifts", parent)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-CONFLICT"));
+    }
+
+    // Review: two parent changes at once in separate branches cannot together close a cycle.
+    @Test
+    void twoParentChangesAtOnceCannotCloseACycle() throws Exception {
+        UUID tenant = fixtures.society();
+        Member secretary = fixtures.member(tenant, "SECRETARY");
+        Member treasurer = fixtures.member(tenant, "TREASURER");
+        UUID category = id(createCategory(secretary, UUID.randomUUID().toString(), "Generators", null));
+
+        for (int round = 0; round < 6; round++) {
+            UUID first = id(create(secretary, UUID.randomUUID().toString(), asset(category, "Panel " + round)));
+            UUID second = id(create(secretary, UUID.randomUUID().toString(), asset(category, "Feeder " + round)));
+            assertThat(together(
+                    () -> change(secretary, first, Map.of("expectedVersion", 0, "parentAssetId", second)).andReturn().getResponse().getStatus(),
+                    () -> change(treasurer, second, Map.of("expectedVersion", 0, "parentAssetId", first)).andReturn().getResponse().getStatus()))
+                    .containsExactlyInAnyOrder(200, 400);
+            assertThat(fixtures.count(tenant, "asset", "id in (?, ?) and parent_asset_id is not null", first, second))
+                    .isEqualTo(1);
+        }
+    }
+
+    // Review: the ancestor walk ends even when the stored hierarchy already holds a cycle.
+    @Test
+    void aStoredCycleDoesNotHangAParentChange() throws Exception {
+        UUID tenant = fixtures.society();
+        Member secretary = fixtures.member(tenant, "SECRETARY");
+        UUID category = id(createCategory(secretary, UUID.randomUUID().toString(), "Generators", null));
+        UUID first = id(create(secretary, UUID.randomUUID().toString(), asset(category, "Panel")));
+        UUID second = id(create(secretary, UUID.randomUUID().toString(), asset(category, "Feeder")));
+        UUID outside = id(create(secretary, UUID.randomUUID().toString(), asset(category, "Meter")));
+        schemaOwner.update("UPDATE asset SET parent_asset_id = ?, version = version + 1 WHERE tenant_id = ? AND id = ?",
+                second, tenant, first);
+        schemaOwner.update("UPDATE asset SET parent_asset_id = ?, version = version + 1 WHERE tenant_id = ? AND id = ?",
+                first, tenant, second);
+
+        ExecutorService worker = Executors.newSingleThreadExecutor();
+        try {
+            Future<Integer> answer = worker.submit(() -> change(secretary, outside,
+                    Map.of("expectedVersion", 0, "parentAssetId", first)).andReturn().getResponse().getStatus());
+            assertThat(answer.get(15, TimeUnit.SECONDS)).isEqualTo(200);
+        } finally {
+            worker.shutdownNow();
+        }
+        // An asset inside the cycle is still refused as its own part.
+        change(secretary, first, Map.of("expectedVersion", 1, "parentAssetId", outside)).andExpect(status().isBadRequest());
+    }
+
+    // Review: a part keeps its link and stays editable after its parent retires; new links are refused.
+    @Test
+    void aPartStaysEditableAfterItsParentRetiresButNothingNewJoinsARetiredParent() throws Exception {
+        UUID tenant = fixtures.society();
+        Member secretary = fixtures.member(tenant, "SECRETARY");
+        UUID category = id(createCategory(secretary, UUID.randomUUID().toString(), "Generators", null));
+        UUID generator = id(create(secretary, UUID.randomUUID().toString(), asset(category, "DG set 1")));
+        UUID part = id(create(secretary, UUID.randomUUID().toString(),
+                with(asset(category, "Alternator"), "parentAssetId", generator)));
+        UUID other = id(create(secretary, UUID.randomUUID().toString(), asset(category, "Battery")));
+        perform(post("/api/v1/assets/{id}/retire", generator).content("{}"), secretary).andExpect(status().isOk());
+
+        // An unrelated edit, and one that repeats the link it already has, both go through.
+        change(secretary, part, Map.of("expectedVersion", 0, "locationLabel", "Store room"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.parentAssetId").value(generator.toString()))
+                .andExpect(jsonPath("$.locationLabel").value("Store room"));
+        change(secretary, part, Map.of("expectedVersion", 1, "parentAssetId", generator, "status", "UNDER_REPAIR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.parentAssetId").value(generator.toString()))
+                .andExpect(jsonPath("$.status").value("UNDER_REPAIR"));
+
+        // A new link to the retired asset is refused, by change and by create.
+        change(secretary, other, Map.of("expectedVersion", 0, "parentAssetId", generator))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
+        create(secretary, UUID.randomUUID().toString(), with(asset(category, "Starter"), "parentAssetId", generator))
+                .andExpect(status().isBadRequest());
+        assertThat(fixtures.count(tenant, "asset", "parent_asset_id = ?", generator)).isEqualTo(1);
+    }
+
+    // Review: a blank name and a cursor with a bad id are validation errors, not database errors.
+    @Test
+    void aBlankNameAndAMalformedCursorAnswerAValidationError() throws Exception {
+        UUID tenant = fixtures.society();
+        Member secretary = fixtures.member(tenant, "SECRETARY");
+        UUID category = id(createCategory(secretary, UUID.randomUUID().toString(), "Pumps", null));
+        UUID pump = id(create(secretary, UUID.randomUUID().toString(), asset(category, "Pump A")));
+        create(secretary, UUID.randomUUID().toString(), asset(category, "Pump A")).andExpect(status().isCreated());
+        create(secretary, UUID.randomUUID().toString(), asset(category, "Pump B")).andExpect(status().isCreated());
+
+        for (String blank : List.of("   ", "", "\t\n")) {
+            change(secretary, pump, Map.of("expectedVersion", 0, "name", blank))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
+        }
+        assertThat(fixtures.count(tenant, "asset", "id = ? and version = 0 and name = 'Pump A'", pump)).isEqualTo(1);
+
+        for (String key : List.of("Pump A|not-a-uuid", "Pump A|", "no-separator")) {
+            perform(get("/api/v1/assets?cursor=" + Cursors.encode(key)), secretary)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
+        }
+        // A valid cursor still pages, also across two assets with the same name.
+        String firstPage = perform(get("/api/v1/assets?limit=2"), secretary)
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[1].name").value("Pump A"))
+                .andReturn().getResponse().getContentAsString();
+        perform(get("/api/v1/assets?limit=2&cursor=" + fixtures.read(firstPage).get("nextCursor").asString()), secretary)
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].name").value("Pump B"))
+                .andExpect(jsonPath("$.nextCursor").isEmpty());
+    }
+
+    /** Runs both calls at the same moment and returns their answers. */
+    private static List<Integer> together(Callable<Integer> first, Callable<Integer> second) throws Exception {
+        CyclicBarrier start = new CyclicBarrier(2);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> one = pool.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                return first.call();
+            });
+            Future<Integer> two = pool.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                return second.call();
+            });
+            return List.of(one.get(30, TimeUnit.SECONDS), two.get(30, TimeUnit.SECONDS));
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     private UUID vendor(UUID tenant) {

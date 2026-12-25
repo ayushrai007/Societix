@@ -19,6 +19,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.lang.annotation.ElementType;
@@ -153,7 +154,8 @@ public class AssetController {
 
     /** Every field but {@code expectedVersion} is optional; a field left out keeps its value. */
     public record AssetChange(
-            @PositiveOrZero Long expectedVersion, UUID categoryId, @Size(min = 1, max = 120) String name,
+            @PositiveOrZero Long expectedVersion, UUID categoryId,
+            @Size(max = 120) @Pattern(regexp = "(?s).*\\S.*", message = "must not be blank") String name,
             UUID parentAssetId, @Size(max = 80) String make, @Size(max = 80) String model,
             @Size(max = 80) String serialNo, @Size(max = 120) String locationLabel, UUID vendorId, UUID amcContractId,
             @DateOnly LocalDate purchasedOn, @PositiveOrZero @Digits(integer = 18, fraction = 0) BigDecimal purchaseCostMinor, @DateOnly LocalDate warrantyUntil,
