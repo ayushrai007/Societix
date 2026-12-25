@@ -81,7 +81,7 @@ Story,,Foundations: Auth & Tenancy,"[SOC-18] Blocks/wings in unit identity, and 
 Story,,Foundations: Auth & Tenancy,[SOC-19] Unit-scoped object authorization,"Authorization is role plus tenant only; nothing says an owner may read B-1204's dues but not B-1205's. Add a UnitAccessPolicy in platform that resolves (membership, unit, purpose) from dated ownership and residence rows, call it from every /me/units/{unitId}/... endpoint, return 404 for units the caller cannot see, and document the matrix in docs/api/authorization.md. Follow-up of SOC-12.","- UnitAccessPolicy answers VIEW_DUES, PAY, APPROVE_VISITOR, RAISE_TICKET, BOOK and VOTE from dated ownership and residence
 - a unit the caller cannot see returns 404, not 403
 - a reusable UnitScopeIT fixture covers owner, tenant, ex-tenant after end date, co-owner, unrelated resident and guard
-- docs/api/authorization.md documents the purpose x relationship matrix",5,High,"phase-1,auth,privacy,nbh-review",Platform,Backlog,Aditya,To Do
+- docs/api/authorization.md documents the purpose x relationship matrix",5,High,"phase-1,auth,privacy,nbh-review",Platform,Backlog,Aditya,In Progress
 Story,,Foundations: Outbox & Jobs,[SOC-20] Create the outbox table and event model,"Add the 'outbox' table: a simple list of 'things that happened' (event type, payload, tenant, created time, processed flag). Producers insert a row in the SAME database save as their change. Why: reliable automatic behaviour with no Kafka. See docs/02-how-it-works.md ('the outbox').","- outbox table exists via migration 
 - a helper lets any module write an event inside its transaction 
 - events carry the society id",2,Highest,"phase-0,events",Platform,W1,Ayush,Done
