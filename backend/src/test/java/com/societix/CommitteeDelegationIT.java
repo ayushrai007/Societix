@@ -177,6 +177,37 @@ class CommitteeDelegationIT {
         assertThat(fixtures.rolesOf(secondOwner)).containsExactlyInAnyOrder("OWNER", "SECRETARY");
     }
 
+    /**
+     * Review of #62: an ACCOUNTANT never also holds a committee role (SOC-51), so leave cover can't give
+     * them one. It is refused when the cover is recorded, and a member who became an accountant before
+     * a scheduled cover starts gets nothing when it does.
+     */
+    @Test
+    void anAccountantCannotCoverACommitteeSeat() throws Exception {
+        Committee c = committee();
+        Member accountant = fixtures.member(c.tenant(), "OWNER", "ACCOUNTANT");
+        delegate(c, "accountant", cover(c.treasurer(), accountant, "TREASURER", TODAY, TODAY))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail")
+                        .value("An ACCOUNTANT cannot cover a committee seat; change their roles first (SOC-51)"));
+        assertThat(fixtures.rolesOf(accountant)).containsExactlyInAnyOrder("OWNER", "ACCOUNTANT");
+        assertThat(fixtures.count(c.tenant(), "committee_delegation", "delegate_membership_id = ?",
+                        accountant.membershipId()))
+                .isZero();
+
+        LocalDate later = TODAY.plusDays(3);
+        String scheduled = id(delegate(c, "later-accountant", cover(c.treasurer(), c.owner(), "TREASURER", later, later))
+                .andExpect(status().isCreated()));
+        fixtures.inTenant(c.tenant(), () -> jdbcTemplate.update(
+                "UPDATE society_membership SET roles = '[\"OWNER\", \"ACCOUNTANT\"]'::jsonb WHERE id = ?",
+                c.owner().membershipId()));
+        delegations.reconcile(c.tenant(), later);
+        assertThat(fixtures.rolesOf(c.owner())).containsExactlyInAnyOrder("OWNER", "ACCOUNTANT");
+        assertThat(fixtures.count(c.tenant(), "committee_delegation",
+                        "id = ? AND applied_at IS NULL", UUID.fromString(scheduled)))
+                .isEqualTo(1);
+    }
+
     private void setStatus(Member member, String status) {
         fixtures.inTenant(member.tenant(), () -> jdbcTemplate.update(
                 "UPDATE society_membership SET status = ? WHERE id = ?", status, member.membershipId()));

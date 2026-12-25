@@ -128,6 +128,12 @@ public class CommitteeDelegationService {
         } catch (MembershipAccessException exception) {
             throw GovernanceException.invalid("The cover must be an approved resident member of this society");
         }
+        try {
+            memberships.requireNoAccountants(societyId, List.of(delegateMembershipId));
+        } catch (MembershipAccessException exception) {
+            throw GovernanceException.invalid(
+                    "An ACCOUNTANT cannot cover a committee seat; change their roles first (SOC-51)");
+        }
         CommitteeDelegation delegation = new CommitteeDelegation(
                 UUID.randomUUID(),
                 term.id(),
@@ -219,7 +225,8 @@ public class CommitteeDelegationService {
                 MembershipAccess.CommitteeGrant grant = memberships.grantCommitteeRole(
                         societyId, delegation.delegateMembershipId(), delegation.role());
                 if (grant == MembershipAccess.CommitteeGrant.NOT_ELIGIBLE) {
-                    // The delegate was suspended or left after the cover was approved. The cover gives
+                    // The delegate was suspended or left, or became an ACCOUNTANT (SOC-51), after the
+                    // cover was approved. The cover gives
                     // nothing now; it is tried again on the next run (the delegate may be reinstated)
                     // and is closed once it is over. Other cover and expiries are not held up.
                     continue;

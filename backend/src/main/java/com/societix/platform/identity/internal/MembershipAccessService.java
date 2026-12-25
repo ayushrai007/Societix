@@ -183,6 +183,11 @@ class MembershipAccessService implements MembershipAccess {
         Set<Role> after = EnumSet.noneOf(Role.class);
         after.addAll(before);
         after.add(role);
+        if (Role.combineAccountantWithChecker(after)) {
+            // SOC-51: an accountant never also approves or executes money commands, so leave cover
+            // can't give one a committee role, even one who became an accountant after it was approved.
+            return CommitteeGrant.NOT_ELIGIBLE;
+        }
         changeRoles(societyId, membershipId, after);
         return CommitteeGrant.ADDED;
     }

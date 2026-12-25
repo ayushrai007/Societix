@@ -69,7 +69,8 @@ the `role` decides access. Handover seats take a `postTitle` the same way.
 
 Leave cover gives the delegate the delegator's seat role from `startsOn` to `endsOn`, both days
 included (Asia/Kolkata dates). The delegator keeps their own seat and access. The delegator must hold
-that role in the sitting committee, the delegate must be another approved resident member, the
+that role in the sitting committee, the delegate must be another approved resident member who is
+not an `ACCOUNTANT` (SOC-51: an accountant never also approves or executes money commands), the
 period starts today or later and lasts at most 366 days, and a reason is required (`400` otherwise).
 Only the sitting committee's Secretary records or revokes cover (`403`), and with no sitting
 committee recorded the request is refused (`409`). Each delegation and revocation appends
@@ -82,7 +83,7 @@ working. A role is taken away only if the cover gave it, no other running cover 
 delegate does not hold that seat. A handover ends the term, and its access transfer resets
 committee access, so cover of an ended term is closed without further changes.
 If the delegate is no longer an approved resident when the cover starts (suspended after it was
-recorded, for example), the cover gives nothing that day and is tried again on each run until it is
+recorded, for example), or has become an `ACCOUNTANT` since, the cover gives nothing that day and is tried again on each run until it is
 over; the rest of the society's cover, and expired roles, are still handled in that run.
 
 `GET /api/v1/committee` returns `termId`, `startsOn`, `seats` (`membershipId`, `role`, `postTitle`)

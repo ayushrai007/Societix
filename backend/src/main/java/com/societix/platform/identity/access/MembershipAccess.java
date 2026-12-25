@@ -52,8 +52,8 @@ public interface MembershipAccess {
      * Gives an approved resident membership one committee role, in the caller's transaction (SOC-169
      * leave cover). A membership that already holds it is left as it is. A change gets a new
      * authorization version and a claims-sync outbox event, as a transfer does. A membership that is
-     * not an approved resident, for example one suspended since the cover was approved, is left as it
-     * is and the answer says so; nothing is thrown, so the caller's other work in the same transaction
+     * not an approved resident, for example one suspended since the cover was approved, or that holds
+     * the ACCOUNTANT role (SOC-51), is left as it is and the answer says so; nothing is thrown, so the caller's other work in the same transaction
      * still commits.
      *
      * @return whether the role was added (so the caller knows to take it away again later), was
