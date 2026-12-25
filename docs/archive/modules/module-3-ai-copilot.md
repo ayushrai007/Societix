@@ -23,6 +23,8 @@ posts to the ledger or finalizes a resolution. Retrieval is strictly tenant-scop
 M5 masking — the copilot cannot surface PII a resident has masked. The LLM provider is abstracted
 (`claude-sonnet-5-5` default per the canonical stack); no resident data is used to train models.
 
+> **Current answer (SOC-181):** the configured default model is Google Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`), set by configuration, not code. See [`../../api/copilot-models.md`](../../api/copilot-models.md).
+
 **Out of scope:** autonomous financial actions, legal advice (it *advises on conflicts*, flags for
 human review), and anything requiring data outside the tenant's own corpus.
 

@@ -21,6 +21,8 @@ the sinking fund for a lift?"), drafts minutes, advises on bylaws, and compares 
 ([Architecture §7](../01-architecture.md)). The model is reached through a **provider abstraction**;
 the default is **`claude-sonnet-5-5`**, swappable without touching call sites.
 
+> **Current answer (SOC-181):** the configured default model is Google Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`), set by configuration, not code. See [`../../api/copilot-models.md`](../../api/copilot-models.md).
+
 Core principles:
 
 1. **Ground everything.** No answer without retrieved, citable context. Ungrounded generation is
@@ -225,6 +227,8 @@ interface LlmProvider {
 }
 // config: societix.ai.provider.model = claude-sonnet-5-5   (default; overridable)
 ```
+
+> **Current answer (SOC-181):** the port is `TextGenerator` in `com.societix.copilot.domain`, configured under `societix.copilot.models.*`; the default is `gemini-3.5-flash-lite`. See [`../../api/copilot-models.md`](../../api/copilot-models.md).
 
 This isolates the rest of M3 from model/provider churn, lets different routes pick different models
 (e.g. a cheaper model for bulk extraction, the default for committee-facing answers), and keeps the

@@ -6,8 +6,9 @@
 
 The NoBrokerHood comparison (December 2026) changed parts of this design. Item ids such as AI-04
 point to the register in [`../../reviews/nobrokerhood-comparison-changes.md`](../../reviews/nobrokerhood-comparison-changes.md).
-Where this page and the [archived M3 spec](../../archive/modules/module-3-ai-copilot.md) disagree, this page wins. Nothing here is built yet: the
-`copilot` package is empty.
+Where this page and the [archived M3 spec](../../archive/modules/module-3-ai-copilot.md) disagree, this page wins. The first built piece is the model
+provider layer (SOC-181 part 1, [`../../api/copilot-models.md`](../../api/copilot-models.md)): Gemini 3.5 Flash-Lite
+by default, set by configuration, with a data-residency guard that allows only `HELP` context.
 
 **Superseded in the archived spec** (section numbers refer to it):
 

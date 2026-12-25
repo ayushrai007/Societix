@@ -160,6 +160,8 @@ SERVER_PORT=8080
 JWT_ISSUER=https://local.societix.dev
 ```
 
+> **Current answer (SOC-181):** the configured default model is Google Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`), set by configuration, not code. See [`../../api/copilot-models.md`](../../api/copilot-models.md). The variables above are historical; the current ones are `SOCIETIX_COPILOT_*` in `.env.example`.
+
 > **Never** commit a real `LLM_API_KEY`, `PA_KEY_SECRET`, or any production secret. CI and prod
 > inject these from the secret manager (see [`../delivery/cicd-devops.md`](../delivery/cicd-devops.md)).
 

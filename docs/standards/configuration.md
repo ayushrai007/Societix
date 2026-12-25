@@ -85,6 +85,22 @@ SMS has no provider setting yet: the SMS channel is a fail-closed stub and readi
 | `SOCIETIX_JOBS_DAILY_CRON` | `societix.jobs.daily-cron` | `0 0 2 * * *` | When the daily due-work scheduler wakes |
 | `SOCIETIX_JOBS_ZONE` | `societix.jobs.zone` | `UTC` | Zone the daily cron is read in |
 
+## Copilot models
+
+The full reference, with every per-use-case setting, is [`../api/copilot-models.md`](../api/copilot-models.md)
+(SOC-181). The default model is Gemini 3.5 Flash-Lite, set by configuration.
+
+| Environment variable | Property | Default | Effect |
+|---|---|---|---|
+| `SOCIETIX_COPILOT_GEMINI_API_KEY` | none; read by the name in `api-key-variable` | empty | Gemini API key. Secret. Without it the copilot abstains and the application still starts |
+| `SOCIETIX_COPILOT_MODELS_ALLOWED_CONTEXT_KINDS` | `societix.copilot.models.allowed-context-kinds` | `HELP` | Data-residency guard: only these context kinds may be sent to a model |
+| `SOCIETIX_COPILOT_MODELS_MAX_IN_FLIGHT` | `societix.copilot.models.max-in-flight` | `64` | Generations running at once; more fail fast with `RATE_LIMITED` |
+| `SOCIETIX_COPILOT_MODELS_CONNECT_TIMEOUT` | `societix.copilot.models.connect-timeout` | `PT2S` | Connect timeout to the model endpoint |
+| `SOCIETIX_COPILOT_ANSWERS_MODEL`, `SOCIETIX_COPILOT_DRAFTS_MODEL` | `societix.copilot.models.use-cases.<use>.model` | `gemini-3.5-flash-lite` | Model for Q&A answers and for drafts |
+| `SOCIETIX_COPILOT_ANSWERS_PROVIDER`, `SOCIETIX_COPILOT_DRAFTS_PROVIDER` | `societix.copilot.models.use-cases.<use>.provider` | `gemini` | `gemini`, or `none` to abstain |
+| `SOCIETIX_COPILOT_ANSWERS_FALLBACK_MODEL`, `SOCIETIX_COPILOT_DRAFTS_FALLBACK_MODEL` | `societix.copilot.models.use-cases.<use>.fallbacks[0].model` | `gemini-3.5-flash` | First fallback model |
+| `SOCIETIX_COPILOT_<USE>_DEADLINE`, `_TIMEOUT`, `_RETRIES`, `_ENDPOINT`, `_REGION`, `_CONCURRENCY`, `_THINKING_LEVEL`, ... | `societix.copilot.models.use-cases.<use>.*` | see the reference | Limits, endpoint and fallbacks per use case |
+
 ## Local services (docker compose only)
 
 | Environment variable | Default | Effect |

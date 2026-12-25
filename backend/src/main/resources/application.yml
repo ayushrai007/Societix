@@ -130,3 +130,60 @@ societix:
   jobs:
     daily-cron: ${SOCIETIX_JOBS_DAILY_CRON:0 0 2 * * *}
     zone: ${SOCIETIX_JOBS_ZONE:Asia/Kolkata}
+  copilot:
+    models:
+      # Data-residency guard (SOC-181, docs/api/copilot-models.md). Only context chunks of these kinds may
+      # be sent to a model. HELP holds no tenant data. Add a society-owned kind (LEDGER, BYLAW, NOTICE, MOM,
+      # QUOTE) only once the configured endpoint is confirmed to process in India.
+      allowed-context-kinds: ${SOCIETIX_COPILOT_MODELS_ALLOWED_CONTEXT_KINDS:HELP}
+      # Generations running at once across all use cases; more fail fast with RATE_LIMITED.
+      max-in-flight: ${SOCIETIX_COPILOT_MODELS_MAX_IN_FLIGHT:64}
+      connect-timeout: ${SOCIETIX_COPILOT_MODELS_CONNECT_TIMEOUT:PT2S}
+      # The API key is read from the environment variable named by api-key-variable
+      # (default SOCIETIX_COPILOT_GEMINI_API_KEY), never from this file. Without it the model abstains.
+      use-cases:
+        answers:
+          deadline: ${SOCIETIX_COPILOT_ANSWERS_DEADLINE:PT8S}
+          provider: ${SOCIETIX_COPILOT_ANSWERS_PROVIDER:gemini}
+          model: ${SOCIETIX_COPILOT_ANSWERS_MODEL:gemini-3.5-flash-lite}
+          endpoint: ${SOCIETIX_COPILOT_ANSWERS_ENDPOINT:https://generativelanguage.googleapis.com}
+          api-version: ${SOCIETIX_COPILOT_ANSWERS_API_VERSION:v1beta}
+          path: ${SOCIETIX_COPILOT_ANSWERS_PATH:/{version}/models/{model}:generateContent}
+          region: ${SOCIETIX_COPILOT_ANSWERS_REGION:}
+          project: ${SOCIETIX_COPILOT_ANSWERS_PROJECT:}
+          timeout: ${SOCIETIX_COPILOT_ANSWERS_TIMEOUT:PT4S}
+          retries: ${SOCIETIX_COPILOT_ANSWERS_RETRIES:1}
+          backoff: PT0.2S
+          backoff-max: PT1S
+          max-output-tokens: ${SOCIETIX_COPILOT_ANSWERS_MAX_OUTPUT_TOKENS:1024}
+          thinking-level: ${SOCIETIX_COPILOT_ANSWERS_THINKING_LEVEL:minimal}
+          concurrency: ${SOCIETIX_COPILOT_ANSWERS_CONCURRENCY:16}
+          acquire-wait: ${SOCIETIX_COPILOT_ANSWERS_ACQUIRE_WAIT:PT0.25S}
+          fallbacks:
+            # Inherits every unset field from the model above. Provider none switches it off.
+            - provider: ${SOCIETIX_COPILOT_ANSWERS_FALLBACK_PROVIDER:gemini}
+              model: ${SOCIETIX_COPILOT_ANSWERS_FALLBACK_MODEL:gemini-3.5-flash}
+              concurrency: ${SOCIETIX_COPILOT_ANSWERS_FALLBACK_CONCURRENCY:4}
+              retries: 0
+        drafts:
+          deadline: ${SOCIETIX_COPILOT_DRAFTS_DEADLINE:PT20S}
+          provider: ${SOCIETIX_COPILOT_DRAFTS_PROVIDER:gemini}
+          model: ${SOCIETIX_COPILOT_DRAFTS_MODEL:gemini-3.5-flash-lite}
+          endpoint: ${SOCIETIX_COPILOT_DRAFTS_ENDPOINT:https://generativelanguage.googleapis.com}
+          api-version: ${SOCIETIX_COPILOT_DRAFTS_API_VERSION:v1beta}
+          path: ${SOCIETIX_COPILOT_DRAFTS_PATH:/{version}/models/{model}:generateContent}
+          region: ${SOCIETIX_COPILOT_DRAFTS_REGION:}
+          project: ${SOCIETIX_COPILOT_DRAFTS_PROJECT:}
+          timeout: ${SOCIETIX_COPILOT_DRAFTS_TIMEOUT:PT10S}
+          retries: ${SOCIETIX_COPILOT_DRAFTS_RETRIES:1}
+          backoff: PT0.5S
+          backoff-max: PT2S
+          max-output-tokens: ${SOCIETIX_COPILOT_DRAFTS_MAX_OUTPUT_TOKENS:2048}
+          thinking-level: ${SOCIETIX_COPILOT_DRAFTS_THINKING_LEVEL:low}
+          concurrency: ${SOCIETIX_COPILOT_DRAFTS_CONCURRENCY:4}
+          acquire-wait: ${SOCIETIX_COPILOT_DRAFTS_ACQUIRE_WAIT:PT1S}
+          fallbacks:
+            - provider: ${SOCIETIX_COPILOT_DRAFTS_FALLBACK_PROVIDER:gemini}
+              model: ${SOCIETIX_COPILOT_DRAFTS_FALLBACK_MODEL:gemini-3.5-flash}
+              concurrency: ${SOCIETIX_COPILOT_DRAFTS_FALLBACK_CONCURRENCY:2}
+              retries: 0
