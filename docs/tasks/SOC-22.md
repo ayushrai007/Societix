@@ -30,8 +30,11 @@ transaction, tenant context, and idempotency.
 ## Configuration and timezone decision
 
 - `SOCIETIX_JOBS_DAILY_CRON` defaults to `0 0 2 * * *` (02:00).
-- `SOCIETIX_JOBS_ZONE` defaults to `UTC`, so the default execution is 02:00 UTC.
-- Operators who want 02:00 India local time must set `SOCIETIX_JOBS_ZONE=Asia/Kolkata` explicitly. No business requirement in SOC-22 selects local time over UTC, so UTC remains the predictable default.
+- `SOCIETIX_JOBS_ZONE` defaulted to `UTC` under SOC-22. SOC-23 changed the default to
+  `Asia/Kolkata`, so the default execution is now 02:00 India time.
+- Since SOC-23 the zone only sets when the scheduler wakes. Jobs compute dates in each society's own
+  time zone through `BusinessCalendar` and claim each occurrence in `job_run` through `JobRuns`, so a
+  retried or concurrent run does the work once. See [`SOC-23.md`](SOC-23.md).
 - The test overrides the cron to a far-future date and confirms the resolved test cron and zone.
 
 ## Verification
