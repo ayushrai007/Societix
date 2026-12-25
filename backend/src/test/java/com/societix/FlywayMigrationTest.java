@@ -431,6 +431,27 @@ class FlywayMigrationTest {
         }
     }
 
+    @Test
+    void storedFileMigrationForcesTenantIsolationAndKeepsRowsUndeletable() {
+        appliedMigration("37", "V37__create_stored_file.sql");
+        assertThat(jdbcTemplate.queryForObject(
+                        "select relrowsecurity and relforcerowsecurity from pg_class where relname = 'stored_file'",
+                        Boolean.class))
+                .isTrue();
+        assertThat(jdbcTemplate.queryForObject(
+                        "select has_table_privilege('societix_app', 'stored_file', 'SELECT') "
+                                + "and has_table_privilege('societix_app', 'stored_file', 'INSERT') "
+                                + "and not has_table_privilege('societix_app', 'stored_file', 'UPDATE, DELETE, TRUNCATE') "
+                                + "and has_column_privilege('societix_app', 'stored_file', 'status', 'UPDATE') "
+                                + "and not has_column_privilege('societix_app', 'stored_file', 'object_key', 'UPDATE') "
+                                + "and not has_column_privilege('societix_app', 'stored_file', 'created_by', 'UPDATE') "
+                                + "and not has_column_privilege('societix_app', 'stored_file', 'purpose', 'UPDATE') "
+                                + "and not has_table_privilege('societix_outbox_queue_reader', 'stored_file', 'SELECT') "
+                                + "and not has_schema_privilege('societix_outbox_queue_reader', 'public', 'CREATE')",
+                        Boolean.class))
+                .isTrue();
+    }
+
     private MigrationInfo appliedMigration(String version, String script) {
         List<MigrationInfo> matching = Arrays.stream(flyway.info().applied())
                 .filter(migration -> migration.getVersion() != null

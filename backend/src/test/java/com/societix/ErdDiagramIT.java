@@ -52,17 +52,19 @@ class ErdDiagramIT {
                 "identity_account", "platform_admin_account", "society_membership",
                 "society_unit", "unit_application", "unit_occupancy", "unit_ownership", "society_block",
                 "unit_label_history", "unit_meter", "member_consent_event"));
-        modules.put("platform-society", List.of("society", "society_holiday"));
+        modules.put("platform-society", List.of("society", "society_holiday", "society_setting"));
         modules.put("platform-outbox-and-jobs", List.of("outbox", "outbox_handler_receipt", "shedlock", "job_run"));
         modules.put("platform-notification", List.of(
                 "resident_notification", "notification_delivery_attempt", "whatsapp_delivery_attempt",
                 "resident_notification_preference"));
         modules.put("platform-audit", List.of("audit_log", "access_log", "access_log_checkpoint"));
+        modules.put("platform-files", List.of("stored_file"));
         modules.put("platform-idempotency", List.of("idempotency_record"));
         modules.put("governance", List.of(
-                "governance_meeting", "governance_meeting_notice", "governance_notice_policy",
+                "governance_meeting", "governance_meeting_notice", "governance_notice", "governance_notice_delivery",
+                "governance_notice_policy",
                 "governance_notice_recipient",
-                "committee_term", "committee_term_seat", "committee_handover", "committee_handover_pack",
+                "committee_term", "committee_term_seat", "committee_delegation", "committee_handover", "committee_handover_pack",
                 "committee_handover_acknowledgement", "committee_handover_signatory_plan", "committee_access_change"));
         modules.put("helpdesk", List.of("ticket", "ticket_event"));
         modules.put("treasury", List.of(
@@ -73,7 +75,8 @@ class ErdDiagramIT {
                 "ledger_voucher_series",
                 "bank_signatory"));
         modules.put("gate", List.of("gate_entry_point", "gate_device", "gate_guard_shift", "gate_policy",
-                "gate_visit", "gate_operation", "gate_visit_recipient", "gate_delivery_preference", "gate_parcel"));
+                "gate_visit", "gate_operation", "gate_visit_recipient", "gate_delivery_preference", "gate_parcel",
+                "gate_visit_hold", "vehicle", "vehicle_tag", "parking_area", "parking_slot", "parking_allotment"));
         return modules;
     }
 

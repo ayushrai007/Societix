@@ -33,6 +33,10 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -59,6 +63,7 @@ class GateOperationsIT {
     @Autowired org.flywaydb.core.Flyway flyway;
     @Autowired @org.springframework.beans.factory.annotation.Qualifier("gateMaintenance") DueWorkJob maintenance;
     @Autowired OutboxEventProcessor processor;
+    @Autowired @org.springframework.beans.factory.annotation.Qualifier("gateStartupPurge") SmartLifecycle startupPurge;
     @Autowired MockMvc mvc;
     @Autowired JsonMapper json;
 
@@ -467,6 +472,150 @@ class GateOperationsIT {
                 "SELECT count(*) FROM audit_log WHERE action = 'DATA_DELETED'", Long.class))).isEqualTo(1L);
     }
 
+    // SOC-141: an incident hold is recorded explicitly and pauses deletion for that visit only.
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void incidentHoldKeepsOneVisitsNameUntilItIsReleased(CapturedOutput output) throws Exception {
+        UUID tenant = society();
+        UUID resident = resident(tenant);
+        UUID guard = member(tenant, "SECURITY_GUARD", "GUARD");
+        UUID secretary = member(tenant, "RESIDENT", "SECRETARY");
+        Unit flat = flat(tenant, resident);
+        var held = checkIn(flat, guard, UUID.randomUUID(), "Held Visitor Zeta", captured + ":000000000000");
+        var other = checkIn(flat, guard, UUID.randomUUID(), "Other Visitor Yota", captured + ":000000000001");
+        inTenant(tenant, () -> gate.push(tenant, guard, push(held, other)));
+
+        mvc.perform(post("/api/v1/gate/visits/{id}/holds", held.visitId()).with(token(tenant, guard, "GUARD"))
+                        .contentType("application/json").content("{\"reason\":\"Complaint 2026/118\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/gate/visits/{id}/holds", held.visitId()).with(token(tenant, secretary, "SECRETARY"))
+                        .contentType("application/json").content("{\"reason\":\" \"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/gate/visits/{id}/holds", UUID.randomUUID()).with(token(tenant, secretary, "SECRETARY"))
+                        .contentType("application/json").content("{\"reason\":\"Complaint 2026/118\"}"))
+                .andExpect(status().isNotFound());
+        String placed = mvc.perform(post("/api/v1/gate/visits/{id}/holds", held.visitId())
+                        .with(token(tenant, secretary, "SECRETARY"))
+                        .contentType("application/json").content("{\"reason\":\"Complaint 2026/118\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.reason").value("Complaint 2026/118"))
+                .andExpect(jsonPath("$.placedBy").value(membership(tenant, secretary).toString()))
+                .andExpect(jsonPath("$.releasedAt").isEmpty())
+                .andReturn().getResponse().getContentAsString();
+        String hold = json.readTree(placed).get("id").asString();
+        // Placing a hold on a visit that already has one returns that hold.
+        mvc.perform(post("/api/v1/gate/visits/{id}/holds", held.visitId()).with(token(tenant, secretary, "SECRETARY"))
+                        .contentType("application/json").content("{\"reason\":\"Another reference\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(hold))
+                .andExpect(jsonPath("$.reason").value("Complaint 2026/118"));
+        mvc.perform(get("/api/v1/gate/holds").with(token(tenant, secretary, "SECRETARY")))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.nextCursor").hasJsonPath())
+                .andExpect(jsonPath("$.nextCursor").isEmpty())
+                .andExpect(jsonPath("$.items[0].visitId").value(held.visitId().toString()));
+
+        ageArrival(tenant, held.visitId());
+        ageArrival(tenant, other.visitId());
+        maintenance.runDueWork();
+
+        assertThat(visitorName(tenant, held.operationId())).isEqualTo("Held Visitor Zeta");
+        assertThat(visitorName(tenant, other.operationId())).isNull();
+        // The database keeps a held name even from a caller that bypasses the purge.
+        assertThatThrownBy(() -> inTenant(tenant, () -> jdbc.update(
+                "UPDATE gate_operation SET visitor_name = NULL WHERE operation_id = ?", held.operationId())))
+                .hasRootCauseInstanceOf(SQLException.class)
+                .rootCause().hasMessageContaining("incident hold");
+        // A hold keeps the data at rest; it does not put an expired name back in front of guards.
+        assertThat(inTenant(tenant, () -> gate.pull(tenant, 0)))
+                .filteredOn(row -> row.visitId().equals(held.visitId()) && row.kind().equals("CHECK_IN"))
+                .extracting(Operation::visitorName).containsOnlyNulls();
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(post("/api/v1/gate/holds/{id}/release", hold).with(token(tenant, secretary, "SECRETARY")))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.releasedBy").value(membership(tenant, secretary).toString()));
+        }
+        assertThat(inTenant(tenant, () -> jdbc.queryForObject(
+                "SELECT count(DISTINCT released_at) FROM gate_visit_hold WHERE id = ?", Long.class, UUID.fromString(hold))))
+                .isEqualTo(1L);
+        mvc.perform(get("/api/v1/gate/holds").with(token(tenant, secretary, "SECRETARY")))
+                .andExpect(jsonPath("$.items.length()").value(0));
+        maintenance.runDueWork();
+
+        assertThat(visitorName(tenant, held.operationId())).isNull();
+        // Mandatory privacy check: neither name ever reached the logs.
+        assertThat(output.getAll()).doesNotContain("Held Visitor Zeta", "Other Visitor Yota");
+    }
+
+    // SOC-141 tenancy isolation for the new table.
+    @Test
+    void anotherSocietyCannotSeeReleaseOrPlaceAHold() throws Exception {
+        UUID tenantA = society();
+        UUID tenantB = society();
+        UUID guard = member(tenantA, "SECURITY_GUARD", "GUARD");
+        UUID secretaryA = member(tenantA, "RESIDENT", "SECRETARY");
+        UUID secretaryB = member(tenantB, "RESIDENT", "SECRETARY");
+        Unit flat = flat(tenantA, resident(tenantA));
+        var visit = checkIn(flat, guard, UUID.randomUUID(), "Visitor", captured + ":000000000000");
+        inTenant(tenantA, () -> gate.push(tenantA, guard, push(visit)));
+        UUID hold = UUID.fromString(json.readTree(mvc.perform(post("/api/v1/gate/visits/{id}/holds", visit.visitId())
+                        .with(token(tenantA, secretaryA, "SECRETARY"))
+                        .contentType("application/json").content("{\"reason\":\"Complaint 7\"}"))
+                .andReturn().getResponse().getContentAsString()).get("id").asString());
+
+        mvc.perform(get("/api/v1/gate/holds/{id}", hold).with(token(tenantB, secretaryB, "SECRETARY")))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/api/v1/gate/holds/{id}/release", hold).with(token(tenantB, secretaryB, "SECRETARY")))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/api/v1/gate/visits/{id}/holds", visit.visitId()).with(token(tenantB, secretaryB, "SECRETARY"))
+                        .contentType("application/json").content("{\"reason\":\"Complaint 7\"}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/gate/holds").with(token(tenantB, secretaryB, "SECRETARY")))
+                .andExpect(jsonPath("$.items.length()").value(0));
+
+        assertThat(inTenant(tenantA, () -> jdbc.queryForObject(
+                "SELECT count(*) FROM gate_visit_hold WHERE released_at IS NULL", Long.class))).isEqualTo(1L);
+        assertThat(inTenant(tenantB, () -> jdbc.queryForObject("SELECT count(*) FROM gate_visit_hold", Long.class))).isZero();
+        Long withGarbageTenant = transactions.execute(status -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', 'not-a-society', true)", String.class);
+            return jdbc.queryForObject("SELECT count(*) FROM gate_visit_hold", Long.class);
+        });
+        Long withoutTenant = transactions.execute(status ->
+                jdbc.queryForObject("SELECT count(*) FROM gate_visit_hold", Long.class));
+        assertThat(withGarbageTenant).isZero();
+        assertThat(withoutTenant).isZero();
+        // Looked up first: a nested lookup would rebind the transaction to the other society.
+        UUID memberA = membership(tenantA, secretaryA);
+        UUID memberB = membership(tenantB, secretaryB);
+        assertThat(inTenant(tenantB, () -> jdbc.update(
+                "UPDATE gate_visit_hold SET released_by = ? WHERE id = ?", memberB, hold))).isZero();
+        assertRlsDenied(() -> inTenant(tenantB, () -> jdbc.update("""
+                INSERT INTO gate_visit_hold (tenant_id, id, visit_id, reason, placed_by) VALUES (?, ?, ?, 'x', ?)
+                """, tenantA, UUID.randomUUID(), visit.visitId(), memberA)));
+    }
+
+    // SOC-141: a restore re-applies the purge before the system goes live.
+    @Test
+    void thePurgeRunsAtStartupBeforeTheWebServerSoARestoredDatabaseServesNoExpiredName() {
+        UUID tenant = society();
+        UUID guard = member(tenant, "SECURITY_GUARD", "GUARD");
+        Unit flat = flat(tenant, resident(tenant));
+        var restored = checkIn(flat, guard, UUID.randomUUID(), "Restored visitor", captured + ":000000000000");
+        inTenant(tenant, () -> gate.push(tenant, guard, push(restored)));
+        // As after a restore: the visit is past its window but its name is back in the table.
+        ageArrival(tenant, restored.visitId());
+
+        startupPurge.start();
+
+        assertThat(visitorName(tenant, restored.operationId())).isNull();
+        assertThat(inTenant(tenant, () -> jdbc.queryForObject(
+                "SELECT count(*) FROM audit_log WHERE action = 'DATA_DELETED'", Long.class))).isEqualTo(1L);
+        assertThat(startupPurge.isAutoStartup()).isTrue();
+        // Spring Boot starts the embedded web server at DEFAULT_PHASE - 2048; a lower phase starts first.
+        assertThat(startupPurge.getPhase()).isLessThan(SmartLifecycle.DEFAULT_PHASE - 2048);
+    }
+
     @Test
     void databaseAllowsOnlyOneWayVisitorNameErasureAtRetention() {
         UUID tenant = society();
@@ -682,6 +831,11 @@ class GateOperationsIT {
     private UUID membership(UUID tenant, UUID identity) {
         return inTenant(tenant, () -> jdbc.queryForObject(
                 "SELECT id FROM society_membership WHERE identity_id = ?", UUID.class, identity));
+    }
+
+    private String visitorName(UUID tenant, String operationId) {
+        return inTenant(tenant, () -> jdbc.queryForObject(
+                "SELECT visitor_name FROM gate_operation WHERE operation_id = ?", String.class, operationId));
     }
 
     private void ageArrival(UUID tenant, UUID visit) {
