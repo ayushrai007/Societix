@@ -3,11 +3,14 @@ package com.societix.gate.internal;
 import com.societix.gate.vehicles.VehicleKind;
 import com.societix.platform.identity.access.MembershipAccess;
 import com.societix.platform.identity.domain.TenantSql;
+import com.societix.platform.jobs.BusinessCalendar;
+import com.societix.platform.paging.CursorPage;
+import com.societix.platform.paging.Cursors;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -42,7 +45,8 @@ public class Parking {
             "SELECT id, area_id, label, vehicle_kind, status FROM parking_slot WHERE tenant_id = ?";
     private static final String SELECT_ALLOTMENT = """
             SELECT id, slot_id, unit_id, vehicle_id, lower(valid_during) AS valid_from,
-                upper(valid_during) AS valid_until, allotted_by, allotted_at, released_by, released_at
+                CASE WHEN cancelled THEN lower(valid_during) ELSE upper(valid_during) END AS valid_until,
+                allotted_by, allotted_at, released_by, released_at
             FROM parking_allotment WHERE tenant_id = ?
             """;
     /** In force today or later: not released, and not already past its last day. */
@@ -72,7 +76,8 @@ public class Parking {
                 AND (CAST(? AS uuid) IS NULL OR unit_id = ?) AND (CAST(? AS uuid) IS NULL OR slot_id = ?)
                 AND (NOT ? OR (released_at IS NULL
                     AND (upper(valid_during) IS NULL OR upper(valid_during) > CAST(? AS date))))
-            ORDER BY lower(valid_during) DESC, id LIMIT 500
+                AND (CAST(? AS date) IS NULL OR (lower(valid_during), id) < (CAST(? AS date), CAST(? AS uuid)))
+            ORDER BY lower(valid_during) DESC, id DESC LIMIT ?
             """;
     private static final RowMapper<Area> AREA = (rs, row) -> new Area(GateVisits.id(rs, "id"), rs.getString("name"),
             AreaKind.valueOf(rs.getString("kind")), rs.getBoolean("covered"), rs.getBoolean("active"),
@@ -85,11 +90,13 @@ public class Parking {
     private final JdbcTemplate jdbc;
     private final TenantSql tenantSql;
     private final MembershipAccess memberships;
+    private final BusinessCalendar calendar;
 
-    Parking(JdbcTemplate jdbc, TenantSql tenantSql, MembershipAccess memberships) {
+    Parking(JdbcTemplate jdbc, TenantSql tenantSql, MembershipAccess memberships, BusinessCalendar calendar) {
         this.jdbc = jdbc;
         this.tenantSql = tenantSql;
         this.memberships = memberships;
+        this.calendar = calendar;
     }
 
     public enum AreaKind { RESIDENT, VISITOR }
@@ -173,7 +180,7 @@ public class Parking {
         // Serialised with allotting, so a slot cannot gain an allotment while its area is retired.
         lock(tenant);
         findArea(tenant, area);
-        if (jdbc.queryForObject(AREA_IN_FORCE, Integer.class, tenant, area, today()) > 0) {
+        if (jdbc.queryForObject(AREA_IN_FORCE, Integer.class, tenant, area, calendar.today(tenant)) > 0) {
             throw conflict("Release the area's allotments before retiring it");
         }
         jdbc.update("UPDATE parking_slot SET status = 'RETIRED' WHERE tenant_id = ? AND area_id = ? AND status = 'ACTIVE'",
@@ -188,7 +195,7 @@ public class Parking {
         tenantSql.setTenant(tenant);
         lock(tenant);
         findSlot(tenant, slot);
-        if (jdbc.queryForObject(SLOT_IN_FORCE, Integer.class, tenant, slot, today()) > 0) {
+        if (jdbc.queryForObject(SLOT_IN_FORCE, Integer.class, tenant, slot, calendar.today(tenant)) > 0) {
             throw conflict("Release the slot's allotment before retiring it");
         }
         jdbc.update("UPDATE parking_slot SET status = 'RETIRED' WHERE tenant_id = ? AND id = ? AND status = 'ACTIVE'",
@@ -205,7 +212,7 @@ public class Parking {
     public Allotment allot(UUID tenant, UUID identity, NewAllotment request) {
         tenantSql.setTenant(tenant);
         lock(tenant);
-        LocalDate from = request.validFrom() == null ? today() : request.validFrom();
+        LocalDate from = request.validFrom() == null ? calendar.today(tenant) : request.validFrom();
         LocalDate until = request.validUntil();
         if (until != null && !until.isAfter(from)) {
             throw GateVisits.badRequest("validUntil must be after validFrom");
@@ -259,14 +266,16 @@ public class Parking {
         if (current.releasedAt() != null) {
             return current;
         }
-        // An allotment that has not started yet is released from its own first day, keeping one day of
-        // history; one that already ended keeps its end.
-        LocalDate end = today().isAfter(current.validFrom()) ? today() : current.validFrom().plusDays(1);
-        if (current.validUntil() != null && current.validUntil().isBefore(end)) {
-            end = current.validUntil();
-        }
-        jdbc.update("UPDATE parking_allotment SET valid_during = daterange(lower(valid_during), CAST(? AS date)), released_by = ?"
-                + " WHERE tenant_id = ? AND id = ?", end, member(tenant, identity), tenant, allotment);
+        // Preserve the original range for a cancellation. It occupies no dates, even on day one.
+        LocalDate today = calendar.today(tenant);
+        jdbc.update("""
+                UPDATE parking_allotment
+                SET cancelled = lower(valid_during) >= ?,
+                    valid_during = CASE WHEN lower(valid_during) >= ? THEN valid_during
+                        ELSE valid_during * daterange(NULL, CAST(? AS date)) END,
+                    released_by = ?
+                WHERE tenant_id = ? AND id = ?
+                """, today, today, today, member(tenant, identity), tenant, allotment);
         return findAllotment(tenant, allotment);
     }
 
@@ -277,9 +286,28 @@ public class Parking {
     }
 
     @Transactional(readOnly = true)
-    public List<Allotment> allotments(UUID tenant, UUID unit, UUID slot, boolean activeOnly) {
+    public CursorPage<Allotment> allotments(UUID tenant, UUID unit, UUID slot, boolean activeOnly,
+                                             Integer limit, String cursor) {
         tenantSql.setTenant(tenant);
-        return jdbc.query(LIST_ALLOTMENTS, ALLOTMENT, tenant, unit, unit, slot, slot, activeOnly, today());
+        int size = Cursors.limit(limit);
+        String key = Cursors.decode(cursor);
+        LocalDate from = null;
+        UUID id = null;
+        if (key != null) {
+            String[] parts = key.split("/", -1);
+            if (parts.length != 2) {
+                throw Cursors.invalidCursor();
+            }
+            try {
+                from = LocalDate.parse(parts[0]);
+                id = UUID.fromString(parts[1]);
+            } catch (DateTimeParseException | IllegalArgumentException invalid) {
+                throw Cursors.invalidCursor();
+            }
+        }
+        List<Allotment> rows = jdbc.query(LIST_ALLOTMENTS, ALLOTMENT, tenant, unit, unit, slot, slot,
+                activeOnly, calendar.today(tenant), from, from, id, size + 1);
+        return CursorPage.of(rows, size, row -> row.validFrom() + "/" + row.id());
     }
 
     private Area findArea(UUID tenant, UUID area) {
@@ -313,11 +341,6 @@ public class Parking {
                 rs.getObject("valid_until", LocalDate.class), releasedAt == null ? "ACTIVE" : "RELEASED",
                 GateVisits.id(rs, "allotted_by"), GateVisits.time(rs, "allotted_at"),
                 GateVisits.id(rs, "released_by"), releasedAt);
-    }
-
-    private static LocalDate today() {
-        // Society-local dates arrive with SOC-23; until then India time, as the accounting periods use.
-        return LocalDate.now(ZoneId.of("Asia/Kolkata"));
     }
 
     private static ResponseStatusException conflict(String detail) {

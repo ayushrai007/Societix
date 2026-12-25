@@ -8,6 +8,7 @@ import com.societix.gate.internal.Parking.AreaKind;
 import com.societix.gate.internal.Parking.BulkSlots;
 import com.societix.gate.internal.Parking.Slot;
 import com.societix.gate.vehicles.VehicleKind;
+import com.societix.platform.paging.CursorPage;
 import com.societix.platform.tenancy.RequestTenantContext;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -16,7 +17,6 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.net.URI;
 import java.time.LocalDate;
-import java.util.List;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -46,8 +46,8 @@ public class ParkingController {
 
     @GetMapping("/parking-areas")
     @PreAuthorize(COMMITTEE_OR_AUDITOR)
-    public Items<Area> areas() {
-        return new Items<>(parking.areas(RequestTenantContext.require()));
+    public CursorPage<Area> areas() {
+        return new CursorPage<>(parking.areas(RequestTenantContext.require()), null);
     }
 
     @GetMapping("/parking-areas/{areaId}")
@@ -84,9 +84,10 @@ public class ParkingController {
 
     @GetMapping("/parking-allotments")
     @PreAuthorize(COMMITTEE_OR_AUDITOR)
-    public Items<Allotment> allotments(@RequestParam(required = false) UUID unitId,
-            @RequestParam(required = false) UUID slotId, @RequestParam(defaultValue = "true") boolean active) {
-        return new Items<>(parking.allotments(RequestTenantContext.require(), unitId, slotId, active));
+    public CursorPage<Allotment> allotments(@RequestParam(required = false) UUID unitId,
+            @RequestParam(required = false) UUID slotId, @RequestParam(defaultValue = "true") boolean active,
+            @RequestParam(required = false) Integer limit, @RequestParam(required = false) String cursor) {
+        return parking.allotments(RequestTenantContext.require(), unitId, slotId, active, limit, cursor);
     }
 
     @GetMapping("/parking-allotments/{allotmentId}")
@@ -121,6 +122,4 @@ public class ParkingController {
     /** {@code validUntil} is the first day the slot is free again; leave it out for an open-ended allotment. */
     public record NewAllotment(@NotNull UUID slotId, @NotNull UUID unitId, UUID vehicleId, LocalDate validFrom,
                                LocalDate validUntil) {}
-
-    public record Items<T>(List<T> items) {}
 }

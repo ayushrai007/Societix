@@ -511,6 +511,8 @@ class GateOperationsIT {
                 .andExpect(jsonPath("$.reason").value("Complaint 2026/118"));
         mvc.perform(get("/api/v1/gate/holds").with(token(tenant, secretary, "SECRETARY")))
                 .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.nextCursor").hasJsonPath())
+                .andExpect(jsonPath("$.nextCursor").isEmpty())
                 .andExpect(jsonPath("$.items[0].visitId").value(held.visitId().toString()));
 
         ageArrival(tenant, held.visitId());

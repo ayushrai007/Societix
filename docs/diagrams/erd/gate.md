@@ -120,6 +120,7 @@ erDiagram
         uuid unit_id FK
         uuid vehicle_id FK
         daterange valid_during
+        bool cancelled
         uuid allotted_by FK
         timestamptz allotted_at
         uuid released_by FK

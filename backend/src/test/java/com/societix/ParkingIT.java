@@ -13,6 +13,7 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -86,6 +87,8 @@ class ParkingIT {
 
         perform(get("/api/v1/parking-areas"), fixtures.member(tenant, "AUDITOR"))
                 .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.nextCursor").hasJsonPath())
+                .andExpect(jsonPath("$.nextCursor").isEmpty())
                 .andExpect(jsonPath("$.items[0].activeSlots").value(7));
         perform(get("/api/v1/parking-areas/{id}", area), secretary).andExpect(jsonPath("$.slots.length()").value(7));
         assertThat(fixtures.count(tenant, "parking_slot", "true")).isEqualTo(7);
@@ -124,17 +127,89 @@ class ParkingIT {
             perform(post("/api/v1/parking-allotments/{id}/release", first), secretary)
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.status").value("RELEASED"))
-                    .andExpect(jsonPath("$.validUntil").value(TODAY.plusDays(1).toString()))
+                    .andExpect(jsonPath("$.validUntil").value(TODAY.toString()))
                     .andExpect(jsonPath("$.releasedBy").value(secretary.membershipId().toString()));
         }
-        // Released: the slot is free from the day after, and history is kept.
-        allot(secretary, slot, otherFlat, null, TODAY.plusDays(1), null).andExpect(status().isCreated());
+        // A release on the first day leaves no occupied dates.
+        allot(secretary, slot, otherFlat, null, TODAY, null).andExpect(status().isCreated());
         perform(get("/api/v1/parking-allotments?slotId=" + slot + "&active=false"), secretary)
                 .andExpect(jsonPath("$.items.length()").value(2));
         perform(get("/api/v1/parking-allotments?unitId=" + flat), secretary).andExpect(jsonPath("$.items.length()").value(0));
         assertThatThrownBy(() -> fixtures.inTenant(tenant, () -> jdbcTemplate.update(
                 "update parking_allotment set valid_during = daterange(lower(valid_during), null), released_by = ? where id = ?",
                 secretary.membershipId(), first))).hasRootCauseInstanceOf(SQLException.class);
+    }
+
+    @Test
+    void cancellingBeforeTheStartFreesTheOriginalDateAndKeepsHistory() throws Exception {
+        UUID tenant = fixtures.society();
+        Member secretary = fixtures.member(tenant, "SECRETARY");
+        UUID slot = slot(secretary, "Basement", "RESIDENT", "FOUR_WHEELER");
+        LocalDate start = TODAY.plusWeeks(1);
+        UUID first = id(allot(secretary, slot, unit(tenant), null, start, start.plusWeeks(2)));
+        perform(post("/api/v1/parking-allotments/{id}/release", first), secretary)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.validUntil").value(start.toString()));
+        allot(secretary, slot, unit(tenant), null, start, null).andExpect(status().isCreated());
+        perform(get("/api/v1/parking-allotments/{id}", first), secretary)
+                .andExpect(jsonPath("$.status").value("RELEASED"))
+                .andExpect(jsonPath("$.validFrom").value(start.toString()));
+    }
+
+    @Test
+    void parkingFollowsTheSocietyDateAndPreservesOccupiedDaysOnRelease() throws Exception {
+        for (String zone : new String[] {"Pacific/Pago_Pago", "Pacific/Kiritimati"}) {
+            UUID tenant = fixtures.society();
+            Member secretary = fixtures.member(tenant, "SECRETARY");
+            fixtures.inTenant(tenant, () -> jdbcTemplate.update("UPDATE society SET timezone = ? WHERE id = ?", zone, tenant));
+            LocalDate today = LocalDate.now(ZoneId.of(zone));
+            UUID slot = slot(secretary, "Basement", "RESIDENT", "FOUR_WHEELER");
+            UUID flat = unit(tenant);
+            UUID old = id(allot(secretary, slot, flat, null, today.minusDays(3), null));
+            perform(post("/api/v1/parking-allotments/{id}/release", old), secretary)
+                    .andExpect(jsonPath("$.validUntil").value(today.toString()));
+            allot(secretary, slot, flat, null, today.minusDays(1), today).andExpect(status().isConflict());
+            allot(secretary, slot, flat, null, null, today.plusDays(1))
+                    .andExpect(status().isCreated()).andExpect(jsonPath("$.validFrom").value(today.toString()));
+            perform(get("/api/v1/parking-allotments"), secretary).andExpect(jsonPath("$.items.length()").value(1));
+            perform(post("/api/v1/parking-slots/{id}/retire", slot), secretary).andExpect(status().isConflict());
+        }
+    }
+
+    @Test
+    void historyPagesBeyondFiveHundredRowsIncludingTiedStartDates() throws Exception {
+        UUID tenant = fixtures.society();
+        Member secretary = fixtures.member(tenant, "SECRETARY");
+        UUID slot = slot(secretary, "Basement", "RESIDENT", "FOUR_WHEELER");
+        UUID flat = unit(tenant);
+        fixtures.inTenant(tenant, () -> jdbcTemplate.update("""
+                INSERT INTO parking_allotment (tenant_id, id, slot_id, unit_id, valid_during, allotted_by)
+                SELECT ?, gen_random_uuid(), ?, ?, daterange(current_date - n, current_date - n + 1), ?
+                FROM generate_series(1, 501) n
+                """, tenant, slot, flat, secretary.membershipId()));
+        UUID other = slot(secretary, "Roof", "RESIDENT", "FOUR_WHEELER");
+        allot(secretary, other, flat, null, TODAY.plusWeeks(1), null).andExpect(status().isCreated());
+        allot(secretary, slot, flat, null, TODAY.plusWeeks(1), null).andExpect(status().isCreated());
+        String path = "/api/v1/parking-allotments?active=false&unitId=" + flat;
+        var seen = new HashSet<String>();
+        String cursor = null;
+        for (int page = 0; page < 7; page++) {
+            String query = page == 0 ? "&limit=1" : "&limit=100&cursor=" + cursor;
+            JsonNode result = fixtures.read(perform(get(path + query), secretary).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.nextCursor").hasJsonPath()).andReturn().getResponse().getContentAsString());
+            for (JsonNode item : result.get("items")) {
+                assertThat(seen.add(item.get("id").asString())).isTrue();
+            }
+            if (page == 6) {
+                assertThat(result.get("nextCursor").isNull()).isTrue();
+            } else {
+                cursor = result.get("nextCursor").asString();
+                assertThat(cursor).isNotBlank();
+            }
+        }
+        assertThat(seen).hasSize(503);
+        perform(get(path + "&limit=101"), secretary).andExpect(status().isBadRequest());
+        perform(get(path + "&cursor=invalid"), secretary).andExpect(status().isBadRequest());
+        perform(get(path + "&slotId=" + other), secretary).andExpect(jsonPath("$.items.length()").value(1));
     }
 
     @Test

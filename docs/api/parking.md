@@ -11,7 +11,7 @@ are released. Review item: PRK-02.
 - **A slot has one holder on any day.** PostgreSQL refuses two allotments of one slot whose dates
   overlap, whatever the application does.
 - **Dates are whole days.** An allotment runs from `validFrom` up to, not including, `validUntil`.
-  Without `validUntil` it is open-ended.
+  Without `validUntil` it is open-ended. All dates use the society’s time zone.
 - **Only resident slots are allotted.** Slots in a `VISITOR` area are not allotted to units.
 - **Society scope.** The society is the request's verified society
   ([request society context](request-tenancy.md)). Another society's record answers `404`.
@@ -44,6 +44,7 @@ erDiagram
         uuid unit_id
         uuid vehicle_id "optional"
         daterange valid_during
+        boolean cancelled
         timestamptz released_at
     }
 ```
@@ -69,13 +70,13 @@ Errors use `application/problem+json`.
 
 | Method | Path | Result |
 |---|---|---|
-| `GET` | `/api/v1/parking-areas` | `{items}`: every area with its count of active slots |
+| `GET` | `/api/v1/parking-areas` | `{items, nextCursor: null}` for every area with its count of active slots |
 | `GET` | `/api/v1/parking-areas/{areaId}` | The area and its slots |
 | `POST` | `/api/v1/parking-areas` | `201` and the area |
 | `POST` | `/api/v1/parking-areas/{areaId}/slots:bulk` | `200` with `created`, `existing` and the slots |
 | `POST` | `/api/v1/parking-areas/{areaId}/retire` | The retired area. `409` while an allotment is in force |
 | `POST` | `/api/v1/parking-slots/{slotId}/retire` | The retired slot. `409` while an allotment is in force |
-| `GET` | `/api/v1/parking-allotments?unitId&slotId&active` | `{items}`: up to 500, newest first. `active` defaults to `true` |
+| `GET` | `/api/v1/parking-allotments?unitId&slotId&active&limit&cursor` | `{items, nextCursor}` ordered by start date then id, both descending. `active` defaults to `true` |
 | `GET` | `/api/v1/parking-allotments/{allotmentId}` | One allotment |
 | `POST` | `/api/v1/parking-allotments` | `201` and the allotment |
 | `POST` | `/api/v1/parking-allotments/{allotmentId}/release` | The released allotment |
@@ -116,9 +117,17 @@ name with a different kind or cover answers `409 SOC-409-CONFLICT`.
 
 ### Release an allotment
 
-Ends the allotment today: the slot is free from tomorrow. An allotment that has not started yet is
-cut to its first day, so the record survives. Releasing again returns the first release. A released
-allotment cannot be changed or extended.
+Release frees the slot from today in the society’s time zone. Earlier occupied days remain
+protected against overlap. A release on or before the first day cancels the entire period.
+The API returns `RELEASED` with `validUntil` equal to `validFrom` in that case. The database keeps
+the planned range for history and excludes cancelled rows from the overlap check. Releasing
+an expired allotment preserves its original end. A retry returns the first release.
+
+### Page through allotments
+
+Use `active=false` to include history. The default `limit` is 50 and the maximum is 100. Pass
+`nextCursor` as `cursor` with the same filters until it is null. An invalid cursor or limit returns
+`400`. The ID breaks ties between allotments starting on the same day.
 
 ### Retire a slot or an area
 
@@ -131,4 +140,3 @@ Retiring an area also retires its slots. Retirement cannot be undone; create a n
 - Visitor parking sessions (PRK-04, parked).
 - A resident's view of their own slot.
 - Slots that hold more than one vehicle. `capacity` is fixed at 1.
-- Dates use India time until society time zones arrive (SOC-23).

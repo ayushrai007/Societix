@@ -20,7 +20,7 @@ eligible decision wins. A locally saved check-in never grants entry while the de
 | POST `/api/v1/gate/visits/{id}/exit` | Guard | Records exit for an admitted visit, or returns its existing exit on replay. |
 | GET `/api/v1/gate/retention` | Guard | Fetch the latest retention window before uploading queued check-ins. |
 | POST `/api/v1/gate/visits/{id}/holds` | Secretary | Place an incident hold on a visit with a `reason` (an incident reference, at most 200 characters). Returns `201` and the hold. A visit already on hold returns that hold. |
-| GET `/api/v1/gate/holds` | Secretary or Auditor | `{items}`: the holds in force, oldest first. |
+| GET `/api/v1/gate/holds` | Secretary or Auditor | `{items, nextCursor: null}` for the holds in force, oldest first. |
 | GET `/api/v1/gate/holds/{id}` | Secretary or Auditor | One hold, including a released one. |
 | POST `/api/v1/gate/holds/{id}/release` | Secretary | Release the hold. A retry returns the original release. |
 | PUT `/api/v1/gate/policy` | Secretary | Set a timeout in seconds, timeout action, duty member if needed, delivery default, time zone, optional quiet window and retention days. |

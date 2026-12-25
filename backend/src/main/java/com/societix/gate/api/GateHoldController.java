@@ -2,12 +2,12 @@ package com.societix.gate.api;
 
 import com.societix.gate.internal.GateHolds;
 import com.societix.gate.internal.GateHolds.Hold;
+import com.societix.platform.paging.CursorPage;
 import com.societix.platform.tenancy.RequestTenantContext;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.net.URI;
-import java.util.List;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -41,8 +41,8 @@ public class GateHoldController {
 
     @GetMapping("/holds")
     @PreAuthorize("hasAnyRole('SECRETARY', 'AUDITOR')")
-    public HoldList active() {
-        return new HoldList(holds.active(RequestTenantContext.require()));
+    public CursorPage<Hold> active() {
+        return new CursorPage<>(holds.active(RequestTenantContext.require()), null);
     }
 
     @GetMapping("/holds/{holdId}")
@@ -63,6 +63,4 @@ public class GateHoldController {
 
     /** {@code reason} is an incident reference, never a visitor's name or number. */
     public record NewHold(@NotBlank @Size(max = 200) String reason) {}
-
-    public record HoldList(List<Hold> items) {}
 }

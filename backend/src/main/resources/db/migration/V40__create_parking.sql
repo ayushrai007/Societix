@@ -35,6 +35,7 @@ CREATE TABLE parking_allotment (
     vehicle_id UUID,
     -- Half-open dates: the slot is the unit's from the first day up to, not including, the last.
     valid_during DATERANGE NOT NULL CHECK (NOT isempty(valid_during) AND lower(valid_during) IS NOT NULL),
+    cancelled BOOLEAN NOT NULL DEFAULT false,
     allotted_by UUID NOT NULL,
     allotted_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     released_by UUID,
@@ -46,11 +47,14 @@ CREATE TABLE parking_allotment (
     FOREIGN KEY (tenant_id, allotted_by) REFERENCES society_membership(tenant_id, id),
     FOREIGN KEY (tenant_id, released_by) REFERENCES society_membership(tenant_id, id),
     CHECK ((released_by IS NULL) = (released_at IS NULL)),
+    CHECK (NOT cancelled OR released_at IS NOT NULL),
     -- The database, not the application, refuses two allotments of one slot for the same day.
     CONSTRAINT parking_allotment_no_overlap
-        EXCLUDE USING gist (tenant_id WITH =, slot_id WITH =, valid_during WITH &&)
+        EXCLUDE USING gist (tenant_id WITH =, slot_id WITH =, valid_during WITH &&) WHERE (NOT cancelled)
 );
 CREATE INDEX parking_allotment_unit ON parking_allotment (tenant_id, unit_id);
+
+CREATE INDEX parking_allotment_page ON parking_allotment (tenant_id, lower(valid_during) DESC, id DESC);
 
 ALTER TABLE parking_area ENABLE ROW LEVEL SECURITY;
 ALTER TABLE parking_area FORCE ROW LEVEL SECURITY;
@@ -77,7 +81,7 @@ END $$;
 GRANT SELECT, INSERT ON parking_area, parking_slot, parking_allotment TO "${app_runtime_role}";
 GRANT UPDATE (active) ON parking_area TO "${app_runtime_role}";
 GRANT UPDATE (status) ON parking_slot TO "${app_runtime_role}";
-GRANT UPDATE (valid_during, released_by, released_at) ON parking_allotment TO "${app_runtime_role}";
+GRANT UPDATE (valid_during, cancelled, released_by, released_at) ON parking_allotment TO "${app_runtime_role}";
 
 -- An allotment is released once. Releasing can only shorten it, never move or extend it.
 CREATE FUNCTION guard_parking_allotment_release() RETURNS trigger LANGUAGE plpgsql
