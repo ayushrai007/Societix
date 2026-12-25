@@ -59,6 +59,23 @@ public class UnitAdministrationController {
         return units.updateLifecycle(requestTenant(), unitId, request.lifecycleState(), request.expectedVersion());
     }
 
+    /** Earlier (block, label) pairs of the unit, newest first (SOC-18). */
+    @GetMapping("/{unitId}/label-history")
+    public CursorPage<UnitLabelHistoryResponse> labelHistory(@PathVariable UUID unitId) {
+        return new CursorPage<>(units.labelHistory(requestTenant(), unitId), null);
+    }
+
+    @GetMapping("/{unitId}/meters")
+    public CursorPage<UnitMeterResponse> meters(@PathVariable UUID unitId) {
+        return new CursorPage<>(units.meters(requestTenant(), unitId), null);
+    }
+
+    @PostMapping("/{unitId}/meters")
+    public CursorPage<UnitMeterResponse> addMeter(
+            @PathVariable UUID unitId, @Valid @RequestBody UnitMeterRequest request) {
+        return new CursorPage<>(units.addMeter(requestTenant(), unitId, request), null);
+    }
+
     /** The unit's current owners and shares. A small list, so one page with no cursor (SOC-17). */
     @GetMapping("/{unitId}/owners")
     public UnitOwnersResponse owners(@PathVariable UUID unitId) {

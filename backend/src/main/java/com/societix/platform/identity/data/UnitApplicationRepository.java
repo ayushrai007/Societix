@@ -28,7 +28,8 @@ public class UnitApplicationRepository {
             COALESCE(ua.proposed_floor_label, su.floor_label) AS floor_label,
             COALESCE(ua.proposed_carpet_area_sqft, su.carpet_area_sqft) AS carpet_area_sqft,
             su.lifecycle_state,
-            ua.relationship
+            ua.relationship,
+            COALESCE(ua.proposed_block_id, su.block_id) AS block_id
             """;
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -62,9 +63,10 @@ public class UnitApplicationRepository {
                 """
                 INSERT INTO unit_application(
                     id, tenant_id, membership_id, unit_id, proposed_unit_label, proposed_wing,
-                    proposed_floor_label, proposed_carpet_area_sqft, relationship)
+                    proposed_floor_label, proposed_carpet_area_sqft, proposed_block_id, relationship)
                 VALUES (
-                    :id, :tenantId, :membershipId, :unitId, :label, :wing, :floorLabel, :area, :relationship)
+                    :id, :tenantId, :membershipId, :unitId, :label, :wing, :floorLabel, :area, :blockId,
+                    :relationship)
                 """,
                 new MapSqlParameterSource()
                         .addValue("id", UUID.randomUUID())
@@ -75,7 +77,22 @@ public class UnitApplicationRepository {
                         .addValue("wing", proposed == null ? null : proposed.wing())
                         .addValue("floorLabel", proposed == null ? null : proposed.floorLabel())
                         .addValue("area", proposed == null ? null : proposed.carpetAreaSqft())
+                        .addValue("blockId", proposed == null ? null : proposed.blockId())
                         .addValue("relationship", request.relationship().name()));
+    }
+
+    public boolean hasBlocks(UUID tenantId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM society_block WHERE tenant_id = :tenantId)",
+                Map.of("tenantId", tenantId),
+                Boolean.class));
+    }
+
+    public boolean blockExists(UUID tenantId, UUID blockId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM society_block WHERE tenant_id = :tenantId AND id = :blockId)",
+                Map.of("tenantId", tenantId, "blockId", blockId),
+                Boolean.class));
     }
 
     public Map<UUID, UnitApplicationDetails> findPendingDetails(UUID tenantId) {
@@ -120,8 +137,8 @@ public class UnitApplicationRepository {
         UUID unitId = UUID.randomUUID();
         jdbc.update(
                 """
-                INSERT INTO society_unit(id, tenant_id, unit_label, wing, floor_label, carpet_area_sqft)
-                VALUES (:id, :tenantId, :label, :wing, :floorLabel, :area)
+                INSERT INTO society_unit(id, tenant_id, unit_label, wing, floor_label, carpet_area_sqft, block_id)
+                VALUES (:id, :tenantId, :label, :wing, :floorLabel, :area, :blockId)
                 """,
                 new MapSqlParameterSource()
                         .addValue("id", unitId)
@@ -129,7 +146,8 @@ public class UnitApplicationRepository {
                         .addValue("label", application.unitLabel())
                         .addValue("wing", application.wing())
                         .addValue("floorLabel", application.floorLabel())
-                        .addValue("area", application.carpetAreaSqft()));
+                        .addValue("area", application.carpetAreaSqft())
+                        .addValue("blockId", application.blockId()));
         return unitId;
     }
 
@@ -185,6 +203,7 @@ public class UnitApplicationRepository {
                 rs.getString("floor_label"),
                 rs.getBigDecimal("carpet_area_sqft"),
                 lifecycleState == null ? null : UnitLifecycleState.valueOf(lifecycleState),
-                UnitRelationship.valueOf(rs.getString("relationship")));
+                UnitRelationship.valueOf(rs.getString("relationship")),
+                rs.getObject("block_id", UUID.class));
     }
 }

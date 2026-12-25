@@ -1,5 +1,10 @@
 package com.societix.platform.identity.api;
 
+import com.societix.platform.BadRequestException;
+import com.societix.platform.identity.domain.MembershipStatus;
+import com.societix.platform.identity.domain.Role;
+import com.societix.platform.identity.internal.MemberPrivacyService;
+
 import com.societix.platform.paging.CursorPage;
 import com.societix.platform.paging.Cursors;
 import com.societix.platform.web.ExpectedVersion;
@@ -29,9 +34,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class MembershipAdministrationController {
 
     private final MembershipService memberships;
+    private final MemberPrivacyService privacy;
 
-    public MembershipAdministrationController(MembershipService memberships) {
+    public MembershipAdministrationController(MembershipService memberships, MemberPrivacyService privacy) {
         this.memberships = memberships;
+        this.privacy = privacy;
     }
 
     @GetMapping("/membership-requests/pending")
@@ -44,8 +51,28 @@ public class MembershipAdministrationController {
     @GetMapping("/memberships")
     @PreAuthorize("hasRole(T(com.societix.platform.identity.domain.Role).SECRETARY.name())")
     public CursorPage<ManagedMembershipResponse> approvedMemberships(
-            @RequestParam(required = false) Integer limit, @RequestParam(required = false) String cursor) {
-        return memberships.approvedMemberships(requestTenant(), Cursors.decode(cursor), Cursors.limit(limit));
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(required = false) MembershipStatus status,
+            @RequestParam(required = false) Role role,
+            @RequestParam(required = false) UUID unitId,
+            @RequestParam(required = false) String text) {
+        if (text != null && text.length() > 64) {
+            throw new BadRequestException("Validation failed", "text is at most 64 characters", null);
+        }
+        return memberships.approvedMemberships(
+                requestTenant(), new MemberListFilter(status, role, unitId, text), Cursors.decode(cursor), Cursors.limit(limit));
+    }
+
+    /** The full number, for a stated purpose that goes into the access log (SOC-142). */
+    @PostMapping("/memberships/{membershipId}/phone-reveal")
+    @PreAuthorize("hasRole(T(com.societix.platform.identity.domain.Role).SECRETARY.name())")
+    public PhoneRevealResponse revealPhone(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID membershipId,
+            @Valid @RequestBody PhoneRevealRequest request) {
+        return privacy.revealPhone(
+                requestTenant(), UUID.fromString(jwt.getClaimAsString("userId")), membershipId, request.purpose());
     }
 
     @GetMapping("/societies/{societyId}/first-secretary-candidates")

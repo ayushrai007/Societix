@@ -34,6 +34,14 @@ backend/src/main/resources/db/migration/
 ├── V25__add_society_timezone_and_job_runs.sql # SOC-23 society time zone, holidays and job_run
 ├── V26__add_member_display_name_and_email.sql # SOC-16 member display name, encrypted email, name verification
 ├── V27__separate_unit_ownership_and_residence.sql # SOC-17 unit ownership, wider residence, move dates
+├── V28__add_blocks_and_unit_attributes.sql # SOC-18 blocks, label history, unit attributes and meters
+├── V29__allow_membership_in_several_societies.sql # SOC-15 membership in several societies and the selected society
+├── V30__add_notification_read_state.sql # SOC-32 inbox read state and deep link
+├── V31__add_notification_quiet_hours.sql # SOC-33 society quiet hours
+├── V32__add_audit_log_filters.sql # SOC-42 audit-log filters by record, actor and time
+├── V33__add_staff_membership_type.sql # SOC-51 STAFF membership type
+├── V34__create_access_log.sql # SOC-144 access log and daily checkpoints
+├── V35__create_member_consent.sql # SOC-142 consent choices
 └── V47__create_polls.sql              # SOC-167 non-binding polls and their responses
 ```
 
@@ -63,15 +71,15 @@ Recent and reserved versions:
 | V25 | SOC-23 ([#80](https://github.com/ayushrai007/Societix/pull/80), merged) | `V25__add_society_timezone_and_job_runs.sql`: `society.timezone` with a known-zone trigger, `society_holiday`, and `job_run` with one row per (tenant, job kind, occurrence) |
 | V26 | SOC-16 ([#54](https://github.com/ayushrai007/Societix/pull/54), merged) | `V26__add_member_display_name_and_email.sql`: `society_membership.display_name` (backfilled with a placeholder, then NOT NULL), `email_cipher`, and name-verification columns |
 | V27 | SOC-17 ([#55](https://github.com/ayushrai007/Societix/pull/55)) | `V27__separate_unit_ownership_and_residence.sql`: `unit_ownership` with shares up to 10000 basis points, residence relationships `OWNER_RESIDENT`, `TENANT`, `FAMILY`, `CARETAKER`, move dates, one active stay per unit and member, and a backfill of ownership from owners' stays |
-| V28 | SOC-18 (PR to follow) | Blocks, unit label history and unit billing attributes |
-| V29 | SOC-15 (PR to follow) | Membership in more than one society |
-| V30 | SOC-32 (PR to follow) | Resident notification read state and deep link |
-| V31 | SOC-33 (PR to follow, stacked on SOC-23) | Message classes, quiet hours and the community digest |
-| V32 | SOC-42 (PR to follow) | Audit-log filter indexes |
-| V33 | SOC-51 (PR to follow) | Facility-manager and accountant roles |
-| V34 | SOC-144 (PR to follow) | Append-only access log |
-| V35 | SOC-142 (PR to follow, stacked on SOC-144) | Directory consent choices |
-| V47 | SOC-167 (PR to follow, stacked on SOC-17) | `V47__create_polls.sql`: `poll` (never binding, never changed except to close once, never deleted) and `poll_response` (one per member or unit key, written only while the poll is open) |
+| V28 | SOC-18 ([#56](https://github.com/ayushrai007/Societix/pull/56)) | `V28__add_blocks_and_unit_attributes.sql`: `society_block`, unit identity (block, label) with `NULLS NOT DISTINCT`, `unit_label_history`, unit billing attributes, `unit_meter`, and blocks backfilled from typed wings |
+| V29 | SOC-15 ([#58](https://github.com/ayushrai007/Societix/pull/58), open; merges after SOC-17, whose changes it includes) | `V29__allow_membership_in_several_societies.sql`: one active membership per society for an identity, `identity_account.selected_society_id` back-filled from existing approved or suspended memberships, and `identity_memberships(identity)` for listing a person's societies |
+| V30 | SOC-32 ([#59](https://github.com/ayushrai007/Societix/pull/59)) | `V30__add_notification_read_state.sql`: `read_at` (the runtime role may update only this column, and a trigger keeps the first value), `resource_type` and `resource_id` as a deep link, and keyset indexes for the full and unread inbox |
+| V31 | SOC-33 ([#60](https://github.com/ayushrai007/Societix/pull/60)) | `V31__add_notification_quiet_hours.sql`: `society.quiet_hours_start` and `quiet_hours_end` (default 22:00 to 07:00, read in the society time zone) |
+| V32 | SOC-42 ([#61](https://github.com/ayushrai007/Societix/pull/61)) | `V32__add_audit_log_filters.sql`: `resource_type`, `resource_id` and `actor_membership_id` on `audit_log`, covered by a version 2 entry hash for new entries, with an index for each filter, producing triggers that name the record, an append trigger that records the acting membership, and a back-fill of existing entries |
+| V33 | SOC-51 ([#62](https://github.com/ayushrai007/Societix/pull/62)) | `V33__add_staff_membership_type.sql`: `STAFF` membership type for outsourced accountants and facility managers. The roles themselves live in `society_membership.roles` with no database list |
+| V34 | SOC-144 ([#63](https://github.com/ayushrai007/Societix/pull/63)) | `V34__create_access_log.sql`: append-only `access_log` and `access_log_checkpoint` under forced RLS, the day digest function, a narrow `SECURITY DEFINER` tenant list for the daily job, and the `ACCESS_LOG_CHECKPOINT` audit action |
+| V35 | SOC-142 ([#64](https://github.com/ayushrai007/Societix/pull/64)) | `V35__create_member_consent.sql`: append-only `member_consent_event` under forced RLS, and a GIN index on membership roles for the member-list filter |
+| V47 | SOC-167 ([#77](https://github.com/ayushrai007/Societix/pull/77)) | `V47__create_polls.sql`: `poll` (never binding, never changed except to close once, never deleted) and `poll_response` (one per member or unit key, written only while the poll is open) |
 
 ### Order of the reserved versions
 

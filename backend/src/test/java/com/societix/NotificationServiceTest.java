@@ -24,7 +24,8 @@ class NotificationServiceTest {
         NotificationChannel inApp = mock(NotificationChannel.class);
         when(inApp.channelKey()).thenReturn(NotificationChannel.IN_APP);
         NotificationService service = new NotificationService(
-                jdbcTemplate, outboxWriter, JsonMapper.builder().build(), List.of(inApp));
+                jdbcTemplate, outboxWriter, JsonMapper.builder().build(), List.of(inApp),
+                mock(com.societix.platform.notification.internal.QuietHours.class));
 
         assertThatThrownBy(() -> service.notifyResident(new NotificationRequest(
                         UUID.randomUUID(), UUID.randomUUID(), "sms", "Notice", "Service update")))
