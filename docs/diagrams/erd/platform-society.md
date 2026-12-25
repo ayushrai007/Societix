@@ -15,6 +15,8 @@ erDiagram
         timestamptz initial_secretary_assigned_at
         text onboarding_period_mode
         varchar timezone
+        time quiet_hours_start
+        time quiet_hours_end
     }
     society_holiday {
         uuid tenant_id PK, FK

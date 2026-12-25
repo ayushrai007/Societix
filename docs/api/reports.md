@@ -23,9 +23,9 @@ They are synchronous and read-only, and return amounts in paise.
 
 | Report | Owner module | Endpoint | Roles | Parameters | Personal-data class | Resident own slice? |
 |---|---|---|---|---|---|---|
-| Trial balance | treasury | `GET /api/v1/ledger/trial-balance` | `TREASURER`, `SECRETARY`, `AUDITOR` | `from`, `to` (inclusive dates) | none | No |
-| Income & Expenditure (path says P&L) | treasury | `GET /api/v1/ledger/reports/pnl` | `TREASURER`, `SECRETARY`, `AUDITOR` | `from`, `to` | none | No |
-| Balance sheet | treasury | `GET /api/v1/ledger/reports/balance-sheet` | `TREASURER`, `SECRETARY`, `AUDITOR` | `from`, `to` | none | No |
+| Trial balance | treasury | `GET /api/v1/ledger/trial-balance` | `TREASURER`, `SECRETARY`, `AUDITOR`, `ACCOUNTANT` | `from`, `to` (inclusive dates) | none | No |
+| Income & Expenditure (path says P&L) | treasury | `GET /api/v1/ledger/reports/pnl` | `TREASURER`, `SECRETARY`, `AUDITOR`, `ACCOUNTANT` | `from`, `to` | none | No |
+| Balance sheet | treasury | `GET /api/v1/ledger/reports/balance-sheet` | `TREASURER`, `SECRETARY`, `AUDITOR`, `ACCOUNTANT` | `from`, `to` | none | No |
 
 These statements show account totals for the society. When member receivables are kept per unit
 (Planned, SOC-101), the statements still show only the account total, never a per-unit line.
