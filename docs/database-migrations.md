@@ -37,7 +37,9 @@ backend/src/main/resources/db/migration/
 ├── V28__add_blocks_and_unit_attributes.sql # SOC-18 blocks, label history, unit attributes and meters
 ├── V29__allow_membership_in_several_societies.sql # SOC-15 membership in several societies and the selected society
 ├── V30__add_notification_read_state.sql # SOC-32 inbox read state and deep link
-└── V31__add_notification_quiet_hours.sql # SOC-33 society quiet hours
+├── V31__add_notification_quiet_hours.sql # SOC-33 society quiet hours
+├── V32__add_audit_log_filters.sql # SOC-42 audit-log filters by record, actor and time
+└── V33__add_staff_membership_type.sql # SOC-51 STAFF membership type
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -70,8 +72,8 @@ Recent and reserved versions:
 | V29 | SOC-15 ([#58](https://github.com/ayushrai007/Societix/pull/58), open; merges after SOC-17, whose changes it includes) | `V29__allow_membership_in_several_societies.sql`: one active membership per society for an identity, `identity_account.selected_society_id` back-filled from existing approved or suspended memberships, and `identity_memberships(identity)` for listing a person's societies |
 | V30 | SOC-32 ([#59](https://github.com/ayushrai007/Societix/pull/59)) | `V30__add_notification_read_state.sql`: `read_at` (the runtime role may update only this column, and a trigger keeps the first value), `resource_type` and `resource_id` as a deep link, and keyset indexes for the full and unread inbox |
 | V31 | SOC-33 ([#60](https://github.com/ayushrai007/Societix/pull/60)) | `V31__add_notification_quiet_hours.sql`: `society.quiet_hours_start` and `quiet_hours_end` (default 22:00 to 07:00, read in the society time zone) |
-| V32 | SOC-42 (PR to follow) | Audit-log filter indexes |
-| V33 | SOC-51 ([#62](https://github.com/ayushrai007/Societix/pull/62), open) | `V33__add_staff_membership_type.sql`: `STAFF` membership type for outsourced accountants and facility managers. The roles themselves live in `society_membership.roles` with no database list |
+| V32 | SOC-42 ([#61](https://github.com/ayushrai007/Societix/pull/61)) | `V32__add_audit_log_filters.sql`: `resource_type`, `resource_id` and `actor_membership_id` on `audit_log`, covered by a version 2 entry hash for new entries, with an index for each filter, producing triggers that name the record, an append trigger that records the acting membership, and a back-fill of existing entries |
+| V33 | SOC-51 ([#62](https://github.com/ayushrai007/Societix/pull/62)) | `V33__add_staff_membership_type.sql`: `STAFF` membership type for outsourced accountants and facility managers. The roles themselves live in `society_membership.roles` with no database list |
 | V34 | SOC-144 (PR to follow) | Append-only access log |
 | V35 | SOC-142 (PR to follow, stacked on SOC-144) | Directory consent choices |
 
