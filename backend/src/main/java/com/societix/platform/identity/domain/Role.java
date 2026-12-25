@@ -15,7 +15,11 @@ public enum Role {
     OWNER,
     TENANT,
     GUARD,
-    AUDITOR;
+    AUDITOR,
+    /** Runs the building: helpdesk, amenities, assets and gate oversight. No finance (SOC-51). */
+    FACILITY_MANAGER,
+    /** An outsourced accountant: drafts money commands but never approves or executes one (SOC-51). */
+    ACCOUNTANT;
 
     public String authority() {
         return "ROLE_" + name();
@@ -23,6 +27,15 @@ public enum Role {
 
     /** The roles a society's managing committee holds, and that a committee handover transfers. */
     public static final Set<Role> COMMITTEE_ROLES = Set.copyOf(EnumSet.of(SECRETARY, TREASURER, COMMITTEE_MEMBER));
+
+    /** Roles that approve or execute money commands, which an ACCOUNTANT never also holds (SOC-51). */
+    public static final Set<Role> MONEY_CHECKER_ROLES =
+            Set.copyOf(EnumSet.of(SECRETARY, TREASURER, COMMITTEE_MEMBER, AUDITOR));
+
+    /** Whether these roles together would let an accountant also approve or execute money commands. */
+    public static boolean combineAccountantWithChecker(Set<Role> roles) {
+        return roles.contains(ACCOUNTANT) && roles.stream().anyMatch(MONEY_CHECKER_ROLES::contains);
+    }
 
     public boolean isCommitteeRole() {
         return COMMITTEE_ROLES.contains(this);
