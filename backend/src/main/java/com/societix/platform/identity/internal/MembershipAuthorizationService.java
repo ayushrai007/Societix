@@ -29,6 +29,8 @@ public class MembershipAuthorizationService {
                 JOIN identity_account ia ON ia.id = sm.identity_id
                 WHERE sm.tenant_id = ? AND sm.identity_id = ? AND ia.firebase_uid = ?
                   AND sm.status = 'APPROVED' AND sm.authorization_version = ?
+                  -- A person in several societies uses the one they selected (SOC-15).
+                  AND (ia.selected_society_id IS NULL OR ia.selected_society_id = sm.tenant_id)
                 """,
                 Integer.class,
                 societyId,

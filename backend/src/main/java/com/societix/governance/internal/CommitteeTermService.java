@@ -128,6 +128,12 @@ public class CommitteeTermService {
         } catch (MembershipAccessException exception) {
             throw GovernanceException.invalid("Every committee member must be an approved resident member of this society");
         }
+        try {
+            memberships.requireNoAccountants(societyId, roles.keySet());
+        } catch (MembershipAccessException exception) {
+            throw GovernanceException.invalid(
+                    "An ACCOUNTANT cannot take a committee seat; change their roles first (SOC-51)");
+        }
         return roles;
     }
 }

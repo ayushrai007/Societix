@@ -21,6 +21,14 @@ public interface MembershipAccess {
      */
     void requireApprovedResidents(UUID societyId, Collection<UUID> membershipIds);
 
+    /**
+     * Confirms no id holds the ACCOUNTANT role, so none of them can take a committee seat (SOC-51: an
+     * accountant never also approves or executes money commands).
+     *
+     * @throws MembershipAccessException if any of them is an accountant
+     */
+    void requireNoAccountants(UUID societyId, Collection<UUID> membershipIds);
+
     /** The committee roles each approved membership currently holds; members without one are absent. */
     Map<UUID, Set<Role>> currentCommitteeRoles(UUID societyId);
 
