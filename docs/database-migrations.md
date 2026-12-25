@@ -9,7 +9,7 @@ application starts. That way every laptop, CI run, and server ends up with the i
 
 ## Where migrations live
 
-The tree shows the files through V43. The table below lists later migrations and their reserved versions.
+The tree shows the files through V44. The table below lists later migrations and their reserved versions.
 
 ```
 backend/src/main/resources/db/migration/
@@ -51,7 +51,8 @@ backend/src/main/resources/db/migration/
 ├── V40__create_parking.sql # SOC-127 parking areas, slots and allotments
 ├── V41__add_committee_posts_and_delegations.sql # SOC-169 seat post titles and leave-cover delegations
 ├── V42__create_general_notices.sql   # SOC-166 general notices, frozen deliveries and read state
-└── V43__create_ledger_vouchers.sql   # SOC-109 manual vouchers, number series, voucher fields on journals
+├── V43__create_ledger_vouchers.sql   # SOC-109 manual vouchers, number series, voucher fields on journals
+└── V44__add_ledger_account_book.sql   # SOC-110 cash and bank book marks on ledger accounts, report indexes
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -89,26 +90,27 @@ Recent and reserved versions:
 | V34 | SOC-144 ([#63](https://github.com/ayushrai007/Societix/pull/63)) | `V34__create_access_log.sql`: append-only `access_log` and `access_log_checkpoint` under forced RLS, the day digest function, a narrow `SECURITY DEFINER` tenant list for the daily job, and the `ACCESS_LOG_CHECKPOINT` audit action |
 | V35 | SOC-142 ([#64](https://github.com/ayushrai007/Societix/pull/64)) | `V35__create_member_consent.sql`: append-only `member_consent_event` under forced RLS, and a GIN index on membership roles for the member-list filter |
 | V36 | SOC-53 ([#65](https://github.com/ayushrai007/Societix/pull/65), merged) | `V36__create_society_setting.sql`: versioned settings and audit action |
-| V37 | SOC-52 ([#69](https://github.com/ayushrai007/Societix/pull/69), merged) | `V37__create_stored_file.sql`: private file metadata with forced tenant RLS, a forward-only lifecycle guard, and the society list the retention job reads |
-| V38 | SOC-141 ([#70](https://github.com/ayushrai007/Societix/pull/70), merged) | `V38__create_gate_visit_hold.sql`: incident holds with forced tenant RLS, and a trigger that keeps a held visitor name |
-| V39 | SOC-126 ([#70](https://github.com/ayushrai007/Societix/pull/70), merged) | `V39__create_vehicle_register.sql`: vehicles per unit with one active registration number per society, and hashed access tags |
-| V40 | SOC-127 ([#70](https://github.com/ayushrai007/Societix/pull/70), merged) | `V40__create_parking.sql`: parking areas, slots and allotments with an exclusion constraint against overlap. Needs V39 |
-| V41 | SOC-169 ([#71](https://github.com/ayushrai007/Societix/pull/71), merged) | `V41__add_committee_posts_and_delegations.sql`: post titles on committee term seats, `committee_delegation` leave covers under forced RLS with a narrow tenant list for the lift job, and the `COMMITTEE_DELEGATION_GRANTED` and `COMMITTEE_DELEGATION_REVOKED` audit actions |
-| V42 | SOC-166 ([#72](https://github.com/ayushrai007/Societix/pull/72), merged) | `V42__create_general_notices.sql`: `governance_notice` (published notices never change; a correction is a new notice) and `governance_notice_delivery` with frozen recipients and read state, both under forced RLS with guard triggers |
-| V43 | SOC-109 ([#73](https://github.com/ayushrai007/Societix/pull/73), merged) | `V43__create_ledger_vouchers.sql`: `ledger_voucher`, `ledger_voucher_line` and `ledger_voucher_series`; `voucher_type`, `voucher_financial_year` and `voucher_number` on `ledger_transaction`, unique per society, type and financial year |
-| V44–V53 | #74, #75, #76, #77, #79, #81, #82, #83, #85 and #89 respectively | Reserved. Apply in version order. |
-| V54 | SOC-260 ([#90](https://github.com/ayushrai007/Societix/pull/90)) | `V54__create_asset_register.sql`: asset categories, assets and an append-only asset history under forced tenant RLS |
-| V55 | SOC-125 ([#88](https://github.com/ayushrai007/Societix/pull/88)) | `V55__create_workers.sql` adds workers, assignments, credentials, entries and request outcomes |
+| V37 | SOC-52 ([#69](https://github.com/ayushrai007/Societix/pull/69)) | `V37__create_stored_file.sql`: private file metadata with forced tenant RLS, a forward-only lifecycle guard, and the society list the retention job reads |
+| V38 | SOC-141 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V38__create_gate_visit_hold.sql`: incident holds with forced tenant RLS, and a trigger that keeps a held visitor name |
+| V39 | SOC-126 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V39__create_vehicle_register.sql`: vehicles per unit with one active registration number per society, and hashed access tags |
+| V40 | SOC-127 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V40__create_parking.sql`: parking areas, slots and allotments with an exclusion constraint against overlap. Needs V39 |
+| V41 | SOC-169 ([#71](https://github.com/ayushrai007/Societix/pull/71)) | `V41__add_committee_posts_and_delegations.sql`: post titles on committee term seats, `committee_delegation` leave covers under forced RLS with a narrow tenant list for the lift job, and the `COMMITTEE_DELEGATION_GRANTED` and `COMMITTEE_DELEGATION_REVOKED` audit actions |
+| V42 | SOC-166 ([#72](https://github.com/ayushrai007/Societix/pull/72)) | `V42__create_general_notices.sql`: `governance_notice` (published notices never change; a correction is a new notice) and `governance_notice_delivery` with frozen recipients and read state, both under forced RLS with guard triggers |
+| V43 | SOC-109 ([#73](https://github.com/ayushrai007/Societix/pull/73)) | `V43__create_ledger_vouchers.sql`: `ledger_voucher`, `ledger_voucher_line` and `ledger_voucher_series`; `voucher_type`, `voucher_financial_year` and `voucher_number` on `ledger_transaction`, unique per society, type and financial year |
+| V44 | SOC-110 ([#74](https://github.com/ayushrai007/Societix/pull/74)) | `V44__add_ledger_account_book.sql`: `ledger_account.book` (`CASH` or `BANK`, assets only; account `1000` is `BANK`), and indexes for the ledger reports |
 
 ### Order of the reserved versions
 
-Master contains migrations through V43. Apply the remaining reserved migrations in ascending order
-on every shared database.
+Apply migrations in ascending order on every shared database. V44 landed in #74. Check the
+latest version on master and the open reservations before assigning a new number.
 
-**V43 → V44–V53 → V54 (#90) → V55 (#88)**
+| Version | Pull requests | Migration |
+|---|---|---|
+| V45–V53 | #75, #76, #77, #79, #81, #82, #83, #85 and #89 respectively | Apply in version order |
+| V54 | SOC-260 ([#90](https://github.com/ayushrai007/Societix/pull/90)) | `V54__create_asset_register.sql`: asset categories, assets and an append-only asset history under forced tenant RLS |
+| V55 | SOC-125 ([#88](https://github.com/ayushrai007/Societix/pull/88)) | `V55__create_workers.sql` adds workers, assignments, credentials, entries and request outcomes |
 
-The V41 reservation for SOC-125 ([#88](https://github.com/ayushrai007/Societix/pull/88)) lapsed when
-SOC-169 landed at V41. SOC-125 now uses V55.
+V54 (#90) follows V53. V55 (#88) follows V54 because V41 was already used by #71.
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then

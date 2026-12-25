@@ -100,6 +100,7 @@ erDiagram
         bool is_fund
         int8 parent_id FK
         bool active
+        text book
     }
     ledger_entry {
         int8 id PK

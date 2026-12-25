@@ -1,7 +1,9 @@
 package com.societix.treasury.api;
 
 import com.societix.platform.tenancy.RequestTenantContext;
+import com.societix.platform.BadRequestException;
 import com.societix.treasury.internal.FinancialStatementService;
+import com.societix.treasury.internal.LedgerReportService;
 import java.time.LocalDate;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -22,16 +24,34 @@ public class FinancialStatementController {
                     + "T(com.societix.platform.identity.domain.Role).ACCOUNTANT.name())";
 
     private final FinancialStatementService statements;
+    private final LedgerReportService reports;
 
-    public FinancialStatementController(FinancialStatementService statements) {
+    public FinancialStatementController(FinancialStatementService statements, LedgerReportService reports) {
         this.statements = statements;
+        this.reports = reports;
     }
 
+    /**
+     * {@code from} and {@code to} give the period trial balance; {@code financialYear} (such as
+     * {@code 2026-27}) gives the fiscal-year trial balance with opening and closing per account (SOC-110).
+     */
     @GetMapping("/trial-balance")
     @PreAuthorize(STATEMENT_READERS)
-    public TrialBalanceResponse trialBalance(
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    public Object trialBalance(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) String financialYear) {
+        if (financialYear != null) {
+            if (from != null || to != null) {
+                throw new BadRequestException("Invalid financial statement request",
+                        "Give either financialYear or from and to, not both", "FINANCIAL-STATEMENT");
+            }
+            return reports.yearTrialBalance(RequestTenantContext.require(), financialYear);
+        }
+        if (from == null || to == null) {
+            throw new BadRequestException("Invalid financial statement request",
+                    "from and to, or financialYear, are required", "FINANCIAL-STATEMENT");
+        }
         return TrialBalanceResponse.from(statements.trialBalance(RequestTenantContext.require(), from, to));
     }
 
@@ -40,7 +60,8 @@ public class FinancialStatementController {
     public ProfitAndLossResponse profitAndLoss(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return ProfitAndLossResponse.from(statements.profitAndLoss(RequestTenantContext.require(), from, to));
+        var statement = statements.comparativeProfitAndLoss(RequestTenantContext.require(), from, to);
+        return ProfitAndLossResponse.from(statement.current(), statement.previousYear());
     }
 
     @GetMapping("/reports/balance-sheet")
@@ -48,6 +69,7 @@ public class FinancialStatementController {
     public BalanceSheetResponse balanceSheet(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return BalanceSheetResponse.from(statements.balanceSheet(RequestTenantContext.require(), from, to));
+        var statement = statements.comparativeBalanceSheet(RequestTenantContext.require(), from, to);
+        return BalanceSheetResponse.from(statement.current(), statement.previousYear());
     }
 }
