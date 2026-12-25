@@ -33,11 +33,19 @@ class JdbcAuditLog implements AuditLog {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void append(UUID tenantId, Action action, UUID operationId) {
+        append(tenantId, action, operationId, null, null);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void append(UUID tenantId, Action action, UUID operationId, String resourceType, UUID resourceId) {
         requireTenant(tenantId);
         jdbc.update("""
-                INSERT INTO audit_log (tenant_id, action, operation_id) VALUES (?, ?, ?)
+                INSERT INTO audit_log (tenant_id, action, operation_id, resource_type, resource_id)
+                VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT (tenant_id, action, operation_id) DO NOTHING
-                """, tenantId, Objects.requireNonNull(action).name(), Objects.requireNonNull(operationId));
+                """, tenantId, Objects.requireNonNull(action).name(), Objects.requireNonNull(operationId),
+                resourceType, resourceId);
     }
 
     /** Kept on the class so it runs in a read-only transaction, as it did before filters (SOC-42). */

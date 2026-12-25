@@ -20,7 +20,7 @@ returns `404`, as for a payout that does not exist.
 | `POST` | `/api/v1/payouts/{id}/reject` with `If-Match` and `{"reason": "..."}` | `COMMITTEE_MEMBER` or `SECRETARY`, not the maker | `200`, status `REJECTED` (SOC-111) |
 | `POST` | `/api/v1/payouts/{id}/cancel` with `If-Match` and optional `{"reason": "..."}` | `TREASURER` or `ACCOUNTANT`, the maker only | `200`, status `CANCELLED` (SOC-111) |
 | `GET` | `/api/v1/payouts?status=&cursor=&size=` | `TREASURER`, `SECRETARY`, `COMMITTEE_MEMBER`, `AUDITOR` | `200`, newest first, `nextCursor` (SOC-111) |
-| `GET` | `/api/v1/payouts/{id}` | as the list | `200`, the payout with `closure`, `history` and `reconciliationCases` (SOC-111) |
+| `GET` | `/api/v1/payouts/{id}` | as the list | `200`, the payout with `closure`, `history`, `reconciliationCases` (SOC-111) and the `bills` it pays (SOC-113) |
 | `POST` | `/webhooks/payouts/{provider}` | none: the provider signs the body | `200` with `outcome` (SOC-111, see below) |
 
 Request body for `POST /api/v1/payouts`:
@@ -38,6 +38,37 @@ Request body for `POST /api/v1/payouts`:
 Amounts are paise. The net amount paid to the vendor is base + GST − TDS and must be positive.
 Replaying a request with the same key and body returns the original payout; the same key with a
 different body returns `409`.
+
+### Paying vendor bills (SOC-113)
+
+A payout can pay approved [vendor bills](vendor-bills.md) instead of standing alone. List the bills
+and how much of each this payout pays:
+
+```json
+{
+  "vendorId": "uuid",
+  "payoutDate": "2026-11-23",
+  "baseAmountMinor": 80000,
+  "gstInputTaxMinor": 0,
+  "tdsWithheldMinor": 0,
+  "bills": [
+    {"billId": "uuid of an APPROVED or PART_PAID bill of this vendor", "amountMinor": 50000},
+    {"billId": "uuid", "amountMinor": 30000}
+  ]
+}
+```
+
+- `baseAmountMinor` must equal the total of `bills`, and GST and TDS must be `0`, because each bill's
+  approval already booked them. Otherwise `400 SOC-400-VALIDATION-PAYOUT`.
+- Each bill must be an approved bill of the same vendor, and no bill can take more than it still
+  owes, counting payouts that are requested, approved, submitted or executed. Otherwise
+  `409 SOC-409-INVALID-TRANSITION-PAYOUT`. A rejected, cancelled, failed or returned payout frees its
+  share.
+- When the payout executes, its journal debits each bill's vendor payable account and credits the
+  bank (`1000`), instead of booking expense again. The bill becomes `PART_PAID` or `PAID`. A failure
+  or return after execution reverses the journal and puts the bill back.
+- `GET /api/v1/payouts/{id}` returns `bills`: `[{"billId", "amountMinor"}]`, empty for a standalone
+  payout. A replay with the same key must name the same bills.
 
 ### Replays, versions and error codes (SOC-50)
 

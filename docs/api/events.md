@@ -34,6 +34,8 @@ collects them, and:
 | `governance.committee.handover.pack-generated` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
 | `governance.committee.handover.transferred` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
 | `governance.committee.term.recorded` | 1 | `governance` | `CommitteeTermService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `governance.poll.closed` | 1 | `governance` | `PollService` | None; the poll row is the record | `AUDIT_ONLY` |
+| `governance.poll.created` | 1 | `governance` | `PollService` | None; the poll row is the record | `AUDIT_ONLY` |
 | `helpdesk.ticket.assigned` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
 | `helpdesk.ticket.raised` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
 | `helpdesk.ticket.status-changed` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
@@ -63,6 +65,9 @@ collects them, and:
 | `treasury.payout.requested` | 1 | `treasury` | `PayoutService` | None | `AUDIT_ONLY` |
 | `treasury.payout.returned` | 1 | `treasury` | `PayoutLifecycleService` | None | `AUDIT_ONLY` |
 | `treasury.payout.submitted` | 1 | `treasury` | `PayoutService` | The hand-off to the payment aggregator, SOC-111 (`treasury-payout-provider-v1`) | `CONSUMED` |
+| `treasury.vendor-bill.approved` | 1 | `treasury` | `VendorBillService` | None; the bill and its journal are the record | `AUDIT_ONLY` |
+| `treasury.vendor-bill.cancelled` | 1 | `treasury` | `VendorBillService` | None | `AUDIT_ONLY` |
+| `treasury.vendor-bill.recorded` | 1 | `treasury` | `VendorBillService` | None | `AUDIT_ONLY` |
 
 What each delivery means:
 
@@ -85,7 +90,8 @@ schema version when a payload field changes meaning.
 
 **Producer:** `platform.notification.NotificationService.notifyResident` (SOC-160 meeting notices
 enqueue one event per approved resident with that resident's preferred channel as `channelKey`; see
-[meeting notices](meetings.md))
+[meeting notices](meetings.md). SOC-166 general notices enqueue one per frozen recipient the same way;
+see [notices](notices.md))
 
 **Handler key:** `platform-notification-requested-v1`
 
@@ -299,6 +305,10 @@ chain are the record.
 | `treasury.payout.failed` | The PA reported a failure; a posted journal was reversed (SOC-111). |
 | `treasury.payout.returned` | The money came back after execution; the journal was reversed (SOC-111). |
 
+Vendor bills (SOC-113) write `treasury.vendor-bill.recorded`, `.approved` (the accrual journal was
+posted) and `.cancelled` (with `reversalTransactionId` when an approved bill was reversed). See
+[vendor bills](vendor-bills.md).
+
 A parked `treasury.payout.submitted` is not redelivered; the replay job works from payouts in status
 `SUBMITTED` without a hand-off instead. The closing events also carry `reversalTransactionId` (or
 `null`) and `netAmountMinor`.
@@ -353,6 +363,18 @@ first delivery so it is not parked (PLT-08).
 An event may schedule a future effective date. Current signatories are resolved using
 `effectiveFrom <= date < effectiveTo` (or no `effectiveTo`), while scheduled changes remain visible
 through the bank-account API and handover pack.
+
+## `governance.poll.*` (SOC-167)
+
+**Producer:** `governance.internal.PollService`. Both events are `AUDIT_ONLY`. A response writes no
+event, so who chose what never leaves the poll tables. Both payloads carry `binding: false`.
+
+| Event type | Written when | Payload |
+|---|---|---|
+| `governance.poll.created` | The committee creates a poll. | `pollId`, `binding`, `audience`, `opensAt`, `closesAt` |
+| `governance.poll.closed` | The committee closes a poll early. | `pollId`, `binding` |
+
+See [polls](polls.md).
 
 ## `governance.committee.*` and `helpdesk.ticket.*` (SOC-164)
 

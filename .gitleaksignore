@@ -1,0 +1,6 @@
+# Fake test value (not a real key) in an earlier commit of #87; it was replaced in ce7ea2d.
+d77e98e1b38ef4c957f5213d4e8c7d624b943bbf:backend/src/test/java/com/societix/copilot/internal/ModelRouterTest.java:generic-api-key:45
+# Example request header in the vouchers doc, not a credential (generic-api-key false positive).
+8366855d27069a98d06d3cd7f186db1b87bda155:docs/api/vouchers.md:generic-api-key:21
+# Fake webhook secret used only in a test (not a real credential); generic-api-key false positive.
+29d9cd09cf2bcb90a07cf89d4eda837d43c3d6d4:backend/src/test/java/com/societix/VendorBillIT.java:generic-api-key:51

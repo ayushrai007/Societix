@@ -14,17 +14,20 @@ public record ProfitAndLossResponse(
         List<AccountBalanceResponse> expenses,
         BigInteger totalIncomeMinor,
         BigInteger totalExpensesMinor,
-        BigInteger surplusMinor) {
+        BigInteger surplusMinor,
+        ProfitAndLossResponse previousYear) {
 
-    static ProfitAndLossResponse from(ProfitAndLoss statement) {
+    /** The Income &amp; Expenditure account, with the same dates a year earlier as {@code previousYear}. */
+    static ProfitAndLossResponse from(ProfitAndLoss statement, ProfitAndLoss previousYear) {
         return new ProfitAndLossResponse(
-                "PROFIT_AND_LOSS",
+                "INCOME_AND_EXPENDITURE",
                 statement.from(),
                 statement.to(),
                 statement.income().stream().map(AccountBalanceResponse::from).toList(),
                 statement.expenses().stream().map(AccountBalanceResponse::from).toList(),
                 statement.totalIncomeMinor(),
                 statement.totalExpensesMinor(),
-                statement.surplusMinor());
+                statement.surplusMinor(),
+                previousYear == null ? null : from(previousYear, null));
     }
 }

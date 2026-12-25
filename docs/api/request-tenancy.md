@@ -112,3 +112,5 @@ they act before a token speaks for a society. They take the person from the veri
   handlers, onboarding).
 - `TenantSql.setOperatorTenant(societyId)` is reserved for platform-administrator operations that
   target a named society.
+
+For checks on one unit (dues, visitors, tickets), see [unit-scoped authorization](authorization.md) (SOC-19).

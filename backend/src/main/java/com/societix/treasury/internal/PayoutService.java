@@ -6,6 +6,8 @@ import com.societix.platform.outbox.OutboxEvent;
 import com.societix.platform.outbox.OutboxWriter;
 import com.societix.treasury.data.PayoutLedgerRepository;
 import com.societix.treasury.data.VendorBankRevisionRepository;
+import com.societix.treasury.data.VendorBillRepository;
+import com.societix.treasury.data.VendorBillRepository.Allocation;
 import com.societix.treasury.data.VendorPayoutRepository;
 import com.societix.treasury.data.VendorRepository;
 import com.societix.treasury.domain.AccountingPeriodConflictException;
@@ -22,9 +24,11 @@ import com.societix.treasury.domain.VendorBankRevision;
 import com.societix.treasury.domain.VendorPayout;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.node.ObjectNode;
@@ -56,6 +60,7 @@ public class PayoutService {
     private final OutboxWriter outbox;
     private final JsonMapper jsonMapper;
     private final PayoutApprovals approvals;
+    private final VendorBillRepository billRepository;
 
     public PayoutService(
             TenantSql tenantSql,
@@ -66,8 +71,9 @@ public class PayoutService {
             AccountingPeriodService accountingPeriods,
             OutboxWriter outbox,
             JsonMapper jsonMapper,
-            PayoutApprovals approvals) {
+            PayoutApprovals approvals, VendorBillRepository bills) {
         this.approvals = approvals;
+        this.billRepository = bills;
         this.tenantSql = tenantSql;
         this.payouts = payouts;
         this.vendors = vendors;
@@ -88,10 +94,32 @@ public class PayoutService {
             long gstInputTaxMinor,
             long tdsWithheldMinor,
             String idempotencyKey) {
+        return request(tenantId, makerId, vendorId, payoutDate, baseAmountMinor, gstInputTaxMinor, tdsWithheldMinor,
+                idempotencyKey, List.of());
+    }
+
+    /**
+     * SOC-113: a payout with {@code bills} pays those approved bills. Its base amount is the total
+     * allocated and it carries no GST or TDS, because each bill already booked them; its journal debits
+     * the vendor's payable instead of expense.
+     */
+    @Transactional
+    public VendorPayout request(
+            UUID tenantId,
+            UUID makerId,
+            UUID vendorId,
+            LocalDate payoutDate,
+            long baseAmountMinor,
+            long gstInputTaxMinor,
+            long tdsWithheldMinor,
+            String idempotencyKey,
+            List<Allocation> bills) {
         tenantSql.setTenant(tenantId);
         String key = idempotencyKey(idempotencyKey);
+        List<Allocation> allocations = allocations(bills, baseAmountMinor, gstInputTaxMinor, tdsWithheldMinor);
         var existing = payouts.findByIdempotencyKey(key);
         if (existing.isPresent()) {
+            requireSameBills(existing.get(), allocations);
             return matchingRequest(
                     existing.get(),
                     tenantId,
@@ -130,6 +158,7 @@ public class PayoutService {
         if (!payouts.insert(payout)) {
             VendorPayout concurrent = payouts.findByIdempotencyKey(key)
                     .orElseThrow(() -> new PayoutConflictException("The payout request could not be created"));
+            requireSameBills(concurrent, allocations);
             return matchingRequest(
                     concurrent,
                     tenantId,
@@ -139,6 +168,15 @@ public class PayoutService {
                     baseAmountMinor,
                     gstInputTaxMinor,
                     tdsWithheldMinor);
+        }
+        for (Allocation allocation : allocations) {
+            try {
+                billRepository.insertAllocation(tenantId, payout.id(), allocation);
+            } catch (DataIntegrityViolationException exception) {
+                throw new PayoutConflictException(
+                        "Each bill must be an approved, unpaid bill of this vendor, and no bill can be paid more "
+                                + "than it still owes");
+            }
         }
         payouts.appendAction(payout, "REQUESTED", makerId, key, now);
         // SOC-114: the payout waits in the approvals inbox under the society's current payout policy.
@@ -361,6 +399,46 @@ public class PayoutService {
                     "The idempotency key is already used for another payout request");
         }
         return existing;
+    }
+
+    private static List<Allocation> allocations(
+            List<Allocation> bills, long baseAmountMinor, long gstInputTaxMinor, long tdsWithheldMinor) {
+        if (bills == null || bills.isEmpty()) {
+            return List.of();
+        }
+        if (gstInputTaxMinor != 0 || tdsWithheldMinor != 0) {
+            throw new PayoutRequestException(
+                    "A payout against bills carries no GST or TDS; each bill already booked them");
+        }
+        long total = 0;
+        java.util.Set<UUID> seen = new java.util.HashSet<>();
+        for (Allocation allocation : bills) {
+            if (allocation == null || allocation.billId() == null || allocation.amountMinor() <= 0) {
+                throw new PayoutRequestException("Each bill needs a billId and a positive amountMinor");
+            }
+            if (!seen.add(allocation.billId())) {
+                throw new PayoutRequestException("A bill can appear only once in a payout");
+            }
+            try {
+                total = Math.addExact(total, allocation.amountMinor());
+            } catch (ArithmeticException exception) {
+                throw new PayoutRequestException("The bill amounts are too large");
+            }
+        }
+        if (total != baseAmountMinor) {
+            throw new PayoutRequestException("baseAmountMinor must equal the total paid against the bills");
+        }
+        // The allocation trigger locks each bill as its row is inserted. Taking those locks in bill-id
+        // order, whatever order the client sent, keeps two payouts over the same bills from deadlocking.
+        return bills.stream().sorted(java.util.Comparator.comparing(Allocation::billId)).toList();
+    }
+
+    private void requireSameBills(VendorPayout existing, List<Allocation> allocations) {
+        if (!new java.util.HashSet<>(billRepository.allocations(existing.id())).equals(new java.util.HashSet<>(allocations))) {
+            throw new PayoutConflictException(
+                    PayoutConflictException.Kind.IDEMPOTENCY_CONFLICT,
+                    "The idempotency key is already used for another payout request");
+        }
     }
 
     private static void requireVersion(VendorPayout current, long expectedVersion) {
