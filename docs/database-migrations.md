@@ -80,7 +80,7 @@ Recent and reserved versions:
 | V33 | SOC-51 ([#62](https://github.com/ayushrai007/Societix/pull/62)) | `V33__add_staff_membership_type.sql`: `STAFF` membership type for outsourced accountants and facility managers. The roles themselves live in `society_membership.roles` with no database list |
 | V34 | SOC-144 ([#63](https://github.com/ayushrai007/Societix/pull/63)) | `V34__create_access_log.sql`: append-only `access_log` and `access_log_checkpoint` under forced RLS, the day digest function, a narrow `SECURITY DEFINER` tenant list for the daily job, and the `ACCESS_LOG_CHECKPOINT` audit action |
 | V35 | SOC-142 ([#64](https://github.com/ayushrai007/Societix/pull/64)) | `V35__create_member_consent.sql`: append-only `member_consent_event` under forced RLS, and a GIN index on membership roles for the member-list filter |
-| V36 | SOC-53 ([#65](https://github.com/ayushrai007/Societix/pull/65), open) | `V36__create_society_setting.sql`: versioned settings and audit action |
+| V36 | SOC-53 ([#65](https://github.com/ayushrai007/Societix/pull/65), merged) | `V36__create_society_setting.sql`: versioned settings and audit action |
 | V37 | SOC-52 ([#69](https://github.com/ayushrai007/Societix/pull/69)) | `V37__create_stored_file.sql`: private file metadata with forced tenant RLS, a forward-only lifecycle guard, and the society list the retention job reads |
 | V38 | SOC-141 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V38__create_gate_visit_hold.sql`: incident holds with forced tenant RLS, and a trigger that keeps a held visitor name |
 | V39 | SOC-126 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V39__create_vehicle_register.sql`: vehicles per unit with one active registration number per society, and hashed access tags |

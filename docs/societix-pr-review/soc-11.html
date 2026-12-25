@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOC-11 · Firebase authentication · Societix PR review</title>
+<link rel="stylesheet" href="review.css">
+</head>
+<body>
+<header><div class="wrap">
+<p>Societix pull request review</p>
+<h1>SOC-11 · Firebase authentication</h1>
+<p>Snapshot from 15 December 2026. This page is no longer updated.</p>
+</div></header>
+<div class="wrap layout">
+<aside class="sidebar"><h2>Review contents</h2><nav aria-label="Review contents"><a href="index.html">Overview</a>
+<a href="soc-2.html"><strong>SOC-2</strong>Backend scaffold</a>
+<a href="soc-11.html" aria-current="page"><strong>SOC-11</strong>Firebase authentication</a>
+<a href="soc-12.html"><strong>SOC-12</strong>Role-based access</a>
+<a href="soc-14.html"><strong>SOC-14</strong>Unit and member records</a>
+<a href="soc-41.html"><strong>SOC-41</strong>Health and observability</a>
+<a class="section-link" href="index.html#database-schema">Database schema</a></nav></aside>
+<main id="main-content">
+<section id="pull-requests"><h2>Pull request details</h2><article id="pr-19"><div class="pr-heading"><h3>PR #19 · Firebase authentication foundation</h3><span class="status merged">Merged</span></div>
+<p><strong>What it achieves.</strong> Configures the backend to verify Firebase bearer tokens and derive Spring authorities from signed role claims. Society creation requires authenticated platform-admin access, replacing trust in the caller-supplied admin-role header. This supplies the token verification required by SOC-11 and the trusted role source required by SOC-12.</p>
+<p><strong>Endpoints.</strong></p>
+<ul><li><code>POST /api/v1/societies</code> — Now requires a verified Firebase token with the Platform Admin role to create a society.</li><li><code>GET /actuator/metrics</code> and <code>GET /actuator/metrics/{metricName}</code> — Now require Platform Admin access when Firebase is configured. Metrics access is denied when the society-creation feature flag is disabled.</li><li><code>GET /health</code> and <code>GET /actuator/health</code> — Explicitly remain accessible without a token under the new security configuration.</li></ul>
+<p><strong>Database.</strong> No schema or data migration. The existing society creation endpoint receives a new authorization gate.</p>
+<p><a href="https://github.com/ayushrai007/Societix/pull/19">GitHub PR #19</a></p>
+</article>
+<article id="pr-21"><div class="pr-heading"><h3>PR #21 · Identity and membership onboarding</h3><span class="status merged">Merged</span></div>
+<p><strong>What it achieves.</strong> Maps Firebase phone-authenticated users to Societix identities and adds membership requests, approval and rejection, first-secretary appointment, role updates, and suspension or reactivation. Approval queues Firebase custom-claim synchronization through the outbox. Request authorization checks current membership or platform-admin status and version so stale tokens lose access after suspension or role changes. This connects SOC-11 sign-in to approved society access.</p>
+<p><strong>Endpoints.</strong></p>
+<div class="table"><table><thead><tr><th scope="col">Endpoint added</th><th scope="col">Purpose</th></tr></thead><tbody><tr><td><code>POST /api/v1/onboarding/membership-requests</code></td><td>Submits a resident or guard membership request using a Firebase-verified phone identity.</td></tr><tr><td><code>GET /api/v1/onboarding/status?societyId={societyId}</code></td><td>Returns the caller’s onboarding status for the selected society.</td></tr><tr><td><code>PUT /api/v1/me/contact-phone</code></td><td>Updates the caller’s stored contact number from the verified Firebase token.</td></tr><tr><td><code>GET /api/v1/membership-requests/pending</code></td><td>Lets the Secretary list pending requests for their society.</td></tr><tr><td><code>GET /api/v1/memberships</code></td><td>Lets the Secretary list memberships for administration.</td></tr><tr><td><code>GET /api/v1/societies/{societyId}/first-secretary-candidates</code></td><td>Lists first-Secretary candidates for a Platform Admin.</td></tr><tr><td><code>POST /api/v1/societies/{societyId}/membership-requests/{membershipId}/appoint-first-secretary</code></td><td>Lets a Platform Admin approve a candidate and appoint the first Secretary.</td></tr><tr><td><code>POST /api/v1/membership-requests/{membershipId}/approve</code></td><td>Lets the Secretary approve a request and assign roles.</td></tr><tr><td><code>POST /api/v1/membership-requests/{membershipId}/reject</code></td><td>Lets the Secretary reject a pending request.</td></tr><tr><td><code>PUT /api/v1/memberships/{membershipId}/roles</code></td><td>Lets the Secretary change a member’s assigned roles.</td></tr><tr><td><code>PUT /api/v1/memberships/{membershipId}/suspension</code></td><td>Lets the Secretary suspend or reactivate a member.</td></tr></tbody></table></div>
+<p>Protected routes also begin checking current authorization status and versions against the token.</p>
+<p><strong>Database.</strong> Flyway <code>V9__create_identity_and_membership.sql</code> creates:</p>
+<ul><li><code>identity_account</code> for the unique Firebase UID and encrypted phone number.</li><li><code>platform_admin_account</code> for platform-admin status and authorization version.</li><li><code>society_membership</code> for tenant-scoped resident and guard applications, status, JSONB roles, authorization and claims-sync versions, and decision history.</li></ul>
+<p>The migration adds <code>society.initial_secretary_assigned_at</code>, enforces tenant isolation with forced row-level security (RLS) on memberships, and grants runtime access. A partial unique index allows only one pending, approved, or suspended membership per identity while retaining rejected applications. A second index supports the pending queue by society.</p>
+<p><a href="https://github.com/ayushrai007/Societix/pull/21">GitHub PR #21</a> · <a href="https://github.com/ayushrai007/Societix/pull/21/files">Migration diff</a></p>
+</article></section><section id="authentication">
+<h2>Authentication request flows</h2>
+<p>Both flows start with Firebase Phone Authentication. The client sends the Firebase ID token on protected requests using <code>Authorization: Bearer &lt;token&gt;</code>. Spring Security verifies the token and derives authorities from its signed roles.</p>
+<div class="flows">
+<section aria-labelledby="admin-flow">
+<h3 id="admin-flow">Platform Admin</h3>
+<ol>
+<li><strong>Provision the account.</strong> The configured bootstrap process records the admin in PostgreSQL and sets the Firebase <code>PLATFORM_ADMIN</code>, <code>userId</code>, and <code>authorizationVersion</code> claims. The client obtains a fresh ID token after claims change.</li>
+<li><strong>Send the admin request.</strong> For example, call <code>POST /api/v1/societies</code> with the bearer token.</li>
+<li><strong>Check the current account.</strong> The backend matches the verified Firebase UID and internal user ID to an active platform-admin account and checks its authorization version.</li>
+<li><strong>Apply the route policy.</strong> Society creation requires the Platform Admin role and the society-creation feature flag. Global admin requests can proceed without a tenant claim. If the token also carries society context, the backend requires a current approved membership and the separate <code>membershipAuthorizationVersion</code>.</li>
+</ol>
+</section>
+<section aria-labelledby="member-flow">
+<h3 id="member-flow">Residents, guards, and society officers</h3>
+<ol>
+<li><strong>Sign in and request membership.</strong> A resident or guard can send a verified phone-auth token to <code>POST /api/v1/onboarding/membership-requests</code> before society approval. <code>GET /api/v1/onboarding/status</code> shows progress for the selected society.</li>
+<li><strong>Get approved and refresh the token.</strong> A Secretary approves the request and assigns roles. A Platform Admin appoints the first Secretary. The transactional outbox queues Firebase claims synchronization. After it completes, the client refreshes its token to receive the society and role claims.</li>
+<li><strong>Send a society request.</strong> The backend validates the token’s user, tenant, and membership authorization version against the current approved membership. For example, a Secretary can call <code>GET /api/v1/membership-requests/pending</code>.</li>
+<li><strong>Apply tenant and role checks.</strong> The backend binds the verified tenant to the request, sets <code>app.tenant_id</code> inside its database transactions, and enforces the route’s role requirements. PostgreSQL row-level security scopes the data access.</li>
+</ol>
+</section>
+</div>
+<figure class="sequence"><figcaption>Platform Admin request</figcaption>
+<div class="sequence-scroll">
+<svg viewBox="0 0 840 644" role="img" aria-labelledby="admin-sequence-title admin-sequence-desc">
+<title id="admin-sequence-title">Platform Admin request</title>
+<desc id="admin-sequence-desc">Societix provisions an active administrator in PostgreSQL and sets Firebase claims. After phone sign-in, the client sends the Firebase ID token. Societix verifies it, checks the current admin account in PostgreSQL and applies the route policy before responding.</desc>
+<defs><marker id="admin-sequence-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z"/></marker></defs>
+<line class="lifeline" x1="105" x2="105" y1="62" y2="630"/>
+<rect x="16" y="18" width="178" height="44" rx="8"/>
+<text class="actor" x="105" y="46">Client</text>
+<line class="lifeline" x1="315" x2="315" y1="62" y2="630"/>
+<rect x="226" y="18" width="178" height="44" rx="8"/>
+<text class="actor" x="315" y="46">Firebase Auth</text>
+<line class="lifeline" x1="525" x2="525" y1="62" y2="630"/>
+<rect x="436" y="18" width="178" height="44" rx="8"/>
+<text class="actor" x="525" y="46">Societix backend</text>
+<line class="lifeline" x1="735" x2="735" y1="62" y2="630"/>
+<rect x="646" y="18" width="178" height="44" rx="8"/>
+<text class="actor" x="735" y="46">PostgreSQL</text>
+<line class="message" x1="525" x2="731" y1="98" y2="98" marker-end="url(#admin-sequence-arrow)"/>
+<text class="message-label" x="630.0" y="90">Provision active admin and version</text>
+<line class="message" x1="525" x2="319" y1="147" y2="147" marker-end="url(#admin-sequence-arrow)"/>
+<text class="message-label" x="420.0" y="139">Set Platform Admin claims</text>
+<line class="message" x1="105" x2="311" y1="196" y2="196" marker-end="url(#admin-sequence-arrow)"/>
+<text class="message-label" x="210.0" y="188">Phone sign-in</text>
+<line class="message response" x1="315" x2="109" y1="245" y2="245" marker-end="url(#admin-sequence-arrow)"/>
+<text class="message-label" x="210.0" y="237">Firebase ID token</text>
+<line class="message" x1="105" x2="521" y1="294" y2="294" marker-end="url(#admin-sequence-arrow)"/>
+<text class="message-label" x="315.0" y="286">POST /api/v1/societies with bearer token</text>
+<path class="message" d="M525 343h92v18h-92" marker-end="url(#admin-sequence-arrow)"/>
+<text class="message-label" x="571" y="335">Verify ID token</text>
+<line class="message" x1="525" x2="731" y1="392" y2="392" marker-end="url(#admin-sequence-arrow)"/>
+<text class="message-label" x="630.0" y="384">Check admin status and version</text>
+<line class="message response" x1="735" x2="529" y1="441" y2="441" marker-end="url(#admin-sequence-arrow)"/>
+<text class="message-label" x="630.0" y="433">Current active admin</text>
+<path class="message" d="M525 490h92v18h-92" marker-end="url(#admin-sequence-arrow)"/>
+<text class="message-label" x="571" y="482">Check route policy</text>
+<line class="message" x1="525" x2="731" y1="539" y2="539" marker-end="url(#admin-sequence-arrow)"/>
+<text class="message-label" x="630.0" y="531">Insert society</text>
+<line class="message response" x1="525" x2="109" y1="588" y2="588" marker-end="url(#admin-sequence-arrow)"/>
+<text class="message-label" x="315.0" y="580">Society creation response</text>
+</svg></div></figure>
+<figure class="sequence"><figcaption>Society user onboarding and protected request</figcaption>
+<div class="sequence-scroll">
+<svg viewBox="0 0 840 987" role="img" aria-labelledby="member-sequence-title member-sequence-desc">
+<title id="member-sequence-title">Society user onboarding and protected request</title>
+<desc id="member-sequence-desc">The client signs in with Firebase and submits a membership request to Societix. PostgreSQL stores the application. On approval, Societix commits the membership change and an outbox event, then synchronizes claims to Firebase. With a refreshed token the client calls a protected route. Societix verifies the token and checks the current membership before performing the role-authorized operation in the tenant context.</desc>
+<defs><marker id="member-sequence-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z"/></marker></defs>
+<line class="lifeline" x1="105" x2="105" y1="62" y2="973"/>
+<rect x="16" y="18" width="178" height="44" rx="8"/>
+<text class="actor" x="105" y="46">Client</text>
+<line class="lifeline" x1="315" x2="315" y1="62" y2="973"/>
+<rect x="226" y="18" width="178" height="44" rx="8"/>
+<text class="actor" x="315" y="46">Firebase Auth</text>
+<line class="lifeline" x1="525" x2="525" y1="62" y2="973"/>
+<rect x="436" y="18" width="178" height="44" rx="8"/>
+<text class="actor" x="525" y="46">Societix backend</text>
+<line class="lifeline" x1="735" x2="735" y1="62" y2="973"/>
+<rect x="646" y="18" width="178" height="44" rx="8"/>
+<text class="actor" x="735" y="46">PostgreSQL</text>
+<line class="message" x1="105" x2="311" y1="98" y2="98" marker-end="url(#member-sequence-arrow)"/>
+<text class="message-label" x="210.0" y="90">Phone sign-in</text>
+<line class="message response" x1="315" x2="109" y1="147" y2="147" marker-end="url(#member-sequence-arrow)"/>
+<text class="message-label" x="210.0" y="139">Firebase ID token</text>
+<line class="message" x1="105" x2="521" y1="196" y2="196" marker-end="url(#member-sequence-arrow)"/>
+<text class="message-label" x="315.0" y="188">POST membership request with bearer token</text>
+<path class="message" d="M525 245h92v18h-92" marker-end="url(#member-sequence-arrow)"/>
+<text class="message-label" x="571" y="237">Verify ID token</text>
+<line class="message" x1="525" x2="731" y1="294" y2="294" marker-end="url(#member-sequence-arrow)"/>
+<text class="message-label" x="630.0" y="286">Store pending application</text>
+<line class="message response" x1="525" x2="109" y1="343" y2="343" marker-end="url(#member-sequence-arrow)"/>
+<text class="message-label" x="315.0" y="335">202 Accepted</text>
+<line class="message" x1="105" x2="521" y1="392" y2="392" marker-end="url(#member-sequence-arrow)"/>
+<text class="message-label" x="315.0" y="384">Secretary client submits approval</text>
+<line class="message" x1="525" x2="731" y1="441" y2="441" marker-end="url(#member-sequence-arrow)"/>
+<text class="message-label" x="630.0" y="433">Commit approval and outbox event</text>
+<line class="message" x1="525" x2="319" y1="490" y2="490" marker-end="url(#member-sequence-arrow)"/>
+<text class="message-label" x="420.0" y="482">Outbox handler syncs society claims</text>
+<line class="message" x1="105" x2="311" y1="539" y2="539" marker-end="url(#member-sequence-arrow)"/>
+<text class="message-label" x="210.0" y="531">Refresh ID token</text>
+<line class="message response" x1="315" x2="109" y1="588" y2="588" marker-end="url(#member-sequence-arrow)"/>
+<text class="message-label" x="210.0" y="580">ID token with society and roles</text>
+<line class="message" x1="105" x2="521" y1="637" y2="637" marker-end="url(#member-sequence-arrow)"/>
+<text class="message-label" x="315.0" y="629">Call protected society API with bearer token</text>
+<path class="message" d="M525 686h92v18h-92" marker-end="url(#member-sequence-arrow)"/>
+<text class="message-label" x="571" y="678">Verify ID token</text>
+<line class="message" x1="525" x2="731" y1="735" y2="735" marker-end="url(#member-sequence-arrow)"/>
+<text class="message-label" x="630.0" y="727">Check membership and version</text>
+<line class="message response" x1="735" x2="529" y1="784" y2="784" marker-end="url(#member-sequence-arrow)"/>
+<text class="message-label" x="630.0" y="776">Current approved membership</text>
+<path class="message" d="M525 833h92v18h-92" marker-end="url(#member-sequence-arrow)"/>
+<text class="message-label" x="571" y="825">Bind tenant and check role</text>
+<line class="message" x1="525" x2="731" y1="882" y2="882" marker-end="url(#member-sequence-arrow)"/>
+<text class="message-label" x="630.0" y="874">Run tenant-scoped operation</text>
+<line class="message response" x1="525" x2="109" y1="931" y2="931" marker-end="url(#member-sequence-arrow)"/>
+<text class="message-label" x="315.0" y="923">Protected API response</text>
+</svg></div></figure>
+<p class="callout"><strong>Expected denials.</strong> A protected request without a valid Firebase token receives HTTP 401. A valid token that fails the applicable current-account, membership, version, or role check receives HTTP 403.</p>
+<p class="sources"><a href="https://github.com/ayushrai007/Societix/pull/19">Firebase verification</a> · <a href="https://github.com/ayushrai007/Societix/pull/21">Membership and claims</a> · <a href="https://github.com/ayushrai007/Societix/pull/22">Role enforcement</a> · <a href="https://github.com/ayushrai007/Societix/pull/27">Request tenant binding</a></p>
+</section>
+
+<section id="endpoint-access">
+<h2>Endpoint reads and writes</h2>
+<p><strong>Shared authorization lookup.</strong> Protected Admin requests check <code>platform_admin_account.identity_id, status, authorization_version</code> and <code>identity_account.id, firebase_uid</code>. Society-scoped requests check <code>society_membership.tenant_id, identity_id, status, authorization_version</code> with the same identity join. Onboarding and public health routes skip that lookup. The table below shows the main business columns used after authorization.</p><p>See <a href="soc-12.html#endpoint-access">SOC-12</a> for the role enforcement changes and <a href="soc-14.html#endpoint-access">SOC-14</a> for the unit-related additions to onboarding and approval.</p>
+<div class="table endpoint-table"><table><thead><tr><th scope="col">API</th><th scope="col">Tables and columns used</th></tr></thead><tbody>
+<tr><td><code>POST /api/v1/societies</code></td><td>Inserts society.id, tenant_id, name, address, state. The Platform Admin guard applies.</td></tr>
+<tr><td><code>POST /api/v1/onboarding/membership-requests</code></td><td>Reads society.id. Upserts identity_account.id, firebase_uid, phone_number_cipher. Inserts society_membership.id, tenant_id, identity_id, membership_type; status defaults to PENDING.</td></tr>
+<tr><td><code>GET /api/v1/onboarding/status?societyId={societyId}</code></td><td>Joins identity_account.id and firebase_uid to society_membership.identity_id; filters by tenant_id and reads id, status, authorization_version, claims_sync_version.</td></tr>
+<tr><td><code>PUT /api/v1/me/contact-phone</code></td><td>Updates identity_account.phone_number_cipher by firebase_uid.</td></tr>
+<tr><td><code>GET /api/v1/membership-requests/pending</code></td><td>Reads society_membership.id, tenant_id, membership_type, status, requested_at and joins identity_account by identity_id to read phone_number_cipher.</td></tr>
+<tr><td><code>GET /api/v1/memberships</code></td><td>Reads society_membership.id, tenant_id, membership_type, status, roles, authorization_version and joins identity_account by identity_id to read phone_number_cipher. Sorts by membership_type, requested_at, and id.</td></tr>
+<tr><td><code>GET /api/v1/societies/{societyId}/first-secretary-candidates</code></td><td>Checks society.id and initial_secretary_assigned_at; reads pending resident memberships and encrypted contact details as above.</td></tr>
+<tr><td><code>POST /api/v1/societies/{societyId}/membership-requests/{membershipId}/appoint-first-secretary</code></td><td>Checks candidate through society_membership.id, tenant_id, membership_type and identity_account.firebase_uid. Updates society.initial_secretary_assigned_at and performs membership approval and claims enqueue.</td></tr>
+<tr><td><code>POST /api/v1/membership-requests/{membershipId}/approve</code></td><td>Updates society_membership.status, roles, authorization_version, decided_at and decided_by_firebase_uid by tenant_id and id. Enqueues claims sync.</td></tr>
+<tr><td><code>POST /api/v1/membership-requests/{membershipId}/reject</code></td><td>Updates society_membership.status, roles, decided_at and decided_by_firebase_uid by tenant_id and id.</td></tr>
+<tr><td><code>PUT /api/v1/memberships/{membershipId}/roles</code></td><td>Locks society.id and checks membership_type, status and roles. Updates society_membership.roles and authorization_version by tenant_id and id. Enqueues claims sync.</td></tr>
+<tr><td><code>PUT /api/v1/memberships/{membershipId}/suspension</code></td><td>Locks society.id and checks membership status and roles. Updates society_membership.status and authorization_version by tenant_id and id. Enqueues claims sync.</td></tr>
+</tbody></table></div>
+<p><strong>Claims sync enqueue and dispatch.</strong> Enqueue inserts <code>outbox.id, tenant_id, event_type, payload</code> with the membership ID in the payload. After the API transaction commits, the poller uses <code>shedlock</code>, reads due outbox rows, and records successful handling in <code>outbox_handler_receipt.tenant_id, event_id, handler_key, handled_at</code>. Dispatch updates <code>outbox.processed_at</code> or retry and failure fields. The Firebase handler reads the membership, identity, and platform-admin records and updates <code>society_membership.claims_sync_version</code>.</p>
+</section>
+</main>
+</div>
+</body>
+</html>

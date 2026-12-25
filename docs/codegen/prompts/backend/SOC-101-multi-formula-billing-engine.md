@@ -12,7 +12,7 @@ Generate monthly invoices for approved SOC-14 units. Configure each society's ba
 
 ## Preconditions (must already exist)
 SOC-14 (approved unit and occupancy records), SOC-20, SOC-100.
-Also required after the 2026-12 review: SOC-17 (ownership, for the default payer), SOC-18 (unit attributes the formulas read), SOC-23 (business date), SOC-52 (bill documents), SOC-19 (resident endpoints).
+Also required after the 2026-12 review: SOC-17 (ownership, for the default payer), SOC-18 (unit attributes the formulas read), SOC-23 (business date), SOC-52 (bill documents), SOC-19 (resident endpoints), SOC-53 (versioned society settings), and the unit-administration follow-up for Secretary-created units and dated primary-owner designation.
 If a precondition is missing, **stop and tell me** instead of building around it.
 
 > **Accounting periods (SOC-100 part 2):** ledger postings need an accounting period that accepts
@@ -39,13 +39,17 @@ These change or add to the design for this task. Reason and priority for each it
 ## Data model and contract (from the comparison review)
 Restored from review item RES-04. Field and state names are the starting design; a change needs a reason in the review register.
 - `unit_payer(tenant_id, unit_id, membership_id, valid_during daterange, set_by)` with an exclusion constraint: one payer per unit at a time.
-- Default payer: the first-named owner on the unit's ownership record (SOC-17), the same rule M2 uses for voting. An owner may delegate to a current tenant of that unit.
+- Default payer: the designated primary owner on the bill date. The unit-administration follow-up to SOC-17 designates the first registered owner as primary and allows the Secretary to change that designation to an existing co-owner with dated, audited history. An owner may delegate to a current tenant through `unit_payer`.
 - API: `GET /api/v1/units/{unitId}/payer` and `PUT /api/v1/units/{unitId}/payer {membershipId, validFrom}` (an owner of the unit or the secretary); audited.
 - Each `invoice` stores `liable_membership_id` and a `unit_snapshot` at issue.
 - Receivable lines are keyed by unit: V11 `ledger_entry` has no unit column, so a new migration (V23 or later) adds `unit_id` to receivable (`1200`) lines, and a unit's statement of account is built from them.
 
-## Open questions (decide before building; do not guess)
-- What a credit note on a fully paid invoice does with the credited amount (for example, moves it to the unit's advance).
+## Approved scope decisions
+- Monthly generation is automatic from the first configured cycle, with a preview and an exception/retry path.
+- ACTIVE units are eligible even with no occupancy; VACANT units are exempt by default with a society override, and INACTIVE units are excluded.
+- The Secretary specifies the initial billing treatment when adding or approving a unit: next cycle or prorated current cycle, and the effective date.
+- Use the dated primary-owner designation from the unit-administration follow-up as the default payer.
+- A credit note on an already paid invoice creates excess credit for the original liable payer. SOC-107 applies it automatically to the same payer's next invoice or supports a maker-checker refund; never transfer it to a new payer. Include this approved decision in the SOC-101 and SOC-107 PR descriptions.
 
 ## Deliverables
 Produce the code **and tests** for this task, following the per-task loop in the playbook
@@ -66,7 +70,7 @@ every acceptance criterion below. Keep strictly to this task's scope.
 - a resident sees their unit's dues and invoices with the basis of each line (GET /api/v1/me/units/{unitId}/dues, GET /api/v1/me/units/{unitId}/invoices/{invoiceId})
 - the receivable-posting rule (an invoice debits the unit's receivable and a receipt credits it) is recorded as an ADR (PLT-24)
 - a run whose invoice cannot post becomes PARTIALLY_POSTED with each failed unit and reason listed, and can be retried or have its unposted rest cancelled
-- GET and PUT /api/v1/units/{unitId}/payer set a dated payer (an owner of the unit or the secretary; an owner may delegate to a current tenant) and are audited; with no payer set, the first-named owner on the SOC-17 ownership record is liable
+- GET and PUT /api/v1/units/{unitId}/payer set a dated payer (an owner of the unit or the secretary; an owner may delegate to a current tenant) and are audited; with no payer set, the designated primary owner on the bill date is liable
 - every receivable (1200) line carries its unit_id, added in a new migration (V23 or later), so a unit's statement is built from the ledger
 - GET /api/v1/billing/invoices/{id}/history (committee roles, auditor) returns the invoice's audit-chain entries joined with its ledger reversals and notes (FIN-20)
 
