@@ -28,6 +28,9 @@ public class Society {
     @Column(name = "state", nullable = false, length = 2)
     private String state;
 
+    @Column(name = "timezone", nullable = false, length = 64)
+    private String timezone;
+
     /** The mode chosen at onboarding; accounting_period_policy holds any later change. */
     @Enumerated(EnumType.STRING)
     @Column(name = "onboarding_period_mode", nullable = false, updatable = false)
@@ -38,11 +41,18 @@ public class Society {
     }
 
     public Society(UUID id, String name, String address, String state, AccountingPeriodMode onboardingPeriodMode) {
+        this(id, name, address, state, onboardingPeriodMode, "Asia/Kolkata");
+    }
+
+    public Society(
+            UUID id, String name, String address, String state, AccountingPeriodMode onboardingPeriodMode,
+            String timezone) {
         this.id = id;
         this.tenantId = id;
         this.name = name;
         this.address = address;
         this.state = state;
+        this.timezone = timezone;
         this.onboardingPeriodMode = onboardingPeriodMode;
     }
 
@@ -64,5 +74,10 @@ public class Society {
 
     public String getState() {
         return state;
+    }
+
+    /** The society's IANA time zone; its dates are calendar dates in this zone. */
+    public String getTimezone() {
+        return timezone;
     }
 }
