@@ -1,5 +1,6 @@
 package com.societix.platform.notification.internal;
 
+import com.societix.platform.notification.DeepLink;
 import com.societix.platform.notification.NotificationChannel;
 import com.societix.platform.notification.NotificationDeliveryException;
 import com.societix.platform.notification.NotificationService;
@@ -53,6 +54,11 @@ public class NotificationRequestedHandler implements OutboxEventHandler {
         String title = message.payload().required("title").stringValue();
         String body = message.payload().required("body").stringValue();
         String summary = message.payload().has("summary") ? message.payload().get("summary").stringValue() : null;
+        DeepLink link = message.payload().hasNonNull("resourceType")
+                ? new DeepLink(
+                        message.payload().required("resourceType").stringValue(),
+                        UUID.fromString(message.payload().required("resourceId").stringValue()))
+                : null;
         if (!NotificationChannel.ESCALATION_ORDER.contains(channelKey) || !channelsByKey.containsKey(channelKey)) {
             throw new IllegalArgumentException("Unknown notification channel in outbox event");
         }
@@ -75,7 +81,12 @@ public class NotificationRequestedHandler implements OutboxEventHandler {
             try {
                 // In-app shows the full text; other channels get the short summary when the producer gave one.
                 String channelBody = summary == null || NotificationChannel.IN_APP.equals(nextChannel) ? body : summary;
-                channelsByKey.get(nextChannel).send(message.societyId(), residentId, title, channelBody, message.id());
+                NotificationChannel channel = channelsByKey.get(nextChannel);
+                if (link == null) {
+                    channel.send(message.societyId(), residentId, title, channelBody, message.id());
+                } else {
+                    channel.send(message.societyId(), residentId, title, channelBody, message.id(), link);
+                }
             } catch (NotificationDeliveryException failure) {
                 if (failure.outcomeUnknown()) {
                     attempts.markUnknown(message.societyId(), message.id(), nextChannel);
