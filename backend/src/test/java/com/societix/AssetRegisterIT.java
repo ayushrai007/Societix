@@ -75,7 +75,10 @@ class AssetRegisterIT {
         createCategory(secretary, UUID.randomUUID().toString(), "Lifts", null).andExpect(status().isConflict());
         UUID motors = id(createCategory(secretary, UUID.randomUUID().toString(), "Motors", lifts));
         createCategory(owner, UUID.randomUUID().toString(), "Pumps", null).andExpect(status().isForbidden());
-        perform(get("/api/v1/asset-categories"), auditor).andExpect(jsonPath("$.items.length()").value(2));
+        perform(get("/api/v1/asset-categories"), auditor)
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.nextCursor").hasJsonPath())
+                .andExpect(jsonPath("$.nextCursor").isEmpty());
 
         String assetKey = UUID.randomUUID().toString();
         Map<String, Object> lift = asset(lifts, "Lift B");
@@ -327,8 +330,8 @@ class AssetRegisterIT {
             // At the root, then under a parent, each with two different idempotency keys.
             for (UUID level : new UUID[] {null, parent}) {
                 assertThat(together(
-                        () -> createCategory(secretary, UUID.randomUUID().toString(), name, level).andReturn().getResponse().getStatus(),
-                        () -> createCategory(treasurer, UUID.randomUUID().toString(), name, level).andReturn().getResponse().getStatus()))
+                        () -> createRacingCategory(secretary, name, level),
+                        () -> createRacingCategory(treasurer, name, level)))
                         .containsExactlyInAnyOrder(201, 409);
                 assertThat(fixtures.count(tenant, "asset_category", "name = ? and parent_id is not distinct from ?", name, level))
                         .isEqualTo(1);
@@ -503,6 +506,15 @@ class AssetRegisterIT {
     private static Map<String, Object> with(Map<String, Object> asset, String field, Object value) {
         asset.put(field, value);
         return asset;
+    }
+
+    private int createRacingCategory(Member actor, String name, UUID parent) throws Exception {
+        ResultActions result = createCategory(actor, UUID.randomUUID().toString(), name, parent);
+        int status = result.andReturn().getResponse().getStatus();
+        if (status == 409) {
+            result.andExpect(jsonPath("$.code").value("SOC-409-CONFLICT"));
+        }
+        return status;
     }
 
     private ResultActions createCategory(Member member, String key, String name, UUID parent) throws Exception {

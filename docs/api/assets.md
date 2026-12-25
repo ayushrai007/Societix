@@ -29,7 +29,7 @@ was not issued by this endpoint answers `400 SOC-400-VALIDATION`.
 
 | Method | Path | Result |
 |---|---|---|
-| `GET` | `/api/v1/asset-categories` | `{items}`: every category |
+| `GET` | `/api/v1/asset-categories` | `{items, nextCursor: null}` for every category |
 | `GET` | `/api/v1/asset-categories/{categoryId}` | One category |
 | `POST` | `/api/v1/asset-categories` | `201` and the category. Needs `Idempotency-Key` |
 | `GET` | `/api/v1/assets?status&categoryId&limit&cursor` | A page of assets in name order |

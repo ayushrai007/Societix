@@ -185,6 +185,7 @@ New codes are added to `ProblemCode` and this table in the same PR that introduc
 |---|---|
 | `POST /api/v1/payouts/{id}/approve`, `POST /api/v1/payouts/{id}/execute` | `If-Match`: the payout's `version` |
 | `POST /api/v1/vendors/{id}/bank-revisions/{rid}/approve` | `If-Match`: the revision's `version` |
+| `PATCH /api/v1/assets/{id}` | `expectedVersion` or `If-Match` with the current asset version |
 | `PATCH /api/v1/vendors/{id}`, `POST /api/v1/vendors/{id}/deactivate` | `expectedVersion`: the vendor's `version` |
 | `PUT /api/v1/units/{id}`, `PUT /api/v1/units/{id}/lifecycle` | `expectedVersion`: the unit's `version` |
 | `PUT /api/v1/bank-accounts/{id}/signatories` | `expectedVersion`: the account's `version` (a handover's signatory change advances it too) |
@@ -198,6 +199,9 @@ is no lost update), `POST /api/v1/audit-log/verification` (it changes nothing), 
 markers `POST /api/v1/me/notifications/{id}/read` and `POST /api/v1/me/notifications/read-all`
 (idempotent by nature; see [notifications](notifications.md)). The archived
 `423` response for conflicts is not used.
+
+Asset retirement (`POST /api/v1/assets/{id}/retire`) is also unversioned. The first retirement
+is final and retries return the recorded result without appending another event.
 
 The following gate commands also omit `If-Match` and `expectedVersion` by design.
 Paths are relative to `/api/v1`.
@@ -214,7 +218,8 @@ Paths are relative to `/api/v1`.
 ## 7. Idempotency
 
 - **Current (SOC-50).** `POST /api/v1/payouts`, `POST /api/v1/payouts/{id}/approve`,
-  `POST /api/v1/payouts/{id}/execute`, `POST /api/v1/vendors` and
+  `POST /api/v1/payouts/{id}/execute`, `POST /api/v1/assets`, `POST /api/v1/asset-categories`,
+  `POST /api/v1/vendors` and
   `POST /api/v1/vendors/{id}/bank-revisions` require an `Idempotency-Key` header (1 to 200
   characters). A missing key returns `400 SOC-400-VALIDATION`.
 - **Current.** The first successful response is stored in `idempotency_record` (V24), in the same

@@ -66,8 +66,8 @@ public class AssetController {
 
     @GetMapping("/asset-categories")
     @PreAuthorize(READERS)
-    public Items<Category> categories() {
-        return new Items<>(assets.categories(RequestTenantContext.require()));
+    public CursorPage<Category> categories() {
+        return new CursorPage<>(assets.categories(RequestTenantContext.require()), null);
     }
 
     @GetMapping("/asset-categories/{categoryId}")
@@ -174,8 +174,6 @@ public class AssetController {
     }
 
     public record Retirement(@DateOnly LocalDate retiredOn, @Size(max = 500) String note) {}
-
-    public record Items<T>(List<T> items) {}
 
     /** A whole day such as {@code 2026-12-25}. A value with a time of day is refused, not truncated. */
     @Retention(RetentionPolicy.RUNTIME)

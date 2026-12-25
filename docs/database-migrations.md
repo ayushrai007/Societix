@@ -96,18 +96,19 @@ Recent and reserved versions:
 | V41 | SOC-169 ([#71](https://github.com/ayushrai007/Societix/pull/71), merged) | `V41__add_committee_posts_and_delegations.sql`: post titles on committee term seats, `committee_delegation` leave covers under forced RLS with a narrow tenant list for the lift job, and the `COMMITTEE_DELEGATION_GRANTED` and `COMMITTEE_DELEGATION_REVOKED` audit actions |
 | V42 | SOC-166 ([#72](https://github.com/ayushrai007/Societix/pull/72), merged) | `V42__create_general_notices.sql`: `governance_notice` (published notices never change; a correction is a new notice) and `governance_notice_delivery` with frozen recipients and read state, both under forced RLS with guard triggers |
 | V43 | SOC-109 ([#73](https://github.com/ayushrai007/Societix/pull/73), merged) | `V43__create_ledger_vouchers.sql`: `ledger_voucher`, `ledger_voucher_line` and `ledger_voucher_series`; `voucher_type`, `voucher_financial_year` and `voucher_number` on `ledger_transaction`, unique per society, type and financial year |
-| V44–V53 | Open pull requests | Reserved. Check the current PRs before assigning a new migration number. |
+| V44–V53 | #74, #75, #76, #77, #79, #81, #82, #83, #85 and #89 respectively | Reserved. Apply in version order. |
 | V54 | SOC-260 ([#90](https://github.com/ayushrai007/Societix/pull/90)) | `V54__create_asset_register.sql`: asset categories, assets and an append-only asset history under forced tenant RLS |
+| V55 | SOC-125 ([#88](https://github.com/ayushrai007/Societix/pull/88)) | `V55__create_workers.sql` adds workers, assignments, credentials, entries and request outcomes |
 
 ### Order of the reserved versions
 
 Master contains migrations through V43. Apply the remaining reserved migrations in ascending order
 on every shared database.
 
-**V43 → V44–V53 → V54 (#90)**
+**V43 → V44–V53 → V54 (#90) → V55 (#88)**
 
 The V41 reservation for SOC-125 ([#88](https://github.com/ayushrai007/Societix/pull/88)) lapsed when
-SOC-169 landed at V41. SOC-125 needs a new, unreserved version.
+SOC-169 landed at V41. SOC-125 now uses V55.
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then
@@ -133,7 +134,7 @@ V21, every one of those still waiting takes a new number.
 **CI does not catch this.** Its tests migrate an empty database, where all the files run in order
 whatever order they merged in. Whoever merges a migration must check this table first.
 
-**New work takes V55 or later.** Once a migration is merged, a change to its schema is always a new migration.
+**New work takes V56 or later.** Once a migration is merged, a change to its schema is always a new migration.
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were
