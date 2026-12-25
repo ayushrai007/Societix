@@ -106,7 +106,7 @@ class UnitSchemaRlsIT {
                     setTenant(tenantA.societyId());
                     jdbc.update("""
                             INSERT INTO unit_occupancy (id, tenant_id, unit_id, membership_id, relationship)
-                            VALUES (?, ?, ?, ?, 'OWNER')
+                            VALUES (?, ?, ?, ?, 'OWNER_RESIDENT')
                             """,
                             UUID.randomUUID(), tenantA.societyId(), tenantB.unitId(), additionalMembershipId);
                 }));
@@ -205,13 +205,13 @@ class UnitSchemaRlsIT {
             setTenant(societyId);
             jdbc.update("INSERT INTO identity_account (id, firebase_uid, phone_number_cipher) VALUES (?, ?, ?)",
                     identityId, "unit-schema-" + UUID.randomUUID(), new byte[] {1});
-            jdbc.update("INSERT INTO society_membership (id, tenant_id, identity_id, membership_type, status) VALUES (?, ?, ?, 'RESIDENT', 'APPROVED')",
+            jdbc.update("INSERT INTO society_membership (id, tenant_id, identity_id, display_name, membership_type, status) VALUES (?, ?, ?, 'Test Member', 'RESIDENT', 'APPROVED')",
                     membershipId, societyId, identityId);
             jdbc.update("INSERT INTO society_unit (id, tenant_id, unit_label) VALUES (?, ?, ?)",
                     unitId, societyId, "A-" + suffix);
             jdbc.update("INSERT INTO unit_application (id, tenant_id, membership_id, unit_id, relationship) VALUES (?, ?, ?, ?, 'OWNER')",
                     UUID.randomUUID(), societyId, membershipId, unitId);
-            jdbc.update("INSERT INTO unit_occupancy (id, tenant_id, unit_id, membership_id, relationship) VALUES (?, ?, ?, ?, 'OWNER')",
+            jdbc.update("INSERT INTO unit_occupancy (id, tenant_id, unit_id, membership_id, relationship) VALUES (?, ?, ?, ?, 'OWNER_RESIDENT')",
                     UUID.randomUUID(), societyId, unitId, membershipId);
         });
         return new Fixture(societyId, unitId, membershipId);
@@ -224,8 +224,8 @@ class UnitSchemaRlsIT {
             setTenant(societyId);
             jdbc.update("INSERT INTO identity_account (id, firebase_uid, phone_number_cipher) VALUES (?, ?, ?)",
                     identityId, "unit-schema-extra-" + UUID.randomUUID(), new byte[] {1});
-            jdbc.update("INSERT INTO society_membership (id, tenant_id, identity_id, membership_type, status) "
-                            + "VALUES (?, ?, ?, 'RESIDENT', 'APPROVED')",
+            jdbc.update("INSERT INTO society_membership (id, tenant_id, identity_id, display_name, membership_type, status) "
+                            + "VALUES (?, ?, ?, 'Test Member', 'RESIDENT', 'APPROVED')",
                     membershipId, societyId, identityId);
         });
         return membershipId;

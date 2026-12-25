@@ -53,6 +53,7 @@ class TreasuryRecordsIT {
     private final PayoutService payouts;
     private final BankAccountService bankAccounts;
     private final java.util.function.Function<LocalDate, VendorContractRenewalReminderJob> reminderJobOn;
+    private final java.util.function.Function<java.time.Instant, VendorContractRenewalReminderJob> reminderJobAt;
 
     @Autowired
     TreasuryRecordsIT(
@@ -66,16 +67,17 @@ class TreasuryRecordsIT {
             TenantSql tenantSql,
             AccountingPeriodRepository societies,
             VendorContractRepository contracts,
-            OutboxWriter outbox) {
+            OutboxWriter outbox,
+            com.societix.platform.jobs.BusinessCalendar calendar) {
         this.mockMvc = mockMvc;
         this.jdbcTemplate = jdbcTemplate;
         this.payouts = payouts;
         this.bankAccounts = bankAccounts;
         this.fixtures = new SocietyFixtures(onboarding, jdbcTemplate, jsonMapper, transactionManager);
-        this.reminderJobOn = day -> new VendorContractRenewalReminderJob(tenantSql, societies, contracts, outbox,
-                jsonMapper, transactionManager,
-                java.time.Clock.fixed(day.atTime(9, 0).atZone(java.time.ZoneId.of("Asia/Kolkata")).toInstant(),
-                        ZoneOffset.UTC));
+        this.reminderJobAt = instant -> new VendorContractRenewalReminderJob(tenantSql, societies, contracts, outbox,
+                jsonMapper, transactionManager, calendar, java.time.Clock.fixed(instant, ZoneOffset.UTC));
+        this.reminderJobOn = day -> reminderJobAt.apply(
+                day.atTime(9, 0).atZone(java.time.ZoneId.of("Asia/Kolkata")).toInstant());
     }
 
     @Test
@@ -112,6 +114,31 @@ class TreasuryRecordsIT {
                         contractId.toString()))
                 .isEqualTo(1);
         assertThat(fixtures.count(society.tenant(), "vendor_contract_renewal_reminder", "true")).isEqualTo(1);
+    }
+
+    /** SOC-23 review: the job turns one run instant into each society's own date. */
+    @Test
+    void renewalRemindersFallDueOnEachSocietysOwnDate() throws Exception {
+        Society kolkata = society();
+        Society london = societyIn("Europe/London");
+        for (Society society : List.of(kolkata, london)) {
+            // Ends 31 March 2027 with 60 days' notice: the reminder is due on 30 January 2027.
+            perform(post("/api/v1/vendor-contracts"), society.treasurer(), contract(vendor(society, "Lift Care")))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.renewalReminderOn").value("2027-01-30"));
+        }
+        String due = "event_type = 'treasury.contract.renewal-due'";
+
+        // 02:00 on 30 January in Kolkata is still 20:30 on 29 January in London.
+        reminderJobAt.apply(java.time.Instant.parse("2027-01-29T20:30:00Z")).runDueWork();
+        assertThat(fixtures.count(kolkata.tenant(), "outbox", due)).as("due in Kolkata").isEqualTo(1);
+        assertThat(fixtures.count(london.tenant(), "outbox", due)).as("not yet due in London").isZero();
+
+        // 00:30 on 30 January in London.
+        reminderJobAt.apply(java.time.Instant.parse("2027-01-30T00:30:00Z")).runDueWork();
+        reminderJobAt.apply(java.time.Instant.parse("2027-01-30T20:30:00Z")).runDueWork();
+        assertThat(fixtures.count(london.tenant(), "outbox", due)).as("once, on London's date").isEqualTo(1);
+        assertThat(fixtures.count(kolkata.tenant(), "outbox", due)).isEqualTo(1);
     }
 
     @Test
@@ -494,7 +521,14 @@ class TreasuryRecordsIT {
     }
 
     private Society society() {
-        UUID tenant = fixtures.society();
+        return societyOf(fixtures.society());
+    }
+
+    private Society societyIn(String timezone) {
+        return societyOf(fixtures.society(timezone));
+    }
+
+    private Society societyOf(UUID tenant) {
         return new Society(
                 tenant,
                 fixtures.member(tenant, "OWNER", "SECRETARY"),
