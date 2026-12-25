@@ -13,14 +13,14 @@ revision of another society returns `404`, as for one that does not exist. Error
 
 | Method | Path | Role | Result |
 |---|---|---|---|
-| `GET` | `/api/v1/vendors?status=&page=0&size=50` | `TREASURER`, `COMMITTEE_MEMBER` or `SECRETARY` | `200`, `{items, page, size, totalElements}`; `size` at most 100; ordered by display name |
+| `GET` | `/api/v1/vendors?status=&page=0&size=50` | `TREASURER`, `COMMITTEE_MEMBER`, `SECRETARY` or `ACCOUNTANT` | `200`, `{items, page, size, totalElements}`; `size` at most 100; ordered by display name |
 | `GET` | `/api/v1/vendors/{id}` | same | `200` |
-| `POST` | `/api/v1/vendors` | `TREASURER` | `201` with `Location`; needs `Idempotency-Key` |
-| `PATCH` | `/api/v1/vendors/{id}` | `TREASURER` | `200`; needs `expectedVersion` |
+| `POST` | `/api/v1/vendors` | `TREASURER` or `ACCOUNTANT` | `201` with `Location`; needs `Idempotency-Key` |
+| `PATCH` | `/api/v1/vendors/{id}` | `TREASURER` or `ACCOUNTANT` | `200`; needs `expectedVersion` |
 | `POST` | `/api/v1/vendors/{id}/deactivate` | `TREASURER` | `200`; needs `expectedVersion` |
-| `GET` | `/api/v1/vendors/{id}/bank-revisions` | `TREASURER`, `COMMITTEE_MEMBER` or `SECRETARY` | `200`, `{items}`, newest first, at most 100 |
-| `GET` | `/api/v1/vendors/{id}/bank-revisions/{revisionId}` | `TREASURER`, `COMMITTEE_MEMBER` or `SECRETARY` | `200`, one revision (the proposal's `Location`); `404` for another vendor's |
-| `POST` | `/api/v1/vendors/{id}/bank-revisions` | `TREASURER` | `201`, status `PROPOSED`; needs `Idempotency-Key` |
+| `GET` | `/api/v1/vendors/{id}/bank-revisions` | `TREASURER`, `COMMITTEE_MEMBER`, `SECRETARY` or `ACCOUNTANT` | `200`, `{items}`, newest first, at most 100 |
+| `GET` | `/api/v1/vendors/{id}/bank-revisions/{revisionId}` | same | `200`, one revision (the proposal's `Location`); `404` for another vendor's |
+| `POST` | `/api/v1/vendors/{id}/bank-revisions` | `TREASURER` or `ACCOUNTANT` | `201`, status `PROPOSED`; needs `Idempotency-Key` |
 | `POST` | `/api/v1/vendors/{id}/bank-revisions/{revisionId}/approve` with `If-Match: "<version>"` | `COMMITTEE_MEMBER`, not the proposer | `200`, status `APPROVED` |
 
 ## Vendors
