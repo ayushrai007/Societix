@@ -42,11 +42,12 @@ migrations. Diagrams under `archive/` are historical.
 
 ## Building or calling an API?
 
+- **[Gate operations](api/gate.md)** covers visitors and incident holds. See also the
+  [vehicle register](api/vehicles.md) and [parking](api/parking.md).
 - **[API conventions](api/conventions.md)** — the one active rule set for lists, errors, versions,
   idempotency and dates. Each shipped area has its own page under [`api/`](api/), including the
   [audit log](api/audit-log.md), the [notification inbox](api/notifications.md), the [report catalogue](api/reports.md) and the planned
   [billing contract](api/billing.md) with its [worked journals](api/billing-journals.md).
-  See also the [vehicle register](api/vehicles.md) and [parking](api/parking.md).
 - **[Non-functional requirements](standards/nfr.md)** — accessibility, languages and the measured
   (or still hypothetical) performance and availability targets.
 

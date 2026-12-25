@@ -33,12 +33,6 @@ variables, and secrets come from a secret manager.
 | `SOCIETIX_ONBOARDING_REQUESTS_PER_IP_PER_MINUTE` | `societix.security.rate-limit.onboarding-requests-per-ip-per-minute` | `60` | Onboarding requests one IP may make per minute (Redis) |
 | `SOCIETIX_MEMBERSHIP_REQUESTS_PER_USER_PER_HOUR` | `societix.security.rate-limit.membership-requests-per-user-per-hour` | `5` | Membership requests one user may make per hour (Redis) |
 
-## Gate
-
-| Environment variable | Property | Default | Effect |
-|---|---|---|---|
-| `SOCIETIX_GATE_PURGE_ON_STARTUP` | `societix.gate.purge-on-startup` | `true` | Deletes expired visitor names before the web server starts, so a restored database never serves them. See [gate retention](../api/gate.md#purge-runs-backups-and-restore) |
-
 ## Health and readiness
 
 | Environment variable | Property | Default | Effect |
@@ -55,6 +49,12 @@ Endpoints (all public; details only for platform administrators):
 | `/actuator/health` and `/health` | Everything | `UP` unless something is `DOWN`; `UNAVAILABLE` and `DEGRADED` do not change it |
 
 Use the liveness and readiness paths for platform probes.
+
+## Gate
+
+| Environment variable | Property | Default | Effect |
+|---|---|---|---|
+| `SOCIETIX_GATE_PURGE_ON_STARTUP` | `societix.gate.purge-on-startup` | `true` | Deletes expired visitor names before the web server starts, so a restored database never serves them. See [gate retention](../api/gate.md#purge-runs-backups-and-restore) |
 
 ## Notifications
 
