@@ -1,5 +1,6 @@
 package com.societix.platform.tenancy;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -20,7 +21,8 @@ import org.springframework.transaction.TransactionStatus;
 class RequestTenantTransactionListenerTest {
 
     private static final UUID SOCIETY_A = UUID.fromString("825bf83f-2189-43f2-b089-6fb275112d45");
-    private static final String SET_TENANT = "select set_config('app.tenant_id', ?, true)";
+    private static final String SET_TENANT =
+            "select set_config('app.tenant_id', ?, true) || set_config('app.actor_identity_id', ?, true)";
 
     private final JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
     private final PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
@@ -35,7 +37,18 @@ class RequestTenantTransactionListenerTest {
             listener.afterBegin(mock(TransactionStatus.class), null);
         }
 
-        verify(jdbcTemplate).queryForObject(SET_TENANT, String.class, SOCIETY_A.toString());
+        verify(jdbcTemplate).queryForObject(SET_TENANT, String.class, SOCIETY_A.toString(), "");
+    }
+
+    @Test
+    void theVerifiedIdentityIsSetWithTheSocietyForTheAuditActor() {
+        UUID identity = UUID.randomUUID();
+        try (RequestTenantContext.Binding ignored = RequestTenantContext.bind(SOCIETY_A, identity)) {
+            listener.afterBegin(mock(TransactionStatus.class), null);
+        }
+        assertThat(RequestTenantContext.actorIdentity()).isEmpty();
+
+        verify(jdbcTemplate).queryForObject(SET_TENANT, String.class, SOCIETY_A.toString(), identity.toString());
     }
 
     @Test
@@ -58,7 +71,7 @@ class RequestTenantTransactionListenerTest {
     void failureToBindRollsTheTransactionBackAndFailsTheRequest() {
         TransactionStatus status = mock(TransactionStatus.class);
         DataAccessResourceFailureException failure = new DataAccessResourceFailureException("connection lost");
-        when(jdbcTemplate.queryForObject(eq(SET_TENANT), eq(String.class), anyString())).thenThrow(failure);
+        when(jdbcTemplate.queryForObject(eq(SET_TENANT), eq(String.class), anyString(), anyString())).thenThrow(failure);
         when(transactionManagerProvider.getObject()).thenReturn(transactionManager);
 
         try (RequestTenantContext.Binding ignored = RequestTenantContext.bind(SOCIETY_A)) {
@@ -71,7 +84,7 @@ class RequestTenantTransactionListenerTest {
     @Test
     void failureOnANonStatusExecutionMarksItRollbackOnly() {
         TransactionExecution execution = mock(TransactionExecution.class);
-        when(jdbcTemplate.queryForObject(eq(SET_TENANT), eq(String.class), anyString()))
+        when(jdbcTemplate.queryForObject(eq(SET_TENANT), eq(String.class), anyString(), anyString()))
                 .thenThrow(new DataAccessResourceFailureException("connection lost"));
 
         try (RequestTenantContext.Binding ignored = RequestTenantContext.bind(SOCIETY_A)) {

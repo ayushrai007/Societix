@@ -10,4 +10,5 @@ public record UnitApplicationDetails(
         String floorLabel,
         BigDecimal carpetAreaSqft,
         UnitLifecycleState lifecycleState,
-        UnitRelationship relationship) {}
+        UnitRelationship relationship,
+        UUID blockId) {}

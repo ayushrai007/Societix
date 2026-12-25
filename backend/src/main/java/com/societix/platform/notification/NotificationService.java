@@ -1,7 +1,9 @@
 package com.societix.platform.notification;
 
+import com.societix.platform.notification.internal.QuietHours;
 import com.societix.platform.outbox.OutboxEvent;
 import com.societix.platform.outbox.OutboxWriter;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -21,12 +23,15 @@ public class NotificationService {
     private final OutboxWriter outboxWriter;
     private final JsonMapper jsonMapper;
     private final Set<String> channelKeys;
+    private final QuietHours quietHours;
 
     public NotificationService(
             JdbcTemplate jdbcTemplate,
             OutboxWriter outboxWriter,
             JsonMapper jsonMapper,
-            List<NotificationChannel> channels) {
+            List<NotificationChannel> channels,
+            QuietHours quietHours) {
+        this.quietHours = quietHours;
         this.jdbcTemplate = jdbcTemplate;
         this.outboxWriter = outboxWriter;
         this.jsonMapper = jsonMapper;
@@ -54,7 +59,11 @@ public class NotificationService {
         }
         jdbcTemplate.queryForObject(
                 "select set_config('app.tenant_id', ?, true)", String.class, request.societyId().toString());
+        // A held message waits in the outbox until the society's quiet hours end (SOC-33).
+        Instant notBefore = quietHours
+                .holdUntil(request.societyId(), request.messageClass(), request.channelKey())
+                .orElse(null);
         return outboxWriter.append(new OutboxEvent(
-                request.societyId(), EVENT_TYPE, request.toPayload(jsonMapper)));
+                request.societyId(), EVENT_TYPE, request.toPayload(jsonMapper), notBefore));
     }
 }

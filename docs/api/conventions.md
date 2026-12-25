@@ -52,9 +52,9 @@ Item ids such as PLT-01 point to the NoBrokerHood comparison register,
   approved membership, then binds it for the request. The society is never read from a body, path,
   query parameter or header on a society-scoped request (DNC-06). See
   [request society context](request-tenancy.md).
-- **Planned (SOC-15).** When one person can belong to more than one society, the selected society
-  becomes a server-validated session choice. It is never a trusted request parameter (RES-01,
-  DNC-06).
+- **Current (SOC-15).** One person can belong to more than one society. The token speaks for the
+  selected society, a server-validated choice made with `POST /api/v1/session/society`. It is never a
+  trusted request parameter (RES-01, DNC-06).
 - **Current (SOC-50).** A record from another society returns `404`, as if it did not exist (see
   [request-tenancy.md](request-tenancy.md)).
 - **Target (SOC-19).** The same rule applies inside a society. A unit-scoped object that the caller
@@ -194,7 +194,9 @@ New codes are added to `ProblemCode` and this table in the same PR that introduc
 
 Not versioned, by design: creates (they take `Idempotency-Key` or are unique by nature),
 `PUT /api/v1/me/contact-phone` (it copies the verified phone from the caller's own token, so there
-is no lost update), and `POST /api/v1/audit-log/verification` (it changes nothing). The archived
+is no lost update), `POST /api/v1/audit-log/verification` (it changes nothing), and the inbox read
+markers `POST /api/v1/me/notifications/{id}/read` and `POST /api/v1/me/notifications/read-all`
+(idempotent by nature; see [notifications](notifications.md)). The archived
 `423` response for conflicts is not used.
 
 ## 7. Idempotency
@@ -286,6 +288,6 @@ These archived rules no longer apply:
 | `SOC-404-RESOURCE`, `SOC-409-STATE`, `SOC-429-RATE-LIMIT` | §5: `SOC-404-NOT-FOUND`, `SOC-409-INVALID-TRANSITION`, `SOC-429-RATE-LIMITED` |
 | Idempotency keys stored in Redis for 24 hours | §7: stored in PostgreSQL with a request hash |
 | OIDC token with a `tenant_id` claim and an `X-Tenant-Id` gateway header | §2: Firebase ID token, `tenantId` claim checked against the membership, no tenant header |
-| Role list includes `RESIDENT` | Roles are `PLATFORM_ADMIN`, `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER`, `OWNER`, `TENANT`, `GUARD`, `AUDITOR` (`Role.java`) |
+| Role list includes `RESIDENT` | Roles are `PLATFORM_ADMIN`, `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER`, `OWNER`, `TENANT`, `GUARD`, `AUDITOR`, `FACILITY_MANAGER`, `ACCOUNTANT` (`Role.java`); see [capabilities.md](capabilities.md) |
 | `ETag` + `If-Match`, `423` on conflict | §6: `expectedVersion` or `If-Match`, `409 SOC-409-STALE-VERSION` |
 | OpenAPI published at `/v3/api-docs` or `/api/v1/openapi.json` | Not built. Planned (SOC-7) |
