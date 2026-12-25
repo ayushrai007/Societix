@@ -10,13 +10,25 @@ import java.util.UUID;
  *
  * <p>{@code summary} is optional: a short, single-line version of {@code body} for channels that cannot
  * carry the full text (WhatsApp template parameters, SMS). In-app always gets the full {@code body}.
- * When it is null, every channel gets {@code body}.
+ * When it is null, every channel gets {@code body}. {@code link} is optional: the record the
+ * notification is about (SOC-32).
  */
 public record NotificationRequest(
-        UUID societyId, UUID residentId, String channelKey, String title, String body, String summary) {
+        UUID societyId, UUID residentId, String channelKey, String title, String body, String summary,
+        DeepLink link) {
 
     public NotificationRequest(UUID societyId, UUID residentId, String channelKey, String title, String body) {
-        this(societyId, residentId, channelKey, title, body, null);
+        this(societyId, residentId, channelKey, title, body, null, null);
+    }
+
+    public NotificationRequest(
+            UUID societyId, UUID residentId, String channelKey, String title, String body, String summary) {
+        this(societyId, residentId, channelKey, title, body, summary, null);
+    }
+
+    public NotificationRequest(
+            UUID societyId, UUID residentId, String channelKey, String title, String body, DeepLink link) {
+        this(societyId, residentId, channelKey, title, body, null, link);
     }
 
     public NotificationRequest {
@@ -41,6 +53,9 @@ public record NotificationRequest(
                 .put("body", body);
         if (summary != null) {
             payload.put("summary", summary);
+        }
+        if (link != null) {
+            payload.put("resourceType", link.resourceType()).put("resourceId", link.resourceId().toString());
         }
         return payload;
     }
