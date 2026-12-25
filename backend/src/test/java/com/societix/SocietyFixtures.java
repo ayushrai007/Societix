@@ -56,6 +56,13 @@ final class SocietyFixtures {
                 .getId();
     }
 
+    /** A society in the given IANA time zone (SOC-23). */
+    UUID society(String timezone) {
+        return onboarding.onboard(new CreateSocietyRequest(
+                        "Zoned Test Society " + UUID.randomUUID(), "1 Test Road, Pune", "MH", null, timezone))
+                .getId();
+    }
+
     /** An approved resident member with the given roles and authorization version 1. */
     Member member(UUID tenant, String... roles) {
         return memberOfType(tenant, "RESIDENT", roles);

@@ -50,9 +50,9 @@ class ErdDiagramIT {
         Map<String, List<String>> modules = new LinkedHashMap<>();
         modules.put("platform-identity", List.of(
                 "identity_account", "platform_admin_account", "society_membership",
-                "society_unit", "unit_application", "unit_occupancy"));
-        modules.put("platform-society", List.of("society"));
-        modules.put("platform-outbox-and-jobs", List.of("outbox", "outbox_handler_receipt", "shedlock"));
+                "society_unit", "unit_application", "unit_occupancy", "unit_ownership"));
+        modules.put("platform-society", List.of("society", "society_holiday"));
+        modules.put("platform-outbox-and-jobs", List.of("outbox", "outbox_handler_receipt", "shedlock", "job_run"));
         modules.put("platform-notification", List.of(
                 "resident_notification", "notification_delivery_attempt", "whatsapp_delivery_attempt",
                 "resident_notification_preference"));

@@ -267,8 +267,8 @@ class RequestTenantIsolationIT {
             jdbcTemplate.update(
                     """
                     INSERT INTO society_membership
-                        (id, tenant_id, identity_id, membership_type, status, roles, authorization_version)
-                    VALUES (?, ?, ?, 'RESIDENT', 'APPROVED', '["SECRETARY"]'::jsonb, 1)
+                        (id, tenant_id, identity_id, display_name, membership_type, status, roles, authorization_version)
+                    VALUES (?, ?, ?, 'Test Member', 'RESIDENT', 'APPROVED', '["SECRETARY"]'::jsonb, 1)
                     """,
                     membershipId,
                     societyId,
@@ -283,7 +283,7 @@ class RequestTenantIsolationIT {
         transactions.executeWithoutResult(transaction -> {
             tenantSql.setTenant(societyId);
             jdbcTemplate.update(
-                    "INSERT INTO society_membership (id, tenant_id, identity_id, membership_type) VALUES (?, ?, ?, 'RESIDENT')",
+                    "INSERT INTO society_membership (id, tenant_id, identity_id, display_name, membership_type) VALUES (?, ?, ?, 'Test Member', 'RESIDENT')",
                     membershipId,
                     societyId,
                     identity.identityId());
