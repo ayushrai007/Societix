@@ -453,7 +453,7 @@ _Shared API conventions, object authorization helpers, files, settings and dashb
 
 ### SOC-51 — Capability matrix, facility-manager and accountant roles
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,auth,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,auth,nbh-review`
 
 **Description:** Many societies employ a facility manager and an outsourced accountant (inferred); today they would have to be made Secretary or Treasurer, which breaks maker-checker. Add FACILITY_MANAGER (helpdesk, amenities, assets, gate oversight; no finance) and ACCOUNTANT (finance maker only; never approves), generate docs/api/capabilities.md from the @PreAuthorize annotations in a test, and add GET /api/v1/me/capabilities. (Review items: PLT-03.)
 
