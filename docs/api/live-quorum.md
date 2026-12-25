@@ -29,6 +29,8 @@ are polls (SOC-167, #77), non-binding, with their own audience and no warning.
 - `PER_FLAT` (the default): each flat on the roll has one vote, cast by one member.
 - `PER_RESIDENT`: each person on the roll has one vote.
 - A roll already frozen keeps the weighting it was frozen with.
+- Writes are serialized per society, the first one included: of two writes with the same
+  `expectedVersion`, the second returns `409 SOC-409-STALE-VERSION` with the current version.
 
 ## A meeting's voting set-up
 
@@ -65,7 +67,8 @@ The response carries `tenantsIncluded`, the label the app shows on the meeting a
 ```
 
 The Secretary may still go ahead. The set-up can change until the notice is issued; after that `PUT`
-returns `409 SOC-409-GOVERNANCE`. An edit and the notice take the same per-meeting lock, so an edit
+returns `409 SOC-409-GOVERNANCE`. Whether the notice is issued is read from the notice itself, not from
+the roll, so this holds for a meeting noticed before live quorum too. An edit and the notice take the same per-meeting lock, so an edit
 either commits first and is in the roll, or waits for the notice and is then refused.
 
 ## The voter roll
@@ -73,6 +76,18 @@ either commits first and is in the roll, or waits for the notice and is then ref
 Issuing the meeting's notice (`POST /api/v1/meetings/{id}/notices`) freezes the voter roll in the same
 transaction. The record date is the notice's date (Asia/Kolkata). The roll and its lines are
 append-only in the database. Notices still go to every approved resident, whatever the pool.
+
+### Meetings noticed before live quorum (V48)
+
+A meeting whose notice was issued before V48 has a notice but no voting set-up and no roll. Its
+set-up is the default (`ALL_OWNERS`, the society's weighting, the Maharashtra default quorum) and
+cannot be edited (`409 SOC-409-GOVERNANCE`). Its roll is frozen the first time its set-up, its live
+quorum or its roll is read, or attendance is marked, under the same per-meeting lock as a notice
+issued now, so two first reads freeze it once. The record date is the notice's date, so ownership and
+stays are taken as on that date; whether a member is approved, and who holds a committee role, are
+taken as at the freeze, because the database keeps no history of them. The roll records the time of
+the freeze and the notice's issuer as who froze it. Replaying the notice's `POST` returns the existing
+notice and freezes nothing; the first read does.
 
 `GET /api/v1/meetings/{id}/voter-roll?limit=50&cursor=` (committee or `AUDITOR`) lists the roll as
 `{items, nextCursor}`, each line `{membershipId, unitId, unitLabel, weight, present}`. `unitId` and

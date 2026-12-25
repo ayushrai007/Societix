@@ -1,10 +1,12 @@
 package com.societix.governance.internal;
 
 import com.societix.governance.data.LiveQuorumRepository;
+import com.societix.governance.data.MeetingNoticeRepository;
 import com.societix.governance.data.MeetingRepository;
 import com.societix.governance.domain.GovernanceException;
 import com.societix.governance.domain.Meeting;
 import com.societix.governance.domain.MeetingNotFoundException;
+import com.societix.governance.domain.MeetingNotice;
 import com.societix.governance.domain.MeetingVoting;
 import com.societix.governance.domain.QuorumRule;
 import com.societix.governance.domain.QuorumWarning;
@@ -27,7 +29,6 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -35,6 +36,11 @@ import org.springframework.transaction.annotation.Transactional;
  * the society's vote weighting and each meeting's voter pool. Issuing the meeting's notice freezes the
  * voter roll from them on the record date (the notice's date), and the committee records attendance
  * against that roll, so the quorum count is live.
+ *
+ * <p>A meeting whose notice was issued before SOC-161 (V48) has no roll and no voting set-up. Its set-up
+ * is the default and cannot be edited, because the notice is out; its roll is frozen from that default
+ * the first time its set-up, live quorum or roll is read or attendance is marked, with the notice's date
+ * as the record date.
  */
 @Service
 public class LiveQuorumService {
@@ -46,11 +52,14 @@ public class LiveQuorumService {
     private final TenantSql tenantSql;
     private final MeetingRepository meetings;
     private final LiveQuorumRepository quorum;
+    private final MeetingNoticeRepository notices;
 
-    public LiveQuorumService(TenantSql tenantSql, MeetingRepository meetings, LiveQuorumRepository quorum) {
+    public LiveQuorumService(
+            TenantSql tenantSql, MeetingRepository meetings, LiveQuorumRepository quorum, MeetingNoticeRepository notices) {
         this.tenantSql = tenantSql;
         this.meetings = meetings;
         this.quorum = quorum;
+        this.notices = notices;
     }
 
     /** A meeting's voting set-up, the roll once frozen, and the warnings for its pool. */
@@ -69,6 +78,8 @@ public class LiveQuorumService {
     @Transactional
     public VotingPolicy setPolicy(UUID tenantId, UUID actorId, VoteWeighting weighting, long expectedVersion) {
         tenantSql.setTenant(tenantId);
+        // Taken before the read: two first writes would otherwise both read version 0.
+        quorum.lockVotingPolicy(tenantId);
         Optional<VotingPolicy> current = quorum.policy(tenantId, true);
         long version = current.map(VotingPolicy::version).orElse(0L);
         if (version != expectedVersion) {
@@ -82,12 +93,13 @@ public class LiveQuorumService {
         return quorum.policy(tenantId, false).orElseThrow();
     }
 
-    @Transactional(readOnly = true)
+    /** Not read-only: a meeting noticed before V48 has its roll frozen on the first read. */
+    @Transactional
     public Setup setup(UUID tenantId, UUID meetingId) {
         tenantSql.setTenant(tenantId);
         Meeting meeting = meeting(tenantId, meetingId);
+        Optional<VoterRoll> roll = rollOrFreeze(tenantId, meeting);
         MeetingVoting voting = quorum.meetingVoting(tenantId, meetingId, false).orElse(MeetingVoting.DEFAULT);
-        Optional<VoterRoll> roll = quorum.roll(tenantId, meetingId);
         VoterPool pool = roll.map(VoterRoll::voterPool).orElse(voting.voterPool());
         return new Setup(meeting, voting, roll, QuorumWarning.forPool(meeting.type(), pool));
     }
@@ -109,7 +121,8 @@ public class LiveQuorumService {
         if (version != expectedVersion) {
             throw new StaleVersionException("meeting's voting set-up", version);
         }
-        if (quorum.roll(tenantId, meetingId).isPresent()) {
+        // The notice itself, not the roll: a meeting noticed before V48 has a notice and no roll.
+        if (quorum.roll(tenantId, meetingId).isPresent() || notices.findByMeeting(tenantId, meetingId).isPresent()) {
             throw GovernanceException.conflict("The notice is issued and the voter roll is frozen; the voting set-up cannot change");
         }
         if (current.isEmpty()) {
@@ -129,6 +142,14 @@ public class LiveQuorumService {
      * record date is the notice's date. A meeting's roll is frozen once.
      */
     VoterRoll freeze(UUID tenantId, Meeting meeting, UUID actorId, Instant issuedAt) {
+        return freeze(tenantId, meeting, actorId, issuedAt, issuedAt);
+    }
+
+    /**
+     * Freezes the roll on the record date of {@code issuedAt}, recording it as frozen at {@code frozenAt}:
+     * the issue time for a notice issued now, the time of the first read for one issued before V48.
+     */
+    private VoterRoll freeze(UUID tenantId, Meeting meeting, UUID actorId, Instant issuedAt, Instant frozenAt) {
         // An edit of the set-up in progress commits first and is read below, or waits and is then refused.
         quorum.lockMeetingVoting(tenantId, meeting.id());
         Optional<VoterRoll> existing = quorum.roll(tenantId, meeting.id());
@@ -149,7 +170,7 @@ public class LiveQuorumService {
                 total,
                 setBySecretary ? voting.quorumRequired() : QuorumRule.maharashtraDefault(total),
                 setBySecretary ? QuorumRule.SET_BY_SECRETARY : QuorumRule.MAHARASHTRA_DEFAULT,
-                issuedAt,
+                frozenAt,
                 actorId);
         quorum.insertRoll(tenantId, roll, voters);
         logger.atInfo()
@@ -161,12 +182,16 @@ public class LiveQuorumService {
         return roll;
     }
 
-    /** The live quorum count. Read on one snapshot, so the present weight and the roll agree. */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    /**
+     * The live quorum count. A frozen roll never changes, and the present weight and members are read in
+     * one statement, so they agree with the roll without a repeatable-read snapshot. Read committed, so a
+     * roll frozen for a pre-V48 notice by a concurrent request is seen once its advisory lock is taken.
+     */
+    @Transactional
     public Quorum quorum(UUID tenantId, UUID meetingId) {
         tenantSql.setTenant(tenantId);
         Meeting meeting = meeting(tenantId, meetingId);
-        return count(tenantId, meeting, requireRoll(tenantId, meetingId));
+        return count(tenantId, meeting, requireRoll(tenantId, meeting));
     }
 
     /** Records a member on the roll as present. Checking in someone already present changes nothing. */
@@ -174,7 +199,7 @@ public class LiveQuorumService {
     public Quorum checkIn(UUID tenantId, UUID actorId, UUID meetingId, UUID membershipId) {
         tenantSql.setTenant(tenantId);
         Meeting meeting = meeting(tenantId, meetingId);
-        VoterRoll roll = requireRoll(tenantId, meetingId);
+        VoterRoll roll = requireRoll(tenantId, meeting);
         if (quorum.rollWeightOf(tenantId, meetingId, membershipId) == 0) {
             throw GovernanceException.conflict("The member is not on this meeting's voter roll");
         }
@@ -187,17 +212,16 @@ public class LiveQuorumService {
     public Quorum checkOut(UUID tenantId, UUID actorId, UUID meetingId, UUID membershipId) {
         tenantSql.setTenant(tenantId);
         Meeting meeting = meeting(tenantId, meetingId);
-        VoterRoll roll = requireRoll(tenantId, meetingId);
+        VoterRoll roll = requireRoll(tenantId, meeting);
         quorum.checkOut(tenantId, meetingId, membershipId, actorId, now());
         return count(tenantId, meeting, roll);
     }
 
     /** A page of the frozen roll, with who is present now. */
-    @Transactional(readOnly = true)
+    @Transactional
     public CursorPage<VoterRollEntry> roll(UUID tenantId, UUID meetingId, String cursor, int limit) {
         tenantSql.setTenant(tenantId);
-        meeting(tenantId, meetingId);
-        requireRoll(tenantId, meetingId);
+        requireRoll(tenantId, meeting(tenantId, meetingId));
         UUID afterMembership = null;
         UUID afterId = null;
         if (cursor != null) {
@@ -222,9 +246,23 @@ public class LiveQuorumService {
         return new Quorum(roll, present[0], present[1], met, QuorumWarning.forPool(meeting.type(), roll.voterPool()));
     }
 
-    private VoterRoll requireRoll(UUID tenantId, UUID meetingId) {
-        return quorum.roll(tenantId, meetingId).orElseThrow(() -> GovernanceException.conflict(
+    private VoterRoll requireRoll(UUID tenantId, Meeting meeting) {
+        return rollOrFreeze(tenantId, meeting).orElseThrow(() -> GovernanceException.conflict(
                 "The voter roll is frozen when the meeting's notice is issued; the notice is not issued yet"));
+    }
+
+    /**
+     * The meeting's roll; for a meeting whose notice was issued before V48, frozen now from the default
+     * set-up on the notice's date, under the same advisory lock as a notice issued now, by the notice's
+     * issuer. Empty while the notice is not issued.
+     */
+    private Optional<VoterRoll> rollOrFreeze(UUID tenantId, Meeting meeting) {
+        Optional<VoterRoll> roll = quorum.roll(tenantId, meeting.id());
+        if (roll.isPresent()) {
+            return roll;
+        }
+        Optional<MeetingNotice> notice = notices.findByMeeting(tenantId, meeting.id());
+        return notice.map(issued -> freeze(tenantId, meeting, issued.issuedBy(), issued.issuedAt(), now()));
     }
 
     private Meeting meeting(UUID tenantId, UUID meetingId) {

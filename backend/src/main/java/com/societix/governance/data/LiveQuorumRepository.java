@@ -79,6 +79,15 @@ public class LiveQuorumRepository {
                 "societix.meeting-voting:" + tenantId + ":" + meetingId);
     }
 
+    /**
+     * Serializes changes to the society's vote weighting for the rest of the caller's transaction. Before
+     * the first write there is no row for FOR UPDATE to lock, so two first writes would both read version 0.
+     */
+    public void lockVotingPolicy(UUID tenantId) {
+        jdbc.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))::text", String.class,
+                "societix.voting-policy:" + tenantId);
+    }
+
     public Optional<VotingPolicy> policy(UUID tenantId, boolean forUpdate) {
         return jdbc.query(
                         "SELECT vote_weighting, version, updated_by, updated_at FROM governance_voting_policy WHERE tenant_id = ?"

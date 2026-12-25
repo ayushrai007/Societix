@@ -245,6 +245,76 @@ class LiveQuorumIT {
                 .andExpect(jsonPath("$.totalWeight").value(4));
     }
 
+    @Test
+    void twoFirstWritesOfTheVotingPolicyGiveTheSecondAStaleVersion() throws Exception {
+        Society s = society();
+        java.util.concurrent.CountDownLatch writing = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        UUID farahUser = inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT identity_id FROM society_membership WHERE id = ?", UUID.class, s.farah.membership));
+        Thread first = new Thread(() -> transactions.executeWithoutResult(status -> {
+            liveQuorum.setPolicy(s.id, farahUser, com.societix.governance.domain.VoteWeighting.PER_RESIDENT, 0);
+            writing.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
+        }));
+        first.start();
+        assertThat(writing.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        java.util.concurrent.atomic.AtomicReference<org.springframework.test.web.servlet.MvcResult> second =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        Thread secondWrite = new Thread(() -> mvc(() -> second.set(mvc.perform(put("/api/v1/governance/voting-policy")
+                        .with(s.farah.token).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"voteWeighting\":\"PER_FLAT\",\"expectedVersion\":0}"))
+                .andReturn())));
+        secondWrite.start();
+        secondWrite.join(1500);
+        release.countDown();
+        first.join(10_000);
+        secondWrite.join(10_000);
+        assertThat(secondWrite.isAlive()).isFalse();
+        assertThat(second.get().getResponse().getStatus()).isEqualTo(409);
+        assertThat(jsonMapper.readTree(second.get().getResponse().getContentAsString()).get("code").stringValue())
+                .isEqualTo("SOC-409-STALE-VERSION");
+        mvc.perform(get("/api/v1/governance/voting-policy").with(s.farah.token))
+                .andExpect(jsonPath("$.voteWeighting").value("PER_RESIDENT"))
+                .andExpect(jsonPath("$.version").value(1));
+    }
+
+    /** A meeting noticed before V48, as V47 left it: a notice, no voting set-up and no roll. */
+    @Test
+    void aMeetingNoticedBeforeLiveQuorumKeepsItsSetupAndFreezesItsRollOnFirstUse() throws Exception {
+        Society s = society();
+        UUID meeting = meeting(s, "AGM");
+        UUID farahUser = inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT identity_id FROM society_membership WHERE id = ?", UUID.class, s.farah.membership));
+        Instant issuedAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        inTenant(s.id, () -> jdbc.update("""
+                INSERT INTO governance_meeting_notice (id, tenant_id, meeting_id, title, body, required_notice_days,
+                    recipient_count, issued_by, issued_at)
+                VALUES (?, ?, ?, 'Notice', 'Notice body', 14, 6, ?, ?)
+                """, UUID.randomUUID(), s.id, meeting, farahUser, java.sql.Timestamp.from(issuedAt)));
+
+        setVoting(s, meeting, "ALL_RESIDENTS", null, 0).andExpect(status().isConflict());
+        assertThat(inTenant(s.id, () -> jdbc.queryForObject(
+                        "SELECT count(*) FROM governance_meeting_voting WHERE meeting_id = ?", Integer.class, meeting)))
+                .isZero();
+        quorum(s, meeting)
+                .andExpect(jsonPath("$.voterPool").value("ALL_OWNERS"))
+                .andExpect(jsonPath("$.voteWeighting").value("PER_FLAT"))
+                .andExpect(jsonPath("$.recordDate").value(issuedAt.atZone(java.time.ZoneId.of("Asia/Kolkata")).toLocalDate().toString()))
+                .andExpect(jsonPath("$.totalWeight").value(3))
+                .andExpect(jsonPath("$.quorumRequired").value(2));
+        checkIn(s, meeting, s.asha).andExpect(status().isOk()).andExpect(jsonPath("$.presentWeight").value(1));
+        voting(s, meeting).andExpect(jsonPath("$.rollFrozen").value(true));
+        assertThat(inTenant(s.id, () -> jdbc.queryForObject(
+                        "SELECT frozen_by FROM governance_voter_roll WHERE meeting_id = ?", UUID.class, meeting)))
+                .isEqualTo(farahUser);
+        setVoting(s, meeting, "ALL_RESIDENTS", null, 0).andExpect(status().isConflict());
+    }
+
     private UUID unitId(UUID society, String label) {
         return inTenant(society, () -> jdbc.queryForObject(
                 "SELECT id FROM society_unit WHERE unit_label = ?", UUID.class, label));
