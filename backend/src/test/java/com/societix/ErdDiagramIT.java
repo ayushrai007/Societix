@@ -73,7 +73,8 @@ class ErdDiagramIT {
                 "vendor_contract_renewal_reminder", "bank_account",
                 "bank_signatory"));
         modules.put("gate", List.of("gate_entry_point", "gate_device", "gate_guard_shift", "gate_policy",
-                "gate_visit", "gate_operation", "gate_visit_recipient", "gate_delivery_preference", "gate_parcel"));
+                "gate_visit", "gate_operation", "gate_visit_recipient", "gate_delivery_preference", "gate_parcel",
+                "gate_visit_hold", "vehicle", "vehicle_tag", "parking_area", "parking_slot", "parking_allotment"));
         return modules;
     }
 

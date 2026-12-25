@@ -314,11 +314,11 @@ Story,,"M4 Gate (Visitors, offline)",[SOC-126] Vehicle register,"SOC-124 (recogn
 - an active registration number is unique per society after normalisation
 - guard and visitor lists show masked registration numbers
 - SOC-124 and SOC-201 can match and import against this table
-- a vehicle has a kind (TWO_WHEELER, FOUR_WHEELER, EV_FOUR_WHEELER, OTHER), the same values SOC-101's PER_ALLOTTED_SLOT basis and SOC-127 slots use, and tags (RFID, FASTAG, STICKER) are stored as hashes with issue and return dates",3,High,"phase-1,m4,gate,parking,nbh-review",Gate,Backlog,Shree,To Do
+- a vehicle has a kind (TWO_WHEELER, FOUR_WHEELER, EV_FOUR_WHEELER, OTHER), the same values SOC-101's PER_ALLOTTED_SLOT basis and SOC-127 slots use, and tags (RFID, FASTAG, STICKER) are stored as hashes with issue and return dates",3,High,"phase-1,m4,gate,parking,nbh-review",Gate,Backlog,Shree,In Progress
 Story,,"M4 Gate (Visitors, offline)","[SOC-127] Parking areas, slots and dated allotments","Parking disputes are common and history matters. Add parking areas (resident or visitor), slots unique per area label, and dated allotments to units with an exclusion constraint against overlap; retire rather than delete. Publish docs/api/parking.md with the allotment state diagram and an ER fragment.","- two overlapping allotments of one slot are rejected by the database
 - POST /api/v1/parking-areas/{id}/slots:bulk creates slots from a prefix and number range
 - retiring an area or slot with an active allotment returns 409
-- docs/api/parking.md holds the ACTIVE -> RELEASED diagram and the area -> slot -> allotment -> unit/vehicle fragment",3,Medium,"phase-2,m4,parking,nbh-review",Gate,Backlog,Shree,To Do
+- docs/api/parking.md holds the ACTIVE -> RELEASED diagram and the area -> slot -> allotment -> unit/vehicle fragment",3,Medium,"phase-2,m4,parking,nbh-review",Gate,Backlog,Shree,In Progress
 Story,,M5 Privacy Shield,[SOC-140] CI check: no ads or third-party trackers,Add an automated check in the build pipeline that fails if any ad/tracking SDK appears in the apps. This enforces our zero-ads promise forever. Why: brand + DPDP law. See docs/04-the-6-modules.md#m5. Review delta: the check also enforces the no-advertising and no-cross-selling rule for transactional and governance flows.,"- a known tracker dependency makes the build fail
 - the check runs on every PR
 - the allowed/blocked list is documented
@@ -333,7 +333,7 @@ Story,,M5 Privacy Shield,[SOC-141] 30-day automatic deletion of visitor data,"Vi
 - the gate tablet removes the personal fields of every locally stored operation (including check-ins pulled from other devices) whose visit is past the society's retention window, using the device clock and the last server time, even while offline; an operation the server has accepted, or one pulled from the server, may be deleted whole, but one the server has not yet accepted is never deleted: it keeps its non-personal fields, is marked as expired and stays queued for upload; a test runs with the network disabled
 - a check-in that expires before its first accepted upload reaches the server exactly once, without personal fields, under its original operation ID and HLC (sync contract in SOC-121)
 - on reconnect the server never sends personal fields for a visit past retention, so a pull cannot restore a purged name; pulled operations carry personal fields only while within the window
-- the server purge covers gate_operation.visitor_name (PR #32, V18)",3,High,"phase-1,m5,privacy",Privacy,W4,Shree,To Do
+- the server purge covers gate_operation.visitor_name (PR #32, V18)",3,High,"phase-1,m5,privacy",Privacy,W4,Shree,In Progress
 Story,,M5 Privacy Shield,[SOC-142] Resident consent and directory masking,"Let residents choose who can see their details (e.g. hide phone number) without losing access to security features. Store granular consent. Where to start: a consent model + applying masking in the directory API. Review deltas: the admin member list returns every verified phone in clear; mask phones by default, add a purpose-limited reveal that writes an access-log row, page the list with filters, and add a resident directory that applies the consent choices. Exports need a separate permission and carry a watermark.","- a resident can hide their phone number from the directory
 - masking doesn't break their gate/visitor access
 - consent choices are stored and auditable

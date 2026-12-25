@@ -137,6 +137,10 @@ societix:
     firebase-admin-required: ${SOCIETIX_HEALTH_FIREBASE_ADMIN_REQUIRED:true}
     # Readiness reports DEGRADED when the oldest due outbox event is older than this.
     outbox-lag-threshold: ${SOCIETIX_HEALTH_OUTBOX_LAG_THRESHOLD:PT5M}
+  gate:
+    # Deletes expired visitor names before the web server starts, so a restored database never
+    # serves them (SOC-141). Turn off only for a tool that must start without touching data.
+    purge-on-startup: ${SOCIETIX_GATE_PURGE_ON_STARTUP:true}
   jobs:
     daily-cron: ${SOCIETIX_JOBS_DAILY_CRON:0 0 2 * * *}
     zone: ${SOCIETIX_JOBS_ZONE:Asia/Kolkata}

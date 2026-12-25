@@ -61,6 +61,12 @@ Endpoints (all public; details only for platform administrators):
 
 Use the liveness and readiness paths for platform probes.
 
+## Gate
+
+| Environment variable | Property | Default | Effect |
+|---|---|---|---|
+| `SOCIETIX_GATE_PURGE_ON_STARTUP` | `societix.gate.purge-on-startup` | `true` | Deletes expired visitor names before the web server starts, so a restored database never serves them. See [gate retention](../api/gate.md#purge-runs-backups-and-restore) |
+
 ## Notifications
 
 | Environment variable | Property | Default | Effect |
