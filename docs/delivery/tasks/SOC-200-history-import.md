@@ -75,8 +75,8 @@ Branch `fm/soc-200-source-readers`. Plain Java in the `migration` module, packag
 ### Not built in this part, and why
 
 - **Storage of the original file and of retained source data:** waits for the private file service
-  (SOC-52) and for the **retention period**, which is open question 1 below and is with the product
-  owner. No retention period is chosen here.
+  (SOC-52, #69). The retention period is decided (open question 1 below): 1 year after verification,
+  as a setting.
 - **Import jobs, preview, endpoints (`/api/v1/imports`), mapping (`external_account_map`) and commit
   with `expectedVersion` and a second reviewer:** wait for the job model and the ledger and period work
   in other open PRs (SOC-100 part 2 for periods).
@@ -203,9 +203,20 @@ purged on time. The original MyGate file is kept only as a copy with that data r
 
 ## Open questions
 
-1. **How long is retained source data kept?** This is undecided, and no number is proposed here. Both
-   the original file and the retained rows need a retention rule. **[Proposed]** SOC-200 must not take
-   a real society's export until this is answered.
+1. **How long is retained source data kept?** **Decided by the product owner on 2026-12-25:**
+   - The original file and the retained (unmatched) rows are kept for **1 year after the import is
+     verified** (SOC-202), then both are deleted automatically.
+   - The period is a setting, not a constant, so it can change without a code change.
+   - Before deletion, the Secretary or Treasurer can download the file and the retained rows. Societies
+     often have to keep vouchers for 5 to 10 years, and this lets them keep their own copy.
+   - The import report and the file's SHA-256 stay after deletion. Imported ledger entries are ordinary
+     books and are never deleted by this rule.
+   - Gate visitor personal data keeps the 30-day limit (SOC-201), whatever this period is.
+   - Reason: the files hold residents' personal details, which the DPDP Act says to erase once the
+     purpose is served, while the DPDP Rules are reported to require keeping data and logs for at least
+     a year (from about May 2027). This rests on summaries of the law: a lawyer must confirm the period
+     before launch.
+   - No real society's export is imported until Ayush and Shree have also agreed to this rule.
 2. How do a member's imported arrears become payable items in SOC-101, SOC-103 and SOC-104? The import
    creates ledger entries, not bills.
 3. How should year-end closing journals in the source be handled? Posted as they are, they would zero

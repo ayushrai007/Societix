@@ -1179,13 +1179,13 @@ _Import old data (Tally/Excel/MyGate), verify, parallel run._
 - the import sends no resident messages and creates no bills, reminders, late fees or payouts
 - the original export file is kept in private storage (SOC-52) with its checksum, and every unmapped record or field is kept per society, keyed by source key, queryable and re-processable by a later importer version
 - retained source data never appears in ledgers, statements, reports, search or copilot answers
-- retained source data has tenant RLS with a cross-tenant test, restricted and logged access, a stated purpose and a retention rule, and is covered by SOC-143 access and erasure requests; the retention period is an open question that must be answered before a real export is imported
+- retained source data has tenant RLS with a cross-tenant test, restricted and logged access, a stated purpose and a retention rule, and is covered by SOC-143 access and erasure requests; the retention period is 1 year after the import is verified, held as a setting, with a download offered before deletion (decided by the product owner on 2026-12-25; a lawyer confirms it before launch, and Ayush and Shree agree before a real export is imported)
 
 ### SOC-201 — Import from MyGate exports
 
 - **Points:** 2  |  **Priority:** Low  |  **Sprint:** W7  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Migration  |  **Labels:** `phase-2,m6,migration`
 
-**Description:** Add an importer for a competitor (MyGate) export - residents, vehicles, visitor history - so switching societies don't re-enter residents. Where to start: a MyGate format adapter reusing the SOC-200 pipeline. Review deltas: reuse the SOC-200 job model; vehicles import into the SOC-126 vehicle register. Leftover source data is kept the same way as in SOC-200 (docs/delivery/tasks/SOC-200-history-import.md), except visitor personal data, which follows the 30-day gate limit.
+**Description:** Add an importer for a competitor (MyGate) export - residents, vehicles, visitor history - so switching societies don't re-enter residents. Where to start: a MyGate format adapter reusing the SOC-200 pipeline. Review deltas: reuse the SOC-200 job model; vehicles import into the SOC-126 vehicle register. Leftover source data is kept the same way as in SOC-200 (docs/delivery/tasks/SOC-200-history-import.md), except visitor personal data, which follows the 30-day gate limit. Retained MyGate files and rows follow SOC-200's period: 1 year after the import is verified (decided 2026-12-25).
 
 **Acceptance criteria:**
 - a MyGate export imports residents and vehicles
