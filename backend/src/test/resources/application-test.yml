@@ -10,3 +10,6 @@ societix:
   # Tests run without Firebase Admin on purpose; ReadinessIT turns the requirement back on.
   health:
     firebase-admin-required: false
+  # Quiet hours depend on the wall clock; tests that cover them turn them on (SOC-33).
+  notifications:
+    quiet-hours-enabled: false

@@ -180,10 +180,11 @@ approving the vendor's first bank account revokes it for a new approval. See
 `vendor_contract.renewal_reminder_on` is `ends_on` less `renewal_notice_days` (a stored generated
 column; none without both), and contract responses return it as `renewalReminderOn`. The daily
 due-work job `treasury.contract-renewal-reminders` claims each active contract's reminder once in
-`vendor_contract_renewal_reminder` (one row per contract and reminder date) when the date has come and
+`vendor_contract_renewal_reminder` (one row per contract and reminder date) when the date has come in
+the society's own time zone (SOC-23's `BusinessCalendar.dateOf` for the run's instant) and
 the contract has not ended, and writes `treasury.contract.renewal-due` in the same transaction. A
-repeated, concurrent or late run announces nothing twice. SOC-23's `job_run` ledger is not on this
-branch, so the claim table is the record.
+repeated, concurrent or late run announces nothing twice. The claim table, written in the same
+transaction as the event, is the record, so the job needs no `job_run` claim of its own.
 
 ## Not built yet
 
