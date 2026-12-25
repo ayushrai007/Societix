@@ -71,10 +71,10 @@ class StaffOnboardingIT {
         RequestPostProcessor secretary = secretary(society);
 
         String accountantUid = "staff-accountant-" + UUID.randomUUID();
-        request(accountantUid, "{\"societyId\":\"" + society + "\",\"membershipType\":\"STAFF\","
+        request(accountantUid, "{\"societyId\":\"" + society + "\",\"displayName\":\"Staff Member\",\"membershipType\":\"STAFF\","
                         + "\"unitApplication\":{\"proposedUnit\":{\"unitLabel\":\"X-1\"},\"relationship\":\"OWNER\"}}")
                 .andExpect(status().isBadRequest());
-        JsonNode pending = json(request(accountantUid, "{\"societyId\":\"" + society + "\",\"membershipType\":\"STAFF\"}")
+        JsonNode pending = json(request(accountantUid, "{\"societyId\":\"" + society + "\",\"displayName\":\"Staff Member\",\"membershipType\":\"STAFF\"}")
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value("PENDING")));
         UUID membership = UUID.fromString(pending.get("membershipId").stringValue());
@@ -133,7 +133,7 @@ class StaffOnboardingIT {
         RequestPostProcessor secretary = secretary(society);
         String managerUid = "staff-manager-" + UUID.randomUUID();
         UUID membership = UUID.fromString(json(request(managerUid,
-                        "{\"societyId\":\"" + society + "\",\"membershipType\":\"STAFF\"}")
+                        "{\"societyId\":\"" + society + "\",\"displayName\":\"Staff Member\",\"membershipType\":\"STAFF\"}")
                 .andExpect(status().isAccepted())).get("membershipId").stringValue());
         long version = json(approve(secretary, membership, "{\"roles\":[\"FACILITY_MANAGER\"],\"expectedVersion\":0}")
                 .andExpect(status().isOk())).get("authorizationVersion").asLong();
@@ -150,7 +150,7 @@ class StaffOnboardingIT {
         UUID society = society();
         RequestPostProcessor secretary = secretary(society);
         MembershipResponse resident = memberships.requestMembership("staff-resident-" + UUID.randomUUID(),
-                "+919876543212", society, MembershipType.RESIDENT, unit());
+                "+919876543212", society, MembershipType.RESIDENT, unit(), "Test Member", null);
         long version = memberships.approve(society, resident.membershipId(), Set.of(Role.OWNER), "secretary")
                 .authorizationVersion();
 
@@ -167,7 +167,7 @@ class StaffOnboardingIT {
     private RequestPostProcessor secretary(UUID society) {
         String uid = "staff-secretary-" + UUID.randomUUID();
         MembershipResponse requested = memberships.requestMembership(
-                uid, "+919876543210", society, MembershipType.RESIDENT, unit());
+                uid, "+919876543210", society, MembershipType.RESIDENT, unit(), "Test Member", null);
         long version = memberships.approve(society, requested.membershipId(), Set.of(Role.SECRETARY), "platform-admin")
                 .authorizationVersion();
         return token(uid, society, version, Role.SECRETARY);

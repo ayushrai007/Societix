@@ -32,6 +32,9 @@ will use do not exist yet.
 | `POST /api/v1/bank-accounts` | | yes | yes | | | | | | | |
 | `GET /api/v1/bank-accounts/{accountId}` | | yes | yes | yes | | | | yes | | |
 | `PUT /api/v1/bank-accounts/{accountId}/signatories` | | yes | yes | | | | | | | |
+| `GET /api/v1/blocks` | | yes | | | | | | | | |
+| `POST /api/v1/blocks` | | yes | | | | | | | | |
+| `GET /api/v1/blocks/{blockId}/units` | | yes | | | | | | | | |
 | `GET /api/v1/committee-handovers` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/committee-handovers` | | yes | | | | | | | | |
 | `GET /api/v1/committee-handovers/{handoverId}` | | yes | yes | yes | | | | yes | | |
@@ -95,8 +98,17 @@ will use do not exist yet.
 | `PUT /api/v1/tickets/{ticketId}/status` | | yes | yes | yes | | | | | | |
 | `GET /api/v1/units` | | yes | | | | | | | | |
 | `PUT /api/v1/units/{unitId}` | | yes | | | | | | | | |
+| `POST /api/v1/units/{unitId}/household-members` | | yes | | | | | | | | |
+| `GET /api/v1/units/{unitId}/label-history` | | yes | | | | | | | | |
 | `PUT /api/v1/units/{unitId}/lifecycle` | | yes | | | | | | | | |
+| `GET /api/v1/units/{unitId}/meters` | | yes | | | | | | | | |
+| `POST /api/v1/units/{unitId}/meters` | | yes | | | | | | | | |
 | `GET /api/v1/units/{unitId}/occupancy-history` | | yes | | | | | | | | |
+| `GET /api/v1/units/{unitId}/owners` | | yes | | | | | | | | |
+| `POST /api/v1/units/{unitId}/owners` | | yes | | | | | | | | |
+| `PUT /api/v1/units/{unitId}/owners/shares` | | yes | | | | | | | | |
+| `POST /api/v1/units/{unitId}/owners/{membershipId}/confirmation` | | yes | | | | | | | | |
+| `GET /api/v1/units/{unitId}/residents` | | yes | | | | | | | | |
 | `GET /api/v1/vendor-contracts` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/vendor-contracts` | | yes | yes | | | | | | | |
 | `GET /api/v1/vendor-contracts/{contractId}` | | yes | yes | yes | | | | yes | | |
