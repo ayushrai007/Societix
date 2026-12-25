@@ -9,12 +9,18 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * The gate's view of occupied units. A unit's block (SOC-18) is part of its identity, so the block's name
+ * is what the gate shows as {@code wing}; a unit without a block shows its legacy free-text wing.
+ */
 @Service
 @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
 class JdbcResidentDirectory implements ResidentDirectory {
     private static final String ACTIVE_OCCUPANTS = """
-            SELECT u.id AS unit_id, u.unit_label, u.wing, u.floor_label, o.id AS occupancy_id, m.identity_id
+            SELECT u.id AS unit_id, u.unit_label, COALESCE(b.name, u.wing) AS wing, u.floor_label,
+                   o.id AS occupancy_id, m.identity_id
             FROM society_unit u
+            LEFT JOIN society_block b ON b.tenant_id = u.tenant_id AND b.id = u.block_id
             JOIN unit_occupancy o ON o.tenant_id = u.tenant_id AND o.unit_id = u.id
             JOIN society_membership m ON m.tenant_id = o.tenant_id AND m.id = o.membership_id
             WHERE u.tenant_id = ? AND u.lifecycle_state = 'ACTIVE' AND o.ended_at IS NULL

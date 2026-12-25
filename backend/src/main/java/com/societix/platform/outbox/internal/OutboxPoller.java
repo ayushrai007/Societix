@@ -1,5 +1,6 @@
 package com.societix.platform.outbox.internal;
 
+import com.societix.platform.outbox.OutboxDeferral;
 import java.util.List;
 import java.util.UUID;
 import net.javacrumbs.shedlock.core.LockAssert;
@@ -57,6 +58,8 @@ public class OutboxPoller {
             for (UUID eventId : eventIds) {
                 try {
                     eventProcessor.process(societyId, eventId);
+                } catch (OutboxDeferral deferral) {
+                    failureRecorder.recordDeferral(societyId, eventId, deferral.until());
                 } catch (RuntimeException exception) {
                     failureRecorder.recordFailure(societyId, eventId);
                     logger.atWarn()
