@@ -1,0 +1,349 @@
+package com.societix.assets.internal;
+
+import com.societix.platform.BadRequestException;
+import com.societix.platform.identity.access.MembershipAccess;
+import com.societix.platform.identity.domain.TenantSql;
+import com.societix.platform.jobs.BusinessCalendar;
+import com.societix.platform.paging.CursorPage;
+import com.societix.platform.web.StaleVersionException;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * The asset register (SOC-260). The committee records assets under categories, changes them, and
+ * retires them. Nothing is deleted: a retired asset stays readable with its whole history. Every
+ * change is written to {@code asset_event} in the same transaction.
+ */
+@Service
+public class Assets {
+
+    private static final String SELECT_ASSET = """
+            SELECT id, parent_asset_id, category_id, name, make, model, serial_no, location_label, vendor_id,
+                amc_contract_id, purchased_on, purchase_cost_minor, warranty_until, depreciation_rate_bps,
+                fixed_asset_account_id, status, retired_on, version, created_at
+            FROM asset WHERE tenant_id = ?
+            """;
+    private static final String BY_ID = " AND id = ?";
+    private static final String LIST = SELECT_ASSET + """
+                AND (CAST(? AS text) IS NULL OR status = ?) AND (CAST(? AS uuid) IS NULL OR category_id = ?)
+                AND (CAST(? AS text) IS NULL OR (name, id) > (?, CAST(? AS uuid)))
+            ORDER BY name, id LIMIT ?
+            """;
+    private static final String INSERT_ASSET = """
+            INSERT INTO asset (tenant_id, id, parent_asset_id, category_id, name, make, model, serial_no,
+                location_label, vendor_id, amc_contract_id, purchased_on, purchase_cost_minor, warranty_until,
+                depreciation_rate_bps, fixed_asset_account_id, status, created_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS date), ?, CAST(? AS date), ?, ?, ?, ?)
+            """;
+    private static final String UPDATE_ASSET = """
+            UPDATE asset SET parent_asset_id = ?, category_id = ?, name = ?, make = ?, model = ?, serial_no = ?,
+                location_label = ?, vendor_id = ?, amc_contract_id = ?, purchased_on = CAST(? AS date),
+                purchase_cost_minor = ?, warranty_until = CAST(? AS date), depreciation_rate_bps = ?,
+                fixed_asset_account_id = ?, status = ?, version = version + 1
+            WHERE tenant_id = ? AND id = ?
+            """;
+    private static final String INSERT_EVENT = """
+            INSERT INTO asset_event (tenant_id, id, asset_id, kind, from_status, to_status, note, actor)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """;
+    private static final RowMapper<Asset> ASSET = Assets::asset;
+    private static final RowMapper<Category> CATEGORY = (rs, row) -> new Category(rs.getObject("id", UUID.class),
+            rs.getObject("parent_id", UUID.class), rs.getString("name"), rs.getBoolean("active"));
+
+    private final JdbcTemplate jdbc;
+    private final TenantSql tenantSql;
+    private final MembershipAccess memberships;
+    private final BusinessCalendar calendar;
+
+    Assets(JdbcTemplate jdbc, TenantSql tenantSql, MembershipAccess memberships, BusinessCalendar calendar) {
+        this.jdbc = jdbc;
+        this.tenantSql = tenantSql;
+        this.memberships = memberships;
+        this.calendar = calendar;
+    }
+
+    public enum Status { IN_SERVICE, UNDER_REPAIR, RETIRED }
+
+    public record Category(UUID id, UUID parentId, String name, boolean active) {}
+
+    /** Dates are whole days; {@code purchaseCostMinor} is in paise; the depreciation rate is in basis points. */
+    public record Asset(UUID id, UUID parentAssetId, UUID categoryId, String name, String make, String model,
+                        String serialNo, String locationLabel, UUID vendorId, UUID amcContractId,
+                        LocalDate purchasedOn, Long purchaseCostMinor, LocalDate warrantyUntil,
+                        Integer depreciationRateBps, Long fixedAssetAccountId, Status status, LocalDate retiredOn,
+                        long version, Instant createdAt, List<Event> history) {
+        Asset withHistory(List<Event> events) {
+            return new Asset(id, parentAssetId, categoryId, name, make, model, serialNo, locationLabel, vendorId,
+                    amcContractId, purchasedOn, purchaseCostMinor, warrantyUntil, depreciationRateBps,
+                    fixedAssetAccountId, status, retiredOn, version, createdAt, events);
+        }
+    }
+
+    public record Event(String kind, Status fromStatus, Status toStatus, String note, UUID actor, Instant occurredAt) {}
+
+    /** The fields of an asset a caller sets. In a change, a null field keeps its current value. */
+    public record Details(UUID parentAssetId, UUID categoryId, String name, String make, String model,
+                          String serialNo, String locationLabel, UUID vendorId, UUID amcContractId,
+                          LocalDate purchasedOn, Long purchaseCostMinor, LocalDate warrantyUntil,
+                          Integer depreciationRateBps, Long fixedAssetAccountId, Status status) {}
+
+    @Transactional(readOnly = true)
+    public List<Category> categories(UUID tenant) {
+        tenantSql.setTenant(tenant);
+        return jdbc.query("SELECT id, parent_id, name, active FROM asset_category WHERE tenant_id = ?"
+                + " ORDER BY name, id", CATEGORY, tenant);
+    }
+
+    @Transactional(readOnly = true)
+    public Category category(UUID tenant, UUID category) {
+        tenantSql.setTenant(tenant);
+        return findCategory(tenant, category);
+    }
+
+    @Transactional
+    public Category createCategory(UUID tenant, String name, UUID parent) {
+        tenantSql.setTenant(tenant);
+        if (parent != null) {
+            findCategory(tenant, parent);
+        }
+        if (jdbc.queryForObject("SELECT count(*) FROM asset_category WHERE tenant_id = ? AND name = ?"
+                + " AND parent_id IS NOT DISTINCT FROM ?", Integer.class, tenant, name.strip(), parent) > 0) {
+            throw conflict("A category with this name already exists at this level");
+        }
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO asset_category (tenant_id, id, parent_id, name) VALUES (?, ?, ?, ?)", tenant, id,
+                parent, name.strip());
+        return findCategory(tenant, id);
+    }
+
+    @Transactional(readOnly = true)
+    public CursorPage<Asset> page(UUID tenant, Status status, UUID category, String cursorKey, int limit) {
+        tenantSql.setTenant(tenant);
+        String name = null;
+        String id = null;
+        if (cursorKey != null) {
+            // The key is the last item's name and id, so equal names still page in a fixed order.
+            int split = cursorKey.lastIndexOf('|');
+            if (split < 0) {
+                throw new BadRequestException("Validation failed", "The cursor is not valid", null);
+            }
+            name = cursorKey.substring(0, split);
+            id = cursorKey.substring(split + 1);
+        }
+        String state = status == null ? null : status.name();
+        return CursorPage.of(jdbc.query(LIST, ASSET, tenant, state, state, category, category, name, name, id,
+                limit + 1), limit, asset -> asset.name() + "|" + asset.id());
+    }
+
+    @Transactional(readOnly = true)
+    public Asset get(UUID tenant, UUID asset) {
+        tenantSql.setTenant(tenant);
+        return find(tenant, asset, false).withHistory(history(tenant, asset));
+    }
+
+    @Transactional
+    public Asset create(UUID tenant, UUID identity, Details details) {
+        tenantSql.setTenant(tenant);
+        UUID member = member(tenant, identity);
+        Status status = details.status() == null ? Status.IN_SERVICE : details.status();
+        if (status == Status.RETIRED) {
+            throw invalid("An asset is retired with the retire command, not created retired");
+        }
+        UUID id = UUID.randomUUID();
+        requireReferences(tenant, id, details);
+        jdbc.update(INSERT_ASSET, tenant, id, details.parentAssetId(), details.categoryId(), details.name().strip(),
+                text(details.make()), text(details.model()), text(details.serialNo()), text(details.locationLabel()),
+                details.vendorId(), details.amcContractId(), details.purchasedOn(), details.purchaseCostMinor(),
+                details.warrantyUntil(), details.depreciationRateBps(), details.fixedAssetAccountId(), status.name(),
+                member);
+        event(tenant, id, "CREATED", null, status, null, member);
+        return find(tenant, id, false).withHistory(history(tenant, id));
+    }
+
+    /**
+     * Changes an asset. A null field keeps its value. The change is refused when the asset has moved
+     * on from {@code expectedVersion}. Moving between IN_SERVICE and UNDER_REPAIR is recorded with
+     * {@code note}; retiring has its own command.
+     */
+    @Transactional
+    public Asset update(UUID tenant, UUID identity, UUID asset, long expectedVersion, Details changes, String note) {
+        tenantSql.setTenant(tenant);
+        UUID member = member(tenant, identity);
+        Asset current = find(tenant, asset, true);
+        if (current.version() != expectedVersion) {
+            throw new StaleVersionException("asset", current.version());
+        }
+        if (current.status() == Status.RETIRED) {
+            throw conflict("A retired asset cannot be changed");
+        }
+        if (changes.status() == Status.RETIRED) {
+            throw invalid("Retire an asset with the retire command");
+        }
+        Details merged = merge(current, changes);
+        requireReferences(tenant, asset, merged);
+        jdbc.update(UPDATE_ASSET, merged.parentAssetId(), merged.categoryId(), merged.name().strip(),
+                text(merged.make()), text(merged.model()), text(merged.serialNo()), text(merged.locationLabel()),
+                merged.vendorId(), merged.amcContractId(), merged.purchasedOn(), merged.purchaseCostMinor(),
+                merged.warrantyUntil(), merged.depreciationRateBps(), merged.fixedAssetAccountId(),
+                merged.status().name(), tenant, asset);
+        boolean statusChanged = merged.status() != current.status();
+        event(tenant, asset, statusChanged ? "STATUS_CHANGED" : "UPDATED", current.status(), merged.status(), note,
+                member);
+        return find(tenant, asset, false).withHistory(history(tenant, asset));
+    }
+
+    /** Retires an asset on {@code retiredOn} (today when null). Retiring it again changes nothing. */
+    @Transactional
+    public Asset retire(UUID tenant, UUID identity, UUID asset, LocalDate retiredOn, String note) {
+        tenantSql.setTenant(tenant);
+        UUID member = member(tenant, identity);
+        Asset current = find(tenant, asset, true);
+        if (current.status() != Status.RETIRED) {
+            LocalDate on = retiredOn == null ? calendar.today(tenant) : retiredOn;
+            if (current.purchasedOn() != null && on.isBefore(current.purchasedOn())) {
+                throw invalid("retiredOn cannot be before the purchase date");
+            }
+            jdbc.update("UPDATE asset SET status = 'RETIRED', retired_on = CAST(? AS date), version = version + 1"
+                    + " WHERE tenant_id = ? AND id = ?", on, tenant, asset);
+            event(tenant, asset, "RETIRED", current.status(), Status.RETIRED, note, member);
+        }
+        return find(tenant, asset, false).withHistory(history(tenant, asset));
+    }
+
+    private static Details merge(Asset current, Details changes) {
+        return new Details(
+                orCurrent(changes.parentAssetId(), current.parentAssetId()),
+                Objects.requireNonNullElse(changes.categoryId(), current.categoryId()),
+                Objects.requireNonNullElse(changes.name(), current.name()),
+                orCurrent(changes.make(), current.make()), orCurrent(changes.model(), current.model()),
+                orCurrent(changes.serialNo(), current.serialNo()),
+                orCurrent(changes.locationLabel(), current.locationLabel()),
+                orCurrent(changes.vendorId(), current.vendorId()),
+                orCurrent(changes.amcContractId(), current.amcContractId()),
+                orCurrent(changes.purchasedOn(), current.purchasedOn()),
+                orCurrent(changes.purchaseCostMinor(), current.purchaseCostMinor()),
+                orCurrent(changes.warrantyUntil(), current.warrantyUntil()),
+                orCurrent(changes.depreciationRateBps(), current.depreciationRateBps()),
+                orCurrent(changes.fixedAssetAccountId(), current.fixedAssetAccountId()),
+                Objects.requireNonNullElse(changes.status(), current.status()));
+    }
+
+    private static <T> T orCurrent(T changed, T current) {
+        return changed == null ? current : changed;
+    }
+
+    /** Every record the asset points at must be in this society and usable. */
+    private void requireReferences(UUID tenant, UUID asset, Details details) {
+        if (jdbc.queryForObject("SELECT count(*) FROM asset_category WHERE tenant_id = ? AND id = ? AND active",
+                Integer.class, tenant, details.categoryId()) == 0) {
+            throw invalid("categoryId must be an active category of this society");
+        }
+        requireParent(tenant, asset, details.parentAssetId());
+        if (details.vendorId() != null && jdbc.queryForObject(
+                "SELECT count(*) FROM vendor WHERE tenant_id = ? AND id = ?", Integer.class, tenant,
+                details.vendorId()) == 0) {
+            throw invalid("vendorId was not found in this society");
+        }
+        if (details.amcContractId() != null && jdbc.queryForObject(
+                "SELECT count(*) FROM vendor_contract WHERE tenant_id = ? AND id = ?", Integer.class, tenant,
+                details.amcContractId()) == 0) {
+            throw invalid("amcContractId was not found in this society");
+        }
+        if (details.fixedAssetAccountId() != null && jdbc.queryForObject("SELECT count(*) FROM ledger_account"
+                + " WHERE tenant_id = ? AND id = ? AND type = 'ASSET' AND active", Integer.class, tenant,
+                details.fixedAssetAccountId()) == 0) {
+            throw invalid("fixedAssetAccountId must be an active asset account of this society");
+        }
+    }
+
+    /** The parent must exist, be in use, and not sit below this asset. */
+    private void requireParent(UUID tenant, UUID asset, UUID parent) {
+        if (parent == null) {
+            return;
+        }
+        if (parent.equals(asset) || jdbc.queryForObject("""
+                WITH RECURSIVE ancestors AS (
+                    SELECT id, parent_asset_id, status FROM asset WHERE tenant_id = ? AND id = ?
+                    UNION ALL
+                    SELECT up.id, up.parent_asset_id, up.status FROM asset up JOIN ancestors
+                        ON up.id = ancestors.parent_asset_id WHERE up.tenant_id = ?
+                )
+                SELECT count(*) FILTER (WHERE id = ?) > 0 FROM ancestors
+                """, Boolean.class, tenant, parent, tenant, asset)) {
+            throw invalid("An asset cannot be a part of itself");
+        }
+        if (jdbc.queryForObject("SELECT count(*) FROM asset WHERE tenant_id = ? AND id = ? AND status <> 'RETIRED'",
+                Integer.class, tenant, parent) == 0) {
+            throw invalid("parentAssetId must be an asset of this society that is not retired");
+        }
+    }
+
+    private void event(UUID tenant, UUID asset, String kind, Status from, Status to, String note, UUID member) {
+        jdbc.update(INSERT_EVENT, tenant, UUID.randomUUID(), asset, kind, from == null ? null : from.name(), to.name(),
+                text(note), member);
+    }
+
+    private List<Event> history(UUID tenant, UUID asset) {
+        return jdbc.query("SELECT kind, from_status, to_status, note, actor, occurred_at FROM asset_event"
+                + " WHERE tenant_id = ? AND asset_id = ? ORDER BY occurred_at, id", (rs, row) -> new Event(
+                rs.getString("kind"), rs.getString("from_status") == null ? null : Status.valueOf(rs.getString("from_status")),
+                Status.valueOf(rs.getString("to_status")), rs.getString("note"), rs.getObject("actor", UUID.class),
+                rs.getTimestamp("occurred_at").toInstant()), tenant, asset);
+    }
+
+    private Asset find(UUID tenant, UUID asset, boolean lock) {
+        return jdbc.query(lock ? SELECT_ASSET + BY_ID + " FOR UPDATE" : SELECT_ASSET + BY_ID, ASSET, tenant, asset)
+                .stream().findFirst()
+                .orElseThrow(Assets::notFound);
+    }
+
+    private Category findCategory(UUID tenant, UUID category) {
+        return jdbc.query("SELECT id, parent_id, name, active FROM asset_category WHERE tenant_id = ?" + BY_ID,
+                CATEGORY, tenant, category).stream().findFirst().orElseThrow(Assets::notFound);
+    }
+
+    private UUID member(UUID tenant, UUID identity) {
+        return memberships.approvedMembershipOf(tenant, identity)
+                .orElseThrow(() -> new AccessDeniedException("An approved society member is required"));
+    }
+
+    private static String text(String value) {
+        return value == null || value.isBlank() ? null : value.strip();
+    }
+
+    private static Asset asset(ResultSet rs, int row) throws SQLException {
+        return new Asset(rs.getObject("id", UUID.class), rs.getObject("parent_asset_id", UUID.class),
+                rs.getObject("category_id", UUID.class), rs.getString("name"), rs.getString("make"),
+                rs.getString("model"), rs.getString("serial_no"), rs.getString("location_label"),
+                rs.getObject("vendor_id", UUID.class), rs.getObject("amc_contract_id", UUID.class),
+                rs.getObject("purchased_on", LocalDate.class), rs.getObject("purchase_cost_minor", Long.class),
+                rs.getObject("warranty_until", LocalDate.class), rs.getObject("depreciation_rate_bps", Integer.class),
+                rs.getObject("fixed_asset_account_id", Long.class), Status.valueOf(rs.getString("status")),
+                rs.getObject("retired_on", LocalDate.class), rs.getLong("version"),
+                rs.getTimestamp("created_at").toInstant(), List.of());
+    }
+
+    private static BadRequestException invalid(String detail) {
+        return new BadRequestException("Validation failed", detail, null);
+    }
+
+    private static ResponseStatusException conflict(String detail) {
+        return new ResponseStatusException(HttpStatus.CONFLICT, detail);
+    }
+
+    private static ResponseStatusException notFound() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Asset record not found");
+    }
+}
