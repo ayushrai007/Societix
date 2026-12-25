@@ -97,7 +97,10 @@ Payload:
   "channelKey": "in-app | whatsapp | sms",
   "title": "string",
   "body": "string",
-  "summary": "string (optional)"
+  "summary": "string (optional)",
+  "messageClass": "EMERGENCY | ACTION_REQUIRED | TRANSACTIONAL | COMMUNITY",
+  "resourceType": "optional, for example invoice",
+  "resourceId": "optional UUID, present exactly when resourceType is"
 }
 ```
 
@@ -107,6 +110,14 @@ SMS get `summary`; otherwise every channel gets `body`. SOC-160 meeting notices 
 WhatsApp adapter also makes title and body template parameters single-line and length-capped
 (`WhatsAppTemplateText`: title 120 and body 400 characters, within Meta's 1024-character template
 body limit), whatever the producer sends.
+
+`messageClass` (SOC-33) is set from `NotificationRequest.messageClass`; a request that does not name
+one is `TRANSACTIONAL`, and an older event without the field is treated the same way. See
+[message classes and quiet hours](#message-classes-and-quiet-hours).
+
+`resourceType` and `resourceId` (SOC-32) name the record the notification is about. Modules pass
+them as `NotificationRequest.link`, a `DeepLink`. Only the in-app inbox stores them; see the
+[notification inbox](notifications.md).
 
 The outbox row supplies the `societyId` and stable event ID. `channelKey` is the preferred rung;
 the handler attempts channels in `in-app → whatsapp → sms` order starting from that rung, and stops
@@ -173,27 +184,58 @@ event. The payload contains only `notificationEventId`, the UUID of the original
 at SMS using the original event ID for attempts and callbacks. The outbox applies its normal
 backoff after a retryable failure. SMS sends remain capped at three attempts.
 
-## Message classes and quiet hours (planned, SOC-33)
+## Message classes and quiet hours
 
-**Planned (SOC-33), not built.** Today every `notification.requested` event is sent as soon as it is
-processed, and a WhatsApp `read` status is only partly kept: `whatsapp_delivery_attempt` keeps `READ`, but
-`notification_delivery_attempt` records it as `DELIVERED` (PLT-15, GOV-02).
+Built in SOC-33 (PLT-15). Each `notification.requested` event has a message class:
 
-- `notification.requested` gains a `messageClass`:
-  - `EMERGENCY`: safety alerts. Always sent at once.
-  - `ACTION_REQUIRED`: the resident must act, for example approve a visitor. Sent at once.
-  - `TRANSACTIONAL`: receipts, bills and confirmations.
-  - `COMMUNITY`: notices and general updates.
-- **Quiet hours.** Each society has quiet hours, by default 22:00 to 07:00 in the society's
-  timezone (a per-society setting, SOC-53). `TRANSACTIONAL` and `COMMUNITY` messages that fall in
-  quiet hours are held until they end. `EMERGENCY` and `ACTION_REQUIRED` are never held.
-- **Community digest.** `COMMUNITY` messages are batched into one daily digest, unless the member
-  chooses instant delivery.
-- **Delivery states (proposed; GOV-02 is not decided yet).** `READ` would become its own state,
-  separate from `DELIVERED`. A late
-  provider callback never moves a message back to an earlier state. `FAILED` after `SENT` still
-  applies and starts the channel fallback. State precedence is
-  `READ > DELIVERED > FAILED > SENT > ACCEPTED > UNKNOWN`.
+- `EMERGENCY`: safety alerts.
+- `ACTION_REQUIRED`: the resident must act, for example approve a visitor.
+- `TRANSACTIONAL`: receipts, bills and confirmations.
+- `COMMUNITY`: notices and general updates.
+
+Each society has quiet hours, by default 22:00 to 07:00 in the society's time zone
+(`society.quiet_hours_start`, `quiet_hours_end`, V31; the time zone is V25). A window may cross
+midnight; its start is quiet and its end is not.
+
+| Class | In-app | WhatsApp | SMS |
+|---|---|---|---|
+| `EMERGENCY` | at once | at once | at once |
+| `ACTION_REQUIRED` | at once | at once | at once |
+| `TRANSACTIONAL` | at once | after quiet hours | after quiet hours |
+| `COMMUNITY` | at once | after quiet hours | after quiet hours |
+
+The in-app inbox makes no sound, so it never waits. How a held message waits:
+
+- **At request.** `NotificationService` writes a held event with `next_attempt_at` at the end of the
+  quiet window, so it sits in the outbox until then.
+- **At dispatch.** The handler checks again before each WhatsApp or SMS attempt, so a retry or an
+  escalation from in-app never messages a resident at night. It throws `OutboxDeferral`; the poller
+  rolls the dispatch back and sets `next_attempt_at` to the end of the window without counting an
+  attempt.
+- **SMS fallback after a failed WhatsApp callback.** The callback queues
+  `notification.sms-fallback.requested`; when its handler runs inside quiet hours the fallback is not
+  sent at once. It becomes a new `notification.requested` event for SMS, due when quiet hours end, with
+  `fallbackOf` naming the original event; a repeated callback adds no second event. The fallback is
+  queued only while no channel has a `SENT` or `DELIVERED` attempt and WhatsApp's attempt is `FAILED`.
+  The new event still delivers the original notification: its attempts and the provider's dedupe key
+  use the `fallbackOf` event, so it and a repeated callback after quiet hours claim the same SMS
+  attempt, and only one SMS is sent.
+
+**Late callbacks.** A WhatsApp `failed` callback after `SENT` (the provider accepted the message) is
+stored as `FAILED` and starts the SMS fallback. A `failed`, `sent` or other lower callback never
+replaces `DELIVERED`, and a delivered message sends no fallback.
+
+**Not built.**
+
+- **Community digest.** Batching `COMMUNITY` messages into one daily digest, with a member opt-in
+  for instant delivery, is in SOC-33's description but not its acceptance criteria. It is a
+  follow-up.
+- **`READ` as its own state (GOV-02, proposed, not decided).** A WhatsApp `read` status is still
+  stored as `DELIVERED` in `notification_delivery_attempt` (`whatsapp_delivery_attempt` keeps
+  `READ`). If GOV-02 is accepted, a new migration extends V14's status check and the precedence
+  becomes `READ > DELIVERED > FAILED > SENT > ACCEPTED > UNKNOWN`.
+- **Changing quiet hours.** No endpoint changes them yet; the per-society settings registry
+  (SOC-53) will.
 
 ## `platform.membership.claims.sync`
 
