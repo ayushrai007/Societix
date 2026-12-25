@@ -31,10 +31,12 @@ trimming. `email` is optional; when given it must be a valid address of at most 
 stored encrypted (AES-GCM, with a label that keeps it apart from phone ciphers) and is never logged
 or returned in a list (SOC-16).
 
-`membershipType` is `RESIDENT` or `SECURITY_GUARD`. A resident must provide `unitApplication` with
+`membershipType` is `RESIDENT`, `SECURITY_GUARD` or `STAFF`. A resident must provide `unitApplication` with
 exactly one of `unitId` (an existing unit) or `proposedUnit` (new unit details), and a `relationship`
 of `OWNER` or `TENANT`. A proposed unit names its block by `blockId` (see
-[units](units.md#blocks-label-history-and-meters-soc-18)). A `SECURITY_GUARD` request must omit `unitApplication`. The Firebase token
+[units](units.md#blocks-label-history-and-meters-soc-18)). A `SECURITY_GUARD` or `STAFF` request must omit `unitApplication`. `STAFF` is
+for people the society employs or engages who do not live there, such as an outsourced accountant or
+a facility manager (SOC-51). The Firebase token
 must contain the verified `phone_number` claim, which is encrypted before being stored as Societix
 contact data. A successful request returns `202 Accepted` and a `PENDING` membership. Only one
 pending, approved or suspended society membership may exist for a Firebase identity. Rejected applications
@@ -76,14 +78,14 @@ secretary's verified token only; none of them accepts a society ID. See
 - `GET /api/v1/membership-requests/pending?limit=50&cursor=` (a page of `{items, nextCursor}` in
   request order; [API conventions](conventions.md) section 4)
 - Pending responses include the applicant's `displayName`, the `unitLabel` applied for (existing or
-  proposed; `null` for a guard) and the `unitApplication` details (or `null` for unitless guard requests).
+  proposed; `null` for a guard or staff) and the `unitApplication` details (or `null` for unitless guard and staff requests).
 - `GET /api/v1/memberships?limit=50&cursor=` to list approved and suspended users with their membership IDs,
   `displayName`, `nameVerified`, the `unitLabel` they currently occupy (or `null`) and contact numbers.
   Approving a request marks its name verified, since the Secretary saw it; a placeholder from before
   SOC-16 stays unverified
 - `POST /api/v1/membership-requests/{membershipId}/approve` with
-  `{"roles":["OWNER"],"expectedVersion":0}` for a resident or `{"roles":["GUARD"],"expectedVersion":0}`
-  for a security guard. For a proposed unit, the Secretary may
+  `{"roles":["OWNER"],"expectedVersion":0}` for a resident, `{"roles":["GUARD"],"expectedVersion":0}`
+  for a security guard, or `{"roles":["ACCOUNTANT"],"expectedVersion":0}` for staff. For a proposed unit, the Secretary may
   add `unitId` to link the application to an existing active or vacant unit, for example
   `{"roles":["OWNER"],"unitId":"<unit UUID>","expectedVersion":0}`. This supports co-owners or an owner and tenant
   applying for the same flat before the first application is approved.
@@ -102,8 +104,20 @@ Every approval, role change, and suspension change increments `authorizationVers
 claims-sync event in the same Postgres transaction. Protected requests compare the signed token to
 the current RLS-scoped membership row, so an old token is rejected immediately. Role names come
 from the SOC-12 `Role` enum (`PLATFORM_ADMIN`, `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER`,
-`OWNER`, `TENANT`, `GUARD`, `AUDITOR`); only `PLATFORM_ADMIN` cannot be assigned to a society
-membership.
+`OWNER`, `TENANT`, `GUARD`, `AUDITOR`, and since SOC-51 `FACILITY_MANAGER` and `ACCOUNTANT`); only
+`PLATFORM_ADMIN` cannot be assigned to a society membership. What each role may call is in the
+generated [capability matrix](capabilities.md).
+
+Role rules, checked at approval and at every role change (`400` otherwise):
+
+- A `SECURITY_GUARD` membership holds only `GUARD`, and a resident never holds `GUARD`.
+- A `STAFF` membership holds only `FACILITY_MANAGER` and `ACCOUNTANT`, and gets no unit. A resident
+  may also be given either role, for example a resident who manages the facilities.
+- `ACCOUNTANT` is never combined with `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER` or `AUDITOR`, so an
+  accountant drafts money commands and never approves or executes one. The same rule holds for a
+  committee handover: an accountant can't be proposed for a seat (`400`), and a transfer that would
+  give one a committee role is refused whole (`409`). The payout and bank-detail approvals also refuse
+  the member who made the request.
 
 Resident requests that were already `PENDING` before the unit-application migration have no unit
 application and cannot be approved. Before production rollout, reject and resubmit those requests
