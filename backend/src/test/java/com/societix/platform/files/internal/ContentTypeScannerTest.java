@@ -55,6 +55,28 @@ class ContentTypeScannerTest {
         assertUnrecognised(ContentTypes.CSV, bytes('a', 0xC3, 0x28));
     }
 
+    @Test
+    void workbookInflationBudgetCountsEveryEntryEvenAfterTheWorkbook() throws IOException {
+        for (String first : new String[] {"xl/workbook.xml", "xl/sharedStrings.xml"}) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
+                zip.putNextEntry(new ZipEntry(first));
+                zip.write(new byte[4096]);
+                zip.putNextEntry(new ZipEntry(first.equals("xl/workbook.xml") ? "xl/sheet.xml" : "xl/workbook.xml"));
+                zip.write(new byte[4096]);
+            }
+            byte[] archive = bytes.toByteArray();
+            assertThat(archive.length).isLessThan(4096);
+            FileScanner.Content content = () -> new ByteArrayInputStream(archive);
+            assertThat(new ContentTypeScanner(8192).scan(content, ContentTypes.XLSX).clean()).isTrue();
+            for (int limit : new int[] {8191, 1024}) {
+                assertThat(new ContentTypeScanner(limit).scan(content, ContentTypes.XLSX).rejection())
+                        .isEqualTo(ContentTypeScanner.UNRECOGNISED_CONTENT);
+            }
+            assertUnrecognised(ContentTypes.PNG, archive);
+        }
+    }
+
     private void assertClean(String type, byte[] content) throws IOException {
         Verdict verdict = scan(type, content);
         assertThat(verdict.clean()).as(type).isTrue();

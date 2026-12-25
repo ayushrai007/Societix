@@ -1,5 +1,6 @@
 package com.societix.platform.files.internal;
 
+import com.societix.platform.files.FilePurpose;
 import com.societix.platform.files.FilePurpose.ContentTypes;
 import java.io.IOException;
 import java.io.InputStream;
@@ -27,6 +28,17 @@ class ContentTypeScanner implements FileScanner {
     private static final int HEADER_BYTES = 12;
     private static final int MAX_ZIP_ENTRIES = 2000;
 
+    private final long maxInflatedBytes;
+
+    ContentTypeScanner() {
+        // DOCUMENT is the only client upload purpose that accepts XLSX.
+        this(4 * FilePurpose.DOCUMENT.maxBytes());
+    }
+
+    ContentTypeScanner(long maxInflatedBytes) {
+        this.maxInflatedBytes = maxInflatedBytes;
+    }
+
     @Override
     public Verdict scan(Content content, String declaredType) throws IOException {
         String sniffed = sniff(content, declaredType);
@@ -36,7 +48,7 @@ class ContentTypeScanner implements FileScanner {
         return new Verdict(sniffed, sniffed.equals(declaredType) ? null : TYPE_MISMATCH);
     }
 
-    private static String sniff(Content content, String declaredType) throws IOException {
+    private String sniff(Content content, String declaredType) throws IOException {
         byte[] header;
         try (InputStream input = content.open()) {
             header = input.readNBytes(HEADER_BYTES);
@@ -55,7 +67,8 @@ class ContentTypeScanner implements FileScanner {
             return ContentTypes.WEBP;
         }
         if (startsWith(header, 'P', 'K', 0x03, 0x04)) {
-            return isWorkbook(content) ? ContentTypes.XLSX : null;
+            return ContentTypes.XLSX.equals(declaredType) && isWorkbook(content, maxInflatedBytes)
+                    ? ContentTypes.XLSX : null;
         }
         // CSV has no signature, so it is accepted only when declared and only as plain UTF-8 text.
         return ContentTypes.CSV.equals(declaredType) && isPlainText(content) ? ContentTypes.CSV : null;
@@ -73,16 +86,28 @@ class ContentTypeScanner implements FileScanner {
         return true;
     }
 
-    /** Reads entry names only, never entry content, so a compressed bomb is not expanded. */
-    private static boolean isWorkbook(Content content) throws IOException {
+    /** getNextEntry() drains unfinished entries. Count the actual bytes across the entire archive,
+     * including the workbook and any later entries, before advancing to the next header. */
+    private static boolean isWorkbook(Content content, long remaining) {
         try (ZipInputStream zip = new ZipInputStream(content.open())) {
+            byte[] buffer = new byte[8192];
+            boolean workbook = false;
+            int count = 0;
             ZipEntry entry;
-            for (int count = 0; count < MAX_ZIP_ENTRIES && (entry = zip.getNextEntry()) != null; count++) {
-                if ("xl/workbook.xml".equals(entry.getName())) {
-                    return true;
+            while ((entry = zip.getNextEntry()) != null) {
+                if (++count > MAX_ZIP_ENTRIES) {
+                    return false;
+                }
+                workbook |= "xl/workbook.xml".equals(entry.getName());
+                int read;
+                while ((read = zip.read(buffer, 0, (int) Math.min(buffer.length, remaining + 1))) != -1) {
+                    remaining -= read;
+                    if (remaining < 0) {
+                        return false;
+                    }
                 }
             }
-            return false;
+            return workbook;
         } catch (IOException | IllegalArgumentException _) {
             return false;
         }
