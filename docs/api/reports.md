@@ -39,6 +39,12 @@ SOC-110 adds these, documented in [ledger reports](ledger-reports.md) and
 | TDS payable by section and PAN | treasury | `GET /api/v1/ledger/reports/tds-payable` | `TREASURER`, `AUDITOR`, `ACCOUNTANT` | `from`, `to` (at most 366 days) | financial | No |
 | GST output and input summary | treasury | `GET /api/v1/ledger/reports/gst-summary` | `TREASURER`, `AUDITOR`, `ACCOUNTANT` | `from`, `to` (at most 366 days) | none | No |
 
+SOC-113 adds the vendor ageing report, documented in [vendor bills](vendor-bills.md#outstanding-and-ageing):
+
+| Report | Owner module | Endpoint | Roles | Parameters | Personal-data class | Resident own slice? |
+|---|---|---|---|---|---|---|
+| Vendor ageing | treasury | `GET /api/v1/ledger/reports/vendor-ageing` | `TREASURER`, `SECRETARY`, `COMMITTEE_MEMBER`, `AUDITOR` | `asOf` | financial | No |
+
 These statements show account totals for the society. When member receivables are kept per unit
 (Planned, SOC-101), the statements still show only the account total, never a per-unit line.
 
@@ -52,7 +58,6 @@ the same PR.
 | Member statement of account | treasury | Committee: Planned (SOC-110). Resident: `GET /api/v1/me/units/{unitId}/statement` (Planned, SOC-103; see [billing](billing.md)) | `TREASURER`, `SECRETARY`, `AUDITOR`; resident for own unit | `unitId`, `from`, `to` | financial | Yes |
 | Receivables ageing (0–30, 31–90, 91–180, over 180 days) | treasury | Planned (SOC-110) | `TREASURER`, `SECRETARY`, `AUDITOR` | `asOf` | financial | No |
 | Receipt register and bill register | treasury | Planned (SOC-110) | `TREASURER`, `SECRETARY`, `AUDITOR` | `from`, `to`, `cursor` | financial | No |
-| Vendor ageing | treasury | `GET /api/v1/ledger/reports/vendor-ageing` (Planned, SOC-113) | `TREASURER`, `SECRETARY`, `AUDITOR` | `asOf` | financial | No |
 | Bank reconciliation (matched, unmatched and suspense) | treasury | Planned (SOC-108), from `/api/v1/bank-statements` | `TREASURER`, `AUDITOR` | `bankAccountId`, `asOf` | financial | No |
 | Arrears and interest per unit | treasury | `GET /api/v1/billing/arrears?asOf&minAmountMinor&cursor` (Planned, SOC-104) | `TREASURER`, `SECRETARY`, `AUDITOR` | `asOf`, `minAmountMinor`, `cursor` | financial | No (residents see their own dues, SOC-101) |
 | Asynchronous report runs (any report above, large ranges, exports) | platform | `POST /api/v1/report-runs` (`202`), `GET /api/v1/report-runs/{id}`, `GET /api/v1/report-runs/{id}/download` (Planned, SOC-25, RPT-01) | The roles of the report being run, checked again at download | Report type and its parameters, fixed when the run is created | As the report | As the report |

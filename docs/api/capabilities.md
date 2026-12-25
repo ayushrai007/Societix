@@ -94,6 +94,7 @@ will use do not exist yet.
 | `GET /api/v1/ledger/reports/gst-summary` | | | yes | | | | | yes | | yes |
 | `GET /api/v1/ledger/reports/pnl` | | yes | yes | | | | | yes | | yes |
 | `GET /api/v1/ledger/reports/tds-payable` | | | yes | | | | | yes | | yes |
+| `GET /api/v1/ledger/reports/vendor-ageing` | | yes | yes | yes | | | | yes | | |
 | `GET /api/v1/ledger/trial-balance` | | yes | yes | | | | | yes | | yes |
 | `GET /api/v1/ledger/vouchers` | | yes | yes | yes | | | | yes | | yes |
 | `POST /api/v1/ledger/vouchers` | | | yes | | | | | | | yes |
@@ -137,9 +138,20 @@ will use do not exist yet.
 | `POST /api/v1/parking-areas/{areaId}/retire` | | yes | yes | yes | | | | | | |
 | `POST /api/v1/parking-areas/{areaId}/slots:bulk` | | yes | yes | yes | | | | | | |
 | `POST /api/v1/parking-slots/{slotId}/retire` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/payouts` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/payouts` | | | yes | | | | | | | yes |
+| `GET /api/v1/payouts/{payoutId}` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/payouts/{payoutId}/approve` | | | | yes | | | | | | |
+| `POST /api/v1/payouts/{payoutId}/cancel` | | | yes | | | | | | | yes |
 | `POST /api/v1/payouts/{payoutId}/execute` | | | yes | | | | | | | |
+| `POST /api/v1/payouts/{payoutId}/reject` | | yes | | yes | | | | | | |
+| `GET /api/v1/polls` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/polls` | | yes | | yes | | | | | | |
+| `GET /api/v1/polls/{pollId}` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/polls/{pollId}/close` | | yes | | yes | | | | | | |
+| `POST /api/v1/polls/{pollId}/responses` | | yes | yes | yes | yes | yes | | yes | | |
+| `GET /api/v1/polls/{pollId}/responses/mine` | | yes | yes | yes | yes | yes | | yes | | |
+| `GET /api/v1/polls/{pollId}/results` | | yes | yes | yes | yes | yes | | yes | | |
 | `POST /api/v1/societies` | yes | | | | | | | | | |
 | `GET /api/v1/societies/{societyId}/first-secretary-candidates` | yes | | | | | | | | | |
 | `POST /api/v1/societies/{societyId}/membership-requests/{membershipId}/appoint-first-secretary` | yes | | | | | | | | | |
@@ -173,6 +185,11 @@ will use do not exist yet.
 | `POST /api/v1/uploads` | | yes | yes | yes | yes | yes | yes | | yes | yes |
 | `GET /api/v1/uploads/{fileId}` | | yes | yes | yes | yes | yes | yes | | yes | yes |
 | `POST /api/v1/uploads/{fileId}/complete` | | yes | yes | yes | yes | yes | yes | | yes | yes |
+| `GET /api/v1/vendor-bills` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/vendor-bills` | | | yes | | | | | | | |
+| `GET /api/v1/vendor-bills/{billId}` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/vendor-bills/{billId}/approve` | | | | yes | | | | | | |
+| `POST /api/v1/vendor-bills/{billId}/cancel` | | | yes | | | | | | | |
 | `GET /api/v1/vendor-contracts` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/vendor-contracts` | | yes | yes | | | | | | | |
 | `GET /api/v1/vendor-contracts/{contractId}` | | yes | yes | yes | | | | yes | | |
@@ -186,3 +203,4 @@ will use do not exist yet.
 | `GET /api/v1/vendors/{vendorId}/bank-revisions/{revisionId}` | | yes | yes | yes | | | | | | yes |
 | `POST /api/v1/vendors/{vendorId}/bank-revisions/{revisionId}/approve` | | | | yes | | | | | | |
 | `POST /api/v1/vendors/{vendorId}/deactivate` | | | yes | | | | | | | |
+| `GET /api/v1/vendors/{vendorId}/outstanding` | | yes | yes | yes | | | | yes | | |

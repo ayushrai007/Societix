@@ -122,6 +122,10 @@ societix:
         verify-token: ${SOCIETIX_WHATSAPP_WEBHOOK_VERIFY_TOKEN:}
         # Meta App Secret; used to authenticate raw webhook payloads via X-Hub-Signature-256.
         app-secret: ${SOCIETIX_WHATSAPP_WEBHOOK_APP_SECRET:}
+  payouts:
+    test-provider:
+      # SOC-111 stand-in payment aggregator; enabled only when this callback secret (16+ characters) is set.
+      webhook-secret: ${SOCIETIX_PAYOUT_TEST_PROVIDER_SECRET:}
   files:
     # Where file bytes are kept. `local` is the only adapter today (SOC-52).
     storage: ${SOCIETIX_FILES_STORAGE:local}
