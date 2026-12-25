@@ -43,7 +43,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
-@SpringBootTest
+// These tests drive claims sync themselves; the outbox poller would call the shared claims mock on its own thread.
+@SpringBootTest(properties = "societix.outbox.poller.enabled=false")
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class UnitAdministrationIT {
