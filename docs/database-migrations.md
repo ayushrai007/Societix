@@ -52,7 +52,8 @@ backend/src/main/resources/db/migration/
 ├── V46__create_vendor_bills.sql       # SOC-113 vendor bills, payout allocations, account 2000 Vendors Payable
 ├── V47__create_polls.sql              # SOC-167 non-binding polls and their responses
 ├── V48__create_live_quorum.sql        # SOC-161 vote weighting, voter pools, frozen voter roll, attendance
-└── V49__create_copilot_query_layer.sql # SOC-182 copilot views and the copilot query log
+├── V49__create_copilot_query_layer.sql # SOC-182 copilot views and the copilot query log
+└── V56__create_secret_e_voting.sql    # SOC-162 resolutions, who voted, the unlinkable ballot box, tallies, refused casts
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -103,6 +104,7 @@ Recent and reserved versions:
 | V47 | SOC-167 ([#77](https://github.com/ayushrai007/Societix/pull/77)) | `V47__create_polls.sql`: `poll` (never binding, never changed except to close once, never deleted) and `poll_response` (one per member or unit key, written only while the poll is open) |
 | V48 | SOC-161 ([#79](https://github.com/ayushrai007/Societix/pull/79)) | `V48__create_live_quorum.sql`: society vote weighting, a voter pool and optional quorum per meeting, the voter roll frozen with the notice, attendance, and the `COMMITTEE_ELECTION` meeting type |
 | V49 | SOC-182 ([#81](https://github.com/ayushrai007/Societix/pull/81)) | `V49__create_copilot_query_layer.sql`: `copilot_view_ledger_activity`, a `security_invoker` view the runtime role may only read, and `copilot_query_log`, insert-only, with each query's outcome and the SHA-256 and length of its request. It merges after V48 (SOC-161, #79). |
+| V56 | SOC-162 (this PR) | `V56__create_secret_e_voting.sql`: `governance_resolution` (only on a frozen voter roll, never changed except to close once), `governance_ballot_participation` (who voted: one per roll line and one per unit), `governance_ballot` (what was voted: choice, weight, nonce and a commitment the database checks; no voter, unit, time or sequence; the runtime role may insert but never read it), `governance_resolution_tally` (written once at the close, checked against the ballots), `governance_ballot_rejection` (refused casts, never the choice), a commit-time check that ballots and participations balance, the read functions for a closed resolution's ballots and for one receipt, and the `RESOLUTION_OPENED`, `VOTE_REJECTED` and `RESOLUTION_TALLIED` audit actions. V50 to V55 are reserved by open PRs (#82, #83, #85, #89, #90, #88), so this merges after V55. |
 
 ### Order of the reserved versions
 

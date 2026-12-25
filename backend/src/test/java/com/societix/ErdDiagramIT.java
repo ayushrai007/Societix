@@ -67,7 +67,8 @@ class ErdDiagramIT {
                 "governance_voter_roll", "governance_voter_roll_entry", "governance_meeting_attendance",
                 "committee_term", "committee_term_seat", "committee_delegation", "committee_handover", "committee_handover_pack",
                 "committee_handover_acknowledgement", "committee_handover_signatory_plan", "committee_access_change",
-                "poll", "poll_response"));
+                "poll", "poll_response", "governance_resolution", "governance_ballot_participation", "governance_ballot",
+                "governance_resolution_tally", "governance_ballot_rejection"));
         modules.put("copilot", List.of("copilot_query_log"));
         modules.put("helpdesk", List.of("ticket", "ticket_event"));
         modules.put("treasury", List.of(

@@ -376,6 +376,13 @@ event, so who chose what never leaves the poll tables. Both payloads carry `bind
 
 See [polls](polls.md).
 
+## E-voting (SOC-162): no events
+
+Resolutions, ballots and tallies write no outbox event yet. An event per cast would put who voted on
+the outbox and, with its timing, next to the ballot box; the audit chain already records each
+participation (`VOTE_RECORDED`) and the tally. A `governance.resolution.tallied` event for notifying
+members of the result is a follow-up (see [e-voting](e-voting.md)).
+
 ## `governance.committee.*` and `helpdesk.ticket.*` (SOC-164)
 
 **Producers:** `governance.internal.CommitteeTermService` and `CommitteeHandoverService`; the ticket events

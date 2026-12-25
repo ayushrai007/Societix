@@ -172,6 +172,10 @@ The vendor endpoints (SOC-112) use `SOC-400-VALIDATION-VENDOR`, `SOC-404-NOT-FOU
 `SOC-409-INVALID-TRANSITION-VENDOR-BILL` and the shared codes.
 The poll endpoints (SOC-167) use
 `SOC-400-VALIDATION-POLL`, `SOC-404-NOT-FOUND-POLL`, `SOC-409-INVALID-TRANSITION-POLL` and the shared codes.
+The e-voting endpoints (SOC-162) use `SOC-400-VALIDATION-RESOLUTION`, `SOC-404-NOT-FOUND-RESOLUTION`,
+`SOC-404-NOT-FOUND-BALLOT`, `SOC-409-INVALID-TRANSITION-RESOLUTION`, `SOC-403-FORBIDDEN-BALLOT` (not on
+the frozen roll), `SOC-409-CONFLICT-BALLOT` (already voted, or a commitment already used),
+`SOC-409-INVALID-TRANSITION-BALLOT` (outside the voting window) and the shared codes.
 
 New codes are added to `ProblemCode` and this table in the same PR that introduces them.
 

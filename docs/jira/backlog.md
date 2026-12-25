@@ -1037,7 +1037,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 ### SOC-162 — Secret, verifiable e-voting (PAIR TASK)
 
-- **Points:** 5  |  **Priority:** High  |  **Sprint:** W7  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
+- **Points:** 5  |  **Priority:** High  |  **Sprint:** W7  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
 
 **Description:** The hardest governance piece: online ballots that are secret (no one sees how you voted) yet verifiable (the count can be proven correct and not tampered with). Build as a PAIR. Uses a commit-reveal scheme + the hash-chained audit log - see the archived e-voting deep-dive. Don't start this in a phase's last sprint. Review delta: eligibility comes from the frozen voter roll (unit ownership), not from roles.
 
