@@ -1,0 +1,2 @@
+# Fake test value (not a real key) in an earlier commit of #87; it was replaced in ce7ea2d.
+d77e98e1b38ef4c957f5213d4e8c7d624b943bbf:backend/src/test/java/com/societix/copilot/internal/ModelRouterTest.java:generic-api-key:45
