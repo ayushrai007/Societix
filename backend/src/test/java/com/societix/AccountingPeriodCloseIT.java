@@ -269,6 +269,11 @@ class AccountingPeriodCloseIT {
 
         refused(send(reject, f.society, f.secretary, "SECRETARY", "too-early", reason), "not closing");
         step(f, april, "start-close", f.treasurer, "TREASURER").andExpect(status().isOk());
+        // Malformed requests follow the shared validation contract.
+        send(reject, f.society, f.secretary, "SECRETARY", "malformed", "{")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION-ACCOUNTING-PERIOD"))
+                .andExpect(jsonPath("$.traceId").isNotEmpty());
         send(reject, f.society, f.secretary, "SECRETARY", "blank", "{\"reason\":\" \"}")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
