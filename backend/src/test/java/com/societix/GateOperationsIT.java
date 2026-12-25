@@ -239,7 +239,7 @@ class GateOperationsIT {
         assertThat(inTenant(tenant, () -> gate.push(tenant, former, push(original))).accepted())
                 .containsExactly(original.operationId());
         inTenant(tenant, () -> {
-            jdbc.update("UPDATE unit_occupancy SET ended_at = now() WHERE unit_id = ?", stale.unitId());
+            jdbc.update("UPDATE unit_occupancy SET ended_at = now(), moved_out_on = moved_in_on WHERE unit_id = ?", stale.unitId());
             return occupy(tenant, stale.unitId(), incoming);
         });
         var offline = checkIn(stale, former, UUID.randomUUID(), "Offline arrival", captured + ":000000000001");
@@ -751,7 +751,7 @@ class GateOperationsIT {
         return jdbc.update("""
                 INSERT INTO unit_occupancy (id, tenant_id, unit_id, membership_id, relationship)
                 SELECT ?, tenant_id, ?, id,
-                    CASE WHEN roles @> '["TENANT"]'::jsonb THEN 'TENANT' ELSE 'OWNER' END
+                    CASE WHEN roles @> '["TENANT"]'::jsonb THEN 'TENANT' ELSE 'OWNER_RESIDENT' END
                 FROM society_membership WHERE tenant_id = ? AND identity_id = ?
                 """, UUID.randomUUID(), unit, tenant, resident);
     }

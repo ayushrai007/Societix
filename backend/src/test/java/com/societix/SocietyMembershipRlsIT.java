@@ -88,7 +88,7 @@ class SocietyMembershipRlsIT {
             throws SQLException {
         inTransaction(contextTenant, connection -> {
             try (PreparedStatement statement = connection.prepareStatement(
-                    "insert into society_membership (id, tenant_id, identity_id, membership_type) values (?, ?, ?, 'RESIDENT')")) {
+                    "insert into society_membership (id, tenant_id, identity_id, display_name, membership_type) values (?, ?, ?, 'Test Member', 'RESIDENT')")) {
                 statement.setObject(1, membershipId);
                 statement.setObject(2, rowTenant);
                 statement.setObject(3, identityId);
