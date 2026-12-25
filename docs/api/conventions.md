@@ -194,7 +194,9 @@ New codes are added to `ProblemCode` and this table in the same PR that introduc
 
 Not versioned, by design: creates (they take `Idempotency-Key` or are unique by nature),
 `PUT /api/v1/me/contact-phone` (it copies the verified phone from the caller's own token, so there
-is no lost update), and `POST /api/v1/audit-log/verification` (it changes nothing). The archived
+is no lost update), `POST /api/v1/audit-log/verification` (it changes nothing), and the inbox read
+markers `POST /api/v1/me/notifications/{id}/read` and `POST /api/v1/me/notifications/read-all`
+(idempotent by nature; see [notifications](notifications.md)). The archived
 `423` response for conflicts is not used.
 
 ## 7. Idempotency
