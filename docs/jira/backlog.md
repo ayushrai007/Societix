@@ -189,7 +189,7 @@ _Login, roles, and keeping each society's data private (RLS)._
 
 ### SOC-16 — Member display name and optional email
 
-- **Points:** 2  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
+- **Points:** 2  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
 
 **Description:** Neither identity_account nor society_membership has a name, so a Secretary approves a phone number. Add society_membership.display_name (required, backfilled), an optional encrypted email and name-verification fields; collect the name in the membership request; return it with the unit label in pending and managed membership responses. Follow-up of SOC-14. (Review items: RES-02.)
 
@@ -278,7 +278,7 @@ _The outbox table + background jobs that power automatic behaviour._
 
 ### SOC-23 — Society timezone, business date and tenant job-run ledger
 
-- **Points:** 3  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,events,jobs,nbh-review`
+- **Points:** 3  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,events,jobs,nbh-review`
 
 **Description:** The daily job runs at 02:00 in a zone that defaults to UTC, society has no timezone, and recurring jobs have no per-tenant deduplication. Add society.timezone (default Asia/Kolkata), a BusinessCalendar with today(tenant) and holidays, and job_run(tenant_id, job_kind, occurrence_key, ...) that every recurring job claims first. SOC-101/104 due dates and SLA timers depend on it. Follow-up of SOC-22. (Review items: PLT-07.)
 
