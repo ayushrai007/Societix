@@ -41,6 +41,8 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>"a superseded source is removed or flagged" — {@link #aSupersededSourceIsExcludedFromSearch()}</li>
  *   <li>"HELP articles are platform rows ... written only by a platform migration" —
  *       {@link #theRuntimeRoleCannotWriteHelpRows()}</li>
+ *   <li>LEDGER chunks reach only the financial statement readers —
+ *       {@link #ledgerChunksReachOnlyStatementReadersAndOthersStillFillTheLimitWithHelp()}</li>
  * </ul>
  */
 @SpringBootTest(properties = "societix.outbox.poller.enabled=false")
@@ -130,7 +132,7 @@ class KnowledgeIndexIT {
     void societyChunksAreInvisibleToOtherSocietiesAndHelpIsSharedByAll() throws Exception {
         UUID societyA = fixtures.society();
         UUID societyB = fixtures.society();
-        Member memberA = fixtures.member(societyA, "OWNER");
+        Member memberA = fixtures.member(societyA, "TREASURER");
         Member memberB = fixtures.member(societyB, "TREASURER");
         UUID source = knowledge.indexSocietySource(societyA, KnowledgeSourceKind.LEDGER, "ledger/2026-11",
                 "November 2026 ledger summary",
@@ -160,6 +162,30 @@ class KnowledgeIndexIT {
                         + "values (?, ?, 'LEDGER', 'ledger/x', 'x', 'x', 1, current_date)",
                 UUID.randomUUID(), societyA)));
         assertThat(refs(search(memberA, "sinking fund contribution tower Zephyr", 5))).contains("ledger/2026-11");
+    }
+
+    /** A LEDGER chunk ranked above every HELP chunk reaches a TREASURER but never a TENANT or a GUARD. */
+    @Test
+    void ledgerChunksReachOnlyStatementReadersAndOthersStillFillTheLimitWithHelp() throws Exception {
+        UUID society = fixtures.society();
+        Member treasurer = fixtures.member(society, "TREASURER");
+        Member tenant = fixtures.member(society, "TENANT");
+        Member guard = fixtures.member(society, "GUARD");
+        knowledge.indexSocietySource(society, KnowledgeSourceKind.LEDGER, "ledger/2026-12",
+                "December 2026 trial balance",
+                "The trial balance for December lists the Nimbus reserve ledger account with total debits and "
+                        + "total credits of 77000 rupees for the period.",
+                LocalDate.of(2026, 12, 31));
+        String query = "trial balance ledger account debits credits Nimbus reserve";
+
+        assertThat(top(search(treasurer, query, 1))).isEqualTo("ledger/2026-12");
+        assertThat(refs(search(treasurer, query, 3))).contains("ledger/2026-12", "help/read-the-trial-balance");
+        for (Member reader : new Member[] {tenant, guard}) {
+            JsonNode items = search(reader, query, 3).get("items");
+            assertThat(items.size()).isEqualTo(3);
+            items.forEach(item -> assertThat(item.get("sourceKind").asString()).isEqualTo("HELP"));
+            assertThat(top(search(reader, query, 1))).isEqualTo("help/read-the-trial-balance");
+        }
     }
 
     @Test

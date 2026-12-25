@@ -7,8 +7,10 @@ import com.societix.copilot.domain.KnowledgeEmbedder;
 import com.societix.copilot.domain.KnowledgeHit;
 import com.societix.copilot.domain.KnowledgeSourceKind;
 import com.societix.platform.BadRequestException;
+import com.societix.platform.identity.domain.Role;
 import com.societix.platform.identity.domain.TenantSql;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -102,9 +104,12 @@ public class KnowledgeIndexService {
         return changed;
     }
 
-    /** The chunks most similar to {@code query}, from the society's sources and the HELP corpus. */
+    /**
+     * The chunks most similar to {@code query}, from the society's sources and the HELP corpus, limited
+     * to the source kinds that {@code roles} may read ({@link KnowledgeSourceKind#readableBy}).
+     */
     @Transactional(readOnly = true)
-    public List<KnowledgeHit> search(UUID societyId, String query, int limit) {
+    public List<KnowledgeHit> search(UUID societyId, Collection<Role> roles, String query, int limit) {
         String text = query == null ? "" : query.strip();
         if (text.length() < MIN_QUERY_LENGTH || text.length() > MAX_QUERY_LENGTH) {
             throw invalid("q must be between " + MIN_QUERY_LENGTH + " and " + MAX_QUERY_LENGTH + " characters");
@@ -112,12 +117,16 @@ public class KnowledgeIndexService {
         if (limit < 1 || limit > MAX_LIMIT) {
             throw invalid("limit must be between 1 and " + MAX_LIMIT);
         }
+        List<KnowledgeSourceKind> kinds = KnowledgeSourceKind.readableBy(roles);
+        if (kinds.isEmpty()) {
+            return List.of();
+        }
         tenantSql.setTenant(societyId);
         float[] embedding = embedder.embed(text);
         if (isZero(embedding)) {
             return List.of();
         }
-        return knowledge.search(embedding, limit);
+        return knowledge.search(embedding, kinds, limit);
     }
 
     static boolean isZero(float[] embedding) {

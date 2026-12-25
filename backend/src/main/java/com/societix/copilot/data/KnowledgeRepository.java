@@ -4,9 +4,11 @@ import com.societix.copilot.domain.KnowledgeHit;
 import com.societix.copilot.domain.KnowledgeSourceKind;
 import java.sql.Date;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -158,9 +160,14 @@ public class KnowledgeRepository {
 
     /**
      * The chunks nearest to {@code query} by cosine distance among those RLS shows (the transaction's
-     * society and HELP), skipping deleted, superseded and stale ones.
+     * society and HELP) whose source kind is one of {@code kinds}, skipping deleted, superseded and stale
+     * ones. The kind filter runs before the ordering and limit, so the limit fills from allowed kinds.
      */
-    public List<KnowledgeHit> search(float[] query, int limit) {
+    public List<KnowledgeHit> search(float[] query, Collection<KnowledgeSourceKind> kinds, int limit) {
+        if (kinds.isEmpty()) {
+            return List.of();
+        }
+        String kindArray = kinds.stream().map(Enum::name).collect(Collectors.joining(",", "{", "}"));
         // Keep scanning the HNSW index until enough rows pass the filters (pgvector 0.8).
         jdbcTemplate.queryForObject("SELECT set_config('hnsw.iterative_scan', 'strict_order', true)", String.class);
         String vector = literal(query);
@@ -172,6 +179,7 @@ public class KnowledgeRepository {
                 JOIN knowledge_source s ON s.id = c.source_id
                 WHERE s.deleted_at IS NULL AND s.superseded_at IS NULL AND c.source_sha256 = s.body_sha256
                   AND s.tenant_id IS NOT DISTINCT FROM c.tenant_id
+                  AND s.source_kind = ANY (?::text[])
                 ORDER BY c.embedding <=> ?::vector
                 LIMIT ?
                 """,
@@ -186,6 +194,7 @@ public class KnowledgeRepository {
                         row.getString("content"),
                         row.getDouble("score")),
                 vector,
+                kindArray,
                 vector,
                 limit);
     }

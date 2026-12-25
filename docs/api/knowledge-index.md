@@ -19,6 +19,9 @@ token's verified society ([request society context](request-tenancy.md), SOC-13)
 - `q` is required, 2 to 500 characters after trimming. `limit` is 1 to 20, default 5. Anything else is
   `400` with code `SOC-400-VALIDATION-KNOWLEDGE`.
 - A question made only of stop words ("how do I") has no embedding and returns no items.
+- Results come only from the source kinds the caller's roles may read (see "Readers" in the corpus
+  table): a `TENANT` or `GUARD` gets HELP chunks and never a LEDGER chunk. The kind filter runs in
+  the query before ordering and `limit`, so the limit fills from the kinds the caller may read.
 - Results are the caller's society's chunks plus HELP chunks. Deleted and superseded sources, and
   chunks cut from an older text of a source, are never returned.
 
@@ -62,17 +65,20 @@ Row-level security is forced on both tables:
 
 ## Corpus kinds
 
-| Kind | Owning record | Version or effective date | Re-index trigger | Indexed |
-|---|---|---|---|---|
-| `HELP` | `knowledge_source` rows from platform migrations (`source_ref` `help/<slug>`) | `version` = article revision | Application start-up (`KnowledgeHelpIndexer`) after a migration adds or supersedes an article | Yes |
-| `LEDGER` | Ledger transactions and entries (SOC-100); invoices later (SOC-101) | `effective_from` = period end; `version` per summary | `KnowledgeIndexService.indexSocietySource` (no ledger summary job yet; SOC-181 adds one) | Yes, through the service |
-| `BYLAW` | Document repository, kind `BYLAW` (SOC-165) | `version`, `effective_from` | Outbox event on publish or supersede (SOC-24), when SOC-165 exists | No: waits on SOC-165 |
-| `NOTICE` | `notice` (SOC-166); meeting notices (SOC-160) | `revision`, publish time | Outbox event on publish, when SOC-166 exists | No: waits on SOC-166 |
-| `MOM` | `minutes` (SOC-168) | `revision`, confirmed at | Outbox event on confirmation, when SOC-168 exists | No: waits on SOC-168 |
-| `QUOTE` | Quotations (SOC-115) | Quotation revision | Outbox event on a new revision, when SOC-115 exists | No: waits on SOC-115 |
+| Kind | Owning record | Version or effective date | Re-index trigger | Indexed | Readers |
+|---|---|---|---|---|---|
+| `HELP` | `knowledge_source` rows from platform migrations (`source_ref` `help/<slug>`) | `version` = article revision | Application start-up (`KnowledgeHelpIndexer`) after a migration adds or supersedes an article | Yes | Every approved member |
+| `LEDGER` | Ledger transactions and entries (SOC-100); invoices later (SOC-101) | `effective_from` = period end; `version` per summary | `KnowledgeIndexService.indexSocietySource` (no ledger summary job yet; SOC-181 adds one) | Yes, through the service | `TREASURER`, `SECRETARY`, `AUDITOR`, `ACCOUNTANT` (the financial statement readers) |
+| `BYLAW` | Document repository, kind `BYLAW` (SOC-165) | `version`, `effective_from` | Outbox event on publish or supersede (SOC-24), when SOC-165 exists | No: waits on SOC-165 | None until its store wires its authorization |
+| `NOTICE` | `notice` (SOC-166); meeting notices (SOC-160) | `revision`, publish time | Outbox event on publish, when SOC-166 exists | No: waits on SOC-166 | None until its store wires its authorization |
+| `MOM` | `minutes` (SOC-168) | `revision`, confirmed at | Outbox event on confirmation, when SOC-168 exists | No: waits on SOC-168 | None until its store wires its authorization |
+| `QUOTE` | Quotations (SOC-115) | Quotation revision | Outbox event on a new revision, when SOC-115 exists | No: waits on SOC-115 | None until its store wires its authorization |
 
 The service refuses to index `HELP` (platform migrations only) and the four kinds that have no store
 yet. Each owning ticket adds its trigger and calls the service; the schema needs no change.
+`KnowledgeSourceKind` holds each kind's readers; a kind with no store has none, so its owning ticket
+sets them with its authorization. `ACCOUNTANT` is not admitted to the endpoint today, so the LEDGER
+readers who reach search are `TREASURER`, `SECRETARY` and `AUDITOR`.
 
 ## Embeddings and the 1024 dimension
 
@@ -137,7 +143,8 @@ as soon as its migration runs, and its chunks are deleted on the next start-up.
 
 - No outbox re-index events yet: `BYLAW`, `NOTICE`, `MOM` and `QUOTE` triggers arrive with their
   stores. SOC-24 registers the event types then.
-- Search is filtered by society only. Role and unit scope (AI-04) is SOC-181's.
+- Search is filtered by society and by source kind for the caller's roles. Unit scope and finer role
+  scope inside a kind (AI-04) are SOC-181's.
 - The extension `vector` is not a trusted extension: only a superuser can create it. Local and test
   databases create it in `infra/postgres/initdb/20-create-vector-extension.sh`; in other environments
   an administrator runs `CREATE EXTENSION vector` before V50, which then does nothing. A
