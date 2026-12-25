@@ -11,8 +11,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -104,6 +106,11 @@ public class Assets {
                         LocalDate purchasedOn, Long purchaseCostMinor, LocalDate warrantyUntil,
                         Integer depreciationRateBps, Long fixedAssetAccountId, Status status, LocalDate retiredOn,
                         long version, Instant createdAt, List<Event> history) {
+        public Asset withoutFinance() {
+            return new Asset(id, parentAssetId, categoryId, name, make, model, serialNo, locationLabel, vendorId,
+                    amcContractId, purchasedOn, null, warrantyUntil, null, null, status, retiredOn, version, createdAt, history);
+        }
+
         Asset withHistory(List<Event> events) {
             return new Asset(id, parentAssetId, categoryId, name, make, model, serialNo, locationLabel, vendorId,
                     amcContractId, purchasedOn, purchaseCostMinor, warrantyUntil, depreciationRateBps,
@@ -113,7 +120,7 @@ public class Assets {
 
     public record Event(String kind, Status fromStatus, Status toStatus, String note, UUID actor, Instant occurredAt) {}
 
-    /** The fields of an asset a caller sets. In a change, a null field keeps its current value. */
+    /** The fields of an asset a caller sets. In a change, a null field keeps its value unless cleared. */
     public record Details(UUID parentAssetId, UUID categoryId, String name, String make, String model,
                           String serialNo, String locationLabel, UUID vendorId, UUID amcContractId,
                           LocalDate purchasedOn, Long purchaseCostMinor, LocalDate warrantyUntil,
@@ -180,7 +187,7 @@ public class Assets {
             throw invalid("An asset is retired with the retire command, not created retired");
         }
         UUID id = UUID.randomUUID();
-        serializeHierarchyChange(tenant, details.parentAssetId());
+        serializeHierarchyChange(tenant, details.parentAssetId() != null);
         requireReferences(tenant, id, null, details);
         jdbc.update(INSERT_ASSET, tenant, id, details.parentAssetId(), details.categoryId(), details.name().strip(),
                 text(details.make()), text(details.model()), text(details.serialNo()), text(details.locationLabel()),
@@ -192,15 +199,16 @@ public class Assets {
     }
 
     /**
-     * Changes an asset. A null field keeps its value. The change is refused when the asset has moved
-     * on from {@code expectedVersion}. Moving between IN_SERVICE and UNDER_REPAIR is recorded with
-     * {@code note}; retiring has its own command.
+     * Changes an asset at {@code expectedVersion}. A null field keeps its value unless explicitly
+     * cleared. Moving between IN_SERVICE and UNDER_REPAIR is recorded with {@code note}.
+     * Retirement has its own command.
      */
     @Transactional
-    public Asset update(UUID tenant, UUID identity, UUID asset, long expectedVersion, Details changes, String note) {
+    public Asset update(UUID tenant, UUID identity, UUID asset, long expectedVersion, Details changes,
+                        Set<String> clearFields, String note) {
         tenantSql.setTenant(tenant);
         UUID member = member(tenant, identity);
-        serializeHierarchyChange(tenant, changes.parentAssetId());
+        serializeHierarchyChange(tenant, changes.parentAssetId() != null || clearFields.contains("parentAssetId"));
         Asset current = find(tenant, asset, true);
         if (current.version() != expectedVersion) {
             throw new StaleVersionException("asset", current.version());
@@ -214,7 +222,7 @@ public class Assets {
         if (changes.name() != null && changes.name().isBlank()) {
             throw invalid("name must not be blank");
         }
-        Details merged = merge(current, changes);
+        Details merged = merge(current, changes, clearFields);
         requireReferences(tenant, asset, current, merged);
         jdbc.update(UPDATE_ASSET, merged.parentAssetId(), merged.categoryId(), merged.name().strip(),
                 text(merged.make()), text(merged.model()), text(merged.serialNo()), text(merged.locationLabel()),
@@ -233,8 +241,12 @@ public class Assets {
         tenantSql.setTenant(tenant);
         UUID member = member(tenant, identity);
         Asset current = find(tenant, asset, true);
+        LocalDate today = calendar.today(tenant);
+        LocalDate on = retiredOn == null ? today : retiredOn;
+        if (on.isAfter(today)) {
+            throw invalid("retiredOn cannot be after today");
+        }
         if (current.status() != Status.RETIRED) {
-            LocalDate on = retiredOn == null ? calendar.today(tenant) : retiredOn;
             if (current.purchasedOn() != null && on.isBefore(current.purchasedOn())) {
                 throw invalid("retiredOn cannot be before the purchase date");
             }
@@ -245,26 +257,39 @@ public class Assets {
         return find(tenant, asset, false).withHistory(history(tenant, asset));
     }
 
-    private static Details merge(Asset current, Details changes) {
-        return new Details(
-                orCurrent(changes.parentAssetId(), current.parentAssetId()),
+    private static Details merge(Asset current, Details changes, Set<String> clearFields) {
+        // Only optional fields consume a clear request. Anything left over is invalid.
+        Set<String> remaining = new HashSet<>(clearFields);
+        Details result = new Details(
+                field(remaining, "parentAssetId", changes.parentAssetId(), current.parentAssetId()),
                 Objects.requireNonNullElse(changes.categoryId(), current.categoryId()),
                 Objects.requireNonNullElse(changes.name(), current.name()),
-                orCurrent(changes.make(), current.make()), orCurrent(changes.model(), current.model()),
-                orCurrent(changes.serialNo(), current.serialNo()),
-                orCurrent(changes.locationLabel(), current.locationLabel()),
-                orCurrent(changes.vendorId(), current.vendorId()),
-                orCurrent(changes.amcContractId(), current.amcContractId()),
-                orCurrent(changes.purchasedOn(), current.purchasedOn()),
-                orCurrent(changes.purchaseCostMinor(), current.purchaseCostMinor()),
-                orCurrent(changes.warrantyUntil(), current.warrantyUntil()),
-                orCurrent(changes.depreciationRateBps(), current.depreciationRateBps()),
-                orCurrent(changes.fixedAssetAccountId(), current.fixedAssetAccountId()),
+                field(remaining, "make", changes.make(), current.make()),
+                field(remaining, "model", changes.model(), current.model()),
+                field(remaining, "serialNo", changes.serialNo(), current.serialNo()),
+                field(remaining, "locationLabel", changes.locationLabel(), current.locationLabel()),
+                field(remaining, "vendorId", changes.vendorId(), current.vendorId()),
+                field(remaining, "amcContractId", changes.amcContractId(), current.amcContractId()),
+                field(remaining, "purchasedOn", changes.purchasedOn(), current.purchasedOn()),
+                field(remaining, "purchaseCostMinor", changes.purchaseCostMinor(), current.purchaseCostMinor()),
+                field(remaining, "warrantyUntil", changes.warrantyUntil(), current.warrantyUntil()),
+                field(remaining, "depreciationRateBps", changes.depreciationRateBps(), current.depreciationRateBps()),
+                field(remaining, "fixedAssetAccountId", changes.fixedAssetAccountId(), current.fixedAssetAccountId()),
                 Objects.requireNonNullElse(changes.status(), current.status()));
+        if (!remaining.isEmpty()) {
+            throw invalid("clearFields must contain only optional asset fields");
+        }
+        return result;
     }
 
-    private static <T> T orCurrent(T changed, T current) {
-        return changed == null ? current : changed;
+    private static <T> T field(Set<String> remaining, String name, T changed, T current) {
+        if (!remaining.remove(name)) {
+            return changed == null ? current : changed;
+        }
+        if (changed != null) {
+            throw invalid(name + " cannot be set and cleared together");
+        }
+        return null;
     }
 
     /**
@@ -309,12 +334,12 @@ public class Assets {
     }
 
     /**
-     * Every request that names a parent runs one at a time within the society, so two changes in
+     * Every request that sets or clears a parent runs one at a time within the society, so two changes in
      * separate branches cannot each pass the ancestor check and together close a cycle: the second
      * one sees the first one's link. Taken before any asset row is locked, so the order never varies.
      */
-    private void serializeHierarchyChange(UUID tenant, UUID parent) {
-        if (parent != null) {
+    private void serializeHierarchyChange(UUID tenant, boolean changesParent) {
+        if (changesParent) {
             jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", row -> {},
                     "societix.asset-hierarchy:" + tenant);
         }

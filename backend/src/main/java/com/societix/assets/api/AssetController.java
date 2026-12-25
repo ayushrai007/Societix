@@ -9,6 +9,7 @@ import com.societix.assets.internal.Assets.Category;
 import com.societix.assets.internal.Assets.Details;
 import com.societix.assets.internal.Assets.Status;
 import com.societix.platform.idempotency.IdempotentCommands;
+import com.societix.platform.identity.domain.Role;
 import com.societix.platform.paging.CursorPage;
 import com.societix.platform.paging.Cursors;
 import com.societix.platform.tenancy.RequestTenantContext;
@@ -30,9 +31,12 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -53,8 +57,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1")
 public class AssetController {
 
-    private static final String COMMITTEE = "hasAnyRole('SECRETARY', 'TREASURER', 'COMMITTEE_MEMBER')";
-    private static final String READERS = "hasAnyRole('SECRETARY', 'TREASURER', 'COMMITTEE_MEMBER', 'AUDITOR')";
+    private static final String WRITERS =
+            "hasAnyRole('SECRETARY', 'TREASURER', 'COMMITTEE_MEMBER', 'FACILITY_MANAGER')";
+    private static final String READERS =
+            "hasAnyRole('SECRETARY', 'TREASURER', 'COMMITTEE_MEMBER', 'FACILITY_MANAGER', 'AUDITOR')";
 
     private final Assets assets;
     private final IdempotentCommands idempotent;
@@ -77,7 +83,7 @@ public class AssetController {
     }
 
     @PostMapping("/asset-categories")
-    @PreAuthorize(COMMITTEE)
+    @PreAuthorize(WRITERS)
     public ResponseEntity<Category> createCategory(@AuthenticationPrincipal Jwt jwt,
             @RequestHeader("Idempotency-Key") String idempotencyKey, @Valid @RequestBody NewCategory request) {
         UUID tenant = RequestTenantContext.require();
@@ -92,45 +98,73 @@ public class AssetController {
     @PreAuthorize(READERS)
     public CursorPage<Asset> list(@RequestParam(required = false) Status status,
             @RequestParam(required = false) UUID categoryId, @RequestParam(required = false) String cursor,
-            @RequestParam(required = false) Integer limit) {
-        return assets.page(RequestTenantContext.require(), status, categoryId, Cursors.decode(cursor),
+            @RequestParam(required = false) Integer limit, Authentication authentication) {
+        CursorPage<Asset> page = assets.page(RequestTenantContext.require(), status, categoryId, Cursors.decode(cursor),
                 Cursors.limit(limit));
+        return canReadFinance(authentication) ? page : page.map(Asset::withoutFinance);
     }
 
     /** One asset with its history, including a retired one. */
     @GetMapping("/assets/{assetId}")
     @PreAuthorize(READERS)
-    public Asset get(@PathVariable UUID assetId) {
-        return assets.get(RequestTenantContext.require(), assetId);
+    public Asset get(@PathVariable UUID assetId, Authentication authentication) {
+        return visible(authentication, assets.get(RequestTenantContext.require(), assetId));
     }
 
     @PostMapping("/assets")
-    @PreAuthorize(COMMITTEE)
-    public ResponseEntity<Asset> create(@AuthenticationPrincipal Jwt jwt,
+    @PreAuthorize(WRITERS)
+    public ResponseEntity<Asset> create(@AuthenticationPrincipal Jwt jwt, Authentication authentication,
             @RequestHeader("Idempotency-Key") String idempotencyKey, @Valid @RequestBody NewAsset request) {
         UUID tenant = RequestTenantContext.require();
         UUID actor = actor(jwt);
+        Details details = request.details();
+        requireFinanceAccess(authentication, details, Set.of());
         return idempotent.run(tenant, "POST /api/v1/assets", idempotencyKey, List.of(actor, request), Asset.class,
                 () -> {
-                    Asset asset = assets.create(tenant, actor, request.details());
+                    Asset asset = visible(authentication, assets.create(tenant, actor, details));
                     return ResponseEntity.created(URI.create("/api/v1/assets/" + asset.id())).body(asset);
                 });
     }
 
     @PatchMapping("/assets/{assetId}")
-    @PreAuthorize(COMMITTEE)
-    public Asset update(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID assetId,
+    @PreAuthorize(WRITERS)
+    public Asset update(@AuthenticationPrincipal Jwt jwt, Authentication authentication, @PathVariable UUID assetId,
             @RequestHeader(name = "If-Match", required = false) String ifMatch, @Valid @RequestBody AssetChange request) {
-        return assets.update(RequestTenantContext.require(), actor(jwt), assetId,
-                ExpectedVersion.of(request.expectedVersion(), ifMatch), request.details(), request.note());
+        Set<String> clear = request.clearFields() == null ? Set.of() : request.clearFields();
+        Details details = request.details();
+        requireFinanceAccess(authentication, details, clear);
+        return visible(authentication, assets.update(RequestTenantContext.require(), actor(jwt), assetId,
+                ExpectedVersion.of(request.expectedVersion(), ifMatch), details, clear, request.note()));
     }
 
     @PostMapping("/assets/{assetId}/retire")
-    @PreAuthorize(COMMITTEE)
-    public Asset retire(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID assetId,
+    @PreAuthorize(WRITERS)
+    public Asset retire(@AuthenticationPrincipal Jwt jwt, Authentication authentication, @PathVariable UUID assetId,
                         @Valid @RequestBody(required = false) Retirement request) {
-        return assets.retire(RequestTenantContext.require(), actor(jwt), assetId,
-                request == null ? null : request.retiredOn(), request == null ? null : request.note());
+        return visible(authentication, assets.retire(RequestTenantContext.require(), actor(jwt), assetId,
+                request == null ? null : request.retiredOn(), request == null ? null : request.note()));
+    }
+
+    private static Asset visible(Authentication authentication, Asset asset) {
+        return canReadFinance(authentication) ? asset : asset.withoutFinance();
+    }
+
+    private static boolean canReadFinance(Authentication authentication) {
+        return committee(authentication) || authentication.getAuthorities().stream()
+                .anyMatch(a -> Role.AUDITOR.authority().equals(a.getAuthority()));
+    }
+
+    private static boolean committee(Authentication authentication) {
+        return authentication.getAuthorities().stream().anyMatch(a ->
+                Role.COMMITTEE_ROLES.stream().anyMatch(role -> role.authority().equals(a.getAuthority())));
+    }
+
+    private static void requireFinanceAccess(Authentication authentication, Details details, Set<String> clear) {
+        if (!committee(authentication) && (details.purchaseCostMinor() != null || details.depreciationRateBps() != null
+                || details.fixedAssetAccountId() != null || clear.contains("purchaseCostMinor")
+                || clear.contains("depreciationRateBps") || clear.contains("fixedAssetAccountId"))) {
+            throw new AccessDeniedException("Only the committee can change asset financial fields");
+        }
     }
 
     private static UUID actor(Jwt jwt) {
@@ -160,7 +194,7 @@ public class AssetController {
             @Size(max = 80) String serialNo, @Size(max = 120) String locationLabel, UUID vendorId, UUID amcContractId,
             @DateOnly LocalDate purchasedOn, @PositiveOrZero @Digits(integer = 18, fraction = 0) BigDecimal purchaseCostMinor, @DateOnly LocalDate warrantyUntil,
             @Min(0) @Max(10000) Integer depreciationRateBps, Long fixedAssetAccountId, Status status,
-            @Size(max = 500) String note) {
+            Set<@NotNull String> clearFields, @Size(max = 500) String note) {
         Details details() {
             return new Details(parentAssetId, categoryId, name, make, model, serialNo, locationLabel, vendorId,
                     amcContractId, purchasedOn, minor(purchaseCostMinor), warrantyUntil, depreciationRateBps,

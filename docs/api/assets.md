@@ -6,8 +6,12 @@ service schedules (SOC-261) build on it. Review items: INV-01, INV-02.
 
 ## Rules
 
-- **The committee manages assets.** `SECRETARY`, `TREASURER` and `COMMITTEE_MEMBER` write; they and
-  the `AUDITOR` read.
+- **Asset access.** `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER` and `FACILITY_MANAGER` can
+  manage categories and assets, including retirement. `AUDITOR` has read-only access.
+- **Financial fields.** Only committee roles can set or clear `purchaseCostMinor`,
+  `depreciationRateBps` and `fixedAssetAccountId`. Auditors can read them. A facility manager
+  with no other role receives no values for these fields, including on writes.
+  Trying to set or clear them without a committee role returns `403`.
 - **Retire, never delete.** A retired asset stays readable with its whole history, and nothing can
   change or remove it afterwards.
 - **Every change is recorded.** Creating, changing, sending for repair, returning to service and
@@ -87,16 +91,26 @@ constraint decides, so exactly one is created. Categories can nest, for example 
 - `name`, when sent, must not be blank; a blank one answers `400 SOC-400-VALIDATION`.
 - A reference the asset already has is not checked again, so an asset stays editable after its
   parent retires or its category stops being used.
-- A field left out keeps its value. A field cannot be cleared; retire the asset and add it again
-  if it was recorded wrongly.
+- Omitted fields and JSON `null` keep their values. Use `clearFields` to remove optional
+  values. A blank string still clears optional text.
+- You can clear `parentAssetId`, `make`, `model`, `serialNo`, `locationLabel`, `vendorId`,
+  `amcContractId`, `purchasedOn`, `warrantyUntil` and the three financial fields (committee only).
+  Unknown or required fields and setting and clearing the same field together return `400`.
 - If the asset has changed since `expectedVersion`, the answer is `409 SOC-409-STALE-VERSION`.
 - `status` moves between `IN_SERVICE` and `UNDER_REPAIR`. `note` is stored with the change.
 - An asset cannot be made a part of itself or of one of its own parts.
 
+For example, detach a motor and unlink its maintenance contract while keeping its history.
+
+```json
+{ "expectedVersion": 4, "clearFields": ["parentAssetId", "amcContractId"], "note": "Detached motor" }
+```
+
 ### Retire an asset
 
 `POST .../retire` with an optional body `{ "retiredOn": "2026-12-20", "note": "Replaced" }`.
-`retiredOn` defaults to today in the society's time zone and cannot be before the purchase date.
+`retiredOn` defaults to today in the society's time zone and must fall between the purchase
+date (if known) and today, inclusive. A future date returns `400` without changing the asset.
 Retiring again changes nothing. A retired asset answers `409` to any further change and cannot be
 the parent of a new asset; its existing parts keep pointing at it and can still be changed. Only
 moving an asset under a retired parent is refused.

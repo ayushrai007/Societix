@@ -13,6 +13,8 @@ import com.societix.SocietyFixtures.Member;
 import com.societix.platform.paging.Cursors;
 import com.societix.platform.society.internal.SocietyOnboardingService;
 import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -490,6 +492,111 @@ class AssetRegisterIT {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void facilityManagersManageEquipmentButCannotReadWriteOrClearFinance() throws Exception {
+        UUID tenant = fixtures.society();
+        Member manager = fixtures.memberOfType(tenant, "STAFF", "FACILITY_MANAGER");
+        Member secretary = fixtures.member(tenant, "SECRETARY");
+        Member auditor = fixtures.member(tenant, "AUDITOR");
+        UUID category = id(createCategory(manager, UUID.randomUUID().toString(), "Plant", null)
+                .andExpect(status().isCreated()));
+        perform(get("/api/v1/asset-categories"), manager).andExpect(status().isOk());
+        perform(get("/api/v1/asset-categories/{id}", category), manager).andExpect(status().isOk());
+
+        Long account = fixtures.inTenant(tenant, () -> jdbcTemplate.queryForObject(
+                "select id from ledger_account where type = 'ASSET' and active order by id limit 1", Long.class));
+        Map<String, Object> finance = Map.of("purchaseCostMinor", 45200, "depreciationRateBps", 1200,
+                "fixedAssetAccountId", account);
+        Map<String, Object> pump = asset(category, "Pump");
+        pump.putAll(finance);
+        UUID id = id(create(secretary, UUID.randomUUID().toString(), pump).andExpect(status().isCreated()));
+        for (String field : finance.keySet()) {
+            create(manager, UUID.randomUUID().toString(), with(asset(category, "Forbidden"), field, finance.get(field)))
+                    .andExpect(status().isForbidden());
+            change(manager, id, Map.of("expectedVersion", 0, field, finance.get(field))).andExpect(status().isForbidden());
+            change(manager, id, Map.of("expectedVersion", 0, "clearFields", List.of(field))).andExpect(status().isForbidden());
+        }
+        ResultActions list = perform(get("/api/v1/assets"), manager).andExpect(status().isOk());
+        ResultActions read = perform(get("/api/v1/assets/{id}", id), manager).andExpect(status().isOk());
+        ResultActions changed = change(manager, id, Map.of("expectedVersion", 0, "status", "UNDER_REPAIR"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UNDER_REPAIR"));
+        ResultActions retired = perform(post("/api/v1/assets/{id}/retire", id), manager)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("RETIRED"));
+        ResultActions audit = perform(get("/api/v1/assets/{id}", id), auditor).andExpect(status().isOk());
+        for (String field : finance.keySet()) {
+            list.andExpect(jsonPath("$.items[0]." + field).doesNotExist());
+            read.andExpect(jsonPath("$." + field).doesNotExist());
+            changed.andExpect(jsonPath("$." + field).doesNotExist());
+            retired.andExpect(jsonPath("$." + field).doesNotExist());
+            audit.andExpect(jsonPath("$." + field).value(finance.get(field)));
+        }
+        String key = UUID.randomUUID().toString();
+        create(manager, key, asset(category, "Motor")).andExpect(status().isCreated());
+        create(manager, key, asset(category, "Motor")).andExpect(header().string("Idempotent-Replayed", "true"));
+        Member outsider = fixtures.memberOfType(fixtures.society(), "STAFF", "FACILITY_MANAGER");
+        perform(get("/api/v1/assets/{id}", id), outsider).andExpect(status().isNotFound());
+        change(outsider, id, Map.of("expectedVersion", 2, "name", "Other")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void retirementCannotBeLaterThanTheSocietysToday() throws Exception {
+        for (String zone : List.of("Pacific/Pago_Pago", "Pacific/Kiritimati")) {
+            UUID tenant = fixtures.society(zone);
+            Member secretary = fixtures.member(tenant, "SECRETARY");
+            UUID category = id(createCategory(secretary, UUID.randomUUID().toString(), "Equipment", null));
+            UUID id = id(create(secretary, UUID.randomUUID().toString(), asset(category, "Generator")));
+            LocalDate today = LocalDate.now(ZoneId.of(zone));
+            perform(post("/api/v1/assets/{id}/retire", id)
+                    .content(fixtures.json(Map.of("retiredOn", today.plusDays(1).toString()))), secretary)
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
+            perform(get("/api/v1/assets/{id}", id), secretary).andExpect(jsonPath("$.status").value("IN_SERVICE"))
+                    .andExpect(jsonPath("$.version").value(0)).andExpect(jsonPath("$.history.length()").value(1));
+            perform(post("/api/v1/assets/{id}/retire", id)
+                    .content(fixtures.json(Map.of("retiredOn", today.toString()))), secretary)
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.retiredOn").value(today.toString()));
+        }
+    }
+
+    @Test
+    void explicitClearsDetachPartsAndContractsWithoutLosingHistory() throws Exception {
+        UUID tenant = fixtures.society();
+        Member secretary = fixtures.member(tenant, "SECRETARY");
+        UUID category = id(createCategory(secretary, UUID.randomUUID().toString(), "Lifts", null));
+        UUID parent = id(create(secretary, UUID.randomUUID().toString(), asset(category, "Lift")));
+        UUID vendor = vendor(tenant);
+        UUID contract = UUID.randomUUID();
+        fixtures.inTenant(tenant, () -> jdbcTemplate.update("""
+                INSERT INTO vendor_contract (tenant_id, id, vendor_id, vendor_reference, vendor_name, scope,
+                    contract_value_minor, starts_on, renewal_type, created_by_membership_id)
+                VALUES (?, ?, ?, 'REF', 'Safe Fire', 'Service', 1000, current_date, 'NONE', ?)
+                """, tenant, contract, vendor, secretary.membershipId()));
+        Map<String, Object> motor = asset(category, "Motor");
+        motor.putAll(Map.of("parentAssetId", parent, "vendorId", vendor, "amcContractId", contract, "make", "ACME",
+                "model", "Series B", "purchasedOn", "2024-01-02", "warrantyUntil", "2027-01-01",
+                "purchaseCostMinor", 25000, "depreciationRateBps", 500));
+        UUID id = id(create(secretary, UUID.randomUUID().toString(), motor).andExpect(status().isCreated()));
+        List<String> fields = List.of("parentAssetId", "vendorId", "amcContractId", "make", "purchasedOn",
+                "warrantyUntil", "purchaseCostMinor", "depreciationRateBps");
+        change(secretary, id, Map.of("expectedVersion", 0, "clearFields", fields, "note", "Detached"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
+        ResultActions updated = perform(get("/api/v1/assets/{id}", id), secretary)
+                .andExpect(jsonPath("$.model").value("Series B")).andExpect(jsonPath("$.history.length()").value(2))
+                .andExpect(jsonPath("$.history[1].note").value("Detached"));
+        for (String field : fields) {
+            updated.andExpect(jsonPath("$." + field).doesNotExist());
+        }
+        change(secretary, id, Map.of("expectedVersion", 0, "clearFields", List.of("model")))
+                .andExpect(status().isConflict());
+        for (String invalid : List.of("name", "categoryId", "status", "unknown")) {
+            change(secretary, id, Map.of("expectedVersion", 1, "clearFields", List.of(invalid)))
+                    .andExpect(status().isBadRequest());
+        }
+        change(secretary, id, Map.of("expectedVersion", 1, "make", "ACME", "clearFields", List.of("make")))
+                .andExpect(status().isBadRequest());
+        change(secretary, id, with(new HashMap<>(Map.of("expectedVersion", 1)), "model", null))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.model").value("Series B"));
     }
 
     private UUID vendor(UUID tenant) {

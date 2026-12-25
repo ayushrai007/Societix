@@ -107,12 +107,12 @@ Recent and reserved versions:
 
 ### Order of the reserved versions
 
-Apply migrations in ascending order on every shared database. V44 landed in #74. Check the
+Apply migrations in ascending order on every shared database. V47 landed in #77. Check the
 latest version on master and the open reservations before assigning a new number.
 
 | Version | Pull requests | Migration |
 |---|---|---|
-| V45–V53 | #75, #76, #77, #79, #81, #82, #83, #85 and #89 respectively | Apply in version order |
+| V48–V53 | #79, #81, #82, #83, #85 and #89 respectively | Apply in version order |
 | V54 | SOC-260 ([#90](https://github.com/ayushrai007/Societix/pull/90)) | `V54__create_asset_register.sql`: asset categories, assets and an append-only asset history under forced tenant RLS |
 | V55 | SOC-125 ([#88](https://github.com/ayushrai007/Societix/pull/88)) | `V55__create_workers.sql` adds workers, assignments, credentials, entries and request outcomes |
 
