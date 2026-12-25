@@ -193,8 +193,7 @@ class StoredFileService implements StoredFiles {
                 tenantId, fileId, purpose.name(), uploadedBy);
         if (attached == 0 && owned(tenantId, fileId, owner).isEmpty()) {
             throw new BadRequestException("Validation failed",
-                    "The file cannot be attached: it must be an available " + purpose + " file you uploaded",
-                    "SOC-400-VALIDATION");
+                    "The file cannot be attached: it must be an available " + purpose + " file you uploaded", null);
         }
     }
 

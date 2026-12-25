@@ -41,7 +41,7 @@ curl -s \
 ```
 
 Reversed ranges return RFC 9457 `application/problem+json` with code
-`SOC-400-FINANCIAL-STATEMENT`.
+`SOC-400-VALIDATION-FINANCIAL-STATEMENT` (`SOC-400-FINANCIAL-STATEMENT` before SOC-50).
 
 ## Planned follow-ups
 

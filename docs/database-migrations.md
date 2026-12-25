@@ -29,6 +29,12 @@ backend/src/main/resources/db/migration/
 ├── V19__create_meeting_notices_and_channel_preferences.sql # SOC-160 meeting notices, recipients, notice policy, resident channel preference
 ├── V20__create_committee_handover.sql  # SOC-164 contracts, signatories, committee terms, handover packs, tickets
 ├── V22__guard_accounting_period_close.sql # SOC-100 part 2B close, reopen and year-close guards
+├── V23__create_vendor_master.sql      # SOC-112 vendor master, bank revisions, payouts by vendor_id
+├── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
+├── V25__add_society_timezone_and_job_runs.sql # SOC-23 society time zone, holidays and job_run
+├── V26__add_member_display_name_and_email.sql # SOC-16 member display name, encrypted email, name verification
+├── V27__separate_unit_ownership_and_residence.sql # SOC-17 unit ownership, wider residence, move dates
+├── V28__add_blocks_and_unit_attributes.sql # SOC-18 blocks, label history, unit attributes and meters
 └── V37__create_stored_file.sql         # SOC-52 private file metadata and the retention tenant list
 ```
 
@@ -52,14 +58,32 @@ Recent and reserved versions:
 | V19 | SOC-160 ([#38](https://github.com/ayushrai007/Societix/pull/38), merged) | `V19__create_meeting_notices_and_channel_preferences.sql`: meeting notices with proof of delivery, confirmed notice policy, and resident channel preferences |
 | V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39), merged) | `V20__create_committee_handover.sql`: vendor contracts, bank signatories, committee terms, handover packs, tickets; adds the two SOC-164 audit actions |
 | V21 | SOC-180 (no PR yet) | Proposed, not firmly reserved: pgvector and the knowledge index |
-| V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), open) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close, and the idempotency key of a close step |
-| V37 | SOC-52 | `V37__create_stored_file.sql`: private file metadata with forced tenant RLS, a forward-only lifecycle guard, and the society list the retention job reads. V23 to V36 are held by open pull requests (SOC-53 holds V36), so this must merge after them or be renumbered under the reservation-lapse rule |
+| V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), merged) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close, and the idempotency key of a close step |
+| V23 | SOC-112 ([#48](https://github.com/ayushrai007/Societix/pull/48), merged) | `V23__create_vendor_master.sql`: vendor master, maker-checker bank revisions, `vendor_payout.vendor_id` with a back-fill from `vendor_reference`, bank snapshot at approval, approval revocation on a bank change |
+| V24 | SOC-50 ([#50](https://github.com/ayushrai007/Societix/pull/50), merged) | `V24__add_versions_and_idempotency_records.sql`: `version` on payouts, bank revisions and units with a trigger that raises it on every update, and `idempotency_record` for Idempotency-Key replay |
+| V25 | SOC-23 ([#80](https://github.com/ayushrai007/Societix/pull/80), merged) | `V25__add_society_timezone_and_job_runs.sql`: `society.timezone` with a known-zone trigger, `society_holiday`, and `job_run` with one row per (tenant, job kind, occurrence) |
+| V26 | SOC-16 ([#54](https://github.com/ayushrai007/Societix/pull/54), merged) | `V26__add_member_display_name_and_email.sql`: `society_membership.display_name` (backfilled with a placeholder, then NOT NULL), `email_cipher`, and name-verification columns |
+| V27 | SOC-17 ([#55](https://github.com/ayushrai007/Societix/pull/55)) | `V27__separate_unit_ownership_and_residence.sql`: `unit_ownership` with shares up to 10000 basis points, residence relationships `OWNER_RESIDENT`, `TENANT`, `FAMILY`, `CARETAKER`, move dates, one active stay per unit and member, and a backfill of ownership from owners' stays |
+| V28 | SOC-18 ([#56](https://github.com/ayushrai007/Societix/pull/56)) | `V28__add_blocks_and_unit_attributes.sql`: `society_block`, unit identity (block, label) with `NULLS NOT DISTINCT`, `unit_label_history`, unit billing attributes, `unit_meter`, and blocks backfilled from typed wings |
+| V29 | SOC-15 ([#58](https://github.com/ayushrai007/Societix/pull/58), open) | Membership in multiple societies |
+| V30 | SOC-32 ([#59](https://github.com/ayushrai007/Societix/pull/59), open) | Notification read state |
+| V31 | SOC-33 ([#60](https://github.com/ayushrai007/Societix/pull/60), open) | Notification quiet hours |
+| V32 | SOC-42 ([#61](https://github.com/ayushrai007/Societix/pull/61), open) | Audit log resource and actor filters |
+| V33 | SOC-51 ([#62](https://github.com/ayushrai007/Societix/pull/62)) | Unused; SOC-51 has no migration |
+| V34 | SOC-144 ([#63](https://github.com/ayushrai007/Societix/pull/63), open) | Access log |
+| V35 | SOC-142 ([#64](https://github.com/ayushrai007/Societix/pull/64), open) | Member consent |
+| V36 | SOC-53 ([#65](https://github.com/ayushrai007/Societix/pull/65), open) | `V36__create_society_setting.sql`: versioned settings and audit action |
+| V37 | SOC-52 ([#69](https://github.com/ayushrai007/Societix/pull/69)) | `V37__create_stored_file.sql`: private file metadata with forced tenant RLS, a forward-only lifecycle guard, and the society list the retention job reads |
+| V38 | SOC-141 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V38__create_gate_visit_hold.sql`: incident holds with forced tenant RLS, and a trigger that keeps a held visitor name |
+| V39 | SOC-126 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V39__create_vehicle_register.sql`: vehicles per unit with one active registration number per society, and hashed access tags |
+| V40 | SOC-127 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V40__create_parking.sql`: parking areas, slots and allotments with an exclusion constraint against overlap. Needs V39 |
 
 ### Order of the reserved versions
 
-Versions must reach every shared database in ascending order:
+After V28, apply the reserved migrations in this order on every shared database.
+V33 is unused because SOC-51 requires no migration.
 
-**V17 ([#43](https://github.com/ayushrai007/Societix/pull/43)) → V18 ([#32](https://github.com/ayushrai007/Societix/pull/32)) → V19 ([#38](https://github.com/ayushrai007/Societix/pull/38)) → V20 ([#39](https://github.com/ayushrai007/Societix/pull/39)) → V21 (proposed, SOC-180) → V22 ([#44](https://github.com/ayushrai007/Societix/pull/44))**
+**V29 → V30 → V31 → V32 → V34 → V35 → V36 → V37 → V38 → V39 → V40**
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then
@@ -85,15 +109,7 @@ V21, every one of those still waiting takes a new number.
 **CI does not catch this.** Its tests migrate an empty database, where all the files run in order
 whatever order they merged in. Whoever merges a migration must check this table first.
 
-**Other merge constraints:**
-- #39 rebases onto #38 after it merges, with one unified `GovernanceExceptionHandler`.
-- SOC-180 is free to take a different number. If #44 is ready first, SOC-180 gives up V21.
-
-**New work takes V23 or later.** This includes the follow-up tickets added by the
-[NoBrokerHood comparison review](reviews/nobrokerhood-comparison-changes.md), for example SOC-15 to
-SOC-19, SOC-23, SOC-111, SOC-112 and SOC-126. They take the next free number when their PR is opened.
-Changes the review asks for in the open PRs #32, #38 and #39 stay inside their unmerged migrations.
-Once a migration is merged, a change to its schema is always a new migration.
+**New work takes V41 or later.** Once a migration is merged, a change to its schema is always a new migration.
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were

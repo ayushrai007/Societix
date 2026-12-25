@@ -80,8 +80,12 @@ put it in the ignored `.env` file as `SOCIETIX_PHONE_ENCRYPTION_KEY`:
 openssl rand -base64 32
 ```
 
-Do not commit or share this key. Preserve it for the lifetime of local data; replacing it requires
-re-encrypting stored phone contacts. Production should supply the key through a managed secret or
+SOC-112 encrypts vendor PANs and bank account numbers the same way with
+`SOCIETIX_VENDOR_ENCRYPTION_KEY` (another `openssl rand -base64 32`). When it is empty, the backend
+uses the phone key; production should set its own key.
+
+Do not commit or share these keys. Preserve them for the lifetime of local data; replacing one
+requires re-encrypting the data it protects. Production should supply the key through a managed secret or
 key-management service. `FIREBASE_ADMIN_ENABLED` defaults to `false`, so the backend can start
 without Firebase Admin credentials. Applications can be submitted, but approvals, role changes, and
 suspension return `503` until Firebase Admin is configured, preventing a database change that cannot
@@ -93,8 +97,9 @@ The backend imports the repository-root `.env` when it starts from `backend/`. S
 [`../database-migrations.md`](../database-migrations.md) for the owner/runtime database roles.
 
 The daily due-work scheduler reads `SOCIETIX_JOBS_DAILY_CRON` (default `0 0 2 * * *`, 02:00)
-and `SOCIETIX_JOBS_ZONE` (default `UTC`) from this file. Choose `Asia/Kolkata` explicitly if
-jobs should run at 02:00 India time; the cron is interpreted in the configured zone.
+and `SOCIETIX_JOBS_ZONE` (default `Asia/Kolkata`) from this file. The cron is interpreted in that
+zone. It only sets when the scheduler wakes: each job computes dates in each society's own time zone
+through `BusinessCalendar` and claims its occurrence in `job_run` (SOC-23).
 
 > Spring does not read `.env` by itself. Export these variables into the shell that runs the
 > backend (for example `set -a; source .env; set +a`); `SPRING_DATASOURCE_PASSWORD` has no default
@@ -262,7 +267,7 @@ cd backend
 | Flyway: `relation already exists` / checksum mismatch | Edited an applied `V__` script | Never edit applied migrations — add a new `V__`; or reset DB (`down -v`) locally |
 | Query returns 0 rows but data exists | `app.tenant_id` GUC not set (RLS fail-closed) | Ensure you hit the API via a JWT; don't query the DB directly without `SET LOCAL app.tenant_id` |
 | Outbox events never dispatched | Poller not running / ShedLock held | Check app logs for the outbox poller once SOC-20/21 land; confirm `SOCIETIX_OUTBOX_POLL_DELAY_MS` is set (default: 3000 ms) |
-| Daily due-work job runs at the wrong time | Cron interpreted in the configured zone | Check `SOCIETIX_JOBS_DAILY_CRON` and `SOCIETIX_JOBS_ZONE` in `.env`; use `Asia/Kolkata` for India local time |
+| Daily due-work job runs at the wrong time | Cron interpreted in the configured zone | Check `SOCIETIX_JOBS_DAILY_CRON` and `SOCIETIX_JOBS_ZONE` (default `Asia/Kolkata`) in `.env` |
 | Payment webhook 401 | `PA_WEBHOOK_SECRET` mismatch | Match `.env` to the value in `infra/pa-mock/pa-expectations.json` |
 | `backend/mvnw` uses the wrong Java | `JAVA_HOME` points elsewhere | `export JAVA_HOME=$(/usr/libexec/java_home -v 25)` |
 | Testcontainers: `Could not find a valid Docker environment` | Docker not running | Start Docker Desktop; `docker info` must succeed |

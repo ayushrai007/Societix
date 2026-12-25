@@ -8,11 +8,14 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
+import java.util.UUID;
 
-/** A vendor contract to record. The value is in minor units (paise). */
+/**
+ * A vendor contract to record, for a vendor in the SOC-112 vendor master. The value is in minor units
+ * (paise).
+ */
 public record CreateVendorContractRequest(
-        @NotBlank @Size(max = 200) String vendorReference,
-        @NotBlank @Size(max = 200) String vendorName,
+        @NotNull UUID vendorId,
         @NotBlank @Size(max = 2000) String scope,
         @NotNull @PositiveOrZero Long contractValueMinor,
         @NotNull LocalDate startsOn,

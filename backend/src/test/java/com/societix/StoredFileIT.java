@@ -413,7 +413,9 @@ class StoredFileIT {
     }
 
     private static void refused(ResultActions result) throws Exception {
-        result.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"))
+                .andExpect(jsonPath("$.traceId").isNotEmpty());
     }
 
     private static void assertNotFound(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {

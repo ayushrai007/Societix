@@ -189,7 +189,7 @@ _Login, roles, and keeping each society's data private (RLS)._
 
 ### SOC-16 — Member display name and optional email
 
-- **Points:** 2  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
+- **Points:** 2  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
 
 **Description:** Neither identity_account nor society_membership has a name, so a Secretary approves a phone number. Add society_membership.display_name (required, backfilled), an optional encrypted email and name-verification fields; collect the name in the membership request; return it with the unit label in pending and managed membership responses. Follow-up of SOC-14. (Review items: RES-02.)
 
@@ -201,7 +201,7 @@ _Login, roles, and keeping each society's data private (RLS)._
 
 ### SOC-17 — Separate unit ownership, residence and membership
 
-- **Points:** 5  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
+- **Points:** 5  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
 
 **Description:** unit_occupancy allows one active occupancy per membership, conflates owning and living, and vacating a unit suspends its owners. Add dated unit_ownership with shares, widen occupancy relationships (OWNER_RESIDENT, TENANT, FAMILY, CARETAKER), key active occupancy by (tenant, unit, membership), and make vacating end residence only. SOC-101 billing, SOC-161/162 voting and SOC-19 authorization depend on it. Follow-up of SOC-14. (Review items: RES-03.)
 
@@ -214,7 +214,7 @@ _Login, roles, and keeping each society's data private (RLS)._
 
 ### SOC-18 — Blocks/wings in unit identity, and unit billing attributes
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
 
 **Description:** Unit labels are unique per society while the wing is free text, so two towers cannot both have flat 101 and imports cannot reconcile. Add society_block and society_unit.block_id with UNIQUE NULLS NOT DISTINCT (tenant_id, block_id, unit_label), keep a label history for bills, and add the attributes billing formulas read (unit type, super built-up area, bedrooms, intercom extension, billing address, utility meters). Follow-up of SOC-14. (Review items: RES-08, RES-09.)
 
@@ -278,7 +278,7 @@ _The outbox table + background jobs that power automatic behaviour._
 
 ### SOC-23 — Society timezone, business date and tenant job-run ledger
 
-- **Points:** 3  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,events,jobs,nbh-review`
+- **Points:** 3  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,events,jobs,nbh-review`
 
 **Description:** The daily job runs at 02:00 in a zone that defaults to UTC, society has no timezone, and recurring jobs have no per-tenant deduplication. Add society.timezone (default Asia/Kolkata), a BusinessCalendar with today(tenant) and holidays, and job_run(tenant_id, job_kind, occurrence_key, ...) that every recurring job claims first. SOC-101/104 due dates and SLA timers depend on it. Follow-up of SOC-22. (Review items: PLT-07.)
 
@@ -440,7 +440,7 @@ _Shared API conventions, object authorization helpers, files, settings and dashb
 
 ### SOC-50 — Align the code with the API conventions
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,api,nbh-review`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,api,nbh-review`
 
 **Description:** docs/api/conventions.md is now the single active conventions document. Bring shipped endpoints to its Target rules: no bare-array lists, one error catalogue with traceId, expectedVersion on state changes, Idempotency-Key replay returning the original status, and a recorded decision on unknown JSON fields. (Review items: PLT-01.)
 
@@ -755,7 +755,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-112 — Vendor master with approved bank revisions
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,vendors,nbh-review`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,vendors,nbh-review`
 
 **Description:** Payouts identify a vendor by free text, and PR #39 adds contracts keyed by the same free text. Changing a vendor's bank account is the classic payment-fraud vector. Add vendor (legal name, GSTIN, encrypted PAN, default TDS section, status, payable account) and vendor_bank_revision with maker-checker, and move payouts and contracts to vendor_id plus a bank-revision snapshot at approval. If PR #39 merges first, this ticket also moves vendor_contract to vendor_id and a stored-file id. (Review items: VEN-01, VEN-05.)
 

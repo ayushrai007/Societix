@@ -222,8 +222,8 @@ class FinancialStatementIT {
                         .param("to", "2026-02-28"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentType("application/problem+json"))
-                .andExpect(jsonPath("$.type").value("https://errors.societix.dev/financial-statement-request"))
-                .andExpect(jsonPath("$.code").value("SOC-400-FINANCIAL-STATEMENT"));
+                .andExpect(jsonPath("$.type").value("https://errors.societix.dev/validation"))
+                .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION-FINANCIAL-STATEMENT"));
     }
 
     private MockHttpServletRequestBuilder statementGet(String path, RequestPostProcessor token) {
@@ -264,8 +264,8 @@ class FinancialStatementIT {
                 try (PreparedStatement statement = connection.prepareStatement(
                         """
                         INSERT INTO society_membership
-                            (id, tenant_id, identity_id, membership_type, status, roles, authorization_version)
-                        VALUES (?, ?, ?, 'RESIDENT', 'APPROVED', jsonb_build_array(?::text), 1)
+                            (id, tenant_id, identity_id, display_name, membership_type, status, roles, authorization_version)
+                        VALUES (?, ?, ?, 'Test Member', 'RESIDENT', 'APPROVED', jsonb_build_array(?::text), 1)
                         """)) {
                     statement.setObject(1, UUID.randomUUID());
                     statement.setObject(2, tenant);

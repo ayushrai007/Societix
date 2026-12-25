@@ -52,4 +52,4 @@ Recorded in [ADR-0010](../adr/0010-private-file-storage-scan-and-retention.md).
   `SCANNING` state and a repeatable `complete` already allow that.
 - **No upload quota.** A member can start any number of uploads within the size limits; unowned
   files are removed after 24 hours. A per-member or per-society quota is not built.
-- **V37 must merge after V23 to V36**, which open pull requests hold, or be renumbered.
+- **V37 follows V36 (#65)** in the [reserved migration order](../database-migrations.md#order-of-the-reserved-versions).

@@ -3,8 +3,11 @@ package com.societix.gate.api;
 import com.societix.gate.internal.GateOperations;
 import com.societix.gate.internal.GateVisits;
 import com.societix.platform.BadRequestException;
+import com.societix.platform.paging.CursorPage;
+import com.societix.platform.paging.Cursors;
 import com.societix.platform.tenancy.RequestTenantContext;
 import com.societix.platform.identity.resident.ResidentDirectory.Unit;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
@@ -58,13 +61,30 @@ public class GateController {
         } catch (NumberFormatException ignored) {
             // Return the same validation response for all malformed cursors.
         }
-        throw new BadRequestException("Invalid sync cursor", "Expected a non-negative cursor", "SOC-400-VALIDATION");
+        throw new BadRequestException("Invalid sync cursor", "Expected a non-negative cursor", null);
     }
 
     @GetMapping("/gate/units")
     @PreAuthorize("hasRole('GUARD')")
-    public List<Unit> units(@RequestParam(required = false) UUID after) {
-        return operations.units(RequestTenantContext.require(), after);
+    public CursorPage<Unit> units(@RequestParam(required = false) String cursor) {
+        List<Unit> units = operations.units(RequestTenantContext.require(), unitAfter(cursor));
+        // A full page may have more after it; the next call with this cursor returns the rest or none.
+        String next = units.size() < UNIT_PAGE ? null : Cursors.encode(units.getLast().unitId().toString());
+        return new CursorPage<>(units, next);
+    }
+
+    private static final int UNIT_PAGE = 100;
+
+    private static UUID unitAfter(String cursor) {
+        String key = Cursors.decode(cursor);
+        if (key == null) {
+            return null;
+        }
+        try {
+            return UUID.fromString(key);
+        } catch (IllegalArgumentException exception) {
+            throw Cursors.invalidCursor();
+        }
     }
 
     @GetMapping("/me/visits")
@@ -85,8 +105,9 @@ public class GateController {
 
     @GetMapping("/gate/entry-points")
     @PreAuthorize("hasAnyRole('GUARD', 'SECRETARY')")
-    public List<EntryPoint> entryPoints() {
-        return visits.entryPoints(RequestTenantContext.require());
+    public CursorPage<EntryPoint> entryPoints() {
+        // A society has a handful of entry points, so they come in one page.
+        return new CursorPage<>(visits.entryPoints(RequestTenantContext.require()), null);
     }
 
     @PostMapping("/gate/entry-points")
@@ -197,6 +218,7 @@ public class GateController {
         }
 
         @AssertTrue
+        @JsonIgnore
         public boolean isPersonalDataValid() {
             return personalDataExpired ? visitorName == null : visitorName != null && !visitorName.isBlank();
         }

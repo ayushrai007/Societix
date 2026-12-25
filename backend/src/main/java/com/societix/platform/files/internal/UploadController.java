@@ -10,10 +10,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.net.URI;
 import java.time.Instant;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -72,11 +70,7 @@ class UploadController {
 
     @ExceptionHandler(FileProblem.class)
     ResponseEntity<ProblemResponse> problem(FileProblem problem, HttpServletRequest request) {
-        return ResponseEntity.status(problem.status())
-                .contentType(MediaType.valueOf("application/problem+json"))
-                .body(new ProblemResponse("https://errors.societix.dev/" + problem.code().toLowerCase(),
-                        problem.title(), problem.status(), problem.getMessage(), request.getRequestURI(),
-                        problem.code(), List.of()));
+        return ProblemResponse.entity(problem.code(), null, null, problem.getMessage(), request);
     }
 
     private static UUID userId(Jwt jwt) {

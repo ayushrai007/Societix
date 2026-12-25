@@ -146,13 +146,13 @@ public class ResidentChannelPreferences {
             throw new BadRequestException(
                     "Invalid notification preference",
                     "channel must be one of " + supportedChannels.stream().sorted().toList(),
-                    "SOC-400-NOTIFICATION-PREFERENCE");
+                    "NOTIFICATION-PREFERENCE");
         }
         if (!isAvailable(channelKey)) {
             throw new BadRequestException(
                     "Notification channel unavailable",
                     "channel " + channelKey + " cannot deliver messages yet; choose one of " + availableChannels(),
-                    "SOC-400-NOTIFICATION-CHANNEL-UNAVAILABLE");
+                    "NOTIFICATION-CHANNEL-UNAVAILABLE");
         }
         tenantSql.setTenant(societyId);
         if (!residents.isApprovedResident(societyId, residentId)) {

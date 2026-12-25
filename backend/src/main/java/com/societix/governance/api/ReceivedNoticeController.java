@@ -1,8 +1,8 @@
 package com.societix.governance.api;
 
 import com.societix.governance.internal.MeetingNoticeService;
+import com.societix.platform.paging.CursorPage;
 import com.societix.platform.tenancy.RequestTenantContext;
-import java.util.List;
 import java.util.UUID;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -32,10 +32,12 @@ public class ReceivedNoticeController {
 
     @GetMapping
     @PreAuthorize("isAuthenticated()")
-    public List<ReceivedNoticeResponse> list(@AuthenticationPrincipal Jwt jwt) {
-        return meetings.noticesSentTo(RequestTenantContext.require(), GovernanceActor.userId(jwt)).stream()
+    public CursorPage<ReceivedNoticeResponse> list(@AuthenticationPrincipal Jwt jwt) {
+        // The newest 100 notices in one page; nextCursor stays null until notices are paged.
+        return new CursorPage<>(meetings.noticesSentTo(RequestTenantContext.require(), GovernanceActor.userId(jwt))
+                .stream()
                 .map(ReceivedNoticeResponse::from)
-                .toList();
+                .toList(), null);
     }
 
     @GetMapping("/{meetingId}")
