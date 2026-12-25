@@ -4,6 +4,9 @@ import com.societix.gate.vehicles.RegistrationInUseException;
 import com.societix.gate.vehicles.TagKind;
 import com.societix.gate.vehicles.VehicleKind;
 import com.societix.gate.vehicles.VehicleRegister;
+import com.societix.platform.authorization.UnitAccess;
+import com.societix.platform.authorization.UnitAccessPolicy;
+import com.societix.platform.authorization.UnitPurpose;
 import com.societix.platform.identity.access.MembershipAccess;
 import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.jobs.BusinessCalendar;
@@ -34,29 +37,20 @@ import org.springframework.web.server.ResponseStatusException;
 public class Vehicles implements VehicleRegister {
 
     private static final String SELECT_VEHICLE = """
-            SELECT vehicle.id, vehicle.unit_id, unit.unit_label, vehicle.registration_no_normalised,
+            SELECT vehicle.id, vehicle.unit_id, unit.unit_label, COALESCE(b.name, unit.wing) AS wing,
+                vehicle.registration_no_normalised,
                 vehicle.registration_display, vehicle.kind, vehicle.make_model, vehicle.owner_membership_id,
                 vehicle.status, lower(vehicle.valid_during) AS registered_at, upper(vehicle.valid_during) AS retired_at
             FROM vehicle JOIN society_unit unit ON unit.tenant_id = vehicle.tenant_id AND unit.id = vehicle.unit_id
+            LEFT JOIN society_block b ON b.tenant_id = unit.tenant_id AND b.id = unit.block_id
             WHERE vehicle.tenant_id = ?
             """;
     private static final String UNIT_VEHICLES = SELECT_VEHICLE + """
                 AND vehicle.unit_id = ? AND (? OR vehicle.status = 'ACTIVE')
             ORDER BY vehicle.registration_no_normalised, vehicle.id
             """;
-    // Vehicle access follows residence, never ownership alone. Keep listing and commands on the
-    // same rule until SOC-19 exposes a vehicle purpose through UnitAccessPolicy.
-    private static final String VEHICLE_UNITS = """
-            SELECT occupancy.unit_id FROM unit_occupancy occupancy
-            JOIN society_membership membership ON membership.tenant_id = occupancy.tenant_id
-                AND membership.id = occupancy.membership_id
-            WHERE occupancy.tenant_id = ? AND membership.identity_id = ?
-                AND membership.status = 'APPROVED' AND membership.membership_type = 'RESIDENT'
-                AND occupancy.relationship IN ('OWNER_RESIDENT', 'TENANT', 'FAMILY')
-                AND occupancy.moved_in_on <= ? AND (occupancy.moved_out_on IS NULL OR ? < occupancy.moved_out_on)
-            """;
     private static final RowMapper<Vehicle> VEHICLE = (rs, row) -> new Vehicle(
-            GateVisits.id(rs, "id"), GateVisits.id(rs, "unit_id"), rs.getString("unit_label"),
+            GateVisits.id(rs, "id"), GateVisits.id(rs, "unit_id"), rs.getString("unit_label"), rs.getString("wing"),
             rs.getString("registration_no_normalised"), rs.getString("registration_display"),
             VehicleKind.valueOf(rs.getString("kind")), rs.getString("make_model"),
             GateVisits.id(rs, "owner_membership_id"), rs.getString("status"),
@@ -69,19 +63,22 @@ public class Vehicles implements VehicleRegister {
     private final TenantSql tenantSql;
     private final MembershipAccess memberships;
     private final BusinessCalendar calendar;
+    private final UnitAccessPolicy access;
 
-    Vehicles(JdbcTemplate jdbc, TenantSql tenantSql, MembershipAccess memberships, BusinessCalendar calendar) {
+    Vehicles(JdbcTemplate jdbc, TenantSql tenantSql, MembershipAccess memberships, BusinessCalendar calendar,
+             UnitAccessPolicy access) {
         this.jdbc = jdbc;
         this.tenantSql = tenantSql;
         this.memberships = memberships;
         this.calendar = calendar;
+        this.access = access;
     }
 
-    public record Vehicle(UUID id, UUID unitId, String unitLabel, String normalisedRegistration,
+    public record Vehicle(UUID id, UUID unitId, String unitLabel, String wing, String normalisedRegistration,
                           String registrationNumber, VehicleKind kind, String makeModel, UUID ownerMembershipId,
                           String status, Instant registeredAt, Instant retiredAt, List<Tag> tags) {
         Vehicle withTags(List<Tag> issued) {
-            return new Vehicle(id, unitId, unitLabel, normalisedRegistration, registrationNumber, kind, makeModel,
+            return new Vehicle(id, unitId, unitLabel, wing, normalisedRegistration, registrationNumber, kind, makeModel,
                     ownerMembershipId, status, registeredAt, retiredAt, issued);
         }
     }
@@ -111,11 +108,14 @@ public class Vehicles implements VehicleRegister {
     @Transactional(readOnly = true)
     public List<Vehicle> mine(UUID tenant, UUID identity) {
         tenantSql.setTenant(tenant);
-        LocalDate on = calendar.today(tenant);
-        return jdbc.query(SELECT_VEHICLE
-                + " AND vehicle.status = 'ACTIVE' AND vehicle.unit_id IN (" + VEHICLE_UNITS + ")"
-                + " ORDER BY vehicle.registration_no_normalised, vehicle.id",
-                VEHICLE, tenant, tenant, identity, on, on).stream()
+        UUID[] units = access.units(tenant, member(tenant, identity), access.today(tenant)).stream()
+                .filter(unit -> unit.allows(UnitPurpose.MANAGE_VEHICLES))
+                .map(UnitAccess::unitId).toArray(UUID[]::new);
+        if (units.length == 0) {
+            return List.of();
+        }
+        return jdbc.query(SELECT_VEHICLE + " AND vehicle.status = 'ACTIVE' AND vehicle.unit_id = ANY (?)"
+                + " ORDER BY vehicle.registration_no_normalised, vehicle.id", VEHICLE, tenant, units).stream()
                 .map(vehicle -> vehicle.withTags(tags(tenant, vehicle.id()))).toList();
     }
 
@@ -123,6 +123,9 @@ public class Vehicles implements VehicleRegister {
     public Vehicle add(UUID tenant, UUID identity, boolean manager, NewVehicle request) {
         tenantSql.setTenant(tenant);
         requireUnitAccess(tenant, identity, request.unitId(), manager);
+        if (!manager && request.ownerMembershipId() != null) {
+            throw new AccessDeniedException("Only the committee may assign a vehicle owner");
+        }
         KnownVehicle known = store(tenant, request, member(tenant, identity));
         return find(tenant, request.unitId(), known.vehicleId());
     }
@@ -132,7 +135,7 @@ public class Vehicles implements VehicleRegister {
     public void retire(UUID tenant, UUID identity, UUID unit, UUID vehicle, boolean manager) {
         tenantSql.setTenant(tenant);
         requireUnitAccess(tenant, identity, unit, manager);
-        find(tenant, unit, vehicle);
+        lockVehicle(tenant, unit, vehicle);
         jdbc.update("UPDATE vehicle SET status = 'RETIRED' WHERE tenant_id = ? AND id = ? AND status = 'ACTIVE'",
                 tenant, vehicle);
         jdbc.update("UPDATE vehicle_tag SET returned_on = greatest(issued_on, CAST(? AS date)) WHERE tenant_id = ? AND vehicle_id = ?"
@@ -144,8 +147,7 @@ public class Vehicles implements VehicleRegister {
     public Vehicle issueTag(UUID tenant, UUID identity, UUID unit, UUID vehicle, UUID tagId, NewTag tag) {
         TagKind kind = tag.kind();
         tenantSql.setTenant(tenant);
-        Vehicle target = find(tenant, unit, vehicle);
-        if (!"ACTIVE".equals(target.status())) {
+        if (!"ACTIVE".equals(lockVehicle(tenant, unit, vehicle))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "A retired vehicle cannot be issued a tag");
         }
         String hash = tagHash(tenant, kind, tag.reference());
@@ -241,6 +243,12 @@ public class Vehicles implements VehicleRegister {
         return active;
     }
 
+    /** Serialize tag issuance with retirement, then check the status of the locked row. */
+    private String lockVehicle(UUID tenant, UUID unit, UUID vehicle) {
+        return jdbc.queryForList("SELECT status FROM vehicle WHERE tenant_id = ? AND unit_id = ? AND id = ? FOR UPDATE",
+                String.class, tenant, unit, vehicle).stream().findFirst().orElseThrow(Vehicles::notFound);
+    }
+
     private Vehicle find(UUID tenant, UUID unit, UUID vehicle) {
         return jdbc.query(SELECT_VEHICLE + " AND vehicle.unit_id = ? AND vehicle.id = ?", VEHICLE, tenant, unit, vehicle)
                 .stream().findFirst().map(found -> found.withTags(tags(tenant, vehicle))).orElseThrow(Vehicles::notFound);
@@ -253,13 +261,10 @@ public class Vehicles implements VehicleRegister {
 
     /** The committee reaches every unit; anyone else only a unit they live in. A hidden unit is a 404. */
     private void requireUnitAccess(UUID tenant, UUID identity, UUID unit, boolean manager) {
-        LocalDate on = calendar.today(tenant);
-        boolean allowed = manager
-                ? jdbc.queryForObject("SELECT count(*) FROM society_unit WHERE tenant_id = ? AND id = ?",
-                        Integer.class, tenant, unit) > 0
-                : Boolean.TRUE.equals(jdbc.queryForObject("SELECT ? IN (" + VEHICLE_UNITS + ")",
-                        Boolean.class, unit, tenant, identity, on, on));
-        if (!allowed) {
+        if (!manager) {
+            access.require(tenant, member(tenant, identity), unit, UnitPurpose.MANAGE_VEHICLES);
+        } else if (jdbc.queryForObject("SELECT count(*) FROM society_unit WHERE tenant_id = ? AND id = ?",
+                Integer.class, tenant, unit) == 0) {
             throw notFound();
         }
     }

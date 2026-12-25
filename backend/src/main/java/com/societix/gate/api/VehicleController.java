@@ -10,6 +10,7 @@ import com.societix.gate.vehicles.VehicleRegister;
 import com.societix.gate.vehicles.VehicleRegister.NewVehicle;
 import com.societix.platform.BadRequestException;
 import com.societix.platform.identity.domain.Role;
+import com.societix.platform.paging.CursorPage;
 import com.societix.platform.tenancy.RequestTenantContext;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -55,10 +56,10 @@ public class VehicleController {
 
     @GetMapping("/units/{unitId}/vehicles")
     @PreAuthorize(READERS)
-    public VehicleList unitVehicles(@AuthenticationPrincipal Jwt jwt, Authentication authentication,
+    public CursorPage<VehicleResponse> unitVehicles(@AuthenticationPrincipal Jwt jwt, Authentication authentication,
             @PathVariable UUID unitId, @RequestParam(defaultValue = "false") boolean includeRetired) {
-        return new VehicleList(vehicles.ofUnit(RequestTenantContext.require(), actor(jwt), unitId,
-                manages(authentication, true), includeRetired).stream().map(VehicleResponse::full).toList());
+        return new CursorPage<>(vehicles.ofUnit(RequestTenantContext.require(), actor(jwt), unitId,
+                manages(authentication, true), includeRetired).stream().map(VehicleResponse::full).toList(), null);
     }
 
     @GetMapping("/units/{unitId}/vehicles/{vehicleId}")
@@ -114,21 +115,21 @@ public class VehicleController {
 
     @GetMapping("/me/vehicles")
     @PreAuthorize(READERS)
-    public VehicleList mine(@AuthenticationPrincipal Jwt jwt) {
-        return new VehicleList(vehicles.mine(RequestTenantContext.require(), actor(jwt)).stream()
-                .map(VehicleResponse::full).toList());
+    public CursorPage<VehicleResponse> mine(@AuthenticationPrincipal Jwt jwt) {
+        return new CursorPage<>(vehicles.mine(RequestTenantContext.require(), actor(jwt)).stream()
+                .map(VehicleResponse::full).toList(), null);
     }
 
     /** For guards: registration numbers are masked, and no owner, model or tag is shown. */
     @GetMapping("/gate/vehicles")
     @PreAuthorize("hasRole('GUARD')")
-    public VehicleList forGuard(@RequestParam(required = false) String registration,
+    public CursorPage<VehicleResponse> forGuard(@RequestParam(required = false) String registration,
                                 @RequestParam(required = false) UUID unitId) {
         if ((registration == null) == (unitId == null)) {
             throw new BadRequestException("Validation failed", "Give either registration or unitId", null);
         }
-        return new VehicleList(vehicles.forGuard(RequestTenantContext.require(), registration, unitId).stream()
-                .map(VehicleResponse::masked).toList());
+        return new CursorPage<>(vehicles.forGuard(RequestTenantContext.require(), registration, unitId).stream()
+                .map(VehicleResponse::masked).toList(), null);
     }
 
     private static UUID actor(Jwt jwt) {
@@ -147,19 +148,17 @@ public class VehicleController {
 
     public record NewTag(@NotNull TagKind kind, @NotBlank @Size(max = 64) String reference, LocalDate issuedOn) {}
 
-    public record VehicleList(List<VehicleResponse> items) {}
-
-    public record VehicleResponse(UUID id, UUID unitId, String unitLabel, String registrationNumber, VehicleKind kind,
+    public record VehicleResponse(UUID id, UUID unitId, String unitLabel, String wing, String registrationNumber, VehicleKind kind,
                                   String makeModel, UUID ownerMembershipId, String status, Instant registeredAt,
                                   Instant retiredAt, List<Tag> tags) {
         static VehicleResponse full(Vehicle vehicle) {
-            return new VehicleResponse(vehicle.id(), vehicle.unitId(), vehicle.unitLabel(), vehicle.registrationNumber(),
+            return new VehicleResponse(vehicle.id(), vehicle.unitId(), vehicle.unitLabel(), vehicle.wing(), vehicle.registrationNumber(),
                     vehicle.kind(), vehicle.makeModel(), vehicle.ownerMembershipId(), vehicle.status(),
                     vehicle.registeredAt(), vehicle.retiredAt(), vehicle.tags());
         }
 
         static VehicleResponse masked(Vehicle vehicle) {
-            return new VehicleResponse(vehicle.id(), vehicle.unitId(), vehicle.unitLabel(),
+            return new VehicleResponse(vehicle.id(), vehicle.unitId(), vehicle.unitLabel(), vehicle.wing(),
                     VehicleRegister.mask(vehicle.normalisedRegistration()), vehicle.kind(), null, null,
                     vehicle.status(), null, null, List.of());
         }

@@ -2,6 +2,7 @@ package com.societix;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -21,6 +22,8 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -209,6 +212,68 @@ class VehicleRegisterIT {
         add(stranger, unit(elsewhere, stranger), "MH12AB1234", "FOUR_WHEELER").andExpect(status().isCreated());
     }
 
+    @Test
+    void onlyCommitteeCanAssignAnOwnerAndBothViewsDisambiguateBlocks() throws Exception {
+        UUID tenant = fixtures.society();
+        Member resident = fixtures.member(tenant, "OWNER");
+        Member secretary = fixtures.member(tenant, "SECRETARY");
+        Member guard = fixtures.member(tenant, "GUARD");
+        Member neighbour = fixtures.member(tenant, "OWNER");
+        for (String tower : List.of("East", "West")) {
+            UUID block = UUID.randomUUID();
+            UUID flat = UUID.randomUUID();
+            fixtures.inTenant(tenant, () -> {
+                jdbcTemplate.update("INSERT INTO society_block (tenant_id, id, name, kind) VALUES (?, ?, ?, 'TOWER')",
+                        tenant, block, tower);
+                jdbcTemplate.update("""
+                        INSERT INTO society_unit (tenant_id, id, block_id, unit_label, wing, floor_label)
+                        VALUES (?, ?, ?, '101', 'Legacy', '1')
+                        """, tenant, flat, block);
+                return jdbcTemplate.update("""
+                        INSERT INTO unit_occupancy (tenant_id, id, unit_id, membership_id, relationship)
+                        VALUES (?, ?, ?, ?, 'OWNER_RESIDENT')
+                        """, tenant, UUID.randomUUID(), flat, resident.membershipId());
+            });
+            String body = fixtures.json(Map.of("registrationNumber", "MH12" + tower + "1234", "kind", "OTHER",
+                    "ownerMembershipId", neighbour.membershipId()));
+            perform(post("/api/v1/units/{id}/vehicles", flat).content(body), resident).andExpect(status().isForbidden());
+            perform(post("/api/v1/units/{id}/vehicles", flat).content(body), secretary)
+                    .andExpect(status().isCreated()).andExpect(jsonPath("$.wing").value(tower))
+                    .andExpect(jsonPath("$.ownerMembershipId").value(neighbour.membershipId().toString()));
+            perform(get("/api/v1/gate/vehicles?unitId=" + flat), guard)
+                    .andExpect(jsonPath("$.items[0].wing").value(tower))
+                    .andExpect(jsonPath("$.items[0].unitLabel").value("101"))
+                    .andExpect(jsonPath("$.items[0].ownerMembershipId").isEmpty())
+                    .andExpect(jsonPath("$.nextCursor").hasJsonPath()).andExpect(jsonPath("$.nextCursor").isEmpty());
+        }
+    }
+
+    @Test
+    void tagIssuanceWaitsForConcurrentRetirementAndRechecksStatus() throws Exception {
+        UUID tenant = fixtures.society();
+        Member secretary = fixtures.member(tenant, "SECRETARY");
+        UUID flat = unit(tenant, fixtures.member(tenant, "OWNER"));
+        UUID car = lastSegment(add(secretary, flat, "MH12AB1234", "FOUR_WHEELER")
+                .andReturn().getResponse().getHeader("Location"));
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var issue = fixtures.inTenant(tenant, () -> {
+                // Hold the retiring transaction open until the other connection waits for its row lock.
+                jdbcTemplate.update("UPDATE vehicle SET status = 'RETIRED' WHERE id = ?", car);
+                var pending = pool.submit(() -> perform(
+                        put("/api/v1/units/{unit}/vehicles/{vehicle}/tags/{tag}", flat, car, UUID.randomUUID())
+                                .content(fixtures.json(Map.of("kind", "RFID", "reference", "RACE"))), secretary)
+                        .andReturn().getResponse().getStatus());
+                await().pollInSameThread().atMost(10, TimeUnit.SECONDS).until(() -> jdbcTemplate.queryForObject("""
+                        SELECT EXISTS (SELECT FROM pg_stat_activity
+                            WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid)))
+                        """, Boolean.class));
+                return pending;
+            });
+            assertThat(issue.get(10, TimeUnit.SECONDS)).isEqualTo(409);
+        }
+        assertThat(fixtures.count(tenant, "vehicle_tag", "vehicle_id = ?", car)).isZero();
+    }
+
     // Acceptance: guard and visitor lists show masked registration numbers.
     @Test
     void guardsSeeMaskedRegistrationNumbersAndNothingElsePersonal() throws Exception {
@@ -226,6 +291,7 @@ class VehicleRegisterIT {
                     .andExpect(jsonPath("$.items.length()").value(1))
                     .andExpect(jsonPath("$.items[0].registrationNumber").value("••••••1234"))
                     .andExpect(jsonPath("$.items[0].unitId").value(flat.toString()))
+                    .andExpect(jsonPath("$.items[0].wing").value("North"))
                     .andExpect(jsonPath("$.items[0].kind").value("EV_FOUR_WHEELER"))
                     .andExpect(jsonPath("$.items[0].makeModel").isEmpty())
                     .andExpect(jsonPath("$.items[0].ownerMembershipId").isEmpty())
