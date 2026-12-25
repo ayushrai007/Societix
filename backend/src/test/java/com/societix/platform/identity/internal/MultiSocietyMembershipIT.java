@@ -51,7 +51,9 @@ import tools.jackson.databind.json.JsonMapper;
  * SOC-15: one person in two societies. They can apply to and be approved in both, their token speaks
  * for the society they selected, and the other society's data stays out of reach until they switch.
  */
-@SpringBootTest
+// The poller is off: these tests run the claims handler themselves and assert on a mocked Firebase client,
+// so a background delivery of the same event would make a "never called" check fail at random.
+@SpringBootTest(properties = "societix.outbox.poller.enabled=false")
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class MultiSocietyMembershipIT {
