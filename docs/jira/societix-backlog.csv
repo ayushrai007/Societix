@@ -63,7 +63,7 @@ Story,,Foundations: Auth & Tenancy,[SOC-15] Membership in more than one society,
 - POST /api/v1/session/society selects a society that MembershipAuthorizationFilter validates against the current approved membership and authorizationVersion; an unselected or unapproved society is denied
 - GET /api/v1/me/memberships lists each society with its roles and unit links
 - a two-society integration test switches society, loses access to one unit and keeps its original bills; cross-tenant isolation still holds
-- docs/api/membership-onboarding.md and docs/api/request-tenancy.md describe choosing a society",5,High,"phase-1,auth,tenancy,nbh-review",Platform,Backlog,Aditya,To Do
+- docs/api/membership-onboarding.md and docs/api/request-tenancy.md describe choosing a society",5,High,"phase-1,auth,tenancy,nbh-review",Platform,Backlog,Aditya,In Progress
 Story,,Foundations: Auth & Tenancy,[SOC-16] Member display name and optional email,"Neither identity_account nor society_membership has a name, so a Secretary approves a phone number. Add society_membership.display_name (required, backfilled), an optional encrypted email and name-verification fields; collect the name in the membership request; return it with the unit label in pending and managed membership responses. Follow-up of SOC-14.","- a membership request must carry a display name of at most 120 characters
 - pending and managed membership responses include the display name and unit label
 - email is optional, stored encrypted and never logged

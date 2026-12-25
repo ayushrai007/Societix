@@ -52,8 +52,8 @@ Authorization: Bearer <Firebase ID token>
 ```
 
 The response reports the membership status, whether the Firebase custom-claims update is still
-pending, and whether this token's `authorizationVersion` differs from the current membership
-version. When claims sync is complete and `tokenRefreshRequired` is true, the client must force
+pending, and whether this token needs a refresh: its `tenantId` is not this society, or its
+`authorizationVersion` differs from the current membership version. When claims sync is complete and `tokenRefreshRequired` is true, the client must force
 refresh its Firebase ID token before calling protected society APIs.
 
 ## First secretary bootstrap
@@ -109,14 +109,39 @@ Resident requests that were already `PENDING` before the unit-application migrat
 application and cannot be approved. Before production rollout, reject and resubmit those requests
 with unit details, or otherwise resolve them before enabling resident approvals.
 
+## More than one society (SOC-15)
+
+One person can belong to several societies, for example an owner with flats in two of them. Each
+society allows that person one pending, approved or suspended membership at a time; a second active
+request in the same society still returns `409`. Applying to another society works as above.
+
+The person's ID token speaks for one society at a time, the **selected society**. Their first approval
+selects that society automatically. Approval in a further society does not change their token, and
+that membership's claims stay pending (not synchronized) until its society is selected.
+
+- `GET /api/v1/me/memberships` lists the caller's pending, approved and suspended memberships in every
+  society, each with the society's name, the membership type, status, roles and the labels of the
+  units they occupy. `selected` marks the society their token speaks for. It returns one page:
+  `{"items": [...], "nextCursor": null}`.
+- `POST /api/v1/session/society` with `{"societyId": "..."}` selects another society. It returns `202`
+  with the membership ID and `"tokenRefreshRequired": true`. A society where the caller has no
+  approved membership returns `404`, whether it does not exist, they never applied, or their request
+  is still pending. Selecting the current society again changes nothing.
+
+After selecting, the server rewrites the person's Firebase claims for that society in the
+background; selecting marks that membership's claims pending again, even if they were synchronized the
+last time it was selected. Claims writes and selections for one person run one at a time (the
+person's row is locked first), so a slow write for the previous society cannot land after the new
+selection's claims. The client polls `GET /api/v1/onboarding/status` until `claimsSynchronized` is true,
+force-refreshes its ID token, and only then calls the society's APIs. From the moment of selection,
+a token for the previous society is refused with `403`, so the person never acts in two societies
+with one sign-in. Both endpoints work with any verified token of the person, including one that
+still names the previous society. See [request society context](request-tenancy.md#choosing-a-society).
+
 ## Known limits (planned)
 
 The behaviour above is what is built. These limits are known and planned to change:
 
-- **One society per person.** Only one pending, approved or suspended membership may exist for a Firebase
-  identity, so a person who owns flats in two societies cannot join the second one (it returns
-  `409`). Planned (SOC-15, RES-01): membership in more than one society, with the selected society
-  validated by the server.
 - **Phones in clear.** `GET /api/v1/memberships` returns each member's full verified phone number.
   Planned (SOC-142, RES-07): masked by default, with logged, purpose-limited reveals.
 - **Placeholder names.** Memberships requested before SOC-16 have the name `Name not given` and
