@@ -76,10 +76,12 @@ class UnitScopeIT {
         assertThat(purposes(fixture.coOwner, MID_2026)).as("an owner who lives elsewhere")
                 .containsExactlyInAnyOrder(UnitPurpose.VIEW_DUES, UnitPurpose.PAY, UnitPurpose.RAISE_TICKET, UnitPurpose.VOTE);
         assertThat(purposes(fixture.tenant, MID_2026)).as("a tenant never sees the owner's dues or votes")
-                .containsExactlyInAnyOrder(UnitPurpose.APPROVE_VISITOR, UnitPurpose.RAISE_TICKET, UnitPurpose.BOOK);
+                .containsExactlyInAnyOrder(UnitPurpose.APPROVE_VISITOR, UnitPurpose.RAISE_TICKET, UnitPurpose.BOOK,
+                        UnitPurpose.MANAGE_VEHICLES);
         assertThat(purposes(fixture.exTenant, MID_2026)).as("after the move-out date").isEmpty();
         assertThat(purposes(fixture.exTenant, LocalDate.of(2025, 6, 1))).as("while they lived there")
-                .containsExactlyInAnyOrder(UnitPurpose.APPROVE_VISITOR, UnitPurpose.RAISE_TICKET, UnitPurpose.BOOK);
+                .containsExactlyInAnyOrder(UnitPurpose.APPROVE_VISITOR, UnitPurpose.RAISE_TICKET, UnitPurpose.BOOK,
+                        UnitPurpose.MANAGE_VEHICLES);
         assertThat(purposes(fixture.exTenant, UnitScopeFixture.EX_TENANT_LEFT)).as("on the move-out date").isEmpty();
         assertThat(purposes(fixture.unrelated, MID_2026)).as("a resident of the next flat").isEmpty();
         assertThat(purposes(fixture.guard, MID_2026)).isEmpty();

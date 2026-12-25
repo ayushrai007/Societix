@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOC-12 · Role-based access · Societix PR review</title>
+<link rel="stylesheet" href="review.css">
+</head>
+<body>
+<header><div class="wrap">
+<p>Societix pull request review</p>
+<h1>SOC-12 · Role-based access</h1>
+<p>Snapshot from 15 December 2026. This page is no longer updated.</p>
+</div></header>
+<div class="wrap layout">
+<aside class="sidebar"><h2>Review contents</h2><nav aria-label="Review contents"><a href="index.html">Overview</a>
+<a href="soc-2.html"><strong>SOC-2</strong>Backend scaffold</a>
+<a href="soc-11.html"><strong>SOC-11</strong>Firebase authentication</a>
+<a href="soc-12.html" aria-current="page"><strong>SOC-12</strong>Role-based access</a>
+<a href="soc-14.html"><strong>SOC-14</strong>Unit and member records</a>
+<a href="soc-41.html"><strong>SOC-41</strong>Health and observability</a>
+<a class="section-link" href="index.html#database-schema">Database schema</a></nav></aside>
+<main id="main-content">
+<section id="pull-requests"><h2>Pull request details</h2><p>PR #19 also supplies the token verification foundation for <a href="soc-11.html">SOC-11</a>.</p><article id="pr-19"><div class="pr-heading"><h3>PR #19 · Firebase authentication foundation</h3><span class="status merged">Merged</span></div>
+<p><strong>What it achieves.</strong> Configures the backend to verify Firebase bearer tokens and derive Spring authorities from signed role claims. Society creation requires authenticated platform-admin access, replacing trust in the caller-supplied admin-role header. This supplies the token verification required by SOC-11 and the trusted role source required by SOC-12.</p>
+<p><strong>Endpoints.</strong></p>
+<ul><li><code>POST /api/v1/societies</code> — Now requires a verified Firebase token with the Platform Admin role to create a society.</li><li><code>GET /actuator/metrics</code> and <code>GET /actuator/metrics/{metricName}</code> — Now require Platform Admin access when Firebase is configured. Metrics access is denied when the society-creation feature flag is disabled.</li><li><code>GET /health</code> and <code>GET /actuator/health</code> — Explicitly remain accessible without a token under the new security configuration.</li></ul>
+<p><strong>Database.</strong> No schema or data migration. The existing society creation endpoint receives a new authorization gate.</p>
+<p><a href="https://github.com/ayushrai007/Societix/pull/19">GitHub PR #19</a></p>
+</article>
+<article id="pr-22"><div class="pr-heading"><h3>PR #22 · Role-based access control</h3><span class="status merged">Merged</span></div>
+<p><strong>What it achieves.</strong> Uses a shared <code>Role</code> enum across Firebase claims, Spring authorities, endpoint guards, and membership role APIs. It validates role assignments and handles unknown persisted roles without granting access through them. A method-security test verifies that an owner gets HTTP 403 on a treasurer-only endpoint. This delivers SOC-12’s common role definitions and server-side enforcement.</p>
+<p><strong>Endpoints.</strong></p>
+<p>The existing routes below now use the shared role definitions. Membership approval, appointment, and role updates also use typed role values.</p>
+<div class="table"><table><thead><tr><th scope="col">Existing endpoint modified</th><th scope="col">Change</th></tr></thead><tbody><tr><td><code>GET /api/v1/membership-requests/pending</code> and <code>GET /api/v1/memberships</code></td><td>Use the shared Secretary guard for list access.</td></tr><tr><td><code>POST /api/v1/membership-requests/{membershipId}/approve</code> and <code>POST /api/v1/membership-requests/{membershipId}/reject</code></td><td>Use the shared Secretary guard for membership decisions. Approval validates the assigned roles.</td></tr><tr><td><code>PUT /api/v1/memberships/{membershipId}/roles</code> and <code>PUT /api/v1/memberships/{membershipId}/suspension</code></td><td>Use the shared Secretary guard for role and suspension changes. Role updates validate the assigned roles.</td></tr><tr><td><code>GET /api/v1/societies/{societyId}/first-secretary-candidates</code> and <code>POST /api/v1/societies/{societyId}/membership-requests/{membershipId}/appoint-first-secretary</code></td><td>Use the shared Platform Admin guard for first-Secretary setup.</td></tr><tr><td><code>POST /api/v1/societies</code>, <code>GET /actuator/metrics</code>, and <code>GET /actuator/metrics/{metricName}</code></td><td>Use the shared Platform Admin role for society creation and metrics access.</td></tr></tbody></table></div>
+<p>The PR adds <code>POST /api/v1/test/treasurer</code> in the test suite to verify that owners receive HTTP 403.</p>
+<p><strong>Database.</strong> No schema or data migration. Role handling uses the existing <code>society_membership.roles</code> JSONB column introduced in V9.</p>
+<p><a href="https://github.com/ayushrai007/Societix/pull/22">GitHub PR #22</a></p>
+</article></section><section id="endpoint-access">
+<h2>Endpoint reads and writes</h2>
+<p>SOC-12 applies the shared role model to these existing APIs. Their database operations are listed here for context. See <a href="soc-11.html#authentication">SOC-11</a> for both authentication sequence diagrams.</p><p><strong>Shared authorization lookup.</strong> Protected Admin requests check <code>platform_admin_account.identity_id, status, authorization_version</code> and <code>identity_account.id, firebase_uid</code>. Society-scoped requests check <code>society_membership.tenant_id, identity_id, status, authorization_version</code> with the same identity join. Onboarding and public health routes skip that lookup. The table below shows the main business columns used after authorization.</p>
+<div class="table endpoint-table"><table><thead><tr><th scope="col">API</th><th scope="col">Tables and columns used</th></tr></thead><tbody>
+<tr><td><code>POST /api/v1/societies</code></td><td>Inserts society.id, tenant_id, name, address, state. The Platform Admin guard applies.</td></tr>
+<tr><td><code>GET /api/v1/membership-requests/pending</code></td><td>Reads society_membership.id, tenant_id, membership_type, status, requested_at and joins identity_account by identity_id to read phone_number_cipher.</td></tr>
+<tr><td><code>GET /api/v1/memberships</code></td><td>Reads society_membership.id, tenant_id, membership_type, status, roles, authorization_version and joins identity_account by identity_id to read phone_number_cipher. Sorts by membership_type, requested_at, and id.</td></tr>
+<tr><td><code>GET /api/v1/societies/{societyId}/first-secretary-candidates</code></td><td>Checks society.id and initial_secretary_assigned_at; reads pending resident memberships and encrypted contact details as above.</td></tr>
+<tr><td><code>POST /api/v1/societies/{societyId}/membership-requests/{membershipId}/appoint-first-secretary</code></td><td>Checks candidate through society_membership.id, tenant_id, membership_type and identity_account.firebase_uid. Updates society.initial_secretary_assigned_at and performs membership approval and claims enqueue.</td></tr>
+<tr><td><code>POST /api/v1/membership-requests/{membershipId}/approve</code></td><td>Updates society_membership.status, roles, authorization_version, decided_at and decided_by_firebase_uid by tenant_id and id. Enqueues claims sync.</td></tr>
+<tr><td><code>POST /api/v1/membership-requests/{membershipId}/reject</code></td><td>Updates society_membership.status, roles, decided_at and decided_by_firebase_uid by tenant_id and id.</td></tr>
+<tr><td><code>PUT /api/v1/memberships/{membershipId}/roles</code></td><td>Locks society.id and checks membership_type, status and roles. Updates society_membership.roles and authorization_version by tenant_id and id. Enqueues claims sync.</td></tr>
+<tr><td><code>PUT /api/v1/memberships/{membershipId}/suspension</code></td><td>Locks society.id and checks membership status and roles. Updates society_membership.status and authorization_version by tenant_id and id. Enqueues claims sync.</td></tr>
+<tr><td><code>GET /actuator/metrics</code><br><code>GET /actuator/metrics/{metricName}</code></td><td>Reads Micrometer metrics. The Platform Admin request guard performs the shared authorization lookup described above.</td></tr>
+<tr><td><code>POST /api/v1/test/treasurer</code></td><td>Test-only route. Exercises the Treasurer guard and has no business table access.</td></tr>
+</tbody></table></div>
+<p>Role changes use the existing <a href="soc-11.html#endpoint-access">claims-sync outbox</a>.</p>
+</section>
+</main>
+</div>
+</body>
+</html>
