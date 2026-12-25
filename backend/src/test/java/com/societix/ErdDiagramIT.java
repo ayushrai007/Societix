@@ -58,6 +58,8 @@ class ErdDiagramIT {
                 "resident_notification_preference"));
         modules.put("platform-audit", List.of("audit_log"));
         modules.put("platform-idempotency", List.of("idempotency_record"));
+        modules.put("platform-approval", List.of(
+                "approval_policy", "approval_level", "approval_round", "approval_decision"));
         modules.put("governance", List.of(
                 "governance_meeting", "governance_meeting_notice", "governance_notice_policy",
                 "governance_notice_recipient",

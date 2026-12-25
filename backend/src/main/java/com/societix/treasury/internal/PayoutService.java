@@ -54,6 +54,7 @@ public class PayoutService {
     private final AccountingPeriodService accountingPeriods;
     private final OutboxWriter outbox;
     private final JsonMapper jsonMapper;
+    private final PayoutApprovals approvals;
 
     public PayoutService(
             TenantSql tenantSql,
@@ -63,7 +64,9 @@ public class PayoutService {
             PayoutLedgerRepository ledger,
             AccountingPeriodService accountingPeriods,
             OutboxWriter outbox,
-            JsonMapper jsonMapper) {
+            JsonMapper jsonMapper,
+            PayoutApprovals approvals) {
+        this.approvals = approvals;
         this.tenantSql = tenantSql;
         this.payouts = payouts;
         this.vendors = vendors;
@@ -137,6 +140,8 @@ public class PayoutService {
                     tdsWithheldMinor);
         }
         payouts.appendAction(payout, "REQUESTED", makerId, key, now);
+        // SOC-114: the payout waits in the approvals inbox under the society's current payout policy.
+        approvals.open(payout);
         outbox.append(new OutboxEvent(tenantId, TreasuryEventTypes.PAYOUT_REQUESTED, event(payout)));
         return payout;
     }
@@ -172,6 +177,12 @@ public class PayoutService {
 
         Instant now = Instant.now();
         VendorPayout approved = current.approve(checkerId, bankAccount.id(), now);
+        // SOC-114: the decision is recorded on the payout's approval round. Under the default policy one
+        // approval completes the round; a policy with more levels or approvals keeps the payout requested
+        // until the round's last level is approved.
+        if (approvals.approve(current, checkerId).status() != com.societix.platform.approval.ApprovalRoundStatus.APPROVED) {
+            return current;
+        }
         payouts.saveApproval(approved);
         payouts.appendAction(approved, "APPROVED", checkerId, key, now);
         outbox.append(new OutboxEvent(tenantId, TreasuryEventTypes.PAYOUT_APPROVED, event(approved)));
