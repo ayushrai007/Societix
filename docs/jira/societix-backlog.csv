@@ -296,7 +296,7 @@ Story,,"M4 Gate (Visitors, offline)",[SOC-125] Workers: society staff and househ
 - removing one assignment keeps the worker's other assignments
 - a STAFF_PASSCODE check-in creates one DAILY_HELP visit per assigned unit and notifies residents of arrival
 - worker phone numbers are encrypted and never shown across societies
-- attendance is derived from gate entries and exits; no biometric data is captured",5,Medium,"phase-2,m4,gate,nbh-review",Gate,Backlog,Shree,To Do
+- attendance is derived from gate entries and exits; no biometric data is captured",5,Medium,"phase-2,m4,gate,nbh-review",Gate,Backlog,Shree,In Progress
 Story,,"M4 Gate (Visitors, offline)",[SOC-126] Vehicle register,"SOC-124 (recognise a known plate) and SOC-201 (import residents and vehicles) both assume a vehicle table that does not exist. Add vehicle per unit with a normalised registration number unique while active, vehicle_tag (RFID, FASTag, sticker) with issue and return dates, and resident and committee endpoints. Registration numbers are personal data: mask them in guard and visitor lists, and keep visitor vehicle numbers under the 30-day rule.","- GET/POST /api/v1/units/{id}/vehicles, GET /api/v1/me/vehicles and DELETE (soft retire) work and are tenant-isolated
 - an active registration number is unique per society after normalisation
 - guard and visitor lists show masked registration numbers

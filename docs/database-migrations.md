@@ -41,7 +41,8 @@ backend/src/main/resources/db/migration/
 ├── V32__add_audit_log_filters.sql # SOC-42 audit-log filters by record, actor and time
 ├── V33__add_staff_membership_type.sql # SOC-51 STAFF membership type
 ├── V34__create_access_log.sql # SOC-144 access log and daily checkpoints
-└── V35__create_member_consent.sql # SOC-142 consent choices
+├── V35__create_member_consent.sql # SOC-142 consent choices
+└── V41__create_workers.sql # SOC-125 workers, assignments, passcodes and gate entries
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -78,6 +79,7 @@ Recent and reserved versions:
 | V33 | SOC-51 ([#62](https://github.com/ayushrai007/Societix/pull/62)) | `V33__add_staff_membership_type.sql`: `STAFF` membership type for outsourced accountants and facility managers. The roles themselves live in `society_membership.roles` with no database list |
 | V34 | SOC-144 ([#63](https://github.com/ayushrai007/Societix/pull/63)) | `V34__create_access_log.sql`: append-only `access_log` and `access_log_checkpoint` under forced RLS, the day digest function, a narrow `SECURITY DEFINER` tenant list for the daily job, and the `ACCESS_LOG_CHECKPOINT` audit action |
 | V35 | SOC-142 ([#64](https://github.com/ayushrai007/Societix/pull/64)) | `V35__create_member_consent.sql`: append-only `member_consent_event` under forced RLS, and a GIN index on membership roles for the member-list filter |
+| V41 | SOC-125 | `V41__create_workers.sql`: workers, dated assignments, passcode hashes and gate entries with forced tenant RLS, and `gate_visit.worker_entry_id`. V36 to V40 are held by open pull requests (#65, #69, #70), so this must merge after them or be renumbered |
 
 ### Order of the reserved versions
 

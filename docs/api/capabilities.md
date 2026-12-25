@@ -64,6 +64,8 @@ will use do not exist yet.
 | `PUT /api/v1/gate/visits/{visitId}/decision` | | yes | yes | yes | yes | yes | | yes | | |
 | `POST /api/v1/gate/visits/{visitId}/exit` | | | | | | | yes | | | |
 | `PUT /api/v1/gate/visits/{visitId}/fallback` | | yes | yes | yes | | | yes | | | |
+| `PUT /api/v1/gate/worker-entries/{entryId}` | | | | | | | yes | | | |
+| `POST /api/v1/gate/worker-entries/{entryId}/exit` | | | | | | | yes | | | |
 | `GET /api/v1/governance/notice-policy` | | yes | yes | yes | | | | yes | | |
 | `PUT /api/v1/governance/notice-policy` | | yes | | | | | | | | |
 | `POST /api/v1/ledger/adjustments` | | | yes | | | | | | | |
@@ -75,6 +77,7 @@ will use do not exist yet.
 | `GET /api/v1/me/meeting-notices` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `GET /api/v1/me/meeting-notices/{meetingId}` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `GET /api/v1/me/visits` | | yes | yes | yes | yes | yes | | yes | | |
+| `GET /api/v1/me/workers` | | yes | yes | yes | yes | yes | | | | |
 | `POST /api/v1/meetings` | | yes | | | | | | | | |
 | `GET /api/v1/meetings/{meetingId}` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/meetings/{meetingId}/notices` | | yes | | | | | | | | |
@@ -124,3 +127,12 @@ will use do not exist yet.
 | `GET /api/v1/vendors/{vendorId}/bank-revisions/{revisionId}` | | yes | yes | yes | | | | | | yes |
 | `POST /api/v1/vendors/{vendorId}/bank-revisions/{revisionId}/approve` | | | | yes | | | | | | |
 | `POST /api/v1/vendors/{vendorId}/deactivate` | | | yes | | | | | | | |
+| `GET /api/v1/workers` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/workers` | | yes | yes | yes | yes | yes | | | | |
+| `GET /api/v1/workers/{workerId}` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/workers/{workerId}/assignments` | | yes | yes | yes | yes | yes | | | | |
+| `DELETE /api/v1/workers/{workerId}/assignments/{assignmentId}` | | yes | yes | yes | yes | yes | | | | |
+| `POST /api/v1/workers/{workerId}/deactivate` | | yes | yes | yes | | | | | | |
+| `POST /api/v1/workers/{workerId}/decision` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/workers/{workerId}/entries` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/workers/{workerId}/passcode` | | yes | yes | yes | | | | | | |

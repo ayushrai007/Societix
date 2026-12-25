@@ -33,6 +33,12 @@ variables, and secrets come from a secret manager.
 | `SOCIETIX_ONBOARDING_REQUESTS_PER_IP_PER_MINUTE` | `societix.security.rate-limit.onboarding-requests-per-ip-per-minute` | `60` | Onboarding requests one IP may make per minute (Redis) |
 | `SOCIETIX_MEMBERSHIP_REQUESTS_PER_USER_PER_HOUR` | `societix.security.rate-limit.membership-requests-per-user-per-hour` | `5` | Membership requests one user may make per hour (Redis) |
 
+## Gate
+
+| Environment variable | Property | Default | Effect |
+|---|---|---|---|
+| `SOCIETIX_GATE_PASSCODE_KEY` | `societix.gate.passcode-key` | empty | Base64 key of at least 32 bytes that protects worker gate passcodes. Without it, issuing a passcode and a passcode entry answer `503`. Changing it invalidates every passcode already issued. See [workers](../api/workers.md) |
+
 ## Health and readiness
 
 | Environment variable | Property | Default | Effect |

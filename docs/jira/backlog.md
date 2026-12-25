@@ -853,7 +853,7 @@ to a real society.
 
 ### SOC-125 — Workers: society staff and household help
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Gate  |  **Labels:** `phase-2,m4,gate,nbh-review`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Gate  |  **Labels:** `phase-2,m4,gate,nbh-review`
 
 **Description:** Daily help is the highest-frequency gate traffic in Indian societies (inferred), but the only notion of staff is a SECURITY_GUARD membership. Add worker (society staff, daily help, vendor staff), dated worker_assignment to units or employers, and worker_credential (passcode hash and validity). Check-in by staff passcode creates a DAILY_HELP visit for each assigned unit and an arrival notification, not an approval prompt. A worker serving homes in two societies keeps cross-society phone numbers private. (Review items: GATE-05.)
 

@@ -144,7 +144,9 @@ two-gate conflict. These should move to `docs/api/gate.md` so they ship with the
 
 ### Related and parked items
 
-- GATE-05 workers (society staff and household help with assignments and passcodes): Planned (SOC-125).
+- GATE-05 workers (society staff and household help with assignments and passcodes): Built (SOC-125;
+  see the [workers page](../../api/workers.md)). The passcode is checked online; deciding it on an
+  offline tablet is not built.
   A staff passcode entry creates a `DAILY_HELP` visit and an "arrived" notice, not an approval prompt.
 - Parked "could" items, no ticket: GATE-06 attendance derived from gate entries and exits, GATE-08
   material passes for goods leaving, GATE-09 patrol checkpoints and incident log, GATE-15 emergency

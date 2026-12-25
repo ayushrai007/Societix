@@ -103,6 +103,11 @@ public class GateOperations {
         return visits.startShift(tenant, guard, device.deviceId(), entryPoint, authenticatedAt);
     }
 
+    /** The entry point of a tablet that proved its device key; used by worker passcode entries (SOC-125). */
+    UUID verifiedEntryPoint(UUID tenant, UUID device, String key) {
+        return verifyDevice(tenant, device, key, null);
+    }
+
     private UUID verifyDevice(UUID tenant, UUID device, String key, UUID requestedEntryPoint) {
         byte[] keyHash = jdbc.queryForObject("SELECT sha256(decode(?, 'hex'))", byte[].class, key);
         var registered = registeredDevice(tenant, device);
