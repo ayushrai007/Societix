@@ -53,6 +53,7 @@ backend/src/main/resources/db/migration/
 ├── V47__create_polls.sql              # SOC-167 non-binding polls and their responses
 ├── V48__create_live_quorum.sql        # SOC-161 vote weighting, voter pools, frozen voter roll, attendance
 ├── V49__create_copilot_query_layer.sql # SOC-182 copilot views and the copilot query log
+├── V50__create_knowledge_index.sql # SOC-180 pgvector knowledge index of help articles
 └── V56__create_secret_e_voting.sql    # SOC-162 resolutions, who voted, the unlinkable ballot box, tallies, refused casts
 ```
 
@@ -75,7 +76,7 @@ Recent and reserved versions:
 | V18 | SOC-120/121/122 ([#32](https://github.com/ayushrai007/Societix/pull/32), merged) | `V18__create_gate_operations.sql`: entry points, shifts, policy, visits, operations, and recipient snapshots |
 | V19 | SOC-160 ([#38](https://github.com/ayushrai007/Societix/pull/38), merged) | `V19__create_meeting_notices_and_channel_preferences.sql`: meeting notices with proof of delivery, confirmed notice policy, and resident channel preferences |
 | V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39), merged) | `V20__create_committee_handover.sql`: vendor contracts, bank signatories, committee terms, handover packs, tickets; adds the two SOC-164 audit actions |
-| V21 | SOC-180 (no PR yet) | Proposed, not firmly reserved: pgvector and the knowledge index |
+| V21 | — | Unused: SOC-180 took V50 instead |
 | V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), merged) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close, and the idempotency key of a close step |
 | V23 | SOC-112 ([#48](https://github.com/ayushrai007/Societix/pull/48), merged) | `V23__create_vendor_master.sql`: vendor master, maker-checker bank revisions, `vendor_payout.vendor_id` with a back-fill from `vendor_reference`, bank snapshot at approval, approval revocation on a bank change |
 | V24 | SOC-50 ([#50](https://github.com/ayushrai007/Societix/pull/50), merged) | `V24__add_versions_and_idempotency_records.sql`: `version` on payouts, bank revisions and units with a trigger that raises it on every update, and `idempotency_record` for Idempotency-Key replay |
@@ -104,7 +105,8 @@ Recent and reserved versions:
 | V47 | SOC-167 ([#77](https://github.com/ayushrai007/Societix/pull/77)) | `V47__create_polls.sql`: `poll` (never binding, never changed except to close once, never deleted) and `poll_response` (one per member or unit key, written only while the poll is open) |
 | V48 | SOC-161 ([#79](https://github.com/ayushrai007/Societix/pull/79)) | `V48__create_live_quorum.sql`: society vote weighting, a voter pool and optional quorum per meeting, the voter roll frozen with the notice, attendance, and the `COMMITTEE_ELECTION` meeting type |
 | V49 | SOC-182 ([#81](https://github.com/ayushrai007/Societix/pull/81)) | `V49__create_copilot_query_layer.sql`: `copilot_view_ledger_activity`, a `security_invoker` view the runtime role may only read, and `copilot_query_log`, insert-only, with each query's outcome and the SHA-256 and length of its request. It merges after V48 (SOC-161, #79). |
-| V56 | SOC-162 (this PR) | `V56__create_secret_e_voting.sql`: `governance_resolution` (only on a frozen voter roll, never changed except to close once), `governance_ballot_participation` (who voted: one per roll line and one per unit), `governance_ballot` (what was voted: choice, weight, nonce and a commitment the database checks; no voter, unit, time or sequence; the runtime role may insert but never read it), `governance_resolution_tally` (written once at the close, checked against the ballots), `governance_ballot_rejection` (refused casts, never the choice), a commit-time check that ballots and participations balance, the read functions for a closed resolution's ballots and for one receipt, and the `RESOLUTION_OPENED`, `VOTE_REJECTED` and `RESOLUTION_TALLIED` audit actions. V50 to V55 are reserved by open PRs (#82, #83, #85, #89, #90, #88), so this merges after V55. |
+| V50 | SOC-180 ([#82](https://github.com/ayushrai007/Societix/pull/82); merges after SOC-182's V49, [#81](https://github.com/ayushrai007/Societix/pull/81)) | `V50__create_knowledge_index.sql`: the `vector` extension, `knowledge_source` and `knowledge_chunk` with `vector(1024)` embeddings and an HNSW cosine index, read policy `tenant_id IS NULL OR tenant_id = app.tenant_id`, the `knowledge_store_help_chunk` and `knowledge_prune_help_chunks` definer functions, and the first four HELP articles ([API](api/knowledge-index.md)) |
+| V56 | SOC-162 (this PR) | `V56__create_secret_e_voting.sql`: `governance_resolution` (only on a frozen voter roll, never changed except to close once), `governance_ballot_participation` (who voted: one per roll line and one per unit), `governance_ballot` (what was voted: choice, weight, nonce and a commitment the database checks; no voter, unit, time or sequence; the runtime role may insert but never read it), `governance_resolution_tally` (written once at the close, checked against the ballots), `governance_ballot_rejection` (refused casts, never the choice), a commit-time check that ballots and participations balance, the read functions for a closed resolution's ballots and for one receipt, and the `RESOLUTION_OPENED`, `VOTE_REJECTED` and `RESOLUTION_TALLIED` audit actions. V51 to V55 are reserved by open PRs (#83, #85, #89, #90, #88), so this merges after V55. |
 
 ### Order of the reserved versions
 
@@ -112,6 +114,7 @@ V31 through V35 have landed, including the STAFF membership migration in V33 (#6
 Apply the next migrations in ascending order on every shared database.
 
 **V35 → V36 (#65) → V37 (#69) → V38 → V39 → V40 (#70)**
+**V17 ([#43](https://github.com/ayushrai007/Societix/pull/43)) → V18 ([#32](https://github.com/ayushrai007/Societix/pull/32)) → V19 ([#38](https://github.com/ayushrai007/Societix/pull/38)) → V20 ([#39](https://github.com/ayushrai007/Societix/pull/39)) → V22 ([#44](https://github.com/ayushrai007/Societix/pull/44))**
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then
@@ -138,6 +141,24 @@ V21, every one of those still waiting takes a new number.
 whatever order they merged in. Whoever merges a migration must check this table first.
 
 **New work takes V41 or later.** Once a migration is merged, a change to its schema is always a new migration.
+**Other merge constraints:**
+- #39 rebases onto #38 after it merges, with one unified `GovernanceExceptionHandler`.
+- SOC-180 gave up V21 and takes V50. It merges after SOC-182's V49 (Flyway runs with
+  `outOfOrder=false`, so V50 must not reach a shared database before V49).
+- SOC-162 (this PR) takes V56. It merges after V55 (#88), once V51 to V55 (#83, #85, #89, #90, #88)
+  have landed, so that no shared database runs V56 before them.
+- V23 (SOC-112) and V24 (SOC-50) are above every reserved number, so they should merge after V17
+  to V22, V23 before V24. If they merge first, the PRs still waiting take numbers above V24, as
+  described above.
+- V25 to V35 are the follow-up tickets for the closed PRs of Ayush and Shree, built on 2026-12-20
+  on top of SOC-50 (#50). They merge after V24 and in number order. A ticket that turns out to need
+  no migration leaves its number unused.
+
+**New work takes V36 or later.** This includes the follow-up tickets added by the
+[NoBrokerHood comparison review](reviews/nobrokerhood-comparison-changes.md), for example SOC-15 to
+SOC-19, SOC-23, SOC-111, SOC-112 and SOC-126. They take the next free number when their PR is opened.
+Changes the review asks for in the open PRs #32, #38 and #39 stay inside their unmerged migrations.
+Once a migration is merged, a change to its schema is always a new migration.
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were
@@ -209,7 +230,9 @@ Locally, `docker compose up` creates the owner as the image's `POSTGRES_USER`, a
 `beforeMigrate.sql` callback creates the queue reader when it is missing and grants membership to
 the Flyway migration role before V5 runs. Because Flyway callbacks run on every migration startup,
 this also covers existing data volumes where PostgreSQL init scripts do not rerun. If the queue
-reader exists with unsafe attributes, startup fails closed. V5 grants it `SELECT` only on `outbox`
+reader exists with unsafe attributes, startup fails closed. `infra/postgres/initdb/20-create-vector-extension.sh`
+creates the pgvector extension, which only a superuser can create; other environments create it
+before V50 (SOC-180), and V50's `CREATE EXTENSION IF NOT EXISTS vector` then does nothing. V5 grants it `SELECT` only on `outbox`
 and uses it only for the function that returns pending tenant IDs. The application runtime role
 remains `NOBYPASSRLS`.
 

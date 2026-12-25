@@ -25,6 +25,9 @@ import org.testcontainers.utility.MountableFile;
  *       so tests see the same RLS behaviour as the running application.</li>
  *   <li>{@code societix_outbox_queue_reader} is a no-login, narrowly privileged role used as the
  *       owner of the outbox tenant-queue function.</li>
+ *   <li>{@code infra/postgres/initdb/20-create-vector-extension.sh} creates the pgvector extension as
+ *       the superuser, as other environments must before V50, so a non-superuser deploy role can
+ *       still run V50.</li>
  * </ul>
 
  */
@@ -38,6 +41,7 @@ public class TestcontainersConfiguration {
     private static final String APP_RUNTIME_PASSWORD = "societix_app";
 
     private static final String INIT_SCRIPT = "../infra/postgres/initdb/10-create-app-runtime-role.sh";
+    private static final String VECTOR_SCRIPT = "../infra/postgres/initdb/20-create-vector-extension.sh";
 
     /** SOC-54: every MockMvc follows the Location of each 201 response it sees. */
     @Bean
@@ -52,7 +56,10 @@ public class TestcontainersConfiguration {
                 .withEnv("APP_DB_PASSWORD", APP_RUNTIME_PASSWORD)
                 .withCopyFileToContainer(
                         MountableFile.forHostPath(INIT_SCRIPT, 0755),
-                        "/docker-entrypoint-initdb.d/10-create-app-runtime-role.sh");
+                        "/docker-entrypoint-initdb.d/10-create-app-runtime-role.sh")
+                .withCopyFileToContainer(
+                        MountableFile.forHostPath(VECTOR_SCRIPT, 0755),
+                        "/docker-entrypoint-initdb.d/20-create-vector-extension.sh");
     }
 
     @Bean

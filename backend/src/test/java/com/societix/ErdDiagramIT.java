@@ -69,8 +69,8 @@ class ErdDiagramIT {
                 "committee_handover_acknowledgement", "committee_handover_signatory_plan", "committee_access_change",
                 "poll", "poll_response", "governance_resolution", "governance_ballot_participation", "governance_ballot",
                 "governance_resolution_tally", "governance_ballot_rejection"));
-        modules.put("copilot", List.of("copilot_query_log"));
         modules.put("helpdesk", List.of("ticket", "ticket_event"));
+        modules.put("copilot", List.of("copilot_query_log", "knowledge_source", "knowledge_chunk"));
         modules.put("treasury", List.of(
                 "accounting_financial_year", "accounting_period", "accounting_period_event",
                 "accounting_period_policy", "accounting_period_request", "ledger_account", "ledger_transaction", "ledger_entry",
