@@ -46,6 +46,10 @@ public class FirebaseSecurityConfiguration {
                     // a Firebase user token. The controller rejects unsigned or invalid callbacks.
                     authorize.requestMatchers("/webhooks/whatsapp").permitAll();
                     authorize.requestMatchers(HttpMethod.POST, "/webhooks/twilio/**").permitAll();
+                    // The local file storage adapter authenticates each transfer by the signature on
+                    // its link, as a cloud provider's pre-signed link does (SOC-52).
+                    authorize.requestMatchers(HttpMethod.PUT, "/files/local/*").permitAll();
+                    authorize.requestMatchers(HttpMethod.GET, "/files/local/*").permitAll();
                     // Metrics have their own flag, independent of society creation (PLT-17).
                     if (metricsEnabled) {
                         authorize.requestMatchers("/actuator/metrics", "/actuator/metrics/**")

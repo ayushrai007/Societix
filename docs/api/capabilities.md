@@ -113,6 +113,9 @@ will use do not exist yet.
 | `PUT /api/v1/units/{unitId}/owners/shares` | | yes | | | | | | | | |
 | `POST /api/v1/units/{unitId}/owners/{membershipId}/confirmation` | | yes | | | | | | | | |
 | `GET /api/v1/units/{unitId}/residents` | | yes | | | | | | | | |
+| `POST /api/v1/uploads` | | yes | yes | yes | yes | yes | yes | | yes | yes |
+| `GET /api/v1/uploads/{fileId}` | | yes | yes | yes | yes | yes | yes | | yes | yes |
+| `POST /api/v1/uploads/{fileId}/complete` | | yes | yes | yes | yes | yes | yes | | yes | yes |
 | `GET /api/v1/vendor-contracts` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/vendor-contracts` | | yes | yes | | | | | | | |
 | `GET /api/v1/vendor-contracts/{contractId}` | | yes | yes | yes | | | | yes | | |
