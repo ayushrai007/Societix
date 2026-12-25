@@ -7,5 +7,6 @@ public enum UnitPurpose {
     APPROVE_VISITOR,
     RAISE_TICKET,
     BOOK,
+    MANAGE_VEHICLES,
     VOTE
 }

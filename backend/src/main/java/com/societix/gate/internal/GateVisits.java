@@ -455,6 +455,9 @@ public class GateVisits {
                 WHERE op.tenant_id = visit.tenant_id AND op.visit_id = visit.id AND op.visitor_name IS NOT NULL
                     AND visit.tenant_id = ? AND (%s) <= ?
                     AND (?::text IS NULL OR op.operation_id = ?)
+                    AND NOT EXISTS (SELECT 1 FROM gate_visit_hold hold
+                        WHERE hold.tenant_id = visit.tenant_id AND hold.visit_id = visit.id
+                            AND hold.released_at IS NULL)
                 """.formatted(REDACT_AT), tenant, stamp(now), operationId, operationId);
     }
 

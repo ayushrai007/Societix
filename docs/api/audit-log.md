@@ -48,8 +48,9 @@ The response is a page of entries in chain order ([API conventions](conventions.
 
 Action codes are `LEDGER_POSTED`, `PAYOUT_REQUESTED`, `PAYOUT_APPROVED`, `PAYOUT_SUBMITTED`,
 `PAYOUT_EXECUTED`, and (SOC-112) `PAYOUT_APPROVAL_REVOKED`, `VENDOR_BANK_REVISION_PROPOSED` and
-`VENDOR_BANK_REVISION_APPROVED`, and (SOC-144) `ACCESS_LOG_CHECKPOINT`, which seals a day of the
-[access log](access-log.md).
+`VENDOR_BANK_REVISION_APPROVED`, (SOC-169) `COMMITTEE_DELEGATION_GRANTED` and
+`COMMITTEE_DELEGATION_REVOKED`, whose operation ID is the leave cover's ID, and (SOC-144)
+`ACCESS_LOG_CHECKPOINT`, which seals a day of the [access log](access-log.md).
 Committee changes use `COMMITTEE_ACCESS_TRANSFERRED` and `BANK_SIGNATORIES_CHANGED`.
 `SOCIETY_SETTING_CHANGED` records each [society setting revision](society-settings.md).
 `VOTE_RECORDED` and `DATA_DELETED` are reserved for later callers.

@@ -357,9 +357,15 @@ class AssetRegisterIT {
         for (int round = 0; round < 6; round++) {
             UUID first = id(create(secretary, UUID.randomUUID().toString(), asset(category, "Panel " + round)));
             UUID second = id(create(secretary, UUID.randomUUID().toString(), asset(category, "Feeder " + round)));
+            UUID firstPart = id(create(secretary, UUID.randomUUID().toString(),
+                    with(asset(category, "Panel part " + round), "parentAssetId", first)));
+            UUID secondPart = id(create(secretary, UUID.randomUUID().toString(),
+                    with(asset(category, "Feeder part " + round), "parentAssetId", second)));
             assertThat(together(
-                    () -> change(secretary, first, Map.of("expectedVersion", 0, "parentAssetId", second)).andReturn().getResponse().getStatus(),
-                    () -> change(treasurer, second, Map.of("expectedVersion", 0, "parentAssetId", first)).andReturn().getResponse().getStatus()))
+                    () -> change(secretary, first, Map.of("expectedVersion", 0, "parentAssetId", secondPart))
+                            .andReturn().getResponse().getStatus(),
+                    () -> change(treasurer, second, Map.of("expectedVersion", 0, "parentAssetId", firstPart))
+                            .andReturn().getResponse().getStatus()))
                     .containsExactlyInAnyOrder(200, 400);
             assertThat(fixtures.count(tenant, "asset", "id in (?, ?) and parent_asset_id is not null", first, second))
                     .isEqualTo(1);
@@ -368,7 +374,7 @@ class AssetRegisterIT {
 
     // Review: the ancestor walk ends even when the stored hierarchy already holds a cycle.
     @Test
-    void aStoredCycleDoesNotHangAParentChange() throws Exception {
+    void aStoredCycleRejectsNewLinksWithoutHanging() throws Exception {
         UUID tenant = fixtures.society();
         Member secretary = fixtures.member(tenant, "SECRETARY");
         UUID category = id(createCategory(secretary, UUID.randomUUID().toString(), "Generators", null));
@@ -382,14 +388,22 @@ class AssetRegisterIT {
 
         ExecutorService worker = Executors.newSingleThreadExecutor();
         try {
-            Future<Integer> answer = worker.submit(() -> change(secretary, outside,
-                    Map.of("expectedVersion", 0, "parentAssetId", first)).andReturn().getResponse().getStatus());
-            assertThat(answer.get(15, TimeUnit.SECONDS)).isEqualTo(200);
+            Future<?> answer = worker.submit(() -> {
+                change(secretary, outside, Map.of("expectedVersion", 0, "parentAssetId", first))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
+                create(secretary, UUID.randomUUID().toString(),
+                        with(asset(category, "New meter"), "parentAssetId", first))
+                        .andExpect(status().isBadRequest());
+                return null;
+            });
+            answer.get(15, TimeUnit.SECONDS);
         } finally {
             worker.shutdownNow();
         }
-        // An asset inside the cycle is still refused as its own part.
-        change(secretary, first, Map.of("expectedVersion", 1, "parentAssetId", outside)).andExpect(status().isBadRequest());
+        assertThat(fixtures.count(tenant, "asset", "id = ? and parent_asset_id is null and version = 0", outside))
+                .isEqualTo(1);
+        assertThat(fixtures.count(tenant, "asset_event", "asset_id = ?", outside)).isEqualTo(1);
     }
 
     // Review: a part keeps its link and stays editable after its parent retires; new links are refused.

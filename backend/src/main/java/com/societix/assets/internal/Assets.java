@@ -65,17 +65,18 @@ public class Assets {
             ON CONFLICT (tenant_id, parent_id, name) DO NOTHING
             """;
     /**
-     * Whether {@code asset} is the parent or sits above it. UNION drops a row already seen, so the walk
-     * ends even if the stored hierarchy already holds a cycle.
+     * A parent chain must reach a root and must exclude the asset being linked. UNION visits each
+     * row at most once, so an existing cycle ends the walk without reaching a root.
      */
-    private static final String IS_ANCESTOR = """
+    private static final String INVALID_PARENT_CHAIN = """
             WITH RECURSIVE ancestors AS (
                 SELECT id, parent_asset_id FROM asset WHERE tenant_id = ? AND id = ?
                 UNION
                 SELECT up.id, up.parent_asset_id FROM asset up JOIN ancestors
                     ON up.id = ancestors.parent_asset_id WHERE up.tenant_id = ?
             )
-            SELECT count(*) FILTER (WHERE id = ?) > 0 FROM ancestors
+            SELECT coalesce(bool_or(id = ?), false) OR NOT coalesce(bool_or(parent_asset_id IS NULL), false)
+            FROM ancestors
             """;
     private static final RowMapper<Asset> ASSET = Assets::asset;
     private static final RowMapper<Category> CATEGORY = (rs, row) -> new Category(rs.getObject("id", UUID.class),
@@ -327,8 +328,8 @@ public class Assets {
             throw invalid("parentAssetId must be an asset of this society that is not retired");
         }
         if (parent.equals(asset) || Boolean.TRUE.equals(
-                jdbc.queryForObject(IS_ANCESTOR, Boolean.class, tenant, parent, tenant, asset))) {
-            throw invalid("An asset cannot be a part of itself");
+                jdbc.queryForObject(INVALID_PARENT_CHAIN, Boolean.class, tenant, parent, tenant, asset))) {
+            throw invalid("parentAssetId must lead to a root without passing through this asset");
         }
     }
 
