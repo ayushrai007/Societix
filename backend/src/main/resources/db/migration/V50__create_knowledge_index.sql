@@ -6,9 +6,10 @@
 -- other kind belongs to one society. Only HELP is indexed today; the other kinds are declared so the
 -- owning tickets (SOC-165, SOC-166, SOC-168, SOC-115, and LEDGER summaries) only add rows.
 --
--- The vector extension is not a trusted extension, so the deployer must be allowed to create it. Where
--- it is not (managed databases), an administrator creates it before this migration and the statement
--- below does nothing.
+-- The vector extension is not a trusted extension, so only a superuser can create it. Local and test
+-- databases create it in infra/postgres/initdb/20-create-vector-extension.sh; other environments have
+-- an administrator create it before this migration. The statement below then does nothing, and it
+-- creates the extension only where the deployer is a superuser.
 CREATE EXTENSION IF NOT EXISTS vector;
 
 CREATE TABLE knowledge_source (

@@ -1100,7 +1100,7 @@ _Plain-English Q&A, auto minutes, bylaw & tender help._
 
 ### SOC-180 — Set up pgvector and the knowledge index
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W5  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W5  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
 
 **Description:** Enable the pgvector extension and build the index of searchable society knowledge (bylaws, state-law rules, ledger summaries) as embeddings. This is what the AI searches. See docs/04-the-6-modules.md#m3 and glossary (RAG/embedding). Review deltas: index a HELP corpus of Societix-authored how-to articles first; list each corpus kind with its owning table, version or effective date and re-index trigger; remove deleted sources (and those under an erasure) within 24 hours and remove or flag superseded ones, and cascade DPDP erasure to embeddings. BYLAW needs the document repository (SOC-165).
 

@@ -52,7 +52,7 @@ Recent and reserved versions:
 | V18 | SOC-120/121/122 ([#32](https://github.com/ayushrai007/Societix/pull/32), merged) | `V18__create_gate_operations.sql`: entry points, shifts, policy, visits, operations, and recipient snapshots |
 | V19 | SOC-160 ([#38](https://github.com/ayushrai007/Societix/pull/38), merged) | `V19__create_meeting_notices_and_channel_preferences.sql`: meeting notices with proof of delivery, confirmed notice policy, and resident channel preferences |
 | V20 | SOC-164 ([#39](https://github.com/ayushrai007/Societix/pull/39), merged) | `V20__create_committee_handover.sql`: vendor contracts, bank signatories, committee terms, handover packs, tickets; adds the two SOC-164 audit actions |
-| V21 | SOC-180 (no PR yet) | Proposed, not firmly reserved: pgvector and the knowledge index |
+| V21 | — | Unused: SOC-180 took V50 instead |
 | V22 | SOC-100 part 2B ([#44](https://github.com/ayushrai007/Societix/pull/44), merged) | `V22__guard_accounting_period_close.sql`: database guards for closing, reopening and the financial-year close, and the idempotency key of a close step |
 | V23 | SOC-112 ([#48](https://github.com/ayushrai007/Societix/pull/48), open) | `V23__create_vendor_master.sql`: vendor master, maker-checker bank revisions, `vendor_payout.vendor_id` with a back-fill from `vendor_reference`, bank snapshot at approval, approval revocation on a bank change |
 | V24 | SOC-50 ([#50](https://github.com/ayushrai007/Societix/pull/50), open, stacked on #48) | `V24__add_versions_and_idempotency_records.sql`: `version` on payouts, bank revisions and units with a trigger that raises it on every update, and `idempotency_record` for Idempotency-Key replay |
@@ -67,12 +67,13 @@ Recent and reserved versions:
 | V33 | SOC-51 (PR to follow) | Facility-manager and accountant roles |
 | V34 | SOC-144 (PR to follow) | Append-only access log |
 | V35 | SOC-142 (PR to follow, stacked on SOC-144) | Directory consent choices |
+| V50 | SOC-180 (PR to follow; merges after SOC-182's V49) | `V50__create_knowledge_index.sql`: the `vector` extension, `knowledge_source` and `knowledge_chunk` with `vector(1024)` embeddings and an HNSW cosine index, read policy `tenant_id IS NULL OR tenant_id = app.tenant_id`, the `knowledge_store_help_chunk` and `knowledge_prune_help_chunks` definer functions, and the first four HELP articles ([API](api/knowledge-index.md)) |
 
 ### Order of the reserved versions
 
 Versions must reach every shared database in ascending order:
 
-**V17 ([#43](https://github.com/ayushrai007/Societix/pull/43)) → V18 ([#32](https://github.com/ayushrai007/Societix/pull/32)) → V19 ([#38](https://github.com/ayushrai007/Societix/pull/38)) → V20 ([#39](https://github.com/ayushrai007/Societix/pull/39)) → V21 (proposed, SOC-180) → V22 ([#44](https://github.com/ayushrai007/Societix/pull/44))**
+**V17 ([#43](https://github.com/ayushrai007/Societix/pull/43)) → V18 ([#32](https://github.com/ayushrai007/Societix/pull/32)) → V19 ([#38](https://github.com/ayushrai007/Societix/pull/38)) → V20 ([#39](https://github.com/ayushrai007/Societix/pull/39)) → V22 ([#44](https://github.com/ayushrai007/Societix/pull/44))**
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then
@@ -100,7 +101,8 @@ whatever order they merged in. Whoever merges a migration must check this table 
 
 **Other merge constraints:**
 - #39 rebases onto #38 after it merges, with one unified `GovernanceExceptionHandler`.
-- SOC-180 is free to take a different number. If #44 is ready first, SOC-180 gives up V21.
+- SOC-180 gave up V21 and takes V50. It merges after SOC-182's V49 (Flyway runs with
+  `outOfOrder=false`, so V50 must not reach a shared database before V49).
 - V23 (SOC-112) and V24 (SOC-50) are above every reserved number, so they should merge after V17
   to V22, V23 before V24. If they merge first, the PRs still waiting take numbers above V24, as
   described above.
@@ -184,7 +186,9 @@ Locally, `docker compose up` creates the owner as the image's `POSTGRES_USER`, a
 `beforeMigrate.sql` callback creates the queue reader when it is missing and grants membership to
 the Flyway migration role before V5 runs. Because Flyway callbacks run on every migration startup,
 this also covers existing data volumes where PostgreSQL init scripts do not rerun. If the queue
-reader exists with unsafe attributes, startup fails closed. V5 grants it `SELECT` only on `outbox`
+reader exists with unsafe attributes, startup fails closed. `infra/postgres/initdb/20-create-vector-extension.sh`
+creates the pgvector extension, which only a superuser can create; other environments create it
+before V50 (SOC-180), and V50's `CREATE EXTENSION IF NOT EXISTS vector` then does nothing. V5 grants it `SELECT` only on `outbox`
 and uses it only for the function that returns pending tenant IDs. The application runtime role
 remains `NOBYPASSRLS`.
 
