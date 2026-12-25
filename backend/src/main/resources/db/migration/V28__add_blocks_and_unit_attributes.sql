@@ -76,11 +76,21 @@ FROM (SELECT DISTINCT tenant_id, btrim(wing) AS wing FROM society_unit
 UPDATE society_unit su SET block_id = b.id
 FROM society_block b
 WHERE b.tenant_id = su.tenant_id AND b.name = btrim(su.wing);
--- A pending application whose proposed wing names one of those blocks keeps that block, once, here.
-UPDATE unit_application ua SET proposed_block_id = b.id
-FROM society_block b
-WHERE ua.unit_id IS NULL AND b.tenant_id = ua.tenant_id AND b.name = btrim(ua.proposed_wing);
 ALTER TABLE society_unit FORCE ROW LEVEL SECURITY;
+-- A pending application whose proposed wing names one of those blocks keeps that block, once, here.
+-- unit_application keeps forced RLS, so this runs society by society, with app.tenant_id set for the
+-- migration's transaction only. society_block has no RLS yet, so it lists the societies with blocks.
+DO $$
+DECLARE society_id UUID;
+BEGIN
+    FOR society_id IN SELECT DISTINCT tenant_id FROM society_block LOOP
+        PERFORM set_config('app.tenant_id', society_id::text, true);
+        UPDATE unit_application ua SET proposed_block_id = b.id
+        FROM society_block b
+        WHERE ua.unit_id IS NULL AND b.tenant_id = ua.tenant_id AND b.name = btrim(ua.proposed_wing);
+    END LOOP;
+    PERFORM set_config('app.tenant_id', '', true);
+END $$;
 
 DO $$
 DECLARE table_name TEXT;

@@ -90,7 +90,9 @@ changes nothing (SOC-50). Every change, including an approval that activates the
   list and add the unit's meters. A meter number is unique per kind in the society (`409`).
 
 V28 turned each wing typed on an existing unit into a `WING` block and linked its units, and gave a
-pending application whose proposed wing named one of those blocks that block.
+pending application whose proposed wing named one of those blocks that block. It does the
+applications one society at a time with `app.tenant_id` set, because forced RLS on
+`unit_application` hides them from the deployer otherwise.
 
 A proposed unit is placed in a block only by `proposedUnit.blockId`, which must be one of the society's
 blocks (`400` otherwise). Its `wing` is a free-text note and is never matched to a block: in a society
@@ -147,7 +149,8 @@ change. The reasons are in `docs/reviews/nobrokerhood-comparison-changes.md`.
   while they still owe maintenance and hold a vote. Planned (SOC-17, RES-03): vacating ends
   residence only; ownership and membership stay.
 - **`wing` remains as text.** Blocks are the identity since SOC-18; the free-text `wing` field is
-  kept for display and may be dropped once clients use `blockId`.
+  kept for display and may be dropped once clients use `blockId`. The gate directory already shows
+  the block's name in its place.
 - **Offset paging.** Lists use `page`/`size` with a cap of 100. This is allowed for capped admin
   lists, but larger or append-only lists move to cursor paging (see
   [API conventions](conventions.md), SOC-50).

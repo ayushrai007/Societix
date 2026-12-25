@@ -43,6 +43,15 @@ class BlockMigrationIT {
                     + "(gen_random_uuid(), '" + SOCIETY + "', 'A-102', ' East '), "
                     + "(gen_random_uuid(), '" + SOCIETY + "', 'B-101', 'West'), "
                     + "(gen_random_uuid(), '" + SOCIETY + "', 'V-1', NULL)");
+            // A pending application for a new flat in the East wing.
+            s.execute("INSERT INTO identity_account(id, firebase_uid, phone_number_cipher) VALUES "
+                    + "('66666666-6666-6666-6666-666666666666', 'block-migration-applicant', '\\x00')");
+            s.execute("INSERT INTO society_membership(id, tenant_id, identity_id, membership_type) VALUES "
+                    + "('77777777-7777-7777-7777-777777777777', '" + SOCIETY + "', "
+                    + "'66666666-6666-6666-6666-666666666666', 'RESIDENT')");
+            s.execute("INSERT INTO unit_application(id, tenant_id, membership_id, proposed_unit_label, proposed_wing, "
+                    + "relationship) VALUES (gen_random_uuid(), '" + SOCIETY + "', "
+                    + "'77777777-7777-7777-7777-777777777777', 'A-103', ' East ', 'OWNER')");
         }
 
         flyway(DEPLOYER, "deployer", "latest").migrate();
@@ -54,6 +63,12 @@ class BlockMigrationIT {
                     + "where b.name = 'East'")).isEqualTo(2L);
             assertThat(scalar(s, "select count(*) from society_unit where block_id is null")).isEqualTo(1L);
             assertThat(scalar(s, "select count(*) from society_unit")).isEqualTo(4L);
+            assertThat(scalar(s, "select coalesce(b.name, 'no block') from unit_application ua "
+                    + "left join society_block b on b.id = ua.proposed_block_id where ua.proposed_unit_label = 'A-103'"))
+                    .as("the pending application keeps the East block, though forced RLS hides it from the deployer")
+                    .isEqualTo("East");
+            assertThat(scalar(s, "select relforcerowsecurity from pg_class where relname = 'unit_application'"))
+                    .isEqualTo(true);
             assertThat(scalar(s, "select relforcerowsecurity from pg_class where relname = 'society_unit'"))
                     .isEqualTo(true);
         }
