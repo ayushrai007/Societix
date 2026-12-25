@@ -22,6 +22,7 @@ must stay consistent with it.
 | [0006](../archive/adr/0006-crypto-evoting-scheme.md) | Commit-reveal + hash-chained e-voting (not blockchain) | Accepted |
 | [0007](0007-maven-supported-version-baseline.md) | Maven build and supported version baseline | Accepted |
 | [0008](0008-postgres-outbox-no-broker.md) | PostgreSQL transactional outbox, no message broker in v1 | Accepted |
+| [0010](0010-private-file-storage-scan-and-retention.md) | Private files: local-disk storage behind an interface, content-type scan, default retention periods | Accepted |
 
 ## How & when to add an ADR
 
