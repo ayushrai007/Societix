@@ -236,7 +236,8 @@ class ResidentInboxIT {
                 uid, "+919876543240", society, MembershipType.RESIDENT,
                 new UnitApplicationRequest(null,
                         new ProposedUnitDetails(name + "-" + UUID.randomUUID(), "A", "1", BigDecimal.valueOf(800)),
-                        UnitRelationship.OWNER));
+                        UnitRelationship.OWNER),
+                "Test Member", null);
         MembershipResponse approved = memberships.approve(society, pending.membershipId(), Set.of(Role.OWNER), "platform-admin");
         UUID identityId = jdbcTemplate.queryForObject(
                 "SELECT id FROM identity_account WHERE firebase_uid = ?", UUID.class, uid);
