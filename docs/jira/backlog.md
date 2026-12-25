@@ -214,7 +214,7 @@ _Login, roles, and keeping each society's data private (RLS)._
 
 ### SOC-18 — Blocks/wings in unit identity, and unit billing attributes
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,tenancy,nbh-review`
 
 **Description:** Unit labels are unique per society while the wing is free text, so two towers cannot both have flat 101 and imports cannot reconcile. Add society_block and society_unit.block_id with UNIQUE NULLS NOT DISTINCT (tenant_id, block_id, unit_label), keep a label history for bills, and add the attributes billing formulas read (unit type, super built-up area, bedrooms, intercom extension, billing address, utility meters). Follow-up of SOC-14. (Review items: RES-08, RES-09.)
 

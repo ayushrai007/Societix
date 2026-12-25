@@ -77,7 +77,7 @@ Story,,Foundations: Auth & Tenancy,"[SOC-18] Blocks/wings in unit identity, and 
 - GET/POST /api/v1/blocks and GET /api/v1/blocks/{id}/units work and are tenant-isolated
 - a renamed unit keeps its earlier label in unit_label_history so issued bills keep the printed label
 - unit_type, super_builtup_area_sqft, bedrooms, intercom_extension, billing_address and unit_meter are stored, and docs name which SOC-101 formula reads each
-- a block has a kind (TOWER, WING, BLOCK, PHASE) and a sort_order used in lists",3,High,"phase-1,tenancy,nbh-review",Platform,Backlog,Aditya,To Do
+- a block has a kind (TOWER, WING, BLOCK, PHASE) and a sort_order used in lists",3,High,"phase-1,tenancy,nbh-review",Platform,Backlog,Aditya,In Progress
 Story,,Foundations: Auth & Tenancy,[SOC-19] Unit-scoped object authorization,"Authorization is role plus tenant only; nothing says an owner may read B-1204's dues but not B-1205's. Add a UnitAccessPolicy in platform that resolves (membership, unit, purpose) from dated ownership and residence rows, call it from every /me/units/{unitId}/... endpoint, return 404 for units the caller cannot see, and document the matrix in docs/api/authorization.md. Follow-up of SOC-12.","- UnitAccessPolicy answers VIEW_DUES, PAY, APPROVE_VISITOR, RAISE_TICKET, BOOK and VOTE from dated ownership and residence
 - a unit the caller cannot see returns 404, not 403
 - a reusable UnitScopeIT fixture covers owner, tenant, ex-tenant after end date, co-owner, unrelated resident and guard

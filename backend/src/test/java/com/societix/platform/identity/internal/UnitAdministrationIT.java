@@ -170,6 +170,196 @@ class UnitAdministrationIT {
     }
 
     @Test
+    void twoBlocksCanEachHoldUnit101AndASocietyWithoutBlocksStillWorks() throws Exception {
+        UUID societyId = createSociety();
+        String secretaryUid = "blocks-secretary-" + UUID.randomUUID();
+        MembershipResponse secretary = requestResident(societyId, secretaryUid, "SECRETARY-FLAT");
+        memberships.approve(societyId, secretary.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        RequestPostProcessor token = secretaryToken(societyId, secretaryUid, secretary.membershipId());
+        UUID towerB = blockId(mockMvc.perform(post("/api/v1/blocks").with(token).contentType("application/json")
+                        .content("{\"name\":\"Tower B\",\"kind\":\"TOWER\",\"sortOrder\":2}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.kind").value("TOWER"))
+                .andReturn().getResponse().getContentAsString());
+        UUID towerA = blockId(mockMvc.perform(post("/api/v1/blocks").with(token).contentType("application/json")
+                        .content("{\"name\":\"Tower A\",\"kind\":\"TOWER\",\"sortOrder\":1}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString());
+        mockMvc.perform(post("/api/v1/blocks").with(token).contentType("application/json")
+                        .content("{\"name\":\"Tower A\",\"kind\":\"WING\"}"))
+                .andExpect(status().isConflict());
+
+        for (String label : List.of("A-101", "B-101", "V-101", "V-102")) {
+            memberships.approve(societyId,
+                    requestTenant(societyId, "blocks-" + label + "-" + UUID.randomUUID(), label).membershipId(),
+                    Set.of(Role.TENANT), secretaryUid);
+        }
+        renameUnit(token, societyId, unitIdByLabel(societyId, "A-101"), "101", towerA).andExpect(status().isOk());
+        renameUnit(token, societyId, unitIdByLabel(societyId, "B-101"), "101", towerB).andExpect(status().isOk());
+        renameUnit(token, societyId, unitIdByLabel(societyId, "V-101"), "101", null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.blockId").isEmpty());
+        renameUnit(token, societyId, unitIdByLabel(societyId, "V-102"), "101", null)
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(get("/api/v1/blocks").with(token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].name").value("Tower A"))
+                .andExpect(jsonPath("$.items[1].name").value("Tower B"));
+        mockMvc.perform(get("/api/v1/blocks/{blockId}/units", towerB).with(token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].unitLabel").value("101"))
+                .andExpect(jsonPath("$.items[0].blockName").value("Tower B"));
+        mockMvc.perform(get("/api/v1/units?size=100").with(token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[-2].blockName").value("Tower A"))
+                .andExpect(jsonPath("$.items[-1].blockName").value("Tower B"));
+
+        UUID otherSociety = createSociety();
+        String otherUid = "blocks-other-secretary-" + UUID.randomUUID();
+        MembershipResponse otherSecretary = requestResident(otherSociety, otherUid, "OTHER-FLAT");
+        memberships.approve(otherSociety, otherSecretary.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        RequestPostProcessor outsider = secretaryToken(otherSociety, otherUid, otherSecretary.membershipId());
+        mockMvc.perform(get("/api/v1/blocks/{blockId}/units", towerB).with(outsider))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/blocks").with(outsider))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isEmpty());
+    }
+
+    /** A proposed unit goes into a block only by its blockId; a wing name is never matched to a block. */
+    @Test
+    void aProposedUnitIsPlacedInABlockOnlyByItsBlockId() throws Exception {
+        UUID societyId = createSociety();
+        String secretaryUid = "proposed-block-secretary-" + UUID.randomUUID();
+        MembershipResponse secretary = requestResident(societyId, secretaryUid, "SECRETARY-FLAT");
+        memberships.approve(societyId, secretary.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        RequestPostProcessor token = secretaryToken(societyId, secretaryUid, secretary.membershipId());
+        UUID towerA = blockId(mockMvc.perform(post("/api/v1/blocks").with(token).contentType("application/json")
+                        .content("{\"name\":\"Tower A\",\"kind\":\"TOWER\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString());
+
+        MembershipResponse inTowerA = propose(societyId, new ProposedUnitDetails("101", "Tower A", "1", null, towerA));
+        memberships.approve(societyId, inTowerA.membershipId(), Set.of(Role.TENANT), secretaryUid);
+        assertThat(blockOf(societyId, "101")).isEqualTo(towerA);
+
+        // A mistyped wing with no blockId is refused instead of creating a unit outside every block.
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> propose(societyId, new ProposedUnitDetails("102", "Towr A", "1", null)))
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                        refused -> assertThat(refused.getStatusCode().value()).isEqualTo(400));
+        // Another society's block is not found here.
+        UUID otherSociety = createSociety();
+        String otherUid = "proposed-block-other-" + UUID.randomUUID();
+        MembershipResponse otherSecretary = requestResident(otherSociety, otherUid, "OTHER-FLAT");
+        memberships.approve(otherSociety, otherSecretary.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        UUID foreignBlock = blockId(mockMvc.perform(post("/api/v1/blocks")
+                        .with(secretaryToken(otherSociety, otherUid, otherSecretary.membershipId()))
+                        .contentType("application/json")
+                        .content("{\"name\":\"Tower A\",\"kind\":\"TOWER\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString());
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> propose(societyId, new ProposedUnitDetails("103", null, "1", null, foreignBlock)))
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                        refused -> assertThat(refused.getStatusCode().value()).isEqualTo(400));
+
+        // With neither a block nor a wing the unit stays outside every block, as a villa would.
+        MembershipResponse villa = propose(societyId, new ProposedUnitDetails("V-1", null, null, null));
+        memberships.approve(societyId, villa.membershipId(), Set.of(Role.TENANT), secretaryUid);
+        assertThat(blockOf(societyId, "V-1")).isNull();
+
+        // An older pending application whose wing matched no block is not approved into a block-less unit.
+        MembershipResponse legacy = propose(societyId, new ProposedUnitDetails("104", null, "1", null));
+        transactions.executeWithoutResult(status -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
+            jdbc.update("UPDATE unit_application SET proposed_wing = 'Tower Q' WHERE membership_id = ?",
+                    legacy.membershipId());
+        });
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> memberships.approve(
+                        societyId, legacy.membershipId(), Set.of(Role.TENANT), secretaryUid))
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                        refused -> assertThat(refused.getStatusCode().value()).isEqualTo(409));
+        assertThat(blockOf(societyId, "104")).as("no unit was created").isNull();
+    }
+
+    private MembershipResponse propose(UUID societyId, ProposedUnitDetails unit) {
+        return memberships.requestMembership(
+                "proposed-block-" + UUID.randomUUID(),
+                "+919876543210",
+                societyId,
+                MembershipType.RESIDENT,
+                new UnitApplicationRequest(null, unit, UnitRelationship.TENANT),
+                "Test Member",
+                null);
+    }
+
+    private UUID blockOf(UUID societyId, String label) {
+        return transactions.execute(status -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
+            return jdbc.queryForList("SELECT block_id FROM society_unit WHERE unit_label = ?", UUID.class, label)
+                    .stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
+        });
+    }
+
+    @Test
+    void aRenamedUnitKeepsItsEarlierLabelAndStoresBillingAttributesAndMeters() throws Exception {
+        UUID societyId = createSociety();
+        String secretaryUid = "attributes-secretary-" + UUID.randomUUID();
+        MembershipResponse secretary = requestResident(societyId, secretaryUid, "ATTR-SECRETARY");
+        memberships.approve(societyId, secretary.membershipId(), Set.of(Role.SECRETARY), "platform-admin");
+        MembershipResponse tenant = requestTenant(societyId, "attributes-tenant-" + UUID.randomUUID(), "B-1204");
+        memberships.approve(societyId, tenant.membershipId(), Set.of(Role.TENANT), secretaryUid);
+        UUID unitId = unitIdByLabel(societyId, "B-1204");
+        RequestPostProcessor token = secretaryToken(societyId, secretaryUid, secretary.membershipId());
+
+        mockMvc.perform(put("/api/v1/units/{unitId}", unitId).with(token).contentType("application/json")
+                        .content("""
+                                {"unitLabel":"B-1204A","floorLabel":"12","carpetAreaSqft":980.00,
+                                 "unitType":"APARTMENT","superBuiltupAreaSqft":1250.50,"bedrooms":3,
+                                 "intercomExtension":"1204","billingAddress":"Flat B-1204A, Lake Road, Pune",
+                                 "expectedVersion":%d}
+                                """.formatted(version(societyId, unitId))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unitType").value("APARTMENT"))
+                .andExpect(jsonPath("$.superBuiltupAreaSqft").value(1250.50))
+                .andExpect(jsonPath("$.bedrooms").value(3))
+                .andExpect(jsonPath("$.intercomExtension").value("1204"))
+                .andExpect(jsonPath("$.billingAddress").value("Flat B-1204A, Lake Road, Pune"));
+        mockMvc.perform(get("/api/v1/units/{unitId}/label-history", unitId).with(token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].unitLabel").value("B-1204"));
+
+        mockMvc.perform(post("/api/v1/units/{unitId}/meters", unitId).with(token).contentType("application/json")
+                        .content("{\"meterKind\":\"WATER\",\"meterNumber\":\"W-88231\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].meterKind").value("WATER"));
+        mockMvc.perform(post("/api/v1/units/{unitId}/meters", unitId).with(token).contentType("application/json")
+                        .content("{\"meterKind\":\"WATER\",\"meterNumber\":\"W-88231\"}"))
+                .andExpect(status().isConflict());
+        mockMvc.perform(put("/api/v1/units/{unitId}", unitId).with(token).contentType("application/json")
+                        .content("{\"unitLabel\":\"X\",\"bedrooms\":21,\"expectedVersion\":0}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions renameUnit(
+            RequestPostProcessor token, UUID societyId, UUID unitId, String label, UUID blockId) throws Exception {
+        return mockMvc.perform(put("/api/v1/units/{unitId}", unitId).with(token).contentType("application/json")
+                .content("{\"unitLabel\":\"" + label + "\",\"blockId\":" + (blockId == null ? "null" : "\"" + blockId + "\"")
+                        + ",\"expectedVersion\":" + version(societyId, unitId) + "}"));
+    }
+
+    private static UUID blockId(String json) {
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("\"blockId\":\"([0-9a-f-]+)\"").matcher(json);
+        if (!matcher.find()) {
+            throw new IllegalStateException("No blockId in " + json);
+        }
+        return UUID.fromString(matcher.group(1));
+    }
+
+    @Test
     void vacatingEndsResidenceButOwnersKeepOwnershipAndMembership() throws Exception {
         UUID societyId = createSociety();
         String secretaryUid = "owner-vacate-secretary-" + UUID.randomUUID();
