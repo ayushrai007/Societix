@@ -14,18 +14,27 @@ Content-Type: application/json
 {
   "societyId":"<society UUID>",
   "membershipType":"RESIDENT",
+  "displayName":"Asha Rao",
+  "email":"asha@example.com",
   "unitApplication": {
     "proposedUnit": {
-      "unitLabel":"B-204", "wing":"East", "floorLabel":"2", "carpetAreaSqft":812.50
+      "unitLabel":"B-204", "blockId":"<block UUID, if the society has blocks>",
+      "floorLabel":"2", "carpetAreaSqft":812.50
     },
     "relationship":"OWNER"
   }
 }
 ```
 
+`displayName` is required: the name the Secretary sees when approving, 1 to 120 characters after
+trimming. `email` is optional; when given it must be a valid address of at most 254 characters, is
+stored encrypted (AES-GCM, with a label that keeps it apart from phone ciphers) and is never logged
+or returned in a list (SOC-16).
+
 `membershipType` is `RESIDENT` or `SECURITY_GUARD`. A resident must provide `unitApplication` with
 exactly one of `unitId` (an existing unit) or `proposedUnit` (new unit details), and a `relationship`
-of `OWNER` or `TENANT`. A `SECURITY_GUARD` request must omit `unitApplication`. The Firebase token
+of `OWNER` or `TENANT`. A proposed unit names its block by `blockId` (see
+[units](units.md#blocks-label-history-and-meters-soc-18)). A `SECURITY_GUARD` request must omit `unitApplication`. The Firebase token
 must contain the verified `phone_number` claim, which is encrypted before being stored as Societix
 contact data. A successful request returns `202 Accepted` and a `PENDING` membership. Only one
 pending, approved or suspended society membership may exist for a Firebase identity. Rejected applications
@@ -66,9 +75,12 @@ secretary's verified token only; none of them accepts a society ID. See
 
 - `GET /api/v1/membership-requests/pending?limit=50&cursor=` (a page of `{items, nextCursor}` in
   request order; [API conventions](conventions.md) section 4)
-- Pending resident responses include `unitApplication` details (or `null` for unitless guard requests).
-- `GET /api/v1/memberships?limit=50&cursor=` to list approved and suspended users with their membership IDs and
-  contact numbers
+- Pending responses include the applicant's `displayName`, the `unitLabel` applied for (existing or
+  proposed; `null` for a guard) and the `unitApplication` details (or `null` for unitless guard requests).
+- `GET /api/v1/memberships?limit=50&cursor=` to list approved and suspended users with their membership IDs,
+  `displayName`, `nameVerified`, the `unitLabel` they currently occupy (or `null`) and contact numbers.
+  Approving a request marks its name verified, since the Secretary saw it; a placeholder from before
+  SOC-16 stays unverified
 - `POST /api/v1/membership-requests/{membershipId}/approve` with
   `{"roles":["OWNER"],"expectedVersion":0}` for a resident or `{"roles":["GUARD"],"expectedVersion":0}`
   for a security guard. For a proposed unit, the Secretary may
@@ -132,8 +144,8 @@ The behaviour above is what is built. These limits are known and planned to chan
 
 - **Phones in clear.** `GET /api/v1/memberships` returns each member's full verified phone number.
   Planned (SOC-142, RES-07): masked by default, with logged, purpose-limited reveals.
-- **No display name.** Neither the identity nor the membership stores a name, so the Secretary sees
-  only a phone number. Planned (SOC-16, RES-02): a display name and an optional email.
+- **Placeholder names.** Memberships requested before SOC-16 have the name `Name not given` and
+  `nameVerified` false. No endpoint changes a name yet.
 
 ## Contact number update
 
