@@ -9,12 +9,12 @@ rest). Errors use `400 SOC-400-VALIDATION-FINANCIAL-STATEMENT`. Roles are record
 
 | Report | Endpoint | Roles |
 |---|---|---|
-| General ledger for one account | `GET /api/v1/ledger/reports/general-ledger?accountCode&from&to&cursor&size` | `TREASURER`, `SECRETARY`, `AUDITOR` |
-| Cash book | `GET /api/v1/ledger/reports/cash-book?from&to` | `TREASURER`, `SECRETARY`, `AUDITOR` |
-| Bank book | `GET /api/v1/ledger/reports/bank-book?from&to` | `TREASURER`, `SECRETARY`, `AUDITOR` |
-| Day book | `GET /api/v1/ledger/reports/day-book?date` | `TREASURER`, `SECRETARY`, `AUDITOR` |
-| TDS payable by section and PAN | `GET /api/v1/ledger/reports/tds-payable?from&to` | `TREASURER`, `AUDITOR` |
-| GST output and input summary | `GET /api/v1/ledger/reports/gst-summary?from&to` | `TREASURER`, `AUDITOR` |
+| General ledger for one account | `GET /api/v1/ledger/reports/general-ledger?accountCode&from&to&cursor&size` | `TREASURER`, `SECRETARY`, `AUDITOR`, `ACCOUNTANT` |
+| Cash book | `GET /api/v1/ledger/reports/cash-book?from&to` | `TREASURER`, `SECRETARY`, `AUDITOR`, `ACCOUNTANT` |
+| Bank book | `GET /api/v1/ledger/reports/bank-book?from&to` | `TREASURER`, `SECRETARY`, `AUDITOR`, `ACCOUNTANT` |
+| Day book | `GET /api/v1/ledger/reports/day-book?date` | `TREASURER`, `SECRETARY`, `AUDITOR`, `ACCOUNTANT` |
+| TDS payable by section and PAN | `GET /api/v1/ledger/reports/tds-payable?from&to` | `TREASURER`, `AUDITOR`, `ACCOUNTANT` |
+| GST output and input summary | `GET /api/v1/ledger/reports/gst-summary?from&to` | `TREASURER`, `AUDITOR`, `ACCOUNTANT` |
 
 The fiscal-year trial balance and the previous-year comparatives are in
 [financial statements](financial-statements.md).
@@ -44,7 +44,7 @@ credit, memo), and the day's total debits and credits.
 TDS withheld on `EXECUTED` payouts with a payout date in the range, grouped by the vendor's default
 TDS section (`UNSPECIFIED` when it has none) and vendor. Each line carries the vendor's PAN,
 decrypted for this report (`null` when none is on file), the payout count, the base amount and the
-TDS withheld. It is `financial` data, so only treasurers and auditors read it. At most 366 days.
+TDS withheld. It is `financial` data, so only treasurers, auditors and accountants read it. At most 366 days.
 
 ## GST summary
 

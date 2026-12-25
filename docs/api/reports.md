@@ -33,11 +33,11 @@ SOC-110 adds these, documented in [ledger reports](ledger-reports.md) and
 |---|---|---|---|---|---|---|
 | Fiscal-year trial balance with opening and closing | treasury | `GET /api/v1/ledger/trial-balance?financialYear=2026-27` | `TREASURER`, `SECRETARY`, `AUDITOR`, `ACCOUNTANT` | `financialYear` | none | No |
 | Previous-year comparatives on Income & Expenditure and balance sheet | treasury | `previousYear` on `pnl` and `balance-sheet` | as the statement | as the statement | none | No |
-| General ledger for one account, with running balance | treasury | `GET /api/v1/ledger/reports/general-ledger` | `TREASURER`, `SECRETARY`, `AUDITOR` | `accountCode`, `from`, `to`, `cursor`, `size` | financial | No |
-| Cash book and bank book | treasury | `GET /api/v1/ledger/reports/cash-book`, `GET /api/v1/ledger/reports/bank-book` | `TREASURER`, `SECRETARY`, `AUDITOR` | `from`, `to` (at most 366 days) | financial | No |
-| Day book | treasury | `GET /api/v1/ledger/reports/day-book` | `TREASURER`, `SECRETARY`, `AUDITOR` | `date` | financial | No |
-| TDS payable by section and PAN | treasury | `GET /api/v1/ledger/reports/tds-payable` | `TREASURER`, `AUDITOR` | `from`, `to` (at most 366 days) | financial | No |
-| GST output and input summary | treasury | `GET /api/v1/ledger/reports/gst-summary` | `TREASURER`, `AUDITOR` | `from`, `to` (at most 366 days) | none | No |
+| General ledger for one account, with running balance | treasury | `GET /api/v1/ledger/reports/general-ledger` | `TREASURER`, `SECRETARY`, `AUDITOR`, `ACCOUNTANT` | `accountCode`, `from`, `to`, `cursor`, `size` | financial | No |
+| Cash book and bank book | treasury | `GET /api/v1/ledger/reports/cash-book`, `GET /api/v1/ledger/reports/bank-book` | `TREASURER`, `SECRETARY`, `AUDITOR`, `ACCOUNTANT` | `from`, `to` (at most 366 days) | financial | No |
+| Day book | treasury | `GET /api/v1/ledger/reports/day-book` | `TREASURER`, `SECRETARY`, `AUDITOR`, `ACCOUNTANT` | `date` | financial | No |
+| TDS payable by section and PAN | treasury | `GET /api/v1/ledger/reports/tds-payable` | `TREASURER`, `AUDITOR`, `ACCOUNTANT` | `from`, `to` (at most 366 days) | financial | No |
+| GST output and input summary | treasury | `GET /api/v1/ledger/reports/gst-summary` | `TREASURER`, `AUDITOR`, `ACCOUNTANT` | `from`, `to` (at most 366 days) | none | No |
 
 These statements show account totals for the society. When member receivables are kept per unit
 (Planned, SOC-101), the statements still show only the account total, never a per-unit line.

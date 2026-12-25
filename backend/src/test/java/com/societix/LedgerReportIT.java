@@ -217,6 +217,33 @@ class LedgerReportIT {
                 .isEqualTo(entries);
     }
 
+    /**
+     * Product decision on #74: an ACCOUNTANT reads every ledger report, as they read the financial
+     * statements, while residents and guards still get {@code 403}. Reading approves nothing (SOC-51).
+     */
+    @Test
+    void anAccountantReadsEveryLedgerReportAndResidentsAndGuardsReadNone() throws Exception {
+        Fixture f = ledger();
+        String range = "?from=" + YEAR + "&to=" + YEAR.plusYears(1).minusDays(1);
+        List<String> reports = List.of(
+                "/api/v1/ledger/reports/general-ledger" + range + "&accountCode=1000",
+                "/api/v1/ledger/reports/cash-book" + range,
+                "/api/v1/ledger/reports/bank-book" + range,
+                "/api/v1/ledger/reports/day-book?date=" + YEAR.plusDays(10),
+                "/api/v1/ledger/reports/tds-payable" + range,
+                "/api/v1/ledger/reports/gst-summary" + range,
+                "/api/v1/ledger/trial-balance?financialYear=" + YEAR_LABEL);
+        for (String path : reports) {
+            mvc.perform(get(path).with(actor(f.society, f.reader, "ACCOUNTANT")))
+                    .andExpect(status().isOk());
+            for (String role : List.of("OWNER", "TENANT", "GUARD")) {
+                mvc.perform(get(path).with(actor(f.society, f.reader, role))).andExpect(status().isForbidden());
+            }
+        }
+        mvc.perform(get(reports.get(0)).with(actor(f.society, f.reader, "ACCOUNTANT")))
+                .andExpect(jsonPath("$.lines.length()").value(3));
+    }
+
     // ---- helpers ---------------------------------------------------------------------------------
 
     /**

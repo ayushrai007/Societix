@@ -11,7 +11,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** SOC-110 ledger reports, read-only, in the request's verified society. See docs/api/reports.md. */
+/**
+ * SOC-110 ledger reports, read-only, in the request's verified society. See docs/api/reports.md. An
+ * ACCOUNTANT reads every report, as they read the financial statements; reading never approves.
+ */
 @RestController
 @RequestMapping("/api/v1/ledger/reports")
 public class LedgerReportController {
@@ -19,10 +22,12 @@ public class LedgerReportController {
     private static final String COMMITTEE_READERS =
             "hasAnyRole(T(com.societix.platform.identity.domain.Role).TREASURER.name(), "
                     + "T(com.societix.platform.identity.domain.Role).SECRETARY.name(), "
-                    + "T(com.societix.platform.identity.domain.Role).AUDITOR.name())";
+                    + "T(com.societix.platform.identity.domain.Role).AUDITOR.name(), "
+                    + "T(com.societix.platform.identity.domain.Role).ACCOUNTANT.name())";
     private static final String TAX_READERS =
             "hasAnyRole(T(com.societix.platform.identity.domain.Role).TREASURER.name(), "
-                    + "T(com.societix.platform.identity.domain.Role).AUDITOR.name())";
+                    + "T(com.societix.platform.identity.domain.Role).AUDITOR.name(), "
+                    + "T(com.societix.platform.identity.domain.Role).ACCOUNTANT.name())";
 
     private final LedgerReportService reports;
 
