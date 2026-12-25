@@ -987,7 +987,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 ### SOC-161 — Live quorum engine
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** W6  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** W6  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
 
 **Description:** During a meeting, track attendance and voting weight live (owners vs validated proxies) against the legal threshold, so the committee knows when voting can start. State laws set the weights. See glossary (quorum/proxy). Review delta: the electorate comes from dated unit ownership (SOC-17) on a record date, frozen in a voter roll when the notice is issued; proxies are validated authorisations per unit.
 
@@ -996,7 +996,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 - owners and proxies are weighted correctly
 - the UI shows 'quorum met' when the threshold is reached
 - a voter_roll per meeting is frozen when the notice is issued, from unit ownership valid on the record date
-- proxies are proxy_authorisation rows per unit with a validating actor and document
+- proxies are proxy_authorisation rows per unit with a validating actor and document (dropped on 2026-12-25: Kanha chose Shree's plan, where the Secretary's voter pool decides who takes part and no proxy records are kept; see docs/tasks/SOC-161.md)
 
 ### SOC-162 — Secret, verifiable e-voting (PAIR TASK)
 

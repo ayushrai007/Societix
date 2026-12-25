@@ -1,0 +1,108 @@
+# Live quorum (SOC-161)
+
+Live quorum tracks who is present at a meeting against the meeting's voter roll, so the committee
+knows when the quorum is met. It follows the plan Kanha chose on 2026-12-25, from Shree's points:
+
+- The Secretary picks the **voter pool** for each meeting.
+- The Secretary sets the **vote weighting** once for the society: one vote per flat, or one vote per person.
+- The **first owner recorded for a flat is its primary owner** and casts the flat's vote. The first owner
+  starts with a 100% share (SOC-17). Owners added later get a share only when the Secretary records the
+  split; the split does not change who casts the vote.
+- **No proxy records.** Who may take part is decided by the pool, not by stored written consent.
+- A **warning**, never a block, when a binding meeting's pool includes tenants and family.
+
+All endpoints act on the society in the verified token ([request tenancy](request-tenancy.md)).
+
+## Meeting types
+
+A meeting is scheduled with `POST /api/v1/meetings` ([meetings](meetings.md)). `type` is `AGM`, `EGM`
+or, since SOC-161, `COMMITTEE_ELECTION`. All three are binding. General polls are not meetings: they
+are polls (SOC-167, #77), non-binding, with their own audience and no warning.
+
+## Vote weighting
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| `GET` | `/api/v1/governance/voting-policy` | committee or `AUDITOR` | `PER_FLAT` with `version` 0 until set |
+| `PUT` | `/api/v1/governance/voting-policy` | `SECRETARY` | `{"voteWeighting":"PER_RESIDENT","expectedVersion":0}` |
+
+- `PER_FLAT` (the default): each flat on the roll has one vote, cast by one member.
+- `PER_RESIDENT`: each person on the roll has one vote.
+- A roll already frozen keeps the weighting it was frozen with.
+
+## A meeting's voting set-up
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| `GET` | `/api/v1/meetings/{id}/voting` | committee or `AUDITOR` | `ALL_OWNERS` with `version` 0 until set |
+| `PUT` | `/api/v1/meetings/{id}/voting` | `SECRETARY` | `{"voterPool":"ALL_OWNERS","quorumRequired":null,"expectedVersion":0}` |
+
+`voterPool` is one of:
+
+| Pool | Who is on the roll |
+|---|---|
+| `ALL_OWNERS` (default) | Approved resident members who own a flat on the record date. Ownership that V27 inferred from an old stay counts only once the Secretary confirms it (SOC-19). |
+| `ALL_RESIDENTS` | Those owners, and approved resident members with a current stay: tenants, family and caretakers. |
+| `COMMITTEE_MEMBERS` | Approved members holding `SECRETARY`, `TREASURER` or `COMMITTEE_MEMBER`. Always one vote per person. |
+
+With `PER_FLAT`, an owned flat votes through its primary owner. In the residents pool, a flat with no
+owner on the app votes through its first resident. Co-owners other than the primary owner are not on
+the roll.
+
+`quorumRequired` is optional. Without it the roll uses the Maharashtra model bye-laws' general body
+quorum: two thirds of the roll's total weight, rounded up, and never more than 20
+(`quorumRule: MAHARASHTRA_DEFAULT`). With it, the Secretary's number applies (`SET_BY_SECRETARY`),
+for example for a society under another state's rules or its own bye-laws.
+
+The response carries `tenantsIncluded`, the label the app shows on the meeting and its results, and
+`warnings`. For a binding meeting with `ALL_RESIDENTS` the warning is:
+
+```json
+{"code": "POOL_WIDER_THAN_MEMBERS", "message": "Tenants and family members are not members of the society under the Maharashtra Co-operative Societies Act, so counting them at a general meeting or committee election can be challenged."}
+```
+
+The Secretary may still go ahead. The set-up can change until the notice is issued; after that `PUT`
+returns `409 SOC-409-GOVERNANCE`.
+
+## The voter roll
+
+Issuing the meeting's notice (`POST /api/v1/meetings/{id}/notices`) freezes the voter roll in the same
+transaction. The record date is the notice's date (Asia/Kolkata). The roll and its lines are
+append-only in the database. Notices still go to every approved resident, whatever the pool.
+
+`GET /api/v1/meetings/{id}/voter-roll?limit=50&cursor=` (committee or `AUDITOR`) lists the roll as
+`{items, nextCursor}`, each line `{membershipId, unitId, unitLabel, weight, present}`. `unitId` and
+`unitLabel` are null for a vote per person.
+
+## Attendance and the live count
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| `PUT` | `/api/v1/meetings/{id}/attendance/{membershipId}` | `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER` | marks present; again changes nothing |
+| `DELETE` | `/api/v1/meetings/{id}/attendance/{membershipId}` | same | marks left; again changes nothing |
+| `GET` | `/api/v1/meetings/{id}/quorum` | committee or `AUDITOR` | the live count |
+
+Attendance is not versioned: marking a present member present, or a member who left as left, changes
+nothing. A member not on the roll returns `409`. Before the notice is issued, attendance and the
+quorum return `409`. Every check-in and check-out is kept, so the history shows who came and left.
+
+Both attendance commands and the `GET` return:
+
+```json
+{"meetingId": "uuid", "voterPool": "ALL_OWNERS", "voteWeighting": "PER_FLAT", "tenantsIncluded": false,
+ "recordDate": "2027-01-04", "totalWeight": 120, "quorumRequired": 20, "quorumRule": "MAHARASHTRA_DEFAULT",
+ "presentWeight": 21, "presentMembers": 21, "quorumMet": true, "warnings": []}
+```
+
+`quorumMet` is true when `presentWeight` reaches `quorumRequired` on a roll with at least one vote.
+The app reads the count again after each check-in, or polls it during the meeting; nothing is pushed.
+
+## Not done yet
+
+- Ballots and the vote itself are SOC-162; the frozen roll is what it checks eligibility against.
+- The resident app's AGM screens show sample data. They need the meeting type picker, the pool picker
+  with its warning, and the "Tenants included" label once they call these endpoints.
+- The record date follows Asia/Kolkata like the ownership dates. It moves to each society's calendar
+  with SOC-23 (#52).
+- An adjourned meeting reuses the same roll and attendance. The rule that an adjourned general meeting
+  needs no quorum is not applied.

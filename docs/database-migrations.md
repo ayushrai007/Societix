@@ -31,7 +31,8 @@ backend/src/main/resources/db/migration/
 ├── V22__guard_accounting_period_close.sql # SOC-100 part 2B close, reopen and year-close guards
 ├── V23__create_vendor_master.sql      # SOC-112 vendor master, bank revisions, payouts by vendor_id
 ├── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
-└── V27__separate_unit_ownership_and_residence.sql # SOC-17 unit ownership, wider residence, move dates
+├── V27__separate_unit_ownership_and_residence.sql # SOC-17 unit ownership, wider residence, move dates
+└── V48__create_live_quorum.sql        # SOC-161 vote weighting, voter pools, frozen voter roll, attendance
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -68,6 +69,7 @@ Recent and reserved versions:
 | V33 | SOC-51 (PR to follow) | Facility-manager and accountant roles |
 | V34 | SOC-144 (PR to follow) | Append-only access log |
 | V35 | SOC-142 (PR to follow, stacked on SOC-144) | Directory consent choices |
+| V48 | SOC-161 (PR to follow, stacked on SOC-17) | `V48__create_live_quorum.sql`: society vote weighting, a voter pool and optional quorum per meeting, the voter roll frozen with the notice, attendance, and the `COMMITTEE_ELECTION` meeting type |
 
 ### Order of the reserved versions
 
