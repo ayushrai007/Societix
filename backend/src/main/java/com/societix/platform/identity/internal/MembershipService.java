@@ -41,6 +41,8 @@ import tools.jackson.databind.json.JsonMapper;
 public class MembershipService {
 
     static final String CLAIMS_SYNC_EVENT = "platform.membership.claims.sync";
+    /** The placeholder V26 gave memberships requested before names were collected. */
+    static final String NAME_NOT_GIVEN = "Name not given";
 
     private final JdbcTemplate jdbcTemplate;
     private final JsonMapper jsonMapper;
@@ -73,9 +75,16 @@ public class MembershipService {
             String verifiedPhoneNumber,
             UUID societyId,
             MembershipType membershipType,
-            UnitApplicationRequest unitApplication) {
+            UnitApplicationRequest unitApplication,
+            String displayName,
+            String email) {
         requirePhoneProtectionConfigured();
         validateUnitApplication(membershipType, unitApplication);
+        String name = displayName == null ? "" : displayName.strip();
+        if (name.isEmpty() || name.length() > 120) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A display name of at most 120 characters is required");
+        }
+        byte[] encryptedEmail = email == null || email.isBlank() ? null : phoneNumberProtector.encryptEmail(email.strip());
         byte[] encryptedPhone = phoneNumberProtector.encrypt(verifiedPhoneNumber);
         tenantSql.setTenant(societyId);
         if (jdbcTemplate.queryForObject("SELECT count(*) FROM society WHERE id = ?", Integer.class, societyId) == 0) {
@@ -104,13 +113,15 @@ public class MembershipService {
         try {
             jdbcTemplate.update(
                     """
-                    INSERT INTO society_membership (id, tenant_id, identity_id, membership_type)
-                    VALUES (?, ?, ?, ?)
+                    INSERT INTO society_membership (id, tenant_id, identity_id, membership_type, display_name, email_cipher)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     """,
                     membershipId,
                     societyId,
                     identityId,
-                    membershipType.name());
+                    membershipType.name(),
+                    name,
+                    encryptedEmail);
         } catch (DataIntegrityViolationException exception) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT, "A membership request for this account is already active", exception);
@@ -181,9 +192,16 @@ public class MembershipService {
         List<java.util.Map.Entry<String, ManagedMembershipResponse>> rows = jdbcTemplate.query(
                 """
                 SELECT sm.id, sm.membership_type, sm.status, sm.roles::text AS roles,
-                       sm.authorization_version, ia.phone_number_cipher, sm.requested_at
+                       sm.authorization_version, ia.phone_number_cipher, sm.requested_at,
+                       sm.display_name, sm.name_verified_at IS NOT NULL AS name_verified, unit.unit_label
                 FROM society_membership sm
                 JOIN identity_account ia ON ia.id = sm.identity_id
+                LEFT JOIN LATERAL (
+                    SELECT su.unit_label FROM unit_occupancy uo
+                    JOIN society_unit su ON su.tenant_id = uo.tenant_id AND su.id = uo.unit_id
+                    WHERE uo.tenant_id = sm.tenant_id AND uo.membership_id = sm.id AND uo.ended_at IS NULL
+                    ORDER BY uo.started_at DESC LIMIT 1
+                ) unit ON true
                 WHERE sm.tenant_id = ? AND sm.status IN ('APPROVED', 'SUSPENDED')
                 """ + afterClause + """
 
@@ -197,6 +215,9 @@ public class MembershipService {
                                 rs.getObject("id", UUID.class),
                                 MembershipType.valueOf(rs.getString("membership_type")),
                                 MembershipStatus.valueOf(rs.getString("status")),
+                                rs.getString("display_name"),
+                                rs.getBoolean("name_verified"),
+                                rs.getString("unit_label"),
                                 phoneNumberProtector.decrypt(rs.getBytes("phone_number_cipher")),
                                 readRoles(rs.getString("roles")),
                                 rs.getLong("authorization_version"))),
@@ -232,7 +253,8 @@ public class MembershipService {
         arguments.add(limit + 1);
         List<PendingMembershipResponse> rows = jdbcTemplate.query(
                 """
-                SELECT sm.id, sm.membership_type, ia.phone_number_cipher, sm.requested_at, sm.authorization_version
+                SELECT sm.id, sm.membership_type, sm.display_name, ia.phone_number_cipher, sm.requested_at,
+                       sm.authorization_version
                 FROM society_membership sm
                 JOIN identity_account ia ON ia.id = sm.identity_id
                 WHERE sm.tenant_id = ? AND sm.status = 'PENDING'
@@ -375,12 +397,18 @@ public class MembershipService {
                 """
                 UPDATE society_membership
                 SET status = 'APPROVED', roles = ?::jsonb, authorization_version = authorization_version + 1,
-                    decided_at = now(), decided_by_firebase_uid = ?
+                    decided_at = now(), decided_by_firebase_uid = ?,
+                    -- Approving means the Secretary saw the name. A placeholder from before SOC-16 stays unverified.
+                    name_verified_at = CASE WHEN display_name <> ? THEN now() END,
+                    name_verified_by_firebase_uid = CASE WHEN display_name <> ? THEN ? END
                 WHERE id = ? AND tenant_id = ? AND status = 'PENDING'
                 RETURNING identity_id, authorization_version
                 """,
                 (rs, rowNum) -> new ChangedMembership(rs.getObject("identity_id", UUID.class), rs.getLong("authorization_version")),
                 roleJson,
+                approverFirebaseUid,
+                NAME_NOT_GIVEN,
+                NAME_NOT_GIVEN,
                 approverFirebaseUid,
                 membershipId,
                 societyId);
@@ -651,6 +679,8 @@ public class MembershipService {
         return new PendingMembershipResponse(
                 membershipId,
                 MembershipType.valueOf(rs.getString("membership_type")),
+                rs.getString("display_name"),
+                details == null ? null : details.unitLabel(),
                 phoneNumberProtector.decrypt(rs.getBytes("phone_number_cipher")),
                 rs.getTimestamp("requested_at").toInstant(),
                 application,

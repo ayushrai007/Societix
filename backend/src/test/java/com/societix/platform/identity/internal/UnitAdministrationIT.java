@@ -764,7 +764,7 @@ class UnitAdministrationIT {
         assertThatThrownBy(() -> memberships.requestMembership(
                         "household-proposal-" + UUID.randomUUID(), "+919876543210", societyId, MembershipType.RESIDENT,
                         new UnitApplicationRequest(null, new ProposedUnitDetails("HH-NEW", null, null, null),
-                                UnitRelationship.FAMILY)))
+                                UnitRelationship.FAMILY), "Test Member", null))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("existing unit");
         MembershipResponse family = requestForUnit(
@@ -982,7 +982,9 @@ class UnitAdministrationIT {
                 new UnitApplicationRequest(
                         null,
                         new ProposedUnitDetails(unitLabel, null, null, null),
-                        UnitRelationship.TENANT));
+                        UnitRelationship.TENANT),
+                "Test Member",
+                null);
     }
 
     private MembershipResponse requestForUnit(
@@ -992,7 +994,9 @@ class UnitAdministrationIT {
                 "+919876543210",
                 societyId,
                 MembershipType.RESIDENT,
-                new UnitApplicationRequest(unitId, null, relationship));
+                new UnitApplicationRequest(unitId, null, relationship),
+                "Test Member",
+                null);
     }
 
     private UUID unitIdByLabel(UUID societyId, String label) {
@@ -1012,7 +1016,7 @@ class UnitAdministrationIT {
                 new UnitApplicationRequest(
                         null,
                         new ProposedUnitDetails(unitLabel, null, null, null),
-                        UnitRelationship.OWNER));
+                        UnitRelationship.OWNER), "Test Member", null);
     }
 
     private int claimsSyncEventCount(UUID societyId, UUID membershipId) {
