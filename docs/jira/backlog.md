@@ -1097,7 +1097,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 ### SOC-167 — Non-binding polls
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance,nbh-review`
 
 **Description:** Committees run many small opinion checks, and the SOC-162 machinery is wrong for them. Add polls with options, audience, one response per member or unit, open and close times and result visibility, each labelled non-binding in the API and UI. (Review items: GOV-05.)
 

@@ -34,6 +34,8 @@ collects them, and:
 | `governance.committee.handover.pack-generated` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
 | `governance.committee.handover.transferred` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
 | `governance.committee.term.recorded` | 1 | `governance` | `CommitteeTermService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `governance.poll.closed` | 1 | `governance` | `PollService` | None; the poll row is the record | `AUDIT_ONLY` |
+| `governance.poll.created` | 1 | `governance` | `PollService` | None; the poll row is the record | `AUDIT_ONLY` |
 | `helpdesk.ticket.assigned` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
 | `helpdesk.ticket.raised` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
 | `helpdesk.ticket.status-changed` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
@@ -361,6 +363,18 @@ first delivery so it is not parked (PLT-08).
 An event may schedule a future effective date. Current signatories are resolved using
 `effectiveFrom <= date < effectiveTo` (or no `effectiveTo`), while scheduled changes remain visible
 through the bank-account API and handover pack.
+
+## `governance.poll.*` (SOC-167)
+
+**Producer:** `governance.internal.PollService`. Both events are `AUDIT_ONLY`. A response writes no
+event, so who chose what never leaves the poll tables. Both payloads carry `binding: false`.
+
+| Event type | Written when | Payload |
+|---|---|---|
+| `governance.poll.created` | The committee creates a poll. | `pollId`, `binding`, `audience`, `opensAt`, `closesAt` |
+| `governance.poll.closed` | The committee closes a poll early. | `pollId`, `binding` |
+
+See [polls](polls.md).
 
 ## `governance.committee.*` and `helpdesk.ticket.*` (SOC-164)
 

@@ -137,6 +137,13 @@ will use do not exist yet.
 | `POST /api/v1/payouts/{payoutId}/cancel` | | | yes | | | | | | | yes |
 | `POST /api/v1/payouts/{payoutId}/execute` | | | yes | | | | | | | |
 | `POST /api/v1/payouts/{payoutId}/reject` | | yes | | yes | | | | | | |
+| `GET /api/v1/polls` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/polls` | | yes | | yes | | | | | | |
+| `GET /api/v1/polls/{pollId}` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/polls/{pollId}/close` | | yes | | yes | | | | | | |
+| `POST /api/v1/polls/{pollId}/responses` | | yes | yes | yes | yes | yes | | yes | | |
+| `GET /api/v1/polls/{pollId}/responses/mine` | | yes | yes | yes | yes | yes | | yes | | |
+| `GET /api/v1/polls/{pollId}/results` | | yes | yes | yes | yes | yes | | yes | | |
 | `POST /api/v1/societies` | yes | | | | | | | | | |
 | `GET /api/v1/societies/{societyId}/first-secretary-candidates` | yes | | | | | | | | | |
 | `POST /api/v1/societies/{societyId}/membership-requests/{membershipId}/appoint-first-secretary` | yes | | | | | | | | | |
