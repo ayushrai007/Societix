@@ -160,6 +160,43 @@ class TallyXmlReaderTest {
     }
 
     @Test
+    void anOpeningBalanceWhoseSignCannotBeReversedIsAnErrorRow() {
+        String xml = "<ENVELOPE><BODY><IMPORTDATA><REQUESTDATA><TALLYMESSAGE>"
+                + "<LEDGER NAME=\"Edge\"><GUID>l-edge</GUID><PARENT>Primary</PARENT>"
+                + "<OPENINGBALANCE>-92233720368547758.08</OPENINGBALANCE></LEDGER>"
+                + "<LEDGER NAME=\"Max\"><GUID>l-max</GUID><PARENT>Primary</PARENT>"
+                + "<OPENINGBALANCE>92233720368547758.07</OPENINGBALANCE></LEDGER>"
+                + "</TALLYMESSAGE></REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>";
+
+        SourceReadResult result = reader.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(result.ledgers()).containsExactly(new SourceLedger("Max", "Primary", -Long.MAX_VALUE, "l-max"));
+        assertThat(result.errors()).singleElement().satisfies(error -> {
+            assertThat(error.location()).contains("LEDGER");
+            assertThat(error.message()).isEqualTo(
+                    "OPENINGBALANCE is too large to convert to a debit-positive amount");
+        });
+    }
+
+    @Test
+    void aVoucherAmountWhoseSignCannotBeReversedIsAnErrorRow() {
+        String xml = "<ENVELOPE><BODY><IMPORTDATA><REQUESTDATA><TALLYMESSAGE>"
+                + "<VOUCHER><DATE>20240401</DATE><GUID>v-edge</GUID><VOUCHERTYPENAME>Journal</VOUCHERTYPENAME>"
+                + "<ALLLEDGERENTRIES.LIST><LEDGERNAME>A</LEDGERNAME>"
+                + "<AMOUNT>-92233720368547758.08</AMOUNT></ALLLEDGERENTRIES.LIST>"
+                + "<ALLLEDGERENTRIES.LIST><LEDGERNAME>B</LEDGERNAME>"
+                + "<AMOUNT>-92233720368547758.08</AMOUNT></ALLLEDGERENTRIES.LIST>"
+                + "</VOUCHER></TALLYMESSAGE></REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>";
+
+        SourceReadResult result = reader.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(result.vouchers()).isEmpty();
+        assertThat(result.errors()).hasSize(2).allSatisfy(error ->
+                assertThat(error.message()).isEqualTo("AMOUNT is too large to convert to a debit amount"));
+        assertThat(result.errors().getFirst().location()).contains("VOUCHER 1, entry 1");
+    }
+
+    @Test
     void aCancelledVoucherIsKeptAndMarked() {
         String xml = "<ENVELOPE><BODY><IMPORTDATA><REQUESTDATA><TALLYMESSAGE>"
                 + "<VOUCHER><DATE>20240401</DATE><GUID>c</GUID><VOUCHERTYPENAME>Receipt</VOUCHERTYPENAME>"

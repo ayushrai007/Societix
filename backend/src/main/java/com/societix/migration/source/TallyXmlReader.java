@@ -249,7 +249,11 @@ public final class TallyXmlReader {
                     errors.add(location, "OPENINGBALANCE is not a number with at most 2 decimals");
                     return;
                 }
-                openingMinor = -tally.get();
+                if (tally.get() == Long.MIN_VALUE) {
+                    errors.add(location, "OPENINGBALANCE is too large to convert to a debit-positive amount");
+                    return;
+                }
+                openingMinor = Math.negateExact(tally.get());
             }
             if (!keys.add(key)) {
                 errors.add(location, "the source key " + key + " appears more than once in the file");
@@ -332,8 +336,12 @@ public final class TallyXmlReader {
                     return Optional.empty();
                 }
             }
+            if (tally == Long.MIN_VALUE) {
+                errors.add(location, "AMOUNT is too large to convert to a debit amount");
+                return Optional.empty();
+            }
             return Optional.of(tally < 0
-                    ? new SourceVoucherLine(ledger, -tally, 0)
+                    ? new SourceVoucherLine(ledger, Math.negateExact(tally), 0)
                     : new SourceVoucherLine(ledger, 0, tally));
         }
 

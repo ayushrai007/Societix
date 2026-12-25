@@ -30,12 +30,15 @@ Branch `fm/soc-200-source-readers`. Plain Java in the `migration` module, packag
   - `GROUP` → `SourceGroup(name, parentGroup, sourceKey)`;
   - `LEDGER` → `SourceLedger(name, parentGroup, openingBalanceMinor, sourceKey)`. The opening balance is
     in paise, **debit positive**: Tally's own sign (negative = debit) is reversed on read.
+    An `OPENINGBALANCE` whose sign cannot be reversed in a 64-bit paise value (exactly
+    -92233720368547758.08) is an error row, never a silently wrong sign.
     `SourceReadResult.openingBalanceDifferenceMinor()` is the sum, zero when the starting balances balance;
   - `VOUCHER` → `SourceVoucher(sourceKey, type, number, date, narration, cancelled, lines)` from
     `DATE` (YYYYMMDD), `VOUCHERTYPENAME` (else the `VCHTYPE` attribute), `VOUCHERNUMBER`, `NARRATION`,
     `ISCANCELLED` and every `ALLLEDGERENTRIES.LIST` / `LEDGERENTRIES.LIST` (`LEDGERNAME`, `AMOUNT`).
     Each line is `debitMinor` or `creditMinor`; a negative `AMOUNT` is a debit, and an
-    `ISDEEMEDPOSITIVE` that disagrees with the sign is an error. Nested `BILLALLOCATIONS.LIST` amounts
+    `ISDEEMEDPOSITIVE` that disagrees with the sign is an error, as is a negative `AMOUNT` too large to
+    turn into a debit (exactly -92233720368547758.08). Nested `BILLALLOCATIONS.LIST` amounts
     are ignored.
   - The source key is `GUID`, else the `REMOTEID` attribute. A record without one, or a key that repeats
     in the file, is an error.
