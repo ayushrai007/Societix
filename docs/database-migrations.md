@@ -44,7 +44,8 @@ backend/src/main/resources/db/migration/
 ├── V33__add_staff_membership_type.sql # SOC-51 STAFF membership type
 ├── V34__create_access_log.sql # SOC-144 access log and daily checkpoints
 ├── V35__create_member_consent.sql # SOC-142 consent choices
-└── V41__add_committee_posts_and_delegations.sql # SOC-169 seat post titles and leave-cover delegations
+├── V41__add_committee_posts_and_delegations.sql # SOC-169 seat post titles and leave-cover delegations
+└── V42__create_general_notices.sql   # SOC-166 general notices, frozen deliveries and read state
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -87,6 +88,7 @@ Recent and reserved versions:
 | V39 | SOC-126 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V39__create_vehicle_register.sql`: vehicles per unit with one active registration number per society, and hashed access tags |
 | V40 | SOC-127 ([#70](https://github.com/ayushrai007/Societix/pull/70)) | `V40__create_parking.sql`: parking areas, slots and allotments with an exclusion constraint against overlap. Needs V39 |
 | V41 | SOC-169 ([#71](https://github.com/ayushrai007/Societix/pull/71)) | `V41__add_committee_posts_and_delegations.sql`: post titles on committee term seats, `committee_delegation` leave covers under forced RLS with a narrow tenant list for the lift job, and the `COMMITTEE_DELEGATION_GRANTED` and `COMMITTEE_DELEGATION_REVOKED` audit actions |
+| V42 | SOC-166 ([#72](https://github.com/ayushrai007/Societix/pull/72)) | `V42__create_general_notices.sql`: `governance_notice` (published notices never change; a correction is a new notice) and `governance_notice_delivery` with frozen recipients and read state, both under forced RLS with guard triggers |
 
 ### Order of the reserved versions
 

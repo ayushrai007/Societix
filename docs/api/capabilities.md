@@ -84,6 +84,9 @@ will use do not exist yet.
 | `PUT /api/v1/me/delivery-preference` | | yes | yes | yes | yes | yes | | | | |
 | `GET /api/v1/me/meeting-notices` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `GET /api/v1/me/meeting-notices/{meetingId}` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `GET /api/v1/me/notices` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `GET /api/v1/me/notices/{noticeId}` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `POST /api/v1/me/notices/{noticeId}/read` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `GET /api/v1/me/vehicles` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/me/visits` | | yes | yes | yes | yes | yes | | yes | | |
 | `POST /api/v1/meetings` | | yes | | | | | | | | |
@@ -97,6 +100,13 @@ will use do not exist yet.
 | `POST /api/v1/memberships/{membershipId}/phone-reveal` | | yes | | | | | | | | |
 | `PUT /api/v1/memberships/{membershipId}/roles` | | yes | | | | | | | | |
 | `PUT /api/v1/memberships/{membershipId}/suspension` | | yes | | | | | | | | |
+| `GET /api/v1/notices` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/notices` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/notices/{noticeId}` | | yes | yes | yes | | | | yes | | |
+| `PATCH /api/v1/notices/{noticeId}` | | yes | yes | yes | | | | | | |
+| `POST /api/v1/notices/{noticeId}/corrections` | | yes | | | | | | | | |
+| `POST /api/v1/notices/{noticeId}/publish` | | yes | | | | | | | | |
+| `GET /api/v1/notices/{noticeId}/recipients` | | yes | yes | yes | | | | yes | | |
 | `GET /api/v1/parking-allotments` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/parking-allotments` | | yes | yes | yes | | | | | | |
 | `GET /api/v1/parking-allotments/{allotmentId}` | | yes | yes | yes | | | | yes | | |
