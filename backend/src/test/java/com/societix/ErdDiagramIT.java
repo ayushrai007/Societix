@@ -57,7 +57,7 @@ class ErdDiagramIT {
         modules.put("platform-notification", List.of(
                 "resident_notification", "notification_delivery_attempt", "whatsapp_delivery_attempt",
                 "resident_notification_preference"));
-        modules.put("platform-audit", List.of("audit_log"));
+        modules.put("platform-audit", List.of("audit_log", "access_log", "access_log_checkpoint"));
         modules.put("platform-idempotency", List.of("idempotency_record"));
         modules.put("governance", List.of(
                 "governance_meeting", "governance_meeting_notice", "governance_notice_policy",

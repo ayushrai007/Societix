@@ -44,7 +44,7 @@ migrations. Diagrams under `archive/` are historical.
 
 - **[API conventions](api/conventions.md)** — the one active rule set for lists, errors, versions,
   idempotency and dates. Each shipped area has its own page under [`api/`](api/), including the
-  [audit log](api/audit-log.md), the [capability matrix](api/capabilities.md), the [notification inbox](api/notifications.md), the [report catalogue](api/reports.md) and the planned
+  [audit log](api/audit-log.md), the [access log](api/access-log.md), the [capability matrix](api/capabilities.md), the [notification inbox](api/notifications.md), the [report catalogue](api/reports.md) and the planned
   [billing contract](api/billing.md) with its [worked journals](api/billing-journals.md).
 - **[Non-functional requirements](standards/nfr.md)** — accessibility, languages and the measured
   (or still hypothetical) performance and availability targets.

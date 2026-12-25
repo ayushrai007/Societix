@@ -48,7 +48,8 @@ The response is a page of entries in chain order ([API conventions](conventions.
 
 Action codes are `LEDGER_POSTED`, `PAYOUT_REQUESTED`, `PAYOUT_APPROVED`, `PAYOUT_SUBMITTED`,
 `PAYOUT_EXECUTED`, and (SOC-112) `PAYOUT_APPROVAL_REVOKED`, `VENDOR_BANK_REVISION_PROPOSED` and
-`VENDOR_BANK_REVISION_APPROVED`. `VOTE_RECORDED` and `DATA_DELETED` are reserved for later callers.
+`VENDOR_BANK_REVISION_APPROVED`, and (SOC-144) `ACCESS_LOG_CHECKPOINT`, which seals a day of the
+[access log](access-log.md). `VOTE_RECORDED` and `DATA_DELETED` are reserved for later callers.
 
 The operation ID is the payout or bank revision ID. A payout can be approved again after a bank
 account change revoked its approval; that revocation and the new approval use an operation ID
@@ -106,7 +107,8 @@ Returns the head of the chain as a JSON file
 {"tenantId": "uuid", "position": 42, "hash": "64 lowercase hex characters"}
 ```
 
-An empty chain returns `204 No Content`. Export a checkpoint during a trusted session and keep it
+Each download is recorded in the [access log](access-log.md) as a `DOWNLOAD`. An empty chain
+returns `204 No Content`. Export a checkpoint during a trusted session and keep it
 outside the application database, so later tampering can be detected.
 
 ## Verify the chain
