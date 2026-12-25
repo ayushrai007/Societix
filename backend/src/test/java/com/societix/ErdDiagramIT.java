@@ -73,6 +73,7 @@ class ErdDiagramIT {
                 "vendor", "vendor_bank_revision", "vendor_legacy_reference", "vendor_payout", "payout_action", "vendor_contract",
                 "vendor_contract_renewal_reminder", "bank_account", "ledger_voucher", "ledger_voucher_line",
                 "ledger_voucher_series", "payout_provider_event", "payout_reconciliation_case", "payout_provider_submission",
+                "vendor_bill", "payout_allocation",
                 "bank_signatory"));
         modules.put("gate", List.of("gate_entry_point", "gate_device", "gate_guard_shift", "gate_policy",
                 "gate_visit", "gate_operation", "gate_visit_recipient", "gate_delivery_preference", "gate_parcel",

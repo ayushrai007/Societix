@@ -769,7 +769,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-113 — Vendor bills and payment against bills
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,treasury,vendors,nbh-review`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,treasury,vendors,nbh-review`
 
 **Description:** A payout is a standalone amount with no underlying bill, partial payment or advance. Add vendor_bill (unique per vendor invoice number) whose approval posts expense, input tax, TDS payable and vendor payable, and payout_allocation so payouts settle bills. (Review items: VEN-02.)
 
