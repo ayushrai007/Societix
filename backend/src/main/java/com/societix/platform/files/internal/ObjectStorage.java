@@ -8,14 +8,14 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Where file bytes live. Objects are addressed only by an opaque key; an adapter never sees a file
- * name, a society or a purpose. The local-disk adapter is the only one today; a cloud adapter
+ * Where file bytes live. Objects are addressed by opaque keys. The local adapter signs the
+ * society id into the upload URL so the receiver can check the pending row under RLS. The local-disk adapter is the only one today; a cloud adapter
  * implements the same five operations.
  */
 interface ObjectStorage {
 
     /** A link that accepts one upload of {@code contentType}, at most {@code maxBytes} long. */
-    SignedUrl uploadUrl(UUID key, String contentType, long maxBytes, Duration validFor);
+    SignedUrl uploadUrl(UUID tenantId, UUID key, String contentType, long maxBytes, Duration validFor);
 
     /** A link that serves the object as an attachment named {@code fileName}. */
     SignedUrl downloadUrl(UUID key, String contentType, String fileName, Duration validFor);

@@ -38,14 +38,15 @@ class LocalDiskObjectStorage implements ObjectStorage {
     }
 
     @Override
-    public SignedUrl uploadUrl(UUID key, String contentType, long maxBytes, Duration validFor) {
+    public SignedUrl uploadUrl(UUID tenantId, UUID key, String contentType, long maxBytes, Duration validFor) {
         Instant expiresAt = Instant.now().plus(validFor);
         long expires = expiresAt.getEpochSecond();
         URI url = UriComponentsBuilder.fromUriString(publicBaseUrl).path(PATH + key)
                 .queryParam("expires", expires)
+                .queryParam("tenant", tenantId)
                 .queryParam("max", maxBytes)
                 .queryParam("type", contentType)
-                .queryParam("sig", signer.sign("PUT", key, expires, maxBytes, contentType))
+                .queryParam("sig", signer.sign("PUT", tenantId, key, expires, maxBytes, contentType))
                 .build().encode().toUri();
         return new SignedUrl(url, Instant.ofEpochSecond(expires));
     }

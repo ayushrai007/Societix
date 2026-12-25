@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -36,6 +37,7 @@ class FileRetentionJob implements DueWorkJob {
         this.storage = storage;
         this.audit = audit;
         this.transactions = new TransactionTemplate(manager);
+        this.transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     @Override
@@ -52,9 +54,7 @@ class FileRetentionJob implements DueWorkJob {
                     "SELECT tenant_id FROM stored_file_retention_tenants(?::uuid, ?)", UUID.class, cursor, TENANT_PAGE));
             for (UUID tenant : page) {
                 try {
-                    while (purgeBatch(tenant) == FILE_BATCH) {
-                        // Keep going until this society has no due file left.
-                    }
+                    purgeDueFiles(tenant);
                 } catch (RuntimeException exception) {
                     LoggerFactory.getLogger(FileRetentionJob.class).atError().addKeyValue("societyId", tenant)
                             .addKeyValue("failureType", exception.getClass().getSimpleName())
@@ -68,27 +68,54 @@ class FileRetentionJob implements DueWorkJob {
         }
     }
 
-    private int purgeBatch(UUID tenant) {
-        return transactions.execute(status -> {
-            tenantSql.setTenant(tenant);
-            List<UUID[]> due = jdbc.query("""
-                    SELECT id, object_key FROM stored_file
-                    WHERE tenant_id = ? AND status <> 'DELETED' AND delete_after <= now()
-                    ORDER BY delete_after LIMIT ? FOR UPDATE SKIP LOCKED
-                    """, (row, index) -> new UUID[] {row.getObject("id", UUID.class), row.getObject("object_key", UUID.class)},
-                    tenant, FILE_BATCH);
-            for (UUID[] file : due) {
+    // Advance past failed and locked rows for this run. They stay eligible on the next run.
+    private void purgeDueFiles(UUID tenant) {
+        UUID after = null;
+        for (;;) {
+            UUID cursor = after;
+            List<UUID> due = transactions.execute(status -> {
+                tenantSql.setTenant(tenant);
+                return jdbc.queryForList("""
+                        SELECT id FROM stored_file
+                        WHERE tenant_id = ? AND status <> 'DELETED' AND delete_after <= now()
+                            AND (CAST(? AS uuid) IS NULL OR id > ?)
+                        ORDER BY id LIMIT ?
+                        """, UUID.class, tenant, cursor, cursor, FILE_BATCH);
+            });
+            for (UUID id : due) {
                 try {
-                    // Bytes first: if the transaction then fails, the next run finds the row again.
-                    storage.delete(file[1]);
-                } catch (IOException exception) {
-                    throw new UncheckedIOException(exception);
+                    transactions.executeWithoutResult(status -> purgeOne(tenant, id));
+                } catch (RuntimeException exception) {
+                    LoggerFactory.getLogger(FileRetentionJob.class).atError().addKeyValue("societyId", tenant)
+                            .addKeyValue("fileId", id).addKeyValue("failureType", exception.getClass().getSimpleName())
+                            .log("Expired file could not be deleted");
                 }
-                jdbc.update("UPDATE stored_file SET status = 'DELETED', deleted_at = clock_timestamp()"
-                        + " WHERE tenant_id = ? AND id = ?", tenant, file[0]);
-                audit.append(tenant, AuditLog.Action.DATA_DELETED, file[0]);
             }
-            return due.size();
-        });
+            if (due.size() < FILE_BATCH) {
+                return;
+            }
+            after = due.getLast();
+        }
+    }
+
+    private void purgeOne(UUID tenant, UUID id) {
+        tenantSql.setTenant(tenant);
+        // An attachment or another worker may have changed the file since the page was read.
+        List<UUID> keys = jdbc.queryForList("""
+                SELECT object_key FROM stored_file WHERE tenant_id = ? AND id = ?
+                    AND status <> 'DELETED' AND delete_after <= now() FOR UPDATE SKIP LOCKED
+                """, UUID.class, tenant, id);
+        if (keys.isEmpty()) {
+            return;
+        }
+        try {
+            // Deleting an already absent object is safe if a previous commit failed.
+            storage.delete(keys.getFirst());
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+        jdbc.update("UPDATE stored_file SET status = 'DELETED', deleted_at = clock_timestamp()"
+                + " WHERE tenant_id = ? AND id = ?", tenant, id);
+        audit.append(tenant, AuditLog.Action.DATA_DELETED, id, "stored_file", id);
     }
 }

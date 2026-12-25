@@ -270,7 +270,7 @@ markers `POST /api/v1/me/notifications/{id}/read` and `POST /api/v1/me/notificat
   returns a grant that expires in 5 minutes. There are no public or permanent file URLs, and no
   list returns file contents (PLT-04). See [private files](files.md). No owning endpoint exists yet;
   the first arrive with SOC-221, SOC-165 and SOC-101.
-- Every export and download is logged (Planned, SOC-144). See [reports](reports.md).
+- Private file grants record the requesting member and file in the [access log](access-log.md).
 
 ## 12. Rate limits
 

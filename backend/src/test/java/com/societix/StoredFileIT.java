@@ -13,14 +13,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.societix.SocietyFixtures.Member;
 import com.societix.platform.BadRequestException;
+import com.societix.platform.audit.AuditLog;
 import com.societix.platform.files.FilePurpose;
 import com.societix.platform.files.StoredFiles;
 import com.societix.platform.files.StoredFiles.DownloadGrant;
 import com.societix.platform.files.StoredFiles.OwnerRecord;
 import com.societix.platform.jobs.DueWorkJob;
 import com.societix.platform.society.internal.SocietyOnboardingService;
+import com.societix.platform.tenancy.RequestTenantContext;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -32,11 +36,13 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -61,6 +67,8 @@ class StoredFileIT {
     private final JdbcTemplate jdbcTemplate;
     private final StoredFiles storedFiles;
     private final DueWorkJob retention;
+    private final AuditLog audit;
+    private final Path storageRoot;
 
     @Autowired
     StoredFileIT(
@@ -70,7 +78,11 @@ class StoredFileIT {
             JsonMapper jsonMapper,
             PlatformTransactionManager transactionManager,
             StoredFiles storedFiles,
-            List<DueWorkJob> jobs) {
+            List<DueWorkJob> jobs,
+            AuditLog audit,
+            @Value("${societix.files.local.root}") Path storageRoot) {
+        this.audit = audit;
+        this.storageRoot = storageRoot;
         this.mockMvc = mockMvc;
         this.jdbcTemplate = jdbcTemplate;
         this.storedFiles = storedFiles;
@@ -164,6 +176,46 @@ class StoredFileIT {
     }
 
     @Test
+    void staffMayOnlyUploadForTheirAssignedPurpose() throws Exception {
+        UUID tenant = fixtures.society();
+        Member manager = fixtures.memberOfType(tenant, "STAFF", "FACILITY_MANAGER");
+        Member accountant = fixtures.memberOfType(tenant, "STAFF", "ACCOUNTANT");
+        UUID photo = available(manager, "TICKET_PHOTO", "image/png", PNG);
+        UUID receipt = available(accountant, "RECEIPT_PROOF", "application/pdf", PDF);
+        perform(get("/api/v1/uploads/{id}", photo), manager).andExpect(status().isOk());
+        perform(get("/api/v1/uploads/{id}", receipt), accountant).andExpect(status().isOk());
+        begin(manager, "RECEIPT_PROOF", "application/pdf", PDF.length).andExpect(status().isForbidden());
+        begin(accountant, "TICKET_PHOTO", "image/png", PNG.length).andExpect(status().isForbidden());
+        for (Member staff : List.of(manager, accountant)) {
+            begin(staff, "DOCUMENT", "application/pdf", PDF.length).andExpect(status().isForbidden());
+        }
+        perform(get("/api/v1/uploads/{id}", receipt), manager).andExpect(status().isNotFound());
+        assertThat(fixtures.count(tenant, "stored_file", "true")).isEqualTo(2);
+    }
+
+    @Test
+    void rejectionClosesEverySignedPutForTheObjectEvenAfterItsBytesAreRemoved() throws Exception {
+        Member owner = owner(fixtures.society());
+        String key = UUID.randomUUID().toString();
+        JsonNode response = fixtures.read(begin(owner, "TICKET_PHOTO", "image/png", SCRIPT.length, key)
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        UUID id = UUID.fromString(response.get("fileId").asString());
+        URI link = URI.create(response.get("upload").get("url").asString());
+        URI retry = link(begin(owner, "TICKET_PHOTO", "image/png", SCRIPT.length, key));
+        mockMvc.perform(put(tampered(link, "tenant", fixtures.society().toString())).contentType(MediaType.IMAGE_PNG)
+                        .content(SCRIPT)).andExpect(status().isForbidden());
+        mockMvc.perform(put(link).contentType(MediaType.IMAGE_PNG).content(SCRIPT)).andExpect(status().isNoContent());
+        perform(post("/api/v1/uploads/{id}/complete", id), owner)
+                .andExpect(jsonPath("$.status").value("REJECTED"));
+        Path object = objectPath(owner.tenant(), id);
+        assertThat(object).doesNotExist();
+        for (URI used : List.of(link, retry)) {
+            mockMvc.perform(put(used).contentType(MediaType.IMAGE_PNG).content(PNG)).andExpect(status().isConflict());
+            assertThat(object).doesNotExist();
+        }
+    }
+
+    @Test
     void anUploadLinkTakesOneUploadOfTheSignedTypeAndSize() throws Exception {
         Member owner = owner(fixtures.society());
         URI link = link(begin(owner, "TICKET_PHOTO", "image/png", PNG.length));
@@ -194,10 +246,14 @@ class StoredFileIT {
         OwnerRecord ticket = ticket();
 
         // Unattached, the file belongs to no record, so no record can hand it out.
-        assertNotFound(() -> storedFiles.grant(owner.tenant(), fileId, ticket));
+        assertNotFound(() -> grant(owner, fileId, ticket));
         attach(owner, fileId, FilePurpose.TICKET_PHOTO, ticket);
 
-        DownloadGrant grant = storedFiles.grant(owner.tenant(), fileId, ticket);
+        assertThatThrownBy(() -> storedFiles.grant(owner.tenant(), fileId, ticket))
+                .isInstanceOf(AccessDeniedException.class);
+        // The authorized reader, who may differ from the uploader, is the actor.
+        Member reader = owner(owner.tenant());
+        DownloadGrant grant = grant(reader, fileId, ticket);
         assertThat(grant.expiresAt()).isBetween(Instant.now().plus(Duration.ofMinutes(4)), Instant.now().plus(Duration.ofMinutes(5)));
         mockMvc.perform(get(grant.url()))
                 .andExpect(status().isOk())
@@ -211,8 +267,13 @@ class StoredFileIT {
         mockMvc.perform(get(tampered(grant.url(), "type", "text/html"))).andExpect(status().isForbidden());
         mockMvc.perform(get(URI.create("http://localhost/files/local/" + UUID.randomUUID()))).andExpect(status().is4xxClientError());
         // Another record, even of the same kind, cannot issue a grant for it.
-        assertNotFound(() -> storedFiles.grant(owner.tenant(), fileId, ticket()));
-        assertNotFound(() -> storedFiles.grant(owner.tenant(), fileId, new OwnerRecord("document", ticket.id())));
+        assertNotFound(() -> grant(owner, fileId, ticket()));
+        assertNotFound(() -> grant(owner, fileId, new OwnerRecord("document", ticket.id())));
+        assertThat(fixtures.count(owner.tenant(), "access_log", "kind = 'DOWNLOAD'")).isOne();
+        assertThat(fixtures.count(owner.tenant(), "access_log",
+                "kind = 'DOWNLOAD' AND actor_identity_id = ? AND actor_membership_id = ?"
+                        + " AND subject_type = 'stored_file' AND subject_id = ? AND purpose = ?",
+                reader.userId(), reader.membershipId(), fileId, "Download grant for TICKET_PHOTO")).isOne();
     }
 
     @Test
@@ -253,11 +314,16 @@ class StoredFileIT {
         Member owner = owner(tenant);
         String key = UUID.randomUUID().toString();
 
-        String first = fileId(begin(owner, "DOCUMENT", "application/pdf", PDF.length, key));
-        String again = fileId(begin(owner, "DOCUMENT", "application/pdf", PDF.length, key).andExpect(status().isCreated()));
+        String first = fileId(begin(owner, "DOCUMENT", "application/pdf", PDF.length, key)
+                .andExpect(header().doesNotExist("Idempotent-Replayed")));
+        String again = fileId(begin(owner, "DOCUMENT", "application/pdf", PDF.length, key)
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(header().string("Location", "/api/v1/uploads/" + first)));
         assertThat(again).isEqualTo(first);
         assertThat(fixtures.count(tenant, "stored_file", "true")).isEqualTo(1);
         begin(owner, "CONTRACT", "application/pdf", PDF.length, key)
+                .andExpect(header().doesNotExist("Idempotent-Replayed"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("SOC-409-IDEMPOTENCY-CONFLICT"));
         // The same key from another member is a different request.
@@ -273,8 +339,42 @@ class StoredFileIT {
         }
         // A replay after completion returns the same file and no new link.
         begin(owner, "DOCUMENT", "application/pdf", PDF.length, key)
+                .andExpect(header().string("Idempotent-Replayed", "true"))
                 .andExpect(jsonPath("$.fileId").value(first))
                 .andExpect(jsonPath("$.upload").isEmpty());
+    }
+
+    @Test
+    void aPersistentStorageFailureDoesNotStarveOtherFilesAndIsRetriedNextRun() throws Exception {
+        UUID tenant = fixtures.society();
+        Member owner = owner(tenant);
+        for (int i = 0; i < 2; i++) {
+            begin(owner, "DOCUMENT", "application/pdf", PDF.length).andExpect(status().isCreated());
+        }
+        List<UUID> files = fixtures.inTenant(tenant, () -> {
+            jdbcTemplate.update("UPDATE stored_file SET delete_after = now() - interval '1 minute' WHERE tenant_id = ?",
+                    tenant);
+            return jdbcTemplate.queryForList("SELECT id FROM stored_file WHERE tenant_id = ? ORDER BY id", UUID.class, tenant);
+        });
+        UUID stuck = files.getFirst();
+        UUID next = files.getLast();
+        // A nonempty directory cannot be deleted by the local adapter, even when running as root.
+        Path object = Files.createDirectories(objectPath(tenant, stuck));
+        Path marker = Files.createFile(object.resolve("busy"));
+        try {
+            retention.runDueWork();
+            retention.runDueWork();
+            assertThat(row(tenant, stuck)).containsEntry("status", "PENDING_UPLOAD");
+            assertThat(row(tenant, next)).containsEntry("status", "DELETED");
+            assertThat(fixtures.count(tenant, "audit_log", "operation_id = ?", stuck)).isZero();
+            assertThat(fixtures.count(tenant, "audit_log", "operation_id = ?", next)).isOne();
+        } finally {
+            Files.deleteIfExists(marker);
+        }
+        retention.runDueWork();
+        assertThat(row(tenant, stuck)).containsEntry("status", "DELETED");
+        assertThat(fixtures.count(tenant, "audit_log", "operation_id = ?", stuck)).isOne();
+        assertThat(object).doesNotExist();
     }
 
     // Acceptance: a retention job deletes expired files and writes an audit entry.
@@ -288,12 +388,12 @@ class StoredFileIT {
         UUID abandoned = UUID.fromString(fileId(begin(owner, "DOCUMENT", "application/pdf", PDF.length)));
         attach(owner, expired, FilePurpose.TICKET_PHOTO, ticket);
         attach(owner, kept, FilePurpose.TICKET_PHOTO, ticket);
-        DownloadGrant grant = storedFiles.grant(tenant, expired, ticket);
+        DownloadGrant grant = grant(owner, expired, ticket);
         fixtures.inTenant(tenant, () -> jdbcTemplate.update(
                 "update stored_file set delete_after = now() - interval '1 second' where id in (?, ?)", expired, abandoned));
 
         // Past its retention a file is already unavailable, even before the job runs.
-        assertNotFound(() -> storedFiles.grant(tenant, expired, ticket));
+        assertNotFound(() -> grant(owner, expired, ticket));
         retention.runDueWork();
         retention.runDueWork();
 
@@ -302,10 +402,19 @@ class StoredFileIT {
         assertThat(row(tenant, abandoned)).containsEntry("status", "DELETED");
         assertThat(row(tenant, kept)).containsEntry("status", "AVAILABLE");
         mockMvc.perform(get(grant.url())).andExpect(status().isNotFound());
-        mockMvc.perform(get(storedFiles.grant(tenant, kept, ticket).url())).andExpect(status().isOk());
+        mockMvc.perform(get(grant(owner, kept, ticket).url())).andExpect(status().isOk());
         assertThat(fixtures.count(tenant, "audit_log", "action = 'DATA_DELETED' and operation_id = ?", expired)).isEqualTo(1);
         assertThat(fixtures.count(tenant, "audit_log", "action = 'DATA_DELETED' and operation_id = ?", abandoned)).isEqualTo(1);
         assertThat(fixtures.count(tenant, "audit_log", "action = 'DATA_DELETED' and operation_id = ?", kept)).isZero();
+        fixtures.inTenant(tenant, () -> {
+            var filter = new AuditLog.Filter("stored_file", expired, null, null, null);
+            assertThat(audit.page(tenant, filter, 0, 10)).singleElement().satisfies(entry -> {
+                assertThat(entry.action()).isEqualTo("DATA_DELETED");
+                assertThat(entry.operationId()).isEqualTo(expired);
+            });
+            assertThat(audit.verify(tenant, audit.checkpoint(tenant).orElseThrow()).valid()).isTrue();
+            return null;
+        });
         perform(get("/api/v1/uploads/{id}", expired), owner).andExpect(status().isNotFound());
         // A deleted file is final.
         assertThatThrownBy(() -> fixtures.inTenant(tenant, () -> jdbcTemplate.update(
@@ -331,7 +440,7 @@ class StoredFileIT {
                     .andExpect(jsonPath("$.code").value("SOC-404-NOT-FOUND"));
             perform(post("/api/v1/uploads/{id}/complete", fileId), stranger).andExpect(status().isNotFound());
         }
-        assertNotFound(() -> fixtures.inTenant(tenantB, () -> storedFiles.grant(tenantB, fileId, ticket)));
+        assertNotFound(() -> grant(ownerB, fileId, ticket));
         assertThatThrownBy(() -> fixtures.inTenant(tenantB, () -> {
                     storedFiles.attach(tenantB, fileId, FilePurpose.TICKET_PHOTO, ticket(), ownerB.membershipId());
                     return null;
@@ -339,6 +448,7 @@ class StoredFileIT {
 
         assertThat(fixtures.count(tenantA, "stored_file", "id = ?", fileId)).isEqualTo(1);
         assertThat(fixtures.count(tenantB, "stored_file", "true")).isZero();
+        assertThat(fixtures.count(tenantB, "access_log", "kind = 'DOWNLOAD'")).isZero();
         assertThat(fixtures.count(null, "stored_file", "true")).isZero();
         assertThat(fixtures.count("not-a-society", "stored_file", "true")).isZero();
         assertThat(fixtures.inTenant(tenantB, () -> jdbcTemplate.update(
@@ -388,11 +498,22 @@ class StoredFileIT {
         return fileId;
     }
 
+    private DownloadGrant grant(Member requester, UUID fileId, OwnerRecord owner) {
+        try (var ignored = RequestTenantContext.bind(requester.tenant(), requester.userId())) {
+            return storedFiles.grant(requester.tenant(), fileId, owner);
+        }
+    }
+
     private void attach(Member member, UUID fileId, FilePurpose purpose, OwnerRecord owner) {
         fixtures.inTenant(member.tenant(), () -> {
             storedFiles.attach(member.tenant(), fileId, purpose, owner, member.membershipId());
             return null;
         });
+    }
+
+    private Path objectPath(UUID tenant, UUID fileId) {
+        String key = row(tenant, fileId).get("object_key").toString();
+        return storageRoot.resolve(key.substring(0, 2)).resolve(key);
     }
 
     private Map<String, Object> row(UUID tenant, UUID fileId) {

@@ -1,6 +1,7 @@
 package com.societix.platform.files.internal;
 
 import com.societix.platform.BadRequestException;
+import com.societix.platform.accesslog.AccessLog;
 import com.societix.platform.files.FilePurpose;
 import com.societix.platform.files.FilePurpose.ContentTypes;
 import com.societix.platform.files.RetentionClass;
@@ -9,6 +10,7 @@ import com.societix.platform.files.internal.FileScanner.Verdict;
 import com.societix.platform.files.internal.ObjectStorage.SignedUrl;
 import com.societix.platform.identity.access.MembershipAccess;
 import com.societix.platform.identity.domain.TenantSql;
+import com.societix.platform.tenancy.RequestTenantContext;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -23,6 +25,7 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -77,15 +80,17 @@ class StoredFileService implements StoredFiles {
     private final MembershipAccess memberships;
     private final ObjectStorage storage;
     private final FileScanner scanner;
+    private final AccessLog accessLog;
     private final TransactionTemplate transactions;
 
     StoredFileService(JdbcTemplate jdbc, TenantSql tenantSql, MembershipAccess memberships, ObjectStorage storage,
-                      FileScanner scanner, PlatformTransactionManager transactionManager) {
+                      FileScanner scanner, AccessLog accessLog, PlatformTransactionManager transactionManager) {
         this.jdbc = jdbc;
         this.tenantSql = tenantSql;
         this.memberships = memberships;
         this.storage = storage;
         this.scanner = scanner;
+        this.accessLog = accessLog;
         this.transactions = new TransactionTemplate(transactionManager);
     }
 
@@ -94,17 +99,26 @@ class StoredFileService implements StoredFiles {
                       Instant deleteAfter, UUID objectKey, UUID createdBy, Instant createdAt) {}
 
     /** A file and, while it still waits for its bytes, the link to send them to. */
-    record Upload(StoredFile file, SignedUrl link) {}
+    record Upload(StoredFile file, SignedUrl link, boolean replayed) {}
+
+    record Uploader(UUID userId, Set<FilePurpose> purposes) {
+        void require(FilePurpose purpose) {
+            if (!purposes.contains(purpose)) {
+                throw new AccessDeniedException("This role cannot upload files for that purpose");
+            }
+        }
+    }
 
     /**
      * Records the intended upload and issues its link. With an {@code idempotencyKey}, repeating the
      * same request returns the same file rather than creating another.
      */
-    Upload begin(UUID tenantId, UUID userId, String purposeName, String contentType, long size, String idempotencyKey) {
+    Upload begin(UUID tenantId, Uploader uploader, String purposeName, String contentType, long size, String idempotencyKey) {
         FilePurpose purpose = purpose(purposeName);
         if (!purpose.clientUpload()) {
             throw FileProblem.invalid("A " + purpose + " file is created by Societix and cannot be uploaded");
         }
+        uploader.require(purpose);
         if (!purpose.allows(contentType)) {
             throw FileProblem.invalid("Content type " + contentType + " is not allowed for " + purpose);
         }
@@ -114,14 +128,15 @@ class StoredFileService implements StoredFiles {
         if (idempotencyKey != null && (idempotencyKey.isBlank() || idempotencyKey.length() > 200)) {
             throw FileProblem.invalid("Idempotency-Key must contain between 1 and 200 characters");
         }
-        StoredFile file = transactions.execute(status -> {
-            tenantSql.setTenant(tenantId);
-            UUID member = member(tenantId, userId);
+        record Creation(StoredFile file, boolean replayed) {}
+        Creation creation = transactions.execute(status -> {
             UUID id = UUID.randomUUID();
+            tenantSql.setTenant(tenantId);
+            UUID member = member(tenantId, uploader.userId());
             int inserted = jdbc.update(INSERT_FILE, tenantId, id, purpose.name(), contentType, size, purpose.retentionClass().name(),
                     Timestamp.from(Instant.now().plus(UNOWNED)), UUID.randomUUID(), member, idempotencyKey);
             if (inserted == 1) {
-                return find(tenantId, id).orElseThrow();
+                return new Creation(find(tenantId, id).orElseThrow(), false);
             }
             StoredFile earlier = jdbc.query(
                     SELECT_FILE + " AND created_by = ? AND idempotency_key = ?", StoredFileService::map,
@@ -130,18 +145,22 @@ class StoredFileService implements StoredFiles {
                     || (earlier.status() == FileStatus.PENDING_UPLOAD && earlier.sizeBytes() != size)) {
                 throw FileProblem.idempotencyConflict();
             }
-            return earlier;
+            return new Creation(earlier, true);
         });
-        return new Upload(file, file.status() == FileStatus.PENDING_UPLOAD
-                ? storage.uploadUrl(file.objectKey(), file.declaredType(), file.sizeBytes(), UPLOAD_LINK)
-                : null);
+        StoredFile file = creation.file();
+        SignedUrl link = file.status() == FileStatus.PENDING_UPLOAD
+                ? storage.uploadUrl(tenantId, file.objectKey(), file.declaredType(), file.sizeBytes(), UPLOAD_LINK)
+                : null;
+        return new Upload(file, link, creation.replayed());
     }
 
     /** The uploader's own file. Anyone else gets 404, so a file id reveals nothing. */
-    StoredFile get(UUID tenantId, UUID userId, UUID fileId) {
+    StoredFile get(UUID tenantId, Uploader uploader, UUID fileId) {
         return transactions.execute(status -> {
             tenantSql.setTenant(tenantId);
-            return own(tenantId, member(tenantId, userId), fileId, false);
+            StoredFile file = own(tenantId, member(tenantId, uploader.userId()), fileId, false);
+            uploader.require(file.purpose());
+            return file;
         });
     }
 
@@ -149,10 +168,11 @@ class StoredFileService implements StoredFiles {
      * Scans the uploaded bytes and makes the file AVAILABLE or REJECTED. Safe to repeat: a finished
      * file is returned as it is, and a file left in SCANNING by a failure is scanned again.
      */
-    StoredFile complete(UUID tenantId, UUID userId, UUID fileId) {
+    StoredFile complete(UUID tenantId, Uploader uploader, UUID fileId) {
         StoredFile file = transactions.execute(status -> {
             tenantSql.setTenant(tenantId);
-            StoredFile current = own(tenantId, member(tenantId, userId), fileId, true);
+            StoredFile current = own(tenantId, member(tenantId, uploader.userId()), fileId, true);
+            uploader.require(current.purpose());
             if (current.status() == FileStatus.AVAILABLE || current.status() == FileStatus.REJECTED) {
                 return current;
             }
@@ -198,15 +218,20 @@ class StoredFileService implements StoredFiles {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public DownloadGrant grant(UUID tenantId, UUID fileId, OwnerRecord owner) {
         tenantSql.setTenant(tenantId);
+        UUID actor = RequestTenantContext.actorIdentity()
+                .orElseThrow(() -> new AccessDeniedException("A verified requester is required for a download"));
+        member(tenantId, actor);
         StoredFile file = owned(tenantId, fileId, owner)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "File was not found"));
         // The name is built from the purpose and id; the uploader's own file name is never kept.
         String name = file.purpose().name().toLowerCase().replace('_', '-') + "-"
                 + file.id().toString().substring(0, 8) + "." + EXTENSIONS.get(file.sniffedType());
         SignedUrl link = storage.downloadUrl(file.objectKey(), file.sniffedType(), name, DOWNLOAD_GRANT);
+        accessLog.record(tenantId, actor, AccessLog.Kind.DOWNLOAD, "stored_file", fileId,
+                "Download grant for " + file.purpose().name());
         return new DownloadGrant(link.url(), link.expiresAt());
     }
 

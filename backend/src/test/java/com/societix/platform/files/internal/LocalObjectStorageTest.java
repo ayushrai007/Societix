@@ -30,7 +30,7 @@ class LocalObjectStorageTest {
     void anExpiredDownloadLinkIsRefused() throws IOException {
         UrlSigner signer = new UrlSigner(KEY);
         LocalDiskObjectStorage storage = new LocalDiskObjectStorage(root, "https://files.example", signer);
-        LocalObjectController controller = new LocalObjectController(storage, signer);
+        LocalObjectController controller = new LocalObjectController(storage, signer, org.mockito.Mockito.mock(PendingUploadPublisher.class));
         UUID key = UUID.randomUUID();
         Files.createDirectories(storage.location(key).getParent());
         Files.write(storage.location(key), new byte[] {1});
@@ -50,7 +50,7 @@ class LocalObjectStorageTest {
         UUID key = UUID.randomUUID();
 
         assertThat(storage.location(key)).startsWithRaw(root.toAbsolutePath()).hasFileName(key.toString());
-        assertThat(storage.uploadUrl(key, "image/png", 10, Duration.ofMinutes(15)).url().toString())
+        assertThat(storage.uploadUrl(UUID.randomUUID(), key, "image/png", 10, Duration.ofMinutes(15)).url().toString())
                 .startsWith("https://files.example/files/local/" + key + "?");
     }
 

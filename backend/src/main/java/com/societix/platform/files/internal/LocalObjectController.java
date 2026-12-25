@@ -29,8 +29,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 /**
  * The local storage adapter's transfer endpoint. A request carries no user token: the signature on
- * the link is the authorization, exactly as with a cloud provider's pre-signed link. It never reads
- * the database, so it needs no society.
+ * the link authenticates the transfer. Only a signed tenant can select a pending upload for publication.
  */
 @RestController
 @RequestMapping(LocalDiskObjectStorage.PATH + "{key}")
@@ -39,33 +38,34 @@ class LocalObjectController {
 
     private final LocalDiskObjectStorage storage;
     private final UrlSigner signer;
+    private final PendingUploadPublisher publisher;
 
-    LocalObjectController(LocalDiskObjectStorage storage, UrlSigner signer) {
+    LocalObjectController(LocalDiskObjectStorage storage, UrlSigner signer, PendingUploadPublisher publisher) {
         this.storage = storage;
         this.signer = signer;
+        this.publisher = publisher;
     }
 
     @PutMapping
     ResponseEntity<Void> upload(
             @PathVariable UUID key,
             @RequestParam long expires,
+            @RequestParam UUID tenant,
             @RequestParam long max,
             @RequestParam String type,
             @RequestParam String sig,
             HttpServletRequest request) throws IOException {
-        requireValid(expires, signer.matches(sig, "PUT", key, expires, max, type));
+        requireValid(expires, signer.matches(sig, "PUT", tenant, key, expires, max, type));
         if (!sameType(type, request.getContentType())) {
             throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Content-Type must be " + type);
         }
         if (request.getContentLengthLong() > max) {
             throw tooLarge(max);
         }
-        Path target = storage.location(key);
         Path temporary = storage.temporaryPath(key);
         try {
             copy(request.getInputStream(), temporary, max);
-            // An object is written once: a link cannot replace content that was already scanned.
-            Files.move(temporary, target);
+            publisher.publish(tenant, key, temporary);
         } catch (FileAlreadyExistsException _) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This upload link was already used");
         } finally {

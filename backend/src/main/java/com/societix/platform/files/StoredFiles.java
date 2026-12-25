@@ -22,7 +22,8 @@ public interface StoredFiles {
 
     /**
      * A download link for a file that {@code owner} owns. The caller must already have checked that
-     * the requester may read the owning record; this method checks only that the file belongs to it.
+     * the requester may read the owning record. A verified identity and a writable transaction are
+     * needed to log the grant for the requesting member. A failed log write prevents issuance.
      *
      * @throws org.springframework.web.server.ResponseStatusException 404 if the owner has no such
      *     available file

@@ -33,19 +33,17 @@ Recorded in [ADR-0010](../adr/0010-private-file-storage-scan-and-retention.md).
 | `POST /uploads` returns a signed upload URL and fileId; `complete` moves it to SCANNING then AVAILABLE or REJECTED | `StoredFileIT.anUploadStartsPendingIsScannedAndBecomesAvailable`, `contentThatIsNotTheDeclaredTypeIsRejectedAndItsBytesRemoved`, `ContentTypeScannerTest` |
 | Files are downloadable only through their owning resource after an authorization check, as a grant that expires in 5 minutes | `StoredFileIT.aFileIsDownloadedOnlyThroughItsOwnerAsAFiveMinuteGrant`, `LocalObjectStorageTest.anExpiredDownloadLinkIsRefused` |
 | Object keys are opaque ids, never file names; content types are allow-listed | `StoredFileIT.anUploadStartsPendingIsScannedAndBecomesAvailable`, `uploadsOutsideThePurposeRulesAreRefusedBeforeALinkIsIssued`, `LocalObjectStorageTest.objectsAreStoredUnderTheirOpaqueKeyInsideTheRoot` |
-| A retention job deletes expired files and writes an audit entry | `StoredFileIT.theRetentionJobDeletesExpiredFilesOnceAndAuditsEachDeletion` |
+| A retention job deletes expired files and writes an audit entry | `StoredFileIT.theRetentionJobDeletesExpiredFilesOnceAndAuditsEachDeletion`, `aPersistentStorageFailureDoesNotStarveOtherFilesAndIsRetriedNextRun` |
+| Staff uploads are purpose-scoped and rejected upload links stay closed | `StoredFileIT.staffMayOnlyUploadForTheirAssignedPurpose`, `rejectionClosesEverySignedPutForTheObjectEvenAfterItsBytesAreRemoved` |
 | Cross-tenant access is denied in an integration test | `StoredFileIT.anotherSocietyAndAnotherMemberCannotReachAFile`, `FlywayMigrationTest.storedFileMigrationForcesTenantIsolationAndKeepsRowsUndeletable` |
 | Each file has a purpose, starts PENDING_UPLOAD, carries a retention class and delete_after, and an upload over the purpose's size limit is refused | `StoredFileIT.anUploadStartsPendingIsScannedAndBecomesAvailable`, `uploadsOutsideThePurposeRulesAreRefusedBeforeALinkIsIssued`, `attachingStartsRetentionAndAFileKeepsItsFirstOwner`, `LocalObjectStorageTest.everyPurposeHasALimitARetentionClassAndOnlyAllowListedTypes` |
 | Idempotency (mandatory) | `StoredFileIT.repeatingACreateOrACompleteCausesNoSecondEffect` |
 
 ## Known limits
 
-- **The "authorization check" belongs to the owning endpoint**, and none exists yet. `grant` checks
-  only that the record owns the file. The first owning endpoints (SOC-221, SOC-165, SOC-101) must
-  check the caller before calling it.
-- **SOC-23 is listed as a precondition and is not merged.** This task does not use it: the retention
-  job runs on the existing daily scheduler and is safe to repeat without `job_run`, because a deleted
-  file is skipped. Retention is measured in elapsed time, not society-local dates.
+- The owning endpoint checks permission to read the record before calling `grant`. This method
+  checks the requester's approved membership and file ownership, then records grant issuance.
+- Retention uses elapsed time. Each due file is retried independently on the daily schedule.
 - **No antivirus engine.** See "What the scan is" in the API page.
 - **The local adapter suits one node.** Several backend nodes need shared storage or a cloud adapter.
 - **A scan is synchronous** inside `complete`. A slow engine later needs the scan moved to a job; the

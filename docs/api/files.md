@@ -51,9 +51,10 @@ them; that is SOC-58.
 
 The daily job `platform.file-retention` deletes every file whose `deleteAfter` has passed. It removes
 the bytes from storage, marks the row `DELETED` and writes one `DATA_DELETED` entry to the society's
-[audit log](audit-log.md), with the file id as the operation id. The metadata row is kept as proof
-of the deletion; the application role cannot delete it. A file past its `deleteAfter` already stops
-being downloadable before the job runs.
+[audit log](audit-log.md). Filter by `resourceType=stored_file` and the file ID as `resourceId`.
+The same ID identifies the operation. Each file has its own transaction. A failed deletion is logged
+and retried on the next run while other files continue. The application role keeps the metadata row
+as proof. A file past its `deleteAfter` is already ineligible for a new grant before the job runs.
 
 ## Lifecycle
 
@@ -73,8 +74,11 @@ The database refuses any other move, and a `DELETED` file never changes again.
 
 ## Endpoints
 
-Every endpoint needs a verified Firebase ID token and one of the roles `SECRETARY`, `TREASURER`,
-`COMMITTEE_MEMBER`, `OWNER`, `TENANT` or `GUARD`. Errors use `application/problem+json`.
+The upload API requires a verified Firebase ID token. `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER`,
+`OWNER`, `TENANT` and `GUARD` can use all client upload purposes. `FACILITY_MANAGER` grants access
+to `TICKET_PHOTO` and `ACCOUNTANT` grants access to `RECEIPT_PROOF`. These permissions apply to
+creation, status and completion. Users with several roles receive their combined permissions.
+Errors use `application/problem+json`.
 
 | Method | Path | Result |
 |---|---|---|
@@ -104,7 +108,7 @@ Every endpoint needs a verified Firebase ID token and one of the roles `SECRETAR
   "rejectionReason": null,
   "upload": {
     "method": "PUT",
-    "url": "https://api.example/files/local/8b1c…?expires=…&max=482113&type=image/png&sig=…",
+    "url": "https://api.example/files/local/8b1c…?expires=…&tenant=…&max=482113&type=image/png&sig=…",
     "headers": { "Content-Type": "image/png" },
     "expiresAt": "2026-12-23T10:30:00Z"
   }
@@ -114,14 +118,17 @@ Every endpoint needs a verified Firebase ID token and one of the roles `SECRETAR
 - The request is refused with `400 SOC-400-VALIDATION` before any link is issued when the purpose
   is unknown or reserved for Societix, the content type is not allowed for the purpose, or `size`
   is below 1 or above the purpose's limit.
-- With an `Idempotency-Key`, repeating the same request returns the same file. If that file is no
+- With an `Idempotency-Key`, repeating the same request returns `201`, the original `Location`,
+  the same file ID and `Idempotent-Replayed: true`. If that file is no
   longer waiting for bytes, `upload` is `null`. The same key with a different purpose, content type
   or size answers `409 SOC-409-IDEMPOTENCY-CONFLICT`. Keys are per member.
 
 ### Send the bytes
 
 Send one `PUT` to `upload.url` with exactly the headers in `upload.headers` and the file as the
-body. No `Authorization` header is needed: the signature on the link is the authorization.
+body. The signature covers the society, object key, expiry, content type and size limit. No
+`Authorization` header is needed. The local adapter checks the signed society’s pending row under
+a lock before publishing the bytes. A rejected upload stays closed even after its bytes are removed.
 
 | Answer | Meaning |
 |---|---|
@@ -143,11 +150,10 @@ body. No `Authorization` header is needed: the signature on the link is the auth
 - `409 SOC-409-CONFLICT`: nothing has been uploaded yet.
 - Calling it again is safe: a finished file is returned unchanged.
 
-**What the scan is.** The first scanner reads the file's leading bytes and accepts it only when
-they are the declared, allow-listed type. This stops a script or program renamed as a picture. It
-is **not** an antivirus engine: it does not find malware inside a valid PDF or spreadsheet. An
-engine plugs in behind the same `FileScanner` interface (SOC-57); until then, treat downloaded files as
-untrusted.
+**Scan limits.** The scanner checks the content against the declared type. For XLSX it requires
+`xl/workbook.xml` and counts the bytes actually decompressed across all entries. More than 2,000
+entries or 100 MiB of expanded data (four times the document limit) gives `UNRECOGNISED_CONTENT`.
+This check cannot detect malware inside a valid document. Treat downloads as untrusted.
 
 ## Using files from another module
 
@@ -160,8 +166,11 @@ Modules use the `files` named interface of the platform module
    member uploaded in this society; otherwise the request fails with `400 SOC-400-VALIDATION`.
    Attaching starts the retention period. A file keeps its first owner for good.
 2. **Grant.** In the owning record's download endpoint, first check that the caller may read the
-   record, then return `grant(tenantId, fileId, owner)`: a link and its `expiresAt`, five minutes
-   ahead. A file the record does not own answers `404`.
+   record, then call `grant(tenantId, fileId, owner)` in a verified request. The method uses a
+   writable transaction. It records a `DOWNLOAD` in the [access log](access-log.md) with the
+   requester's identity, membership and `stored_file` ID before returning a five-minute link.
+   This records grant issuance. It cannot confirm that a client fetched the bytes. If logging fails,
+   the caller gets no link. A file the record does not own answers `404`.
 
 A download is served as an attachment with `X-Content-Type-Options: nosniff` and
 `Cache-Control: no-store`, so a browser neither renders nor caches it.
@@ -181,7 +190,6 @@ without changing any caller. Settings are in the
   documents (SOC-101) add the first owning endpoints.
 - Societix-generated files (`BILL_PDF`, `REPORT_EXPORT`) need a server-side writer, which arrives
   with SOC-101 and SOC-25.
-- Downloads are not logged yet; the access log is SOC-144.
 - No antivirus engine (SOC-57) and no cloud storage adapter (SOC-56).
 - Backups of the storage folder are not covered: a file deleted by retention may survive in a backup
   until that backup expires.

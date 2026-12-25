@@ -1,8 +1,11 @@
 package com.societix.platform.files.internal;
 
 import com.societix.platform.error.ProblemResponse;
+import com.societix.platform.files.FilePurpose;
 import com.societix.platform.files.internal.StoredFileService.StoredFile;
 import com.societix.platform.files.internal.StoredFileService.Upload;
+import com.societix.platform.files.internal.StoredFileService.Uploader;
+import com.societix.platform.idempotency.IdempotentCommands;
 import com.societix.platform.tenancy.RequestTenantContext;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -10,13 +13,13 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.net.URI;
 import java.time.Instant;
+import java.util.EnumSet;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -36,7 +39,8 @@ import org.springframework.web.bind.annotation.RestController;
 class UploadController {
 
     private static final String MEMBERS =
-            "hasAnyRole('SECRETARY', 'TREASURER', 'COMMITTEE_MEMBER', 'OWNER', 'TENANT', 'GUARD')";
+            "hasAnyRole('SECRETARY', 'TREASURER', 'COMMITTEE_MEMBER', 'OWNER', 'TENANT', 'GUARD', "
+                    + "'FACILITY_MANAGER', 'ACCOUNTANT')";
 
     private final StoredFileService files;
 
@@ -47,25 +51,29 @@ class UploadController {
     @PostMapping
     @PreAuthorize(MEMBERS)
     ResponseEntity<UploadResponse> begin(
-            @AuthenticationPrincipal Jwt jwt,
+            Authentication authentication,
             @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody UploadRequest request) {
-        Upload upload = files.begin(RequestTenantContext.require(), userId(jwt), request.purpose(),
+        Upload upload = files.begin(RequestTenantContext.require(), uploader(authentication), request.purpose(),
                 request.contentType(), request.size(), idempotencyKey);
         UploadResponse body = UploadResponse.of(upload.file(), upload);
-        return ResponseEntity.created(URI.create("/api/v1/uploads/" + body.fileId())).body(body);
+        var response = ResponseEntity.created(URI.create("/api/v1/uploads/" + body.fileId()));
+        if (upload.replayed()) {
+            response.header(IdempotentCommands.REPLAYED_HEADER, "true");
+        }
+        return response.body(body);
     }
 
     @GetMapping("/{fileId}")
     @PreAuthorize(MEMBERS)
-    UploadResponse get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID fileId) {
-        return UploadResponse.of(files.get(RequestTenantContext.require(), userId(jwt), fileId), null);
+    UploadResponse get(Authentication authentication, @PathVariable UUID fileId) {
+        return UploadResponse.of(files.get(RequestTenantContext.require(), uploader(authentication), fileId), null);
     }
 
     @PostMapping("/{fileId}/complete")
     @PreAuthorize(MEMBERS)
-    UploadResponse complete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID fileId) {
-        return UploadResponse.of(files.complete(RequestTenantContext.require(), userId(jwt), fileId), null);
+    UploadResponse complete(Authentication authentication, @PathVariable UUID fileId) {
+        return UploadResponse.of(files.complete(RequestTenantContext.require(), uploader(authentication), fileId), null);
     }
 
     @ExceptionHandler(FileProblem.class)
@@ -73,12 +81,19 @@ class UploadController {
         return ProblemResponse.entity(problem.code(), null, null, problem.getMessage(), request);
     }
 
-    private static UUID userId(Jwt jwt) {
-        try {
-            return UUID.fromString(jwt.getClaimAsString("userId"));
-        } catch (IllegalArgumentException | NullPointerException _) {
-            throw new AccessDeniedException("A valid society user is required");
+    private static Uploader uploader(Authentication authentication) {
+        UUID actor = RequestTenantContext.actorIdentity()
+                .orElseThrow(() -> new AccessDeniedException("A verified society user is required"));
+        EnumSet<FilePurpose> purposes = EnumSet.noneOf(FilePurpose.class);
+        for (var authority : authentication.getAuthorities()) {
+            switch (authority.getAuthority()) {
+                case "ROLE_FACILITY_MANAGER" -> purposes.add(FilePurpose.TICKET_PHOTO);
+                case "ROLE_ACCOUNTANT" -> purposes.add(FilePurpose.RECEIPT_PROOF);
+                case "ROLE_SECRETARY", "ROLE_TREASURER", "ROLE_COMMITTEE_MEMBER", "ROLE_OWNER",
+                        "ROLE_TENANT", "ROLE_GUARD" -> purposes.addAll(EnumSet.allOf(FilePurpose.class));
+            }
         }
+        return new Uploader(actor, purposes);
     }
 
     record UploadRequest(@NotBlank String purpose, @NotBlank String contentType, @NotNull Long size) {}
