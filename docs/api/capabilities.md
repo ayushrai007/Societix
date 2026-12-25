@@ -81,6 +81,12 @@ will use do not exist yet.
 | `GET /api/v1/ledger/reports/balance-sheet` | | yes | yes | | | | | yes | | yes |
 | `GET /api/v1/ledger/reports/pnl` | | yes | yes | | | | | yes | | yes |
 | `GET /api/v1/ledger/trial-balance` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/ledger/vouchers` | | yes | yes | yes | | | | yes | | yes |
+| `POST /api/v1/ledger/vouchers` | | | yes | | | | | | | yes |
+| `GET /api/v1/ledger/vouchers/{voucherId}` | | yes | yes | yes | | | | yes | | yes |
+| `POST /api/v1/ledger/vouchers/{voucherId}/approve` | | yes | yes | yes | | | | | | |
+| `POST /api/v1/ledger/vouchers/{voucherId}/reject` | | yes | yes | yes | | | | | | |
+| `POST /api/v1/ledger/vouchers/{voucherId}/reversal` | | | yes | | | | | | | |
 | `PUT /api/v1/me/delivery-preference` | | yes | yes | yes | yes | yes | | | | |
 | `GET /api/v1/me/meeting-notices` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `GET /api/v1/me/meeting-notices/{meetingId}` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |

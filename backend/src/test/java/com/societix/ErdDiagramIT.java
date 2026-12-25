@@ -71,7 +71,8 @@ class ErdDiagramIT {
                 "accounting_financial_year", "accounting_period", "accounting_period_event",
                 "accounting_period_policy", "accounting_period_request", "ledger_account", "ledger_transaction", "ledger_entry",
                 "vendor", "vendor_bank_revision", "vendor_legacy_reference", "vendor_payout", "payout_action", "vendor_contract",
-                "vendor_contract_renewal_reminder", "bank_account",
+                "vendor_contract_renewal_reminder", "bank_account", "ledger_voucher", "ledger_voucher_line",
+                "ledger_voucher_series",
                 "bank_signatory"));
         modules.put("gate", List.of("gate_entry_point", "gate_device", "gate_guard_shift", "gate_policy",
                 "gate_visit", "gate_operation", "gate_visit_recipient", "gate_delivery_preference", "gate_parcel",
