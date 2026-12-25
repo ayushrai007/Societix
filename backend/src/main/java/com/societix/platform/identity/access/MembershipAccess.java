@@ -47,4 +47,29 @@ public interface MembershipAccess {
      *     committee role, or no secretary remains
      */
     CommitteeAccessTransfer transferCommitteeAccess(UUID societyId, Map<UUID, Set<Role>> incomingCommitteeRoles);
+
+    /**
+     * Gives an approved resident membership one committee role, in the caller's transaction (SOC-169
+     * leave cover). A membership that already holds it is left as it is. A change gets a new
+     * authorization version and a claims-sync outbox event, as a transfer does. A membership that is
+     * not an approved resident, for example one suspended since the cover was approved, or that holds
+     * the ACCOUNTANT role (SOC-51), is left as it is and the answer says so; nothing is thrown, so the caller's other work in the same transaction
+     * still commits.
+     *
+     * @return whether the role was added (so the caller knows to take it away again later), was
+     *     already held, or could not be given
+     * @throws MembershipAccessException if the role is not a committee role
+     */
+    CommitteeGrant grantCommitteeRole(UUID societyId, UUID membershipId, Role role);
+
+    /** The outcome of {@link #grantCommitteeRole}. */
+    enum CommitteeGrant { ADDED, ALREADY_HELD, NOT_ELIGIBLE }
+
+    /**
+     * Takes one committee role away from a membership, in the caller's transaction. A membership that
+     * does not hold it, or is neither approved nor suspended, is left as it is.
+     *
+     * @return true if the role was removed
+     */
+    boolean revokeCommitteeRole(UUID societyId, UUID membershipId, Role role);
 }

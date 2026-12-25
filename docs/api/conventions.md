@@ -201,6 +201,18 @@ markers `POST /api/v1/me/notifications/{id}/read` and `POST /api/v1/me/notificat
 (idempotent by nature; see [notifications](notifications.md)). The archived
 `423` response for conflicts is not used.
 
+The following gate commands also omit `If-Match` and `expectedVersion` by design.
+Paths are relative to `/api/v1`.
+
+| Command | Why a retry is safe |
+|---|---|
+| `POST /gate/visits/{id}/holds` and `POST /gate/holds/{id}/release` | A visit has at most one open hold. Releasing a hold preserves the first release. |
+| `POST /units/{id}/vehicles` and `DELETE /units/{id}/vehicles/{vehicleId}` | Active registrations are unique within the society. Retirement is final and returns outstanding tags. |
+| `PUT /units/{id}/vehicles/{vehicleId}/tags/{tagId}` and `POST .../tags/{tagId}/return` | The client chooses the tag ID. A different tag cannot replace it and a return is final. |
+| `POST /parking-areas` and `POST /parking-areas/{id}/slots:bulk` | Area names and slot labels within each area are unique. Bulk creation skips existing labels. |
+| `POST /parking-areas/{id}/retire` and `POST /parking-slots/{id}/retire` | A retired area or slot cannot reopen. |
+| `POST /parking-allotments` and `POST /parking-allotments/{id}/release` | Identical open allotments are reused. Overlaps fail and a release cannot be changed. |
+
 ## 7. Idempotency
 
 - **Current (SOC-50).** `POST /api/v1/payouts`, `POST /api/v1/payouts/{id}/approve`,
@@ -266,11 +278,13 @@ markers `POST /api/v1/me/notifications/{id}/read` and `POST /api/v1/me/notificat
 
 ## 11. Files
 
-- **Target (SOC-52).** Files are downloaded only through the resource that owns them, for example
-  `GET /api/v1/tickets/{id}/attachments/{fileId}`. That endpoint checks the caller's access and
-  returns a short-lived grant (about 5 minutes). There are no public or permanent file URLs, and
-  no list returns file contents (PLT-04).
-- Every export and download is logged (Planned, SOC-144). See [reports](reports.md).
+- **Current (SOC-52).** A file is uploaded through `/api/v1/uploads` and then attached to the record
+  that owns it. It is downloaded only through that record, for example
+  `GET /api/v1/tickets/{id}/attachments/{fileId}`: that endpoint checks the caller's access and
+  returns a grant that expires in 5 minutes. There are no public or permanent file URLs, and no
+  list returns file contents (PLT-04). See [private files](files.md). No owning endpoint exists yet;
+  the first arrive with SOC-221, SOC-165 and SOC-101.
+- Private file grants record the requesting member and file in the [access log](access-log.md).
 
 ## 12. Rate limits
 
