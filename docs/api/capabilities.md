@@ -83,6 +83,7 @@ will use do not exist yet.
 | `POST /api/v1/membership-requests/{membershipId}/approve` | | yes | | | | | | | | |
 | `POST /api/v1/membership-requests/{membershipId}/reject` | | yes | | | | | | | | |
 | `GET /api/v1/memberships` | | yes | | | | | | | | |
+| `POST /api/v1/memberships/{membershipId}/phone-reveal` | | yes | | | | | | | | |
 | `PUT /api/v1/memberships/{membershipId}/roles` | | yes | | | | | | | | |
 | `PUT /api/v1/memberships/{membershipId}/suspension` | | yes | | | | | | | | |
 | `POST /api/v1/payouts` | | | yes | | | | | | | yes |

@@ -4,6 +4,7 @@ import com.societix.platform.identity.api.MembershipResponse;
 import com.societix.platform.identity.api.MyMembershipResponse;
 import com.societix.platform.identity.api.SelectedSocietyResponse;
 import com.societix.platform.identity.api.ManagedMembershipResponse;
+import com.societix.platform.identity.api.MemberListFilter;
 import com.societix.platform.identity.api.OnboardingStatusResponse;
 import com.societix.platform.identity.api.PendingMembershipResponse;
 import com.societix.platform.identity.api.UnitApplicationDetailsResponse;
@@ -15,6 +16,7 @@ import com.societix.platform.identity.domain.UnitLifecycleState;
 import com.societix.platform.identity.domain.UnitRelationship;
 import com.societix.platform.identity.domain.MembershipStatus;
 import com.societix.platform.identity.domain.MembershipType;
+import com.societix.platform.identity.domain.PhoneMask;
 import com.societix.platform.identity.domain.PhoneNumberProtector;
 import com.societix.platform.identity.domain.ResidenceRelationship;
 import com.societix.platform.identity.domain.Role;
@@ -187,13 +189,42 @@ public class MembershipService {
     /** Approved and suspended members by type, then request order, {@code limit} at a time (SOC-50). */
     @Transactional(readOnly = true)
     public CursorPage<ManagedMembershipResponse> approvedMemberships(UUID societyId, String cursorKey, int limit) {
+        return approvedMemberships(societyId, new MemberListFilter(null, null, null, null), cursorKey, limit);
+    }
+
+    /**
+     * The Secretary's member list (SOC-142): approved and suspended members with a masked phone and their
+     * current unit labels, filtered by status, role, unit and unit-label text, in keyset pages.
+     */
+    @Transactional(readOnly = true)
+    public CursorPage<ManagedMembershipResponse> approvedMemberships(
+            UUID societyId, MemberListFilter filter, String cursorKey, int limit) {
         requirePhoneProtectionConfigured();
         tenantSql.setTenant(societyId);
         String[] after = cursorParts(cursorKey, 3);
         List<Object> arguments = new java.util.ArrayList<>(List.of(societyId));
-        String afterClause = "";
+        StringBuilder where = new StringBuilder();
+        if (filter.status() != null) {
+            if (filter.status() != MembershipStatus.APPROVED && filter.status() != MembershipStatus.SUSPENDED) {
+                return new CursorPage<>(List.of(), null);
+            }
+            where.append(" AND sm.status = ?");
+            arguments.add(filter.status().name());
+        }
+        if (filter.role() != null) {
+            where.append(" AND sm.roles @> jsonb_build_array(?::text)");
+            arguments.add(filter.role().name());
+        }
+        if (filter.unitId() != null) {
+            where.append(MemberUnits.HAS_UNIT);
+            arguments.add(filter.unitId());
+        }
+        if (filter.text() != null && !filter.text().isBlank()) {
+            where.append(MemberUnits.HAS_LABEL_LIKE);
+            arguments.add("%" + filter.text().strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%");
+        }
         if (after != null) {
-            afterClause = " AND (sm.membership_type, sm.requested_at, sm.id) > (?, ?, ?)";
+            where.append(" AND (sm.membership_type, sm.requested_at, sm.id) > (?, ?, ?)");
             arguments.add(after[0]);
             arguments.add(java.sql.Timestamp.from(instant(after[1])));
             arguments.add(uuid(after[2]));
@@ -203,17 +234,13 @@ public class MembershipService {
                 """
                 SELECT sm.id, sm.membership_type, sm.status, sm.roles::text AS roles,
                        sm.authorization_version, ia.phone_number_cipher, sm.requested_at,
-                       sm.display_name, sm.name_verified_at IS NOT NULL AS name_verified, unit.unit_label
+                       sm.display_name, sm.name_verified_at IS NOT NULL AS name_verified,
+                       """ + MemberUnits.LABELS_COLUMN + """
+
                 FROM society_membership sm
                 JOIN identity_account ia ON ia.id = sm.identity_id
-                LEFT JOIN LATERAL (
-                    SELECT su.unit_label FROM unit_occupancy uo
-                    JOIN society_unit su ON su.tenant_id = uo.tenant_id AND su.id = uo.unit_id
-                    WHERE uo.tenant_id = sm.tenant_id AND uo.membership_id = sm.id AND uo.ended_at IS NULL
-                    ORDER BY uo.started_at DESC LIMIT 1
-                ) unit ON true
                 WHERE sm.tenant_id = ? AND sm.status IN ('APPROVED', 'SUSPENDED')
-                """ + afterClause + """
+                """ + where + """
 
                 ORDER BY sm.membership_type, sm.requested_at, sm.id
                 LIMIT ?
@@ -227,10 +254,10 @@ public class MembershipService {
                                 MembershipStatus.valueOf(rs.getString("status")),
                                 rs.getString("display_name"),
                                 rs.getBoolean("name_verified"),
-                                rs.getString("unit_label"),
-                                phoneNumberProtector.decrypt(rs.getBytes("phone_number_cipher")),
+                                PhoneMask.mask(phoneNumberProtector.decrypt(rs.getBytes("phone_number_cipher"))),
                                 readRoles(rs.getString("roles")),
-                                rs.getLong("authorization_version"))),
+                                rs.getLong("authorization_version"),
+                                List.of((String[]) rs.getArray("unit_labels").getArray()))),
                 arguments.toArray());
         return CursorPage.of(rows, limit, java.util.Map.Entry::getKey).map(java.util.Map.Entry::getValue);
     }
@@ -876,7 +903,7 @@ public class MembershipService {
                 rs.getLong("claims_sync_version") >= rs.getLong("authorization_version"));
     }
 
-    private Set<Role> readRoles(String json) {
+    Set<Role> readRoles(String json) {
         try {
             JsonNode roles = jsonMapper.readTree(json);
             Set<Role> values = new LinkedHashSet<>();

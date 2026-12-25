@@ -79,10 +79,14 @@ secretary's verified token only; none of them accepts a society ID. See
   request order; [API conventions](conventions.md) section 4)
 - Pending responses include the applicant's `displayName`, the `unitLabel` applied for (existing or
   proposed; `null` for a guard or staff) and the `unitApplication` details (or `null` for unitless guard and staff requests).
-- `GET /api/v1/memberships?limit=50&cursor=` to list approved and suspended users with their membership IDs,
-  `displayName`, `nameVerified`, the `unitLabel` they currently occupy (or `null`) and contact numbers.
-  Approving a request marks its name verified, since the Secretary saw it; a placeholder from before
-  SOC-16 stays unverified
+- `GET /api/v1/memberships?limit=50&cursor=&status=&role=&unitId=&text=` to list approved and suspended
+  users with their membership IDs, `displayName`, `nameVerified`, a masked phone (`phoneMasked`, for
+  example `+********3401`) and their current unit labels. Approving a request marks its name verified,
+  since the Secretary saw it; a placeholder from before SOC-16 stays unverified. The filters are
+  optional: `status` (`APPROVED` or `SUSPENDED`), `role`, `unitId`, and `text`, which matches a unit
+  label (at most 64 characters). See [directory and privacy](directory-and-privacy.md).
+- `POST /api/v1/memberships/{membershipId}/phone-reveal` with `{"purpose":"..."}` returns the full number
+  and records the reveal in the [access log](access-log.md)
 - `POST /api/v1/membership-requests/{membershipId}/approve` with
   `{"roles":["OWNER"],"expectedVersion":0}` for a resident, `{"roles":["GUARD"],"expectedVersion":0}`
   for a security guard, or `{"roles":["ACCOUNTANT"],"expectedVersion":0}` for staff. For a proposed unit, the Secretary may
@@ -156,8 +160,6 @@ still names the previous society. See [request society context](request-tenancy.
 
 The behaviour above is what is built. These limits are known and planned to change:
 
-- **Phones in clear.** `GET /api/v1/memberships` returns each member's full verified phone number.
-  Planned (SOC-142, RES-07): masked by default, with logged, purpose-limited reveals.
 - **Placeholder names.** Memberships requested before SOC-16 have the name `Name not given` and
   `nameVerified` false. No endpoint changes a name yet.
 

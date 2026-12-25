@@ -12,11 +12,11 @@ trace ID (the `X-Trace-Id` response header, so the row can be matched with the l
 
 | Kind | Written by |
 |---|---|
-| `PHONE_REVEAL` | revealing a member's full phone number (SOC-142) |
+| `PHONE_REVEAL` | `POST /api/v1/memberships/{id}/phone-reveal` (SOC-142) |
 | `EXPORT` | an export of member or financial data (planned with the file service, SOC-52) |
 | `DOWNLOAD` | a file that leaves the system; today `GET /api/v1/audit-log/checkpoint` |
 | `COPILOT_QUERY` | a copilot question over society data (planned) |
-| `DIRECTORY_SEARCH` | a resident directory read (SOC-142) |
+| `DIRECTORY_SEARCH` | `GET /api/v1/directory` (SOC-142) |
 | `RETAINED_IMPORT_READ` | a read of original import data kept for reconciliation (SOC-200) |
 
 Code records an access with `AccessLog.record(...)` in the same transaction as the read, so a read

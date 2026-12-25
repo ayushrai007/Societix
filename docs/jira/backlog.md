@@ -928,7 +928,7 @@ _No ads, 30-day auto-delete of visitor data, resident consent._
 
 ### SOC-142 — Resident consent and directory masking
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W4  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W4  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy`
 
 **Description:** Let residents choose who can see their details (e.g. hide phone number) without losing access to security features. Store granular consent. Where to start: a consent model + applying masking in the directory API. Review deltas: the admin member list returns every verified phone in clear; mask phones by default, add a purpose-limited reveal that writes an access-log row, page the list with filters, and add a resident directory that applies the consent choices. Exports need a separate permission and carry a watermark.
 
