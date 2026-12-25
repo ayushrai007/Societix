@@ -1,6 +1,7 @@
 # SOC-200 — Full-history import and retained source data (plan, not built)
 
-**Status:** Planned. No code or migration exists. SOC-200 waits for
+**Status:** Part 1 built: the file readers only (see [Built in this part](#built-in-this-part)). They
+save nothing, and no migration exists. The rest of SOC-200 waits for
 [SOC-100 part 2](SOC-100-accounting-periods.md), because nothing can post before periods exist.
 **Who should read it:** whoever builds SOC-200, SOC-201, SOC-202 or SOC-203, or reviews their privacy
 impact.
@@ -18,6 +19,70 @@ There is no separate endpoint for loading balances. Everything goes through the 
 
 Rules marked **[Decided]** follow directly from that decision or its instructions. Rules marked
 **[Proposed]** are details worked out to make it safe, for the team to confirm in review.
+
+## Built in this part
+
+Branch `fm/soc-200-source-readers`. Plain Java in the `migration` module, package
+`com.societix.migration.source`. No database, endpoint, job, storage or migration.
+
+- **`TallyXmlReader`** streams a Tally export (`ENVELOPE/BODY/IMPORTDATA/REQUESTDATA/TALLYMESSAGE`) with
+  StAX and reads:
+  - `GROUP` → `SourceGroup(name, parentGroup, sourceKey)`;
+  - `LEDGER` → `SourceLedger(name, parentGroup, openingBalanceMinor, sourceKey)`. The opening balance is
+    in paise, **debit positive**: Tally's own sign (negative = debit) is reversed on read.
+    `SourceReadResult.openingBalanceDifferenceMinor()` is the sum, zero when the starting balances balance;
+  - `VOUCHER` → `SourceVoucher(sourceKey, type, number, date, narration, cancelled, lines)` from
+    `DATE` (YYYYMMDD), `VOUCHERTYPENAME` (else the `VCHTYPE` attribute), `VOUCHERNUMBER`, `NARRATION`,
+    `ISCANCELLED` and every `ALLLEDGERENTRIES.LIST` / `LEDGERENTRIES.LIST` (`LEDGERNAME`, `AMOUNT`).
+    Each line is `debitMinor` or `creditMinor`; a negative `AMOUNT` is a debit, and an
+    `ISDEEMEDPOSITIVE` that disagrees with the sign is an error. Nested `BILLALLOCATIONS.LIST` amounts
+    are ignored.
+  - The source key is `GUID`, else the `REMOTEID` attribute. A record without one, or a key that repeats
+    in the file, is an error.
+- **`LedgerSheetReader`** reads a ledger sheet as CSV (RFC 4180: quoted commas, doubled quotes and line
+  breaks) or `.xlsx` (first sheet). Columns `Date`, `Voucher Type`, `Voucher No`, `Ledger`, `Debit`,
+  `Credit`, optional `Narration`, matched case-insensitively. Consecutive rows with the same type, number
+  and date make one voucher; a row with those three blank continues the voucher above. Dates are
+  day-first: `2024-04-01`, `01-04-2024`, `01/04/2024`, `01-Apr-2024`, `1-Apr-24`. Amounts may use digit
+  grouping (`1,50,000.00`). **Derived source key:** `sheet:<type>|<number>|<date>`, since a sheet has no
+  voucher identifier and those three fields do not change between exports, so the voucher number is
+  required. A cancelled flag is not read from sheets.
+- **Amounts** are converted to exact paise through `BigDecimal`. More than two decimals, exponents or
+  any other text is an error, never rounded. In `.xlsx`, a numeric cell is first cut to the 15
+  significant digits Excel shows, so floating-point noise is not mistaken for a third decimal.
+- **Row-level errors.** Every problem is a `ReadError(location, message)` in the result, not an
+  exception. A voucher with any error, or whose debits and credits differ, is left out of `vouchers()`
+  and listed as an error. Messages and locations never quote narration or other field values (they may
+  hold residents' personal data); they name the line, record number, voucher number or source key.
+  `complete()` is false when reading stopped early (malformed file, or a limit reached); such a result
+  must never be committed.
+- **Safety.** DTDs and external entities are disabled (`SUPPORT_DTD=false`,
+  `IS_SUPPORTING_EXTERNAL_ENTITIES=false`), so an XXE or entity-expansion file stops with an error and
+  nothing is fetched. `ReadLimits` caps bytes (100 MB), XML elements or sheet rows (5 million) and listed
+  errors (10,000); nesting is capped at 64 levels. Text is UTF-8 or UTF-16, with or without a BOM,
+  decoded strictly. Tally's `&#4;` control-character references, which XML 1.0 forbids, are dropped
+  before parsing. For `.xlsx`, POI's zip-bomb guards are set (minimum inflate ratio 0.01, 200 MB per
+  entry, 10 million characters of text); formulas are never evaluated, only their cached values read;
+  an Excel error cell is a row error.
+- **Dependency:** `org.apache.poi:poi-ooxml` 5.5.1 (Maven Central), used only by `LedgerSheetReader`.
+  POI's zip guards are JVM-wide settings; nothing else in Societix uses POI.
+- **Tests:** `TallyXmlReaderTest`, `LedgerSheetReaderTest` and `MinorUnitsTest`, with sample files in
+  `backend/src/test/resources/migration/`: balanced vouchers, an unbalanced voucher, a UTF-16 file with
+  a BOM, an XXE file that must not resolve (and one pointing at a local file, which must not leak),
+  malformed amounts and dates, opening balances, a CSV with quoted commas, a UTF-8 BOM CSV, an `.xlsx`
+  with a formula cell, and a zip bomb.
+
+### Not built in this part, and why
+
+- **Storage of the original file and of retained source data:** waits for the private file service
+  (SOC-52) and for the **retention period**, which is open question 1 below and is with the product
+  owner. No retention period is chosen here.
+- **Import jobs, preview, endpoints (`/api/v1/imports`), mapping (`external_account_map`) and commit
+  with `expectedVersion` and a second reviewer:** wait for the job model and the ledger and period work
+  in other open PRs (SOC-100 part 2 for periods).
+- **Migrations:** none, because nothing is stored yet.
+- **Units and members (`UNITS`, `MEMBERS` kinds), and Tally's optional or memo vouchers
+  (`ISOPTIONAL`):** not read yet. Cancelled vouchers are read and marked `cancelled`, not posted.
 
 ## Import flow
 
