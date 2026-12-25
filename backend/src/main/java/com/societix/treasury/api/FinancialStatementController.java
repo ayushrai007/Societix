@@ -20,7 +20,8 @@ public class FinancialStatementController {
     private static final String STATEMENT_READERS =
             "hasAnyRole(T(com.societix.platform.identity.domain.Role).TREASURER.name(), "
                     + "T(com.societix.platform.identity.domain.Role).SECRETARY.name(), "
-                    + "T(com.societix.platform.identity.domain.Role).AUDITOR.name())";
+                    + "T(com.societix.platform.identity.domain.Role).AUDITOR.name(), "
+                    + "T(com.societix.platform.identity.domain.Role).ACCOUNTANT.name())";
 
     private final FinancialStatementService statements;
     private final LedgerReportService reports;

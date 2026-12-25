@@ -13,7 +13,7 @@ runs with that society as transaction-local `app.tenant_id` from its first state
 [request society context](request-tenancy.md)), and PostgreSQL forced RLS and tenant-qualified joins
 provide database-level isolation.
 
-Only `TREASURER`, `SECRETARY`, and `AUDITOR` may read the trial balance, Income & Expenditure (the `pnl` path), and balance sheet.
+Only `TREASURER`, `SECRETARY`, `AUDITOR` and `ACCOUNTANT` may read the trial balance, Income & Expenditure (the `pnl` path), and balance sheet.
 `OWNER`, `TENANT`, `GUARD`, `COMMITTEE_MEMBER`, and a platform administrator without one of those
 society roles receive `403`. This role set is a reviewable product decision.
 

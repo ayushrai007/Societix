@@ -24,6 +24,9 @@ erDiagram
         text title
         text body
         timestamptz created_at
+        timestamptz read_at
+        text resource_type
+        uuid resource_id
     }
     resident_notification_preference {
         uuid tenant_id PK, FK

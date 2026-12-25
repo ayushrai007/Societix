@@ -264,8 +264,8 @@ class FinancialStatementIT {
                 try (PreparedStatement statement = connection.prepareStatement(
                         """
                         INSERT INTO society_membership
-                            (id, tenant_id, identity_id, membership_type, status, roles, authorization_version)
-                        VALUES (?, ?, ?, 'RESIDENT', 'APPROVED', jsonb_build_array(?::text), 1)
+                            (id, tenant_id, identity_id, display_name, membership_type, status, roles, authorization_version)
+                        VALUES (?, ?, ?, 'Test Member', 'RESIDENT', 'APPROVED', jsonb_build_array(?::text), 1)
                         """)) {
                     statement.setObject(1, UUID.randomUUID());
                     statement.setObject(2, tenant);

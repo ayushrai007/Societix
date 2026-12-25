@@ -22,16 +22,16 @@ They are synchronous and read-only, and return amounts in paise.
 
 | Report | Owner module | Endpoint | Roles | Parameters | Personal-data class | Resident own slice? |
 |---|---|---|---|---|---|---|
-| Trial balance | treasury | `GET /api/v1/ledger/trial-balance` | `TREASURER`, `SECRETARY`, `AUDITOR` | `from`, `to` (inclusive dates) | none | No |
-| Income & Expenditure (path says P&L; `statement` is `INCOME_AND_EXPENDITURE` since SOC-110) | treasury | `GET /api/v1/ledger/reports/pnl` | `TREASURER`, `SECRETARY`, `AUDITOR` | `from`, `to` | none | No |
-| Balance sheet | treasury | `GET /api/v1/ledger/reports/balance-sheet` | `TREASURER`, `SECRETARY`, `AUDITOR` | `from`, `to` | none | No |
+| Trial balance | treasury | `GET /api/v1/ledger/trial-balance` | `TREASURER`, `SECRETARY`, `AUDITOR`, `ACCOUNTANT` | `from`, `to` (inclusive dates) | none | No |
+| Income & Expenditure (path says P&L; `statement` is `INCOME_AND_EXPENDITURE` since SOC-110) | treasury | `GET /api/v1/ledger/reports/pnl` | `TREASURER`, `SECRETARY`, `AUDITOR`, `ACCOUNTANT` | `from`, `to` | none | No |
+| Balance sheet | treasury | `GET /api/v1/ledger/reports/balance-sheet` | `TREASURER`, `SECRETARY`, `AUDITOR`, `ACCOUNTANT` | `from`, `to` | none | No |
 
 SOC-110 adds these, documented in [ledger reports](ledger-reports.md) and
 [financial statements](financial-statements.md):
 
 | Report | Owner module | Endpoint | Roles | Parameters | Personal-data class | Resident own slice? |
 |---|---|---|---|---|---|---|
-| Fiscal-year trial balance with opening and closing | treasury | `GET /api/v1/ledger/trial-balance?financialYear=2026-27` | `TREASURER`, `SECRETARY`, `AUDITOR` | `financialYear` | none | No |
+| Fiscal-year trial balance with opening and closing | treasury | `GET /api/v1/ledger/trial-balance?financialYear=2026-27` | `TREASURER`, `SECRETARY`, `AUDITOR`, `ACCOUNTANT` | `financialYear` | none | No |
 | Previous-year comparatives on Income & Expenditure and balance sheet | treasury | `previousYear` on `pnl` and `balance-sheet` | as the statement | as the statement | none | No |
 | General ledger for one account, with running balance | treasury | `GET /api/v1/ledger/reports/general-ledger` | `TREASURER`, `SECRETARY`, `AUDITOR` | `accountCode`, `from`, `to`, `cursor`, `size` | financial | No |
 | Cash book and bank book | treasury | `GET /api/v1/ledger/reports/cash-book`, `GET /api/v1/ledger/reports/bank-book` | `TREASURER`, `SECRETARY`, `AUDITOR` | `from`, `to` (at most 366 days) | financial | No |
