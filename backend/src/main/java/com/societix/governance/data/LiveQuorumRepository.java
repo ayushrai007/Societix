@@ -27,15 +27,33 @@ public class LiveQuorumRepository {
     /** A member who casts a vote, and the flat it is for; {@code unitId} is null for a vote per person. */
     public record Voter(UUID membershipId, UUID unitId) {}
 
-    /** Verified ownership in effect on the record date, of approved resident members. */
+    /**
+     * Verified ownership in effect on the record date, of approved resident members, each with the start
+     * and record time of the owner's unbroken ownership of that flat. A share split (SOC-17) ends the
+     * current rows and inserts new ones that start where they ended, so the chain is walked back through
+     * those rows: a split never changes who was recorded first, and so never changes who casts the vote.
+     */
     private static final String OWNERS = """
-            owners AS (
-                SELECT o.unit_id, o.membership_id, o.starts_on AS since, o.created_at AS recorded_at, o.id
+            owners_now AS (
+                SELECT o.tenant_id, o.unit_id, o.membership_id, o.starts_on, o.created_at, o.id
                 FROM unit_ownership o
                 JOIN society_membership sm ON sm.tenant_id = o.tenant_id AND sm.id = o.membership_id
                 WHERE o.tenant_id = ? AND sm.status = 'APPROVED' AND sm.membership_type = 'RESIDENT'
                   AND o.starts_on <= ? AND (o.ends_on IS NULL OR o.ends_on > ?)
-                  AND (o.origin = 'RECORDED' OR o.confirmed_at IS NOT NULL))""";
+                  AND (o.origin = 'RECORDED' OR o.confirmed_at IS NOT NULL)),
+            ownership_chain AS (
+                SELECT n.id AS current_id, n.tenant_id, n.unit_id, n.membership_id, n.starts_on, n.created_at, n.id AS row_id
+                FROM owners_now n
+                UNION
+                SELECT c.current_id, c.tenant_id, c.unit_id, c.membership_id, p.starts_on, p.created_at, p.id
+                FROM ownership_chain c
+                JOIN unit_ownership p ON p.tenant_id = c.tenant_id AND p.unit_id = c.unit_id
+                    AND p.membership_id = c.membership_id AND p.ends_on = c.starts_on AND p.id <> c.row_id),
+            owners AS (
+                SELECT DISTINCT ON (n.id) n.unit_id, n.membership_id, c.starts_on AS since, c.created_at AS recorded_at, n.id
+                FROM owners_now n
+                JOIN ownership_chain c ON c.current_id = n.id
+                ORDER BY n.id, c.starts_on, c.created_at)""";
 
     /** Current stays on the record date, of approved resident members. */
     private static final String RESIDENTS = """
@@ -50,6 +68,15 @@ public class LiveQuorumRepository {
 
     public LiveQuorumRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    /**
+     * Serializes changes to a meeting's voting set-up with the freezing of its roll, for the rest of the
+     * caller's transaction, so an edit is either in the roll or refused.
+     */
+    public void lockMeetingVoting(UUID tenantId, UUID meetingId) {
+        jdbc.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))::text", String.class,
+                "societix.meeting-voting:" + tenantId + ":" + meetingId);
     }
 
     public Optional<VotingPolicy> policy(UUID tenantId, boolean forUpdate) {
@@ -133,7 +160,7 @@ public class LiveQuorumRepository {
                 arguments.add(tenantId);
             }
             case ALL_OWNERS -> {
-                sql = "WITH " + OWNERS + "\n" + (weighting == VoteWeighting.PER_FLAT
+                sql = "WITH RECURSIVE " + OWNERS + "\n" + (weighting == VoteWeighting.PER_FLAT
                         // The flat's primary owner: the first owner recorded, as Shree proposed.
                         ? "SELECT DISTINCT ON (unit_id) membership_id, unit_id FROM owners "
                                 + "ORDER BY unit_id, since, recorded_at, id"
@@ -141,7 +168,7 @@ public class LiveQuorumRepository {
                 arguments.addAll(List.of(tenantId, day, day));
             }
             case ALL_RESIDENTS -> {
-                sql = "WITH " + OWNERS + ",\n" + RESIDENTS + "\n" + (weighting == VoteWeighting.PER_FLAT
+                sql = "WITH RECURSIVE " + OWNERS + ",\n" + RESIDENTS + "\n" + (weighting == VoteWeighting.PER_FLAT
                         // An owned flat votes through its primary owner; a flat with no owner in the pool
                         // through its first resident.
                         ? """

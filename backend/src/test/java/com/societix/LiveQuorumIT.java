@@ -65,6 +65,8 @@ class LiveQuorumIT {
     @Autowired SocietyOnboardingService societies;
     @Autowired MembershipService memberships;
     @Autowired JsonMapper jsonMapper;
+    @Autowired com.societix.platform.identity.internal.UnitAdministrationService units;
+    @Autowired com.societix.governance.internal.LiveQuorumService liveQuorum;
 
     @MockitoBean FirebaseClaimsClient firebaseClaims;
 
@@ -184,6 +186,68 @@ class LiveQuorumIT {
                 .andExpect(jsonPath("$.quorumRequired").value(1))
                 .andExpect(jsonPath("$.quorumRule").value("SET_BY_SECRETARY"));
         checkIn(s, meeting, s.farah).andExpect(jsonPath("$.quorumMet").value(true));
+    }
+
+    /**
+     * Review of #79: a share split ends the owners' rows and starts new ones on the same day, so the new
+     * rows can't decide who was recorded first. The flat keeps Asha, its first owner, as the voter.
+     */
+    @Test
+    void aShareSplitKeepsTheFirstOwnerAsTheFlatsVoter() throws Exception {
+        Society s = society();
+        UUID a101 = unitId(s.id, "A-101");
+        long version = units.owners(s.id, a101).version();
+        units.setOwnershipShares(s.id, a101, new com.societix.platform.identity.api.OwnershipSharesRequest(
+                java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")),
+                List.of(new com.societix.platform.identity.api.OwnershipSharesRequest.Share(s.bhavesh.membership, 6000),
+                        new com.societix.platform.identity.api.OwnershipSharesRequest.Share(s.asha.membership, 4000)),
+                version));
+        UUID meeting = meeting(s, "AGM");
+        issueNotice(s, meeting);
+        mvc.perform(get("/api/v1/meetings/{id}/voter-roll", meeting).with(s.farah.token))
+                .andExpect(jsonPath("$.items[?(@.unitLabel == 'A-101')].membershipId").value(
+                        Matchers.contains(s.asha.membership.toString())));
+    }
+
+    /**
+     * Review of #79: an edit of the voting set-up and the notice that freezes the roll are serialized.
+     * The notice waits for the edit in progress and then freezes the edited pool.
+     */
+    @Test
+    void aNoticeWaitsForAVotingEditInProgressAndFreezesIt() throws Exception {
+        Society s = society();
+        UUID meeting = meeting(s, "AGM");
+        java.util.concurrent.CountDownLatch editing = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        UUID farahUser = inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT identity_id FROM society_membership WHERE id = ?", UUID.class, s.farah.membership));
+        Thread edit = new Thread(() -> transactions.executeWithoutResult(status -> {
+            liveQuorum.setVoting(s.id, farahUser, meeting, com.societix.governance.domain.VoterPool.ALL_RESIDENTS, null, 0);
+            editing.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
+        }));
+        edit.start();
+        assertThat(editing.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        Thread notice = new Thread(() -> mvc(() -> issueNotice(s, meeting)));
+        notice.start();
+        notice.join(1500);
+        assertThat(notice.isAlive()).as("the notice waits for the edit in progress").isTrue();
+        release.countDown();
+        edit.join(10_000);
+        notice.join(10_000);
+        assertThat(notice.isAlive()).isFalse();
+        quorum(s, meeting)
+                .andExpect(jsonPath("$.voterPool").value("ALL_RESIDENTS"))
+                .andExpect(jsonPath("$.totalWeight").value(4));
+    }
+
+    private UUID unitId(UUID society, String label) {
+        return inTenant(society, () -> jdbc.queryForObject(
+                "SELECT id FROM society_unit WHERE unit_label = ?", UUID.class, label));
     }
 
     @Test

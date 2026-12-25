@@ -45,7 +45,10 @@ are polls (SOC-167, #77), non-binding, with their own audience and no warning.
 | `ALL_RESIDENTS` | Those owners, and approved resident members with a current stay: tenants, family and caretakers. |
 | `COMMITTEE_MEMBERS` | Approved members holding `SECRETARY`, `TREASURER` or `COMMITTEE_MEMBER`. Always one vote per person. |
 
-With `PER_FLAT`, an owned flat votes through its primary owner. In the residents pool, a flat with no
+With `PER_FLAT`, an owned flat votes through its primary owner: the owner whose unbroken ownership
+of the flat started first, then was recorded first. A share split ends the owners' rows and starts
+new ones on the same day; those are followed back to the first row, so a split never changes the
+primary owner. In the residents pool, a flat with no
 owner on the app votes through its first resident. Co-owners other than the primary owner are not on
 the roll.
 
@@ -62,7 +65,8 @@ The response carries `tenantsIncluded`, the label the app shows on the meeting a
 ```
 
 The Secretary may still go ahead. The set-up can change until the notice is issued; after that `PUT`
-returns `409 SOC-409-GOVERNANCE`.
+returns `409 SOC-409-GOVERNANCE`. An edit and the notice take the same per-meeting lock, so an edit
+either commits first and is in the roll, or waits for the notice and is then refused.
 
 ## The voter roll
 

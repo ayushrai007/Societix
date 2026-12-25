@@ -102,6 +102,8 @@ public class LiveQuorumService {
             UUID tenantId, UUID actorId, UUID meetingId, VoterPool pool, Integer quorumRequired, long expectedVersion) {
         tenantSql.setTenant(tenantId);
         Meeting meeting = meeting(tenantId, meetingId);
+        // Taken before anything is read, and also by the notice before it freezes the roll.
+        quorum.lockMeetingVoting(tenantId, meetingId);
         Optional<MeetingVoting> current = quorum.meetingVoting(tenantId, meetingId, true);
         long version = current.map(MeetingVoting::version).orElse(0L);
         if (version != expectedVersion) {
@@ -127,6 +129,8 @@ public class LiveQuorumService {
      * record date is the notice's date. A meeting's roll is frozen once.
      */
     VoterRoll freeze(UUID tenantId, Meeting meeting, UUID actorId, Instant issuedAt) {
+        // An edit of the set-up in progress commits first and is read below, or waits and is then refused.
+        quorum.lockMeetingVoting(tenantId, meeting.id());
         Optional<VoterRoll> existing = quorum.roll(tenantId, meeting.id());
         if (existing.isPresent()) {
             return existing.get();
