@@ -35,4 +35,16 @@ public class OutboxFailureRecorder {
                 societyId,
                 MAX_ATTEMPTS);
     }
+
+    /** Makes a deferred event due again at {@code until} without counting an attempt (SOC-33). */
+    @Transactional
+    public void recordDeferral(UUID societyId, UUID eventId, java.time.Instant until) {
+        jdbcTemplate.queryForObject(
+                "select set_config('app.tenant_id', ?, true)", String.class, societyId.toString());
+        jdbcTemplate.update(
+                "UPDATE outbox SET next_attempt_at = ? WHERE id = ? AND tenant_id = ? AND processed_at IS NULL",
+                java.sql.Timestamp.from(until),
+                eventId,
+                societyId);
+    }
 }

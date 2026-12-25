@@ -65,18 +65,41 @@ These requests have no society bound by the filter, so they choose the society e
   first secretary. A platform administrator who is also a member of one society can still act on the
   society these endpoints name; any other caller asking for a different society is refused.
 - The WhatsApp delivery-status webhook, which is authenticated by its signature, not a user token.
+- Choosing a society and listing one's societies (`/api/v1/session/**`, `/api/v1/me/memberships`).
+  See [choosing a society](#choosing-a-society).
 - Health endpoints, which read no tenant data.
 
 Background work (scheduled jobs and outbox handlers) never runs inside a request. It sets
 `app.tenant_id` explicitly in each transaction, one society at a time.
 
-## Choosing a society (planned, SOC-15)
+## Choosing a society
 
-Today a person can hold only one pending, approved or suspended membership, so the token names exactly one
-society. SOC-15 (RES-01) will let one person belong to more than one society. When it does, the
-selected society is a choice the server validates for the session: the server checks it against
-the caller's current approved membership every time. It is never a trusted request parameter, and
-a client-supplied society ID never decides the scope on its own (DNC-06).
+A person may belong to several societies (SOC-15, RES-01). Their token speaks for one of them, the
+selected society, which the server stores in `identity_account.selected_society_id`.
+
+- **Design.** The Firebase token stays society-scoped: its `tenantId` claim names the selected society
+  and carries that membership's roles and authorization version. Switching society is a server-side
+  selection, `POST /api/v1/session/society`, followed by a claims rewrite and a token refresh. A
+  claims map for every society was ruled out because a long-lived token would then carry roles in
+  societies the person is not using.
+- **Validation.** `MembershipAuthorizationFilter` accepts a token only when its `tenantId` is the
+  person's selected society and the membership there is approved at the token's authorization
+  version. A token naming any other society, even one where the person is approved, is refused with
+  `403`. The selection endpoint accepts only a society where the verified caller holds an approved
+  membership, and the society ID in its body is checked against that, never trusted on its own
+  (DNC-06).
+- **Who selects.** The first approval selects that society. After that only the person changes it.
+  Approval, suspension or rejection elsewhere leaves it alone; outbox claims syncs for a membership
+  outside the selected society mark it synchronized without touching the token.
+- **Listing societies.** `GET /api/v1/me/memberships` reads the caller's memberships across
+  societies through `identity_memberships(identity)`, a narrow `SECURITY DEFINER` function owned by
+  the outbox queue-reader role. It returns only the rows of the identity the server passes, which is
+  always the verified caller's.
+  Each membership's `unitLabels` lists the units the member lives in or looks after now (an open
+  stay) and the units they own today (SOC-17), so an owner who lives elsewhere still sees their flat.
+
+`/api/v1/session/**` and `/api/v1/me/memberships` are outside the filter, like onboarding, because
+they act before a token speaks for a society. They take the person from the verified token subject.
 
 ## Rules for backend code
 
