@@ -186,6 +186,17 @@ public record VendorPayout(
                 version + 1);
     }
 
+    /** The same payout in a closing status; the closing details live with the payout row. */
+    public VendorPayout close(PayoutStatus closing) {
+        if (!closing.closed()) {
+            throw new IllegalArgumentException("Not a closing status");
+        }
+        return new VendorPayout(id, tenantId, vendorId, vendorReference, payoutDate, baseAmountMinor, gstInputTaxMinor,
+                tdsWithheldMinor, netAmountMinor, closing, makerId, checkerId, vendorBankRevisionId,
+                ledgerTransactionId, idempotencyKey, requestedAt, approvedAt, submittedAt, providerReference,
+                executedAt, version + 1);
+    }
+
     public boolean matchesRequest(
             UUID tenant,
             UUID vendor,
@@ -235,8 +246,13 @@ public record VendorPayout(
                     && provider == null && ledgerTransaction == null && executed == null;
             case SUBMITTED -> checked && submitted != null
                     && provider == null && ledgerTransaction == null && executed == null;
-            case EXECUTED -> checked && submitted != null
+            case EXECUTED, RETURNED -> checked && submitted != null
                     && provider != null && !provider.isBlank() && ledgerTransaction != null && executed != null;
+            case REJECTED, CANCELLED -> checker == null && approved == null && submitted == null
+                    && provider == null && ledgerTransaction == null && executed == null;
+            // A failure before execution keeps the submitted shape; after execution, the executed one.
+            case FAILED -> checked && submitted != null && ((provider == null && ledgerTransaction == null
+                    && executed == null) || (provider != null && ledgerTransaction != null && executed != null));
         };
         if (!valid) {
             throw new IllegalArgumentException("Payout state is inconsistent");

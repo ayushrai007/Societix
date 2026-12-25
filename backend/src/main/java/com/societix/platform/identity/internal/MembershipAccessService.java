@@ -167,6 +167,90 @@ class MembershipAccessService implements MembershipAccess {
         return new CommitteeAccessTransfer(changes);
     }
 
+    @Override
+    public CommitteeGrant grantCommitteeRole(UUID societyId, UUID membershipId, Role role) {
+        tenantSql.setTenant(societyId);
+        requireCommitteeRole(role);
+        lockSociety(societyId);
+        // Checked after the society lock, so a suspension committed before it is seen here.
+        if (!isApprovedResident(societyId, membershipId)) {
+            return CommitteeGrant.NOT_ELIGIBLE;
+        }
+        Set<Role> before = lockedRoles(societyId, membershipId);
+        if (before.contains(role)) {
+            return CommitteeGrant.ALREADY_HELD;
+        }
+        Set<Role> after = EnumSet.noneOf(Role.class);
+        after.addAll(before);
+        after.add(role);
+        if (Role.combineAccountantWithChecker(after)) {
+            // SOC-51: an accountant never also approves or executes money commands, so leave cover
+            // can't give one a committee role, even one who became an accountant after it was approved.
+            return CommitteeGrant.NOT_ELIGIBLE;
+        }
+        changeRoles(societyId, membershipId, after);
+        return CommitteeGrant.ADDED;
+    }
+
+    private boolean isApprovedResident(UUID societyId, UUID membershipId) {
+        Integer matches = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM society_membership WHERE tenant_id = ? AND id = ? "
+                        + "AND status = 'APPROVED' AND membership_type = 'RESIDENT'",
+                Integer.class,
+                societyId,
+                membershipId);
+        return matches != null && matches == 1;
+    }
+
+    @Override
+    public boolean revokeCommitteeRole(UUID societyId, UUID membershipId, Role role) {
+        tenantSql.setTenant(societyId);
+        requireCommitteeRole(role);
+        lockSociety(societyId);
+        Set<Role> before = jdbcTemplate.query(
+                        "SELECT roles::text FROM society_membership WHERE tenant_id = ? AND id = ? "
+                                + "AND status IN ('APPROVED', 'SUSPENDED') FOR UPDATE",
+                        (rs, rowNum) -> readRoles(rs.getString(1)),
+                        societyId,
+                        membershipId)
+                .stream()
+                .findFirst()
+                .orElse(Set.of());
+        if (!before.contains(role)) {
+            return false;
+        }
+        Set<Role> after = EnumSet.noneOf(Role.class);
+        before.stream().filter(held -> held != role).forEach(after::add);
+        changeRoles(societyId, membershipId, after);
+        return true;
+    }
+
+    private static void requireCommitteeRole(Role role) {
+        if (role == null || !role.isCommitteeRole()) {
+            throw new MembershipAccessException("Only a committee role can be delegated");
+        }
+    }
+
+    /** Writes the roles with a new authorization version and queues the claims sync, as a transfer does. */
+    private void changeRoles(UUID societyId, UUID membershipId, Set<Role> roles) {
+        int updated = jdbcTemplate.update(
+                """
+                UPDATE society_membership
+                SET roles = ?::jsonb, authorization_version = authorization_version + 1
+                WHERE tenant_id = ? AND id = ? AND status IN ('APPROVED', 'SUSPENDED')
+                """,
+                writeRoles(roles),
+                societyId,
+                membershipId);
+        if (updated != 1) {
+            throw new MembershipAccessException("A committee member's access could not be changed");
+        }
+        outboxWriter.append(new OutboxEvent(
+                societyId,
+                MembershipService.CLAIMS_SYNC_EVENT,
+                jsonMapper.createObjectNode().put("membershipId", membershipId.toString())));
+    }
+
     private static void validateIncoming(Map<UUID, Set<Role>> incoming) {
         if (incoming == null || incoming.isEmpty()) {
             throw new MembershipAccessException("The incoming committee must have members");

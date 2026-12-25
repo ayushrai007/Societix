@@ -12,10 +12,13 @@ class GovernanceEventTypes implements EventTypeDeclarations {
 
     /** Acknowledged by {@link GovernanceEventHandlers}; no feature consumes these yet. */
     static final String HISTORY_CONSUMER = "governance-committee-history-v1";
+    /** SOC-167: records only; the poll row is the record, and responses write no event. */
+    static final String POLL_CREATED = "governance.poll.created";
+    static final String POLL_CLOSED = "governance.poll.closed";
 
     @Override
     public List<EventTypeDeclaration> eventTypes() {
-        return Stream.of(
+        List<EventTypeDeclaration> types = Stream.of(
                         "governance.committee.term.recorded",
                         "governance.committee.handover.created",
                         "governance.committee.handover.pack-generated",
@@ -23,6 +26,9 @@ class GovernanceEventTypes implements EventTypeDeclarations {
                         "governance.committee.handover.acknowledged",
                         "governance.committee.handover.cancelled")
                 .map(type -> EventTypeDeclaration.consumed(type, 1, "governance", HISTORY_CONSUMER))
-                .toList();
+                .collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
+        types.add(EventTypeDeclaration.auditOnly(POLL_CREATED, 1, "governance"));
+        types.add(EventTypeDeclaration.auditOnly(POLL_CLOSED, 1, "governance"));
+        return types;
     }
 }

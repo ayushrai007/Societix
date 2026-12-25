@@ -21,7 +21,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
             AccountingPeriodController.class,
             AccountingPeriodCloseController.class,
             AccountingPeriodRequestController.class,
-            LedgerAdjustmentController.class
+            LedgerAdjustmentController.class,
+            LedgerVoucherController.class
         })
 public class AccountingPeriodExceptionHandler {
 

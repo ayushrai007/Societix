@@ -67,7 +67,11 @@ class EventTypeRegistryTest {
         assertThat(registry.require("treasury.payout.requested").delivery()).isEqualTo(Delivery.AUDIT_ONLY);
         assertThat(registry.require("treasury.payout.approved").delivery()).isEqualTo(Delivery.AUDIT_ONLY);
         assertThat(registry.require("treasury.payout.executed").delivery()).isEqualTo(Delivery.AUDIT_ONLY);
-        assertThat(registry.require("treasury.payout.submitted").delivery()).isEqualTo(Delivery.AWAITING_CONSUMER);
+        assertThat(registry.require("treasury.payout.submitted").delivery()).isEqualTo(Delivery.CONSUMED);
+        assertThat(registry.require("treasury.payout.submitted").consumers()).containsExactly("treasury-payout-provider-v1");
+        for (String ending : List.of("rejected", "cancelled", "failed", "returned")) {
+            assertThat(registry.require("treasury.payout." + ending).delivery()).isEqualTo(Delivery.AUDIT_ONLY);
+        }
         assertThat(registry.require("platform.membership.claims.sync").delivery()).isEqualTo(Delivery.CONSUMED);
     }
 

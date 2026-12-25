@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Societix pull request review · Societix PR review</title>
+<link rel="stylesheet" href="review.css">
+</head>
+<body>
+<header><div class="wrap">
+<p>PR status snapshot · 15 December 2026</p>
+<h1>Societix pull request review</h1>
+<p>This historical snapshot is no longer updated.</p>
+</div></header>
+<div class="wrap layout">
+<aside class="sidebar"><h2>Review contents</h2><nav aria-label="Review contents"><a href="index.html" aria-current="page">Overview</a>
+<a href="soc-2.html"><strong>SOC-2</strong>Backend scaffold</a>
+<a href="soc-11.html"><strong>SOC-11</strong>Firebase authentication</a>
+<a href="soc-12.html"><strong>SOC-12</strong>Role-based access</a>
+<a href="soc-14.html"><strong>SOC-14</strong>Unit and member records</a>
+<a href="soc-41.html"><strong>SOC-41</strong>Health and observability</a>
+<a class="section-link" href="index.html#database-schema">Database schema</a></nav></aside>
+<main id="main-content">
+<section id="soc-summary"><h2>SOC summary</h2><p>This review covers all 10 PRs authored by <code>ssharan100</code> in <code>ayushrai007/Societix</code>. All 10 have merged. The SOC objectives come from the <a href="../jira/backlog.md">Societix backlog</a>. Status and database changes come from GitHub PR metadata and changed files.</p>
+<div class="table"><table><thead><tr><th scope="col">SOC</th><th scope="col">What the PRs deliver</th><th scope="col">Status</th></tr></thead><tbody><tr><td><a href="soc-2.html">SOC-2</a></td><td>Maven baseline and modular Spring Boot backend scaffold</td><td>#3 and #4 merged</td></tr><tr><td><a href="soc-11.html">SOC-11</a></td><td>Firebase authentication, resident and guard onboarding, and membership approval</td><td>#19 and #21 merged</td></tr><tr><td><a href="soc-12.html">SOC-12</a></td><td>Signed role claims and endpoint authorization</td><td>#19 and #22 merged</td></tr><tr><td><a href="soc-14.html">SOC-14</a></td><td>Society-scoped unit directory and resident occupancy history</td><td>#33–#36 merged</td></tr><tr><td><a href="soc-41.html">SOC-41</a></td><td>Health, request metrics, and structured logging</td><td>#15 merged</td></tr></tbody></table></div></section>
+<section id="database-schema">
+<h2>PostgreSQL relational schema</h2>
+<p>This view covers the tables created or accessed by the reviewed PRs, including the existing claims-sync dispatch tables. V9 defines identity and membership. V16 defines the unit tables. The SOC pages describe which endpoints read and write these tables.</p>
+<figure class="sequence">
+<figcaption>PostgreSQL schema class diagram</figcaption>
+<p>Arrows point from the referencing table to the referenced table. Solid lines mark foreign keys. Dashed lines mark application links. PK means primary key, FK means foreign key, and UQ means unique key.</p>
+<div class="sequence-scroll"><svg class="schema-svg" viewBox="0 0 1234 971" role="img" aria-labelledby="schema-title schema-desc">
+<title id="schema-title">UML-style database class diagram</title>
+<desc id="schema-desc">Ten classes represent PostgreSQL tables. Arrows point from referencing classes to referenced classes. The linked-columns table below names each association.</desc>
+<defs><marker id="schema-arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#00655d"/></marker></defs>
+<rect class="schema-box" x="24" y="30" width="350" height="147" rx="7"/>
+<path class="schema-divider" d="M24 66h350"/>
+<text class="schema-name" x="39" y="54">platform_admin_account</text>
+<text class="schema-field" x="39" y="88">PK, FK identity_id</text>
+<text class="schema-field" x="39" y="108">status</text>
+<text class="schema-field" x="39" y="128">authorization_version</text>
+<rect class="schema-box" x="442" y="30" width="350" height="147" rx="7"/>
+<path class="schema-divider" d="M442 66h350"/>
+<text class="schema-name" x="457" y="54">identity_account</text>
+<text class="schema-field" x="457" y="88">PK id</text>
+<text class="schema-field" x="457" y="108">UQ firebase_uid</text>
+<text class="schema-field" x="457" y="128">phone_number_cipher</text>
+<text class="schema-field" x="457" y="148">created_at</text>
+<rect class="schema-box" x="860" y="30" width="350" height="147" rx="7"/>
+<path class="schema-divider" d="M860 66h350"/>
+<text class="schema-name" x="875" y="54">society</text>
+<text class="schema-field" x="875" y="88">PK id</text>
+<text class="schema-field" x="875" y="108">tenant_id = id (CHECK)</text>
+<text class="schema-field" x="875" y="128">name, address, state</text>
+<text class="schema-field" x="875" y="148">initial_secretary_assigned_at</text>
+<rect class="schema-box" x="24" y="287" width="350" height="215" rx="7"/>
+<path class="schema-divider" d="M24 323h350"/>
+<text class="schema-name" x="39" y="311">outbox</text>
+<text class="schema-field" x="39" y="345">PK id; UQ (id, tenant_id)</text>
+<text class="schema-field" x="39" y="365">FK tenant_id</text>
+<text class="schema-field" x="39" y="385">event_type</text>
+<text class="schema-field" x="39" y="405">payload.membershipId [app link]</text>
+<text class="schema-field" x="39" y="425">created_at, processed_at</text>
+<text class="schema-field" x="39" y="445">attempts, next_attempt_at, failed_at</text>
+<rect class="schema-box" x="442" y="287" width="350" height="215" rx="7"/>
+<path class="schema-divider" d="M442 323h350"/>
+<text class="schema-name" x="457" y="311">society_membership</text>
+<text class="schema-field" x="457" y="345">PK id; UQ (tenant_id, id)</text>
+<text class="schema-field" x="457" y="365">FK tenant_id; FK identity_id</text>
+<text class="schema-field" x="457" y="385">membership_type, status, roles</text>
+<text class="schema-field" x="457" y="405">authorization_version</text>
+<text class="schema-field" x="457" y="425">claims_sync_version</text>
+<text class="schema-field" x="457" y="445">requested_at, decided_at</text>
+<text class="schema-field" x="457" y="465">decided_by_firebase_uid [app link]</text>
+<rect class="schema-box" x="860" y="287" width="350" height="215" rx="7"/>
+<path class="schema-divider" d="M860 323h350"/>
+<text class="schema-name" x="875" y="311">society_unit</text>
+<text class="schema-field" x="875" y="345">PK id; UQ (tenant_id, id)</text>
+<text class="schema-field" x="875" y="365">FK tenant_id</text>
+<text class="schema-field" x="875" y="385">UQ (tenant_id, unit_label)</text>
+<text class="schema-field" x="875" y="405">unit_label, wing, floor_label</text>
+<text class="schema-field" x="875" y="425">carpet_area_sqft, lifecycle_state</text>
+<text class="schema-field" x="875" y="445">created_at, updated_at</text>
+<rect class="schema-box" x="24" y="624" width="350" height="196" rx="7"/>
+<path class="schema-divider" d="M24 660h350"/>
+<text class="schema-name" x="39" y="648">outbox_handler_receipt</text>
+<text class="schema-field" x="39" y="682">PK (tenant_id, event_id, handler_key)</text>
+<text class="schema-field" x="39" y="702">FK tenant_id</text>
+<text class="schema-field" x="39" y="722">FK (event_id, tenant_id)</text>
+<text class="schema-field" x="39" y="742">handled_at</text>
+<rect class="schema-box" x="442" y="624" width="350" height="224" rx="7"/>
+<path class="schema-divider" d="M442 660h350"/>
+<text class="schema-name" x="457" y="648">unit_application</text>
+<text class="schema-field" x="457" y="682">PK id; UQ (tenant_id, membership_id)</text>
+<text class="schema-field" x="457" y="702">FK (tenant_id, membership_id)</text>
+<text class="schema-field" x="457" y="722">FK (tenant_id, unit_id)</text>
+<text class="schema-field" x="457" y="742">unit_id is nullable</text>
+<text class="schema-field" x="457" y="762">proposed_unit_label, proposed_wing</text>
+<text class="schema-field" x="457" y="782">proposed_floor_label</text>
+<text class="schema-field" x="457" y="802">proposed_carpet_area_sqft</text>
+<text class="schema-field" x="457" y="822">relationship, created_at</text>
+<rect class="schema-box" x="860" y="624" width="350" height="196" rx="7"/>
+<path class="schema-divider" d="M860 660h350"/>
+<text class="schema-name" x="875" y="648">unit_occupancy</text>
+<text class="schema-field" x="875" y="682">PK id</text>
+<text class="schema-field" x="875" y="702">FK (tenant_id, membership_id)</text>
+<text class="schema-field" x="875" y="722">FK (tenant_id, unit_id)</text>
+<text class="schema-field" x="875" y="742">relationship, started_at, ended_at</text>
+<rect class="schema-box" x="24" y="854" width="350" height="100" rx="7"/>
+<path class="schema-divider" d="M24 890h350"/>
+<text class="schema-name" x="39" y="878">shedlock</text>
+<text class="schema-field" x="39" y="912">PK name</text>
+<text class="schema-field" x="39" y="932">lock_until, locked_at, locked_by</text>
+<path class="schema-edge" d="M374 94L442 94" marker-end="url(#schema-arrow)"/>
+<path class="schema-edge" d="M590 287L590 177" marker-end="url(#schema-arrow)"/>
+<path class="schema-edge logical" d="M645 287L645 177" marker-end="url(#schema-arrow)"/>
+<path class="schema-edge" d="M792 326L821 326L821 146L860 146" marker-end="url(#schema-arrow)"/>
+<path class="schema-edge" d="M1070 287L1070 177" marker-end="url(#schema-arrow)"/>
+<path class="schema-edge" d="M193 287L193 227L940 227L940 177" marker-end="url(#schema-arrow)"/>
+<path class="schema-edge logical" d="M374 397L442 397" marker-end="url(#schema-arrow)"/>
+<path class="schema-edge" d="M193 624L193 502" marker-end="url(#schema-arrow)"/>
+<path class="schema-edge" d="M24 680L10 680L10 12L1030 12L1030 30" marker-end="url(#schema-arrow)"/>
+<path class="schema-edge" d="M600 624L600 502" marker-end="url(#schema-arrow)"/>
+<path class="schema-edge" d="M792 673L835 673L835 545L932 545L932 502" marker-end="url(#schema-arrow)"/>
+<path class="schema-edge" d="M860 718L813 718L813 574L729 574L729 502" marker-end="url(#schema-arrow)"/>
+<path class="schema-edge" d="M1070 624L1070 502" marker-end="url(#schema-arrow)"/>
+</svg></div>
+</figure>
+<h3>Linked columns</h3>
+<div class="table"><table><thead><tr><th scope="col">Referencing columns</th><th scope="col">Referenced columns</th><th scope="col">Relationship</th></tr></thead><tbody><tr><td><code>platform_admin_account.identity_id</code></td><td><code>identity_account.id</code></td><td>FK and PK · at most one platform-admin record per identity</td></tr><tr><td><code>society_membership.identity_id</code></td><td><code>identity_account.id</code></td><td>FK · a partial unique index limits each identity to one pending, approved, or suspended membership</td></tr><tr><td><code>society_membership.tenant_id; society_unit.tenant_id; outbox.tenant_id; outbox_handler_receipt.tenant_id</code></td><td><code>society.id</code></td><td>FK on each source column</td></tr><tr><td><code>unit_application.(tenant_id, membership_id)</code></td><td><code>society_membership.(tenant_id, id)</code></td><td>Composite FK · one application per membership</td></tr><tr><td><code>unit_application.(tenant_id, unit_id)</code></td><td><code>society_unit.(tenant_id, id)</code></td><td>Composite FK · unit_id can be null for a new proposal</td></tr><tr><td><code>unit_occupancy.(tenant_id, membership_id)</code></td><td><code>society_membership.(tenant_id, id)</code></td><td>Composite FK · at most one active occupancy per membership</td></tr><tr><td><code>unit_occupancy.(tenant_id, unit_id)</code></td><td><code>society_unit.(tenant_id, id)</code></td><td>Composite FK · a unit can have multiple occupants and historical rows</td></tr><tr><td><code>outbox_handler_receipt.(event_id, tenant_id)</code></td><td><code>outbox.(id, tenant_id)</code></td><td>Composite FK · receipt keyed by tenant, event, and handler</td></tr><tr><td><code>outbox.payload.membershipId + outbox.tenant_id</code></td><td><code>society_membership.(id, tenant_id)</code></td><td>Application link used by the Firebase claims worker</td></tr><tr><td><code>society_membership.decided_by_firebase_uid</code></td><td><code>identity_account.firebase_uid</code></td><td>Application link · stores the deciding user’s Firebase UID without a foreign key</td></tr></tbody></table></div>
+<p><code>society.tenant_id</code> equals <code>society.id</code> through a check constraint. <code>shedlock</code> coordinates the outbox poller without a foreign key. The tenant-owned tables shown use forced row-level security. The global identity, platform-admin, and scheduler-lock tables have no tenant column.</p>
+<p class="sources"><a href="../../backend/src/main/resources/db/migration/V9__create_identity_and_membership.sql">V9 identity and membership</a> · <a href="../../backend/src/main/resources/db/migration/V16__create_units_and_occupancy.sql">V16 units and occupancy</a> · <a href="https://github.com/ayushrai007/Societix/pull/34/files">#34 approval</a> · <a href="https://github.com/ayushrai007/Societix/pull/35/files">#35 directory</a> · <a href="https://github.com/ayushrai007/Societix/pull/36/files">#36 lifecycle</a></p>
+</section>
+
+</main>
+</div>
+</body>
+</html>
