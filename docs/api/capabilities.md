@@ -15,6 +15,7 @@ will use do not exist yet.
 
 | Action | PLATFORM_ADMIN | SECRETARY | TREASURER | COMMITTEE_MEMBER | OWNER | TENANT | GUARD | AUDITOR | FACILITY_MANAGER | ACCOUNTANT |
 |---|---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/access-log` | | | | | | | | yes | | |
 | `POST /api/v1/accounting-period-requests` | | | yes | | | | | | | |
 | `GET /api/v1/accounting-period-requests/{requestId}` | | yes | yes | | | | | yes | | |
 | `POST /api/v1/accounting-period-requests/{requestId}/approve` | | yes | | | | | | yes | | |
