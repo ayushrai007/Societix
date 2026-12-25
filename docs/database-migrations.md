@@ -51,7 +51,8 @@ backend/src/main/resources/db/migration/
 ├── V45__finish_payout_lifecycle.sql   # SOC-111 payout endings, reversals, provider inbox, reconciliation cases, hand-offs
 ├── V46__create_vendor_bills.sql       # SOC-113 vendor bills, payout allocations, account 2000 Vendors Payable
 ├── V47__create_polls.sql              # SOC-167 non-binding polls and their responses
-└── V48__create_live_quorum.sql        # SOC-161 vote weighting, voter pools, frozen voter roll, attendance
+├── V48__create_live_quorum.sql        # SOC-161 vote weighting, voter pools, frozen voter roll, attendance
+└── V49__create_copilot_query_layer.sql # SOC-182 copilot views and the copilot query log
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -101,6 +102,7 @@ Recent and reserved versions:
 | V46 | SOC-113 ([#76](https://github.com/ayushrai007/Societix/pull/76), stacked on #75) | `V46__create_vendor_bills.sql`: `vendor_bill` (unique per vendor invoice number, immutable amounts, no delete), `payout_allocation` (no bill paid past what it owes), the bill's paid status following its executed payouts, and account `2000` Vendors Payable for every society |
 | V47 | SOC-167 ([#77](https://github.com/ayushrai007/Societix/pull/77)) | `V47__create_polls.sql`: `poll` (never binding, never changed except to close once, never deleted) and `poll_response` (one per member or unit key, written only while the poll is open) |
 | V48 | SOC-161 ([#79](https://github.com/ayushrai007/Societix/pull/79)) | `V48__create_live_quorum.sql`: society vote weighting, a voter pool and optional quorum per meeting, the voter roll frozen with the notice, attendance, and the `COMMITTEE_ELECTION` meeting type |
+| V49 | SOC-182 ([#81](https://github.com/ayushrai007/Societix/pull/81)) | `V49__create_copilot_query_layer.sql`: `copilot_view_ledger_activity`, a `security_invoker` view the runtime role may only read, and `copilot_query_log`, insert-only, with each query's outcome and the SHA-256 and length of its request. It merges after V48 (SOC-161, #79). |
 
 ### Order of the reserved versions
 

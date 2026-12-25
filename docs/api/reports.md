@@ -3,7 +3,8 @@
 This page lists every report Societix produces or plans to produce, who may run it, and what
 personal data it holds (RPT-02). Read it before you add a report or an export. It lets a reviewer
 check permissions and privacy before anything is built. It is also the allow-list for the planned
-natural-language query layer (SOC-182): the assistant may answer only from reports listed here.
+natural-language query layer (SOC-182): the assistant may answer only from reports listed here. The query
+templates that the layer runs are listed in [copilot queries](copilot-queries.md).
 
 **Personal-data class:**
 
