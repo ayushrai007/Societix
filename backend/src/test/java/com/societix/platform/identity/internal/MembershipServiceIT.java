@@ -166,7 +166,14 @@ class MembershipServiceIT {
         assertThat(savedUnit.get("floor_label")).isEqualTo("2");
         assertThat((java.math.BigDecimal) savedUnit.get("carpet_area_sqft"))
                 .isEqualByComparingTo("812.50");
-        assertThat(savedUnit.get("relationship")).isEqualTo("OWNER");
+        assertThat(savedUnit.get("relationship")).isEqualTo("OWNER_RESIDENT");
+        Integer share = transactions.execute(transaction -> {
+            setTenant(societyId);
+            return jdbcTemplate.queryForObject(
+                    "SELECT share_basis_points FROM unit_ownership WHERE tenant_id = ? AND membership_id = ? AND ends_on IS NULL",
+                    Integer.class, societyId, pending.membershipId());
+        });
+        assertThat(share).as("the only owner owns the whole unit (SOC-17)").isEqualTo(10000);
     }
 
     @Test
@@ -217,7 +224,7 @@ class MembershipServiceIT {
     }
 
     @Test
-    void failedApprovalRollsBackProposedUnitAndLeavesMembershipPending() {
+    void anApprovalThatCannotCreateItsProposedUnitLeavesTheMembershipPending() {
         UUID societyId = createSociety();
         UUID existingUnitId = createUnit(societyId, "EXISTING-1", "ACTIVE");
         MembershipResponse pending = memberships.requestMembership(
@@ -225,12 +232,9 @@ class MembershipServiceIT {
                 new UnitApplicationRequest(null,
                         new ProposedUnitDetails("ROLLBACK-1", "R", "1", java.math.BigDecimal.valueOf(700)),
                         UnitRelationship.OWNER), "Test Member", null);
-        transactions.executeWithoutResult(transaction -> {
-            setTenant(societyId);
-            jdbcTemplate.update("INSERT INTO unit_occupancy (id, tenant_id, unit_id, membership_id, relationship) "
-                            + "VALUES (?, ?, ?, ?, 'TENANT')",
-                    UUID.randomUUID(), societyId, existingUnitId, pending.membershipId());
-        });
+        // Another approval created a unit with the proposed label in the meantime. Since SOC-17 a member
+        // may live in several units, so a clash on the label is what makes this approval fail now.
+        createUnit(societyId, "ROLLBACK-1", "ACTIVE");
 
         assertThatThrownBy(() -> memberships.approve(
                         societyId, pending.membershipId(), Set.of(Role.OWNER), "secretary-uid"))
@@ -239,8 +243,9 @@ class MembershipServiceIT {
 
         assertThat(memberships.getMembership(societyId, pending.membershipId()).status())
                 .isEqualTo(MembershipStatus.PENDING);
-        assertThat(countUnitsWithLabel(societyId, "ROLLBACK-1")).isZero();
-        assertThat(countOccupancies(societyId, pending.membershipId())).isEqualTo(1);
+        assertThat(countUnitsWithLabel(societyId, "ROLLBACK-1")).isEqualTo(1);
+        assertThat(countOccupancies(societyId, pending.membershipId())).isZero();
+        assertThat(existingUnitId).isNotNull();
     }
 
     @Test

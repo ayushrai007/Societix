@@ -32,7 +32,8 @@ backend/src/main/resources/db/migration/
 ├── V23__create_vendor_master.sql      # SOC-112 vendor master, bank revisions, payouts by vendor_id
 ├── V24__add_versions_and_idempotency_records.sql # SOC-50 row versions and stored Idempotency-Key responses
 ├── V25__add_society_timezone_and_job_runs.sql # SOC-23 society time zone, holidays and job_run
-└── V26__add_member_display_name_and_email.sql # SOC-16 member display name, encrypted email, name verification
+├── V26__add_member_display_name_and_email.sql # SOC-16 member display name, encrypted email, name verification
+└── V27__separate_unit_ownership_and_residence.sql # SOC-17 unit ownership, wider residence, move dates
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -59,8 +60,8 @@ Recent and reserved versions:
 | V23 | SOC-112 ([#48](https://github.com/ayushrai007/Societix/pull/48), open) | `V23__create_vendor_master.sql`: vendor master, maker-checker bank revisions, `vendor_payout.vendor_id` with a back-fill from `vendor_reference`, bank snapshot at approval, approval revocation on a bank change |
 | V24 | SOC-50 ([#50](https://github.com/ayushrai007/Societix/pull/50), open, stacked on #48) | `V24__add_versions_and_idempotency_records.sql`: `version` on payouts, bank revisions and units with a trigger that raises it on every update, and `idempotency_record` for Idempotency-Key replay |
 | V25 | SOC-23 ([#80](https://github.com/ayushrai007/Societix/pull/80), merged) | `V25__add_society_timezone_and_job_runs.sql`: `society.timezone` with a known-zone trigger, `society_holiday`, and `job_run` with one row per (tenant, job kind, occurrence) |
-| V26 | SOC-16 ([#54](https://github.com/ayushrai007/Societix/pull/54)) | `V26__add_member_display_name_and_email.sql`: `society_membership.display_name` (backfilled with a placeholder, then NOT NULL), `email_cipher`, and name-verification columns |
-| V27 | SOC-17 (PR to follow) | Unit ownership and wider residence relationships |
+| V26 | SOC-16 ([#54](https://github.com/ayushrai007/Societix/pull/54), merged) | `V26__add_member_display_name_and_email.sql`: `society_membership.display_name` (backfilled with a placeholder, then NOT NULL), `email_cipher`, and name-verification columns |
+| V27 | SOC-17 ([#55](https://github.com/ayushrai007/Societix/pull/55)) | `V27__separate_unit_ownership_and_residence.sql`: `unit_ownership` with shares up to 10000 basis points, residence relationships `OWNER_RESIDENT`, `TENANT`, `FAMILY`, `CARETAKER`, move dates, one active stay per unit and member, and a backfill of ownership from owners' stays |
 | V28 | SOC-18 (PR to follow) | Blocks, unit label history and unit billing attributes |
 | V29 | SOC-15 (PR to follow) | Membership in more than one society |
 | V30 | SOC-32 (PR to follow) | Resident notification read state and deep link |

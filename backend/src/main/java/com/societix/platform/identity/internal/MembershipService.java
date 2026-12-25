@@ -9,9 +9,11 @@ import com.societix.platform.identity.api.UnitApplicationRequest;
 import com.societix.platform.identity.data.UnitApplicationRepository;
 import com.societix.platform.identity.domain.UnitApplicationDetails;
 import com.societix.platform.identity.domain.UnitLifecycleState;
+import com.societix.platform.identity.domain.UnitRelationship;
 import com.societix.platform.identity.domain.MembershipStatus;
 import com.societix.platform.identity.domain.MembershipType;
 import com.societix.platform.identity.domain.PhoneNumberProtector;
+import com.societix.platform.identity.domain.ResidenceRelationship;
 import com.societix.platform.identity.domain.Role;
 import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.outbox.OutboxEvent;
@@ -341,6 +343,55 @@ public class MembershipService {
         } else if (selectedUnitId != null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Security guard approvals cannot select a unit");
         }
+        return markApproved(societyId, membershipId, assignedRoles, approverFirebaseUid);
+    }
+
+    /**
+     * Approves a pending resident membership that asked to join {@code unitId}'s household as
+     * {@code FAMILY} or {@code CARETAKER}, and records the stay from {@code movedInOn} (SOC-17). This is
+     * the Secretary's {@code POST /units/{id}/household-members} for a person who is not a member yet;
+     * the request must match the membership's own application.
+     */
+    @Transactional
+    public MembershipResponse approveHouseholdMember(
+            UUID societyId,
+            UUID membershipId,
+            UUID unitId,
+            ResidenceRelationship relationship,
+            Set<Role> roles,
+            String approverFirebaseUid,
+            java.time.LocalDate movedInOn) {
+        requireFirebaseClaimsSyncConfigured();
+        tenantSql.setTenant(societyId);
+        MembershipType membershipType = requirePendingMembership(societyId, membershipId);
+        if (membershipType != MembershipType.RESIDENT) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Pending resident membership was not found");
+        }
+        Set<Role> assignedRoles = validateRoles(membershipType, roles);
+        UnitApplicationDetails application = unitApplications.findForApproval(societyId, membershipId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Resident request has no unit application"));
+        if (!unitId.equals(application.unitId()) || application.relationship().residence() != relationship) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "The membership request asked for a different unit or relationship");
+        }
+        UnitLifecycleState state = unitApplications.lockUnitState(societyId, unitId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Society unit was not found"));
+        if (state == UnitLifecycleState.INACTIVE) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Inactive units cannot receive occupancy");
+        }
+        if (state == UnitLifecycleState.VACANT) {
+            unitApplications.activateVacantUnit(societyId, unitId);
+        }
+        try {
+            unitApplications.createOccupancy(societyId, unitId, membershipId, relationship, movedInOn);
+        } catch (DataIntegrityViolationException exception) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "The member already lives in this unit", exception);
+        }
+        return markApproved(societyId, membershipId, assignedRoles, approverFirebaseUid);
+    }
+
+    private MembershipResponse markApproved(
+            UUID societyId, UUID membershipId, Set<Role> assignedRoles, String approverFirebaseUid) {
         String roleJson = writeJson(assignedRoles);
         List<ChangedMembership> changed = jdbcTemplate.query(
                 """
@@ -565,7 +616,11 @@ public class MembershipService {
     private void validateUnitApplication(MembershipType membershipType, UnitApplicationRequest application) {
         if (membershipType == MembershipType.RESIDENT) {
             if (application == null || !application.hasExactlyOneUnitSelection() || application.relationship() == null) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Resident requests require one unit and an OWNER or TENANT relationship");
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Resident requests require one unit and a relationship");
+            }
+            if (application.relationship().needsExistingUnit() && application.unitId() == null) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST, "Family members and caretakers apply to an existing unit");
             }
         } else if (application != null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Security guard requests cannot include a unit");
@@ -596,8 +651,11 @@ public class MembershipService {
                 unitApplications.activateVacantUnit(societyId, unitId);
             }
         }
+        if (application.relationship() == UnitRelationship.OWNER) {
+            unitApplications.createOwnership(societyId, unitId, membershipId);
+        }
         try {
-            unitApplications.createOccupancy(societyId, unitId, membershipId, application.relationship());
+            unitApplications.createOccupancy(societyId, unitId, membershipId, application.relationship().residence());
         } catch (DataIntegrityViolationException exception) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Membership already has an active unit occupancy", exception);
         }
