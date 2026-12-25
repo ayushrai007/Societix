@@ -10,7 +10,11 @@ import java.util.regex.Pattern;
 /**
  * A validated model to call for one use case: where, how long, how often, and how many at once.
  *
- * @param endpoint an endpoint override, or {@code null} for the AWS endpoint of {@code region}
+ * @param endpoint the endpoint to call: the validated override, or, while {@code allow-non-india-inference} is
+ *     {@code false} and no override is set, the Regional Bedrock Runtime endpoint of {@code region} in India,
+ *     pinned so that no SDK-level endpoint setting can change it; {@code null} only while
+ *     {@code allow-non-india-inference} is {@code true} (or for a target that can never be called), leaving the
+ *     SDK to resolve it
  * @param temperature the sampling temperature to send, or {@code null} to send none
  */
 record ModelTarget(
@@ -131,17 +135,27 @@ record ModelTarget(
     }
 
     /**
-     * The application's check of an endpoint override; returns the URI to call, or {@code null} for the AWS
-     * endpoint of the region. An override must be an https URL with a host only (no user info, path, query or
-     * fragment). While {@code allowNonIndiaInference} is off, the host must also be an Amazon Bedrock Runtime
-     * endpoint for {@code region} in India: {@code bedrock-runtime.<region>.amazonaws.com}, or an interface VPC
-     * endpoint {@code vpce-<id>[-<suffix>][-<zone>].bedrock-runtime.<region>.vpce.amazonaws.com}, on port 443.
-     * There is no setting that accepts plain http or a local server: tests reach their fake through
+     * The application's check of an endpoint override; returns the URI to call. An override must be an https
+     * URL with a host only (no user info, path, query or fragment). While {@code allowNonIndiaInference} is off,
+     * the host must also be an Amazon Bedrock Runtime endpoint for {@code region} in India:
+     * {@code bedrock-runtime.<region>.amazonaws.com}, or an interface VPC endpoint
+     * {@code vpce-<id>[-<suffix>][-<zone>].bedrock-runtime.<region>.vpce.amazonaws.com}, on port 443.
+     *
+     * <p>With no override, while {@code allowNonIndiaInference} is off, this returns the Regional endpoint
+     * {@link #regionalEndpoint} of an India {@code region}, which the client then sets as its endpoint override:
+     * the AWS SDK would otherwise resolve the endpoint itself, and it reads {@code AWS_ENDPOINT_URL},
+     * {@code AWS_ENDPOINT_URL_BEDROCK_RUNTIME}, the {@code aws.endpointUrl} and
+     * {@code aws.endpointUrlBedrockRuntime} system properties and {@code endpoint_url} in the shared config file,
+     * none of which this check sees. It returns {@code null} (the SDK resolves the endpoint) only while
+     * {@code allowNonIndiaInference} is on, or for a region outside India, which {@link #resolve} then refuses
+     * for a Bedrock target.
+     *
+     * <p>There is no setting that accepts plain http or a local server: tests reach their fake through
      * {@link EndpointCheck}.
      */
     static URI checkEndpoint(String where, String value, String region, boolean allowNonIndiaInference) {
         if (value.isEmpty()) {
-            return null;
+            return !allowNonIndiaInference && INDIA_REGIONS.contains(region) ? regionalEndpoint(region) : null;
         }
         URI uri;
         try {
@@ -182,6 +196,11 @@ record ModelTarget(
         return uri;
     }
 
+    /** The Regional Amazon Bedrock Runtime endpoint AWS lists for {@code region}. */
+    static URI regionalEndpoint(String region) {
+        return URI.create("https://bedrock-runtime." + region + ".amazonaws.com");
+    }
+
     /**
      * Whether {@code host} is an Amazon Bedrock Runtime endpoint for {@code region}, and that region is in
      * India: the Regional endpoint AWS lists for the region, or an interface VPC endpoint's DNS name for it.
@@ -191,8 +210,7 @@ record ModelTarget(
         if (!INDIA_REGIONS.contains(region)) {
             return false;
         }
-        String regional = "bedrock-runtime." + region + ".amazonaws.com";
-        if (host.equals(regional)) {
+        if (host.equals(regionalEndpoint(region).getHost())) {
             return true;
         }
         return Pattern.matches("vpce-[0-9a-f]{8,17}(-[a-z0-9]{8})?(-" + Pattern.quote(region) + "[a-z])?"

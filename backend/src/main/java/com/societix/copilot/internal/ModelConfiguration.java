@@ -16,6 +16,7 @@ import org.springframework.context.annotation.Configuration;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.awscore.retry.AwsRetryStrategy;
+import software.amazon.awssdk.core.interceptor.ExecutionInterceptor;
 import software.amazon.awssdk.http.async.SdkAsyncHttpClient;
 import software.amazon.awssdk.http.nio.netty.NettyNioAsyncHttpClient;
 import software.amazon.awssdk.http.nio.netty.SdkEventLoopGroup;
@@ -92,7 +93,8 @@ class ModelConfiguration {
                     client = new DisabledModelClient("Provider none is configured for this use case");
                 } else {
                     BedrockRuntimeAsyncClient sdk = sdkClients.computeIfAbsent(
-                            target.region() + " " + target.endpoint(), ignored -> bedrock(target, credentials, http));
+                            target.region() + " " + target.endpoint(), ignored -> bedrock(target,
+                                    properties.allowNonIndiaInference(), credentials, http, List.of()));
                     client = new BedrockModelClient(sdk, awsCredentials);
                     if (ModelTarget.outsideIndia(target.model(), target.region()) != null) {
                         log.warn("Copilot use case {} uses bedrock/{} in {}, which may process requests outside "
@@ -117,15 +119,42 @@ class ModelConfiguration {
                 new ModelMetrics(meters), resources);
     }
 
-    private static BedrockRuntimeAsyncClient bedrock(ModelTarget target, AwsCredentialsProvider credentials,
-                                                     SdkAsyncHttpClient http) {
+    /**
+     * One SDK client for a target. While {@code allowNonIndiaInference} is {@code false}, the client always gets
+     * an explicit {@code endpointOverride}: the target's validated endpoint, which {@link ModelTarget#checkEndpoint}
+     * pins to the Regional Bedrock Runtime endpoint of the India region when no override is configured. An
+     * explicit override comes first in the SDK's endpoint resolution, so {@code AWS_ENDPOINT_URL},
+     * {@code AWS_ENDPOINT_URL_BEDROCK_RUNTIME}, the {@code aws.endpointUrl} and
+     * {@code aws.endpointUrlBedrockRuntime} system properties and {@code endpoint_url} (and
+     * {@code bedrock_runtime.endpoint_url}, and a {@code [services]} section) in a shared config profile are
+     * never read. The region is set here, so a profile's or the environment's region does not apply, and FIPS
+     * and dual-stack are switched off, so {@code use_fips_endpoint} or {@code use_dualstack_endpoint} from the
+     * environment or a profile cannot fail the client (Bedrock Runtime has neither endpoint in India).
+     *
+     * <p>While {@code allowNonIndiaInference} is {@code true}, a target with no override is left to the SDK's
+     * own endpoint resolution, including those settings.
+     *
+     * @param interceptors extra execution interceptors; none in the application, a capturing one in tests
+     */
+    static BedrockRuntimeAsyncClient bedrock(ModelTarget target, boolean allowNonIndiaInference,
+                                             AwsCredentialsProvider credentials, SdkAsyncHttpClient http,
+                                             List<ExecutionInterceptor> interceptors) {
         BedrockRuntimeAsyncClientBuilder builder = BedrockRuntimeAsyncClient.builder()
                 .region(Region.of(target.region()))
                 .credentialsProvider(credentials)
                 .httpClient(http)
                 // The router owns retries, backoff and fallbacks; the SDK makes exactly one attempt.
-                .overrideConfiguration(override -> override.retryStrategy(AwsRetryStrategy.doNotRetry()));
-        if (target.endpoint() != null) {
+                .overrideConfiguration(override -> {
+                    override.retryStrategy(AwsRetryStrategy.doNotRetry());
+                    interceptors.forEach(override::addExecutionInterceptor);
+                });
+        if (!allowNonIndiaInference) {
+            if (target.endpoint() == null) {
+                throw new IllegalStateException("societix.copilot.models.use-cases." + target.useCase()
+                        + ": no validated Bedrock Runtime endpoint in India to pin");
+            }
+            builder.endpointOverride(target.endpoint()).fipsEnabled(false).dualstackEnabled(false);
+        } else if (target.endpoint() != null) {
             builder.endpointOverride(target.endpoint());
         }
         return builder.build();

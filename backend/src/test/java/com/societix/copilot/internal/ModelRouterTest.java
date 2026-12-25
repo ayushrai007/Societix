@@ -14,22 +14,28 @@ import com.societix.copilot.domain.ModelContextKind;
 import com.societix.copilot.internal.FakeBedrock.Reply;
 import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
@@ -39,6 +45,17 @@ import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.exception.SdkClientException;
+import software.amazon.awssdk.core.interceptor.Context;
+import software.amazon.awssdk.core.interceptor.ExecutionAttributes;
+import software.amazon.awssdk.core.interceptor.ExecutionInterceptor;
+import software.amazon.awssdk.http.SdkHttpRequest;
+import software.amazon.awssdk.http.async.AsyncExecuteRequest;
+import software.amazon.awssdk.http.async.SdkAsyncHttpClient;
+import software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeAsyncClient;
+import software.amazon.awssdk.services.bedrockruntime.model.ContentBlock;
+import software.amazon.awssdk.services.bedrockruntime.model.ConversationRole;
+import software.amazon.awssdk.services.bedrockruntime.model.ConverseRequest;
+import software.amazon.awssdk.services.bedrockruntime.model.Message;
 import software.amazon.awssdk.http.SdkHttpResponse;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -550,6 +567,114 @@ class ModelRouterTest {
                 "use-cases.answers.fallbacks[0].region", "ap-south-2",
                 "use-cases.answers.fallbacks[0].endpoint", "https://bedrock-runtime.ap-south-2.amazonaws.com"));
         assertThat(router).isNotNull();
+    }
+
+    @Test
+    void inIndiaOnlyModeABlankEndpointIsPinnedSoSdkLevelEndpointSettingsCannotRedirectIt(@TempDir Path dir)
+            throws Exception {
+        String fake = bedrock.endpoint();
+        Path config = dir.resolve("config");
+        Path credentialsFile = Files.writeString(dir.resolve("credentials"), "");
+        // Every SDK-level endpoint setting at once, pointing at the fake, plus a profile region and FIPS and
+        // dual-stack switches that could change or break the host.
+        Files.writeString(config, """
+                [default]
+                region = us-east-1
+                endpoint_url = %1$s
+                use_fips_endpoint = true
+                use_dualstack_endpoint = true
+                services = redirect
+                bedrock_runtime =
+                  endpoint_url = %1$s
+                [services redirect]
+                bedrock_runtime =
+                  endpoint_url = %1$s
+                """.formatted(fake));
+        Map<String, String> sdkSettings = new LinkedHashMap<>();
+        sdkSettings.put("aws.configFile", config.toString());
+        sdkSettings.put("aws.sharedCredentialsFile", credentialsFile.toString());
+        sdkSettings.put("aws.profile", "default");
+        sdkSettings.put("aws.endpointUrlBedrockRuntime", fake);
+        sdkSettings.put("aws.endpointUrl", fake);
+        sdkSettings.put("aws.region", "us-east-1");
+        sdkSettings.put("aws.useFipsEndpoint", "true");
+        sdkSettings.put("aws.useDualstackEndpoint", "true");
+        Map<String, String> saved = new HashMap<>();
+        sdkSettings.forEach((name, value) -> saved.put(name, System.setProperty(name, value)));
+        try {
+            ModelTarget pinned = ModelTarget.resolve("answers", target("ap-south-1", ""), false);
+            assertThat(pinned.endpoint()).hasToString("https://bedrock-runtime.ap-south-1.amazonaws.com");
+            assertThat(ModelTarget.resolve("answers", target("ap-south-2", " "), false).endpoint())
+                    .hasToString("https://bedrock-runtime.ap-south-2.amazonaws.com");
+
+            assertThat(sentTo(pinned, false))
+                    .isEqualTo(URI.create("https://bedrock-runtime.ap-south-1.amazonaws.com/model/"
+                            + pinned.model() + "/converse"));
+
+            // With allow-non-india-inference: true and no override, the SDK resolves the endpoint itself, so
+            // the same settings (less FIPS and dual-stack, which the SDK refuses with any custom endpoint) do
+            // take effect: the check above is not vacuous.
+            System.clearProperty("aws.useFipsEndpoint");
+            System.clearProperty("aws.useDualstackEndpoint");
+            Files.writeString(config, "[default]\nendpoint_url = " + fake + "\n");
+            ModelTarget unpinned = ModelTarget.resolve("answers", target("ap-south-1", ""), true);
+            assertThat(unpinned.endpoint()).isNull();
+            assertThat(sentTo(unpinned, true).getAuthority()).isEqualTo(URI.create(fake).getAuthority());
+        } finally {
+            saved.forEach((name, value) -> {
+                if (value == null) {
+                    System.clearProperty(name);
+                } else {
+                    System.setProperty(name, value);
+                }
+            });
+        }
+        assertThat(bedrock.totalCalls()).isZero();
+        assertThat(bedrock.received()).isEmpty();
+    }
+
+    /**
+     * The URL an SDK client built the application's way would send a Converse request to. An interceptor reads
+     * the signed request just before transmission and aborts it, and the HTTP client is a stub that counts calls,
+     * so nothing reaches the network.
+     */
+    private URI sentTo(ModelTarget target, boolean allowNonIndiaInference) {
+        AtomicReference<SdkHttpRequest> seen = new AtomicReference<>();
+        AtomicInteger transmitted = new AtomicInteger();
+        class Aborted extends RuntimeException {
+            Aborted() {
+                super("aborted before transmission", null, false, false);
+            }
+        }
+        ExecutionInterceptor capture = new ExecutionInterceptor() {
+            @Override
+            public void beforeTransmission(Context.BeforeTransmission context, ExecutionAttributes attributes) {
+                seen.set(context.httpRequest());
+                throw new Aborted();
+            }
+        };
+        SdkAsyncHttpClient http = new SdkAsyncHttpClient() {
+            @Override
+            public CompletableFuture<Void> execute(AsyncExecuteRequest request) {
+                transmitted.incrementAndGet();
+                return CompletableFuture.failedFuture(new IllegalStateException("no network in this test"));
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        try (BedrockRuntimeAsyncClient sdk = ModelConfiguration.bedrock(target, allowNonIndiaInference, credentials,
+                http, List.of(capture))) {
+            CompletableFuture<?> call = sdk.converse(ConverseRequest.builder()
+                    .modelId(target.model())
+                    .messages(Message.builder().role(ConversationRole.USER).content(ContentBlock.fromText(PROMPT))
+                            .build())
+                    .build());
+            assertThatThrownBy(() -> call.get(5, TimeUnit.SECONDS)).hasRootCauseInstanceOf(Aborted.class);
+        }
+        assertThat(transmitted).hasValue(0);
+        return seen.get().getUri();
     }
 
     @Test

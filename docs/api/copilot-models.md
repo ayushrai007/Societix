@@ -111,7 +111,7 @@ Per use case, under `use-cases.<name>` (`answers` and `drafts` are defined). `<U
 | `provider` | `SOCIETIX_COPILOT_<USE>_PROVIDER` | `bedrock` | `bedrock` | `bedrock` or `none` (always abstains) |
 | **`model`** | **`SOCIETIX_COPILOT_<USE>_MODEL`** | **`in.anthropic.claude-haiku-5-5`** | same | **The model setting.** A Bedrock model id or inference profile id. Default pending the product owner's choice |
 | `region` | `SOCIETIX_COPILOT_<USE>_REGION` | `ap-south-1` | `ap-south-1` | AWS Region the SDK calls and signs for |
-| `endpoint` | `SOCIETIX_COPILOT_<USE>_ENDPOINT` | empty | empty | Endpoint override: empty uses the AWS endpoint of the region. With `allow-non-india-inference: false`, only the Bedrock Runtime endpoint of `region` in India or a Bedrock Runtime VPC endpoint there is accepted. See [Endpoint guard](#endpoint-guard-startup) |
+| `endpoint` | `SOCIETIX_COPILOT_<USE>_ENDPOINT` | empty | empty | Endpoint override. With `allow-non-india-inference: false`, only the Bedrock Runtime endpoint of `region` in India or a Bedrock Runtime VPC endpoint there is accepted, and empty pins the Regional endpoint of `region`. With it `true`, empty leaves the endpoint to the AWS SDK. See [Endpoint guard](#endpoint-guard-startup) |
 | `timeout` | `SOCIETIX_COPILOT_<USE>_TIMEOUT` | `PT4S` | `PT10S` | One attempt |
 | `retries` | `SOCIETIX_COPILOT_<USE>_RETRIES` | `1` | `1` | Extra attempts on timeout, throttling or 5xx (0 to 5) |
 | `backoff`, `backoff-max` | `SOCIETIX_COPILOT_<USE>_BACKOFF`, `_BACKOFF_MAX` | `PT0.2S`, `PT1S` | `PT0.5S`, `PT2S` | Local retry pause: doubles from the first up to the second. A longer `Retry-After` from the provider is waited out in full, or the retry is skipped if it cannot fit in the deadline |
@@ -181,8 +181,29 @@ With private DNS on, no override is needed: leave `endpoint` empty. Any other ho
 such as `bedrock-runtime.ap-south-1.amazonaws.com.example`, another Region's Bedrock, another AWS service,
 or the other India Region than `region`) fails startup before any network call.
 
+**Empty `endpoint` is pinned, not left to the SDK.** The AWS SDK for Java resolves a client's endpoint
+itself unless the client has an explicit `endpointOverride`, and that resolution reads settings the
+application never sees: the system properties `aws.endpointUrlBedrockRuntime` and `aws.endpointUrl`, the
+environment variables `AWS_ENDPOINT_URL_BEDROCK_RUNTIME` and `AWS_ENDPOINT_URL`, and, in the shared config
+file's active profile, `bedrock_runtime.endpoint_url` (also in a `[services]` section) and `endpoint_url`
+([Configure client endpoints](https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/endpoint-config.html);
+in SDK 2.61.7, `AwsClientEndpointProvider` and the Bedrock Runtime client builder, which skip all of them
+when the client has an override). So while `allow-non-india-inference` is `false`, every Bedrock client
+gets an explicit override: the validated `endpoint` if set, otherwise
+`https://bedrock-runtime.<region>.amazonaws.com` for the configured India `region`. The client also sets
+its region explicitly (a profile's `region` or `AWS_REGION` does not apply) and switches FIPS and
+dual-stack off, so `use_fips_endpoint`, `use_dualstack_endpoint`, `AWS_USE_FIPS_ENDPOINT` or
+`aws.useFipsEndpoint` cannot fail it (the SDK refuses either with a custom endpoint, and Bedrock Runtime
+has neither endpoint in India). Bedrock Runtime operations have no host prefix, so the host sent is
+exactly the pinned one. A test (`ModelRouterTest.inIndiaOnlyModeABlankEndpointIsPinned…`) sets all of
+these at once, pointing at the local fake, and checks that the signed request goes to the Mumbai endpoint;
+an interceptor aborts it before transmission and the HTTP client is a counting stub, so nothing reaches
+the network or the fake.
+
 With `allow-non-india-inference: true`, any `https` host with no user info, path, query or fragment is
-accepted, and an `amazonaws.com` host must still name `region`.
+accepted, and an `amazonaws.com` host must still name `region`. An empty `endpoint` then sets no override:
+the AWS SDK resolves the endpoint and **does** honour the SDK-level settings above, which can send the
+request to any host. That mode is not for an environment that holds residents' data (see above).
 
 No setting accepts plain `http` or a local server. The tests reach their local fake Converse server
 (`FakeBedrock`) through a package-private factory, `ModelConfiguration.router(..., EndpointCheck)`, that

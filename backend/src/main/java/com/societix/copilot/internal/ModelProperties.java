@@ -75,8 +75,10 @@ record ModelProperties(
     }
 
     /**
-     * One model to call. {@code null} fields are inherited. An empty {@code endpoint} means the AWS endpoint
-     * for the region; an empty {@code temperature} means none is sent, so the model's default applies.
+     * One model to call. {@code null} fields are inherited. An empty {@code endpoint} means the Regional
+     * Bedrock Runtime endpoint of the region, pinned while {@code allow-non-india-inference} is {@code false}
+     * (see {@link ModelTarget#checkEndpoint}); an empty {@code temperature} means none is sent, so the model's
+     * default applies.
      */
     record Target(
             String provider,

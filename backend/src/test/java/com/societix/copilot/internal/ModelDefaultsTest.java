@@ -42,7 +42,8 @@ class ModelDefaultsTest {
             assertThat(primary.provider()).isEqualTo("bedrock");
             assertThat(primary.model()).isEqualTo("in.anthropic.claude-haiku-5-5");
             assertThat(primary.region()).isEqualTo("ap-south-1");
-            assertThat(primary.endpoint()).isNull();
+            // No override is shipped, so the Regional endpoint of the India region is pinned.
+            assertThat(primary.endpoint()).hasToString("https://bedrock-runtime.ap-south-1.amazonaws.com");
             assertThat(primary.temperature()).isNull();
             assertThat(chain).hasSize(2);
             ModelTarget fallback = chain.get(1);
@@ -52,7 +53,7 @@ class ModelDefaultsTest {
             assertThat(fallback.region()).isEqualTo(primary.region());
             assertThat(fallback.timeout()).isEqualTo(primary.timeout());
             assertThat(fallback.maxOutputTokens()).isEqualTo(primary.maxOutputTokens());
-            assertThat(fallback.endpoint()).isNull();
+            assertThat(fallback.endpoint()).isEqualTo(primary.endpoint());
             assertThat(fallback.retries()).isZero();
         }
         assertThat(properties.useCases().get("answers").deadline()).isEqualTo(Duration.ofSeconds(8));
