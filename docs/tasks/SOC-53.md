@@ -28,7 +28,7 @@ See [society settings](../api/society-settings.md) for the initial registry and 
 | Values outside the schema or range return 400 | `SettingKeyTest.refusesWrongTypesRangesAndUnknownKeys`, `SocietySettingsIT.validationAndPerKeyRolesAreEnforced` |
 | Every actual change increments the version and writes an audit entry | `SocietySettingsIT.changesAreVersionedAuditedAndIdempotentAndHistoricalVersionsRemainReadable` |
 | Retry and concurrent update safety | Same test and `concurrentChangesFromTheSameVersionCanCommitOnlyOneRevision` |
-| SOC-42 resource metadata is included when its schema is available | `SocietySettingsIT.settingsRevisionNamesItsResourceWhenAuditMetadataIsAvailable` |
+| SOC-42 records the revision, actor and v2 hash | `SocietySettingsIT.changesAreVersionedAuditedAndIdempotentAndHistoricalVersionsRemainReadable` |
 | Missing or malformed identity claims return 403 | `SocietySettingsIT.settingsEndpointsRejectMissingOrMalformedIdentityClaims` |
 | Direct SQL cannot skip a revision or omit the audit entry | `SocietySettingsIT.databaseEnforcesContiguousVersionsAndAuditsEveryRevision` |
 | Role changes while a settings update is waiting are enforced | `SocietySettingsIT.authorizationIsRecheckedWhenTheSettingLockBecomesAvailable` |
@@ -50,16 +50,15 @@ See [society settings](../api/society-settings.md) for the initial registry and 
 
 ## Before merging SOC-53
 
-- [ ] Wait for the [reserved migrations](../database-migrations.md#order-of-the-reserved-versions)
-      through V35 (V33 is unused). Keep V36 off shared databases until then.
+- [x] Integrate the [reserved migrations](../database-migrations.md#order-of-the-reserved-versions)
+      through V35, including the V33 STAFF migration.
 - [x] Integrate master after #50. Keep its single `StaleVersionException` and global handlers with
       `ProblemCode` and `traceId`. In `SettingKey` and `SocietySettingController`, pass `null` for the
       optional `BadRequestException` suffix so the shared handler emits `SOC-400-VALIDATION` once.
       Preserve the accounting advice at order 0 for period close and ledger adjustments as well
       as period and request controllers.
 - [x] After V26, supply the required `display_name` in the `SocietySettingsIT` membership fixture.
-- [ ] Once #61 supplies V32, write `society_setting` and the revision ID unconditionally in
-      `audit_society_setting()`. Remove the pre-V32 fallback and the test's temporary audit columns.
-      Verify the resource and actor against the migrated audit log.
+- [x] Use V32 audit metadata unconditionally. Verify the resource and actor against the migrated
+      audit log and check the hash chain.
 - [x] Run `./mvnw verify` in `backend/` after integrating SOC-50.
-- [ ] Repeat full verification after the remaining migrations through V35 land.
+- [ ] Repeat full verification after integrating V31 through V35.

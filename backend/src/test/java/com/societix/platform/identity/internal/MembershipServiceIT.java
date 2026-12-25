@@ -296,7 +296,7 @@ class MembershipServiceIT {
         assertThat(managed).singleElement().satisfies(member -> {
             assertThat(member.displayName()).isEqualTo("Asha Rao");
             assertThat(member.nameVerified()).isTrue();
-            assertThat(member.unitLabel()).isEqualTo("B-1204");
+            assertThat(member.unitLabels()).containsExactly("B-1204");
         });
     }
 

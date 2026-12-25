@@ -44,8 +44,11 @@ public class RequestTenantTransactionListener implements TransactionExecutionLis
             return;
         }
         try {
+            // The acting identity rides along so audit entries can name the acting membership (SOC-42).
+            String actor = RequestTenantContext.actorIdentity().map(UUID::toString).orElse("");
             jdbcTemplate.queryForObject(
-                    "select set_config('app.tenant_id', ?, true)", String.class, tenantId.toString());
+                    "select set_config('app.tenant_id', ?, true) || set_config('app.actor_identity_id', ?, true)",
+                    String.class, tenantId.toString(), actor);
         } catch (RuntimeException failure) {
             rollBack(transaction, failure);
             throw failure;

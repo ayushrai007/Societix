@@ -53,7 +53,7 @@ An unchanged setting has virtual version 0 and no audit row. Registered defaults
 are stable. Every actual change creates an immutable `society_setting` revision and a
 `SOCIETY_SETTING_CHANGED` audit entry with the revision ID as its operation ID, in the same
 transaction. The new revision has the next version, a timestamp and the acting membership ID.
-With SOC-42 audit metadata, the entry has resource type `society_setting` and the revision ID as its resource ID.
+The audit entry has resource type `society_setting` and the revision ID as its resource ID.
 A repeat of the same update by the original actor returns the committed result; concurrent updates
 based on the same version cannot both change it. Requests for an already-current value cause no
 additional revision.

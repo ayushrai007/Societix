@@ -86,6 +86,22 @@ class MembershipAccessService implements MembershipAccess {
 
     @Override
     @Transactional(readOnly = true)
+    public void requireNoAccountants(UUID societyId, Collection<UUID> membershipIds) {
+        tenantSql.setTenant(societyId);
+        for (UUID membershipId : Set.copyOf(membershipIds)) {
+            Integer matches = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM society_membership WHERE tenant_id = ? AND id = ? AND roles @> '[\"ACCOUNTANT\"]'::jsonb",
+                    Integer.class,
+                    societyId,
+                    membershipId);
+            if (matches != null && matches > 0) {
+                throw new MembershipAccessException("An ACCOUNTANT cannot take a committee seat");
+            }
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Map<UUID, Set<Role>> currentCommitteeRoles(UUID societyId) {
         tenantSql.setTenant(societyId);
         Map<UUID, Set<Role>> committee = new LinkedHashMap<>();
@@ -122,6 +138,11 @@ class MembershipAccessService implements MembershipAccess {
             Set<Role> after = EnumSet.noneOf(Role.class);
             entry.getValue().stream().filter(role -> !role.isCommitteeRole()).forEach(after::add);
             after.addAll(incomingCommitteeRoles.getOrDefault(entry.getKey(), Set.of()));
+            if (Role.combineAccountantWithChecker(after)) {
+                // SOC-51: the same rule as approval and role changes; the whole transfer is refused.
+                throw new MembershipAccessException(
+                        "An ACCOUNTANT cannot take a committee seat; change their roles before the handover");
+            }
             if (after.equals(entry.getValue())) {
                 continue;
             }

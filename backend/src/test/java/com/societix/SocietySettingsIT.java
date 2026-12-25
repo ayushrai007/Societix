@@ -17,7 +17,6 @@ import com.societix.platform.settings.SettingKey;
 import com.societix.platform.settings.SocietySettings;
 import com.societix.platform.society.api.CreateSocietyRequest;
 import com.societix.platform.society.internal.SocietyOnboardingService;
-import java.sql.DriverManager;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -37,7 +36,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -56,7 +54,6 @@ class SocietySettingsIT {
     @Autowired JsonMapper json;
     @Autowired SocietySettings settings;
     @Autowired AuditLog audit;
-    @Autowired PostgreSQLContainer postgres;
 
     private UUID societyA;
     private UUID societyB;
@@ -118,6 +115,8 @@ class SocietySettingsIT {
                     SELECT count(*) FROM society_setting s JOIN audit_log a
                     ON a.tenant_id = s.tenant_id AND a.operation_id = s.id
                     WHERE a.action = 'SOCIETY_SETTING_CHANGED'
+                        AND a.resource_type = 'society_setting' AND a.resource_id = s.id
+                        AND a.actor_membership_id = s.updated_by AND a.hash_version = 2
                     """, Long.class)).isEqualTo(2);
             assertThat(audit.verify(societyA, audit.checkpoint(societyA).orElseThrow()).valid()).isTrue();
         });
@@ -246,6 +245,7 @@ class SocietySettingsIT {
                     """, societyA, changeId, treasurerA.membershipId());
             assertThat(jdbc.queryForObject("""
                     SELECT count(*) FROM audit_log WHERE action = 'SOCIETY_SETTING_CHANGED' AND operation_id = ?
+                        AND resource_type = 'society_setting' AND resource_id = operation_id
                     """, Long.class, changeId)).isOne();
         });
         assertThatThrownBy(() -> transactions.executeWithoutResult(transaction -> {
@@ -257,56 +257,6 @@ class SocietySettingsIT {
         })).isInstanceOf(DataAccessException.class);
         assertThat(revisions(societyA)).isOne();
         assertThat(settingAuditRows(societyA)).isOne();
-    }
-
-    @Test
-    void settingsRevisionNamesItsResourceWhenAuditMetadataIsAvailable() throws Exception {
-        UUID changeId = UUID.randomUUID();
-        try (var connection = DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(),
-                postgres.getPassword()); var statement = connection.createStatement()) {
-            connection.setAutoCommit(false);
-            try {
-                // Until SOC-42 merges, add its two resource columns inside this test transaction only.
-                // When V32 is present the same assertion executes against its real schema and hash trigger.
-                try (var columns = statement.executeQuery("""
-                        SELECT count(*) FROM pg_attribute WHERE attrelid = 'public.audit_log'::regclass
-                        AND attname IN ('resource_type', 'resource_id') AND NOT attisdropped
-                        """)) {
-                    columns.next();
-                    if (columns.getInt(1) == 0) {
-                        statement.execute("ALTER TABLE audit_log ADD COLUMN resource_type text, ADD COLUMN resource_id uuid");
-                        statement.execute("GRANT INSERT (resource_type, resource_id) ON audit_log TO societix_app");
-                    }
-                }
-                statement.execute("SET LOCAL ROLE societix_app");
-                try (var tenant = connection.prepareStatement("SELECT set_config('app.tenant_id', ?, true)")) {
-                    tenant.setString(1, societyA.toString());
-                    tenant.execute();
-                }
-                try (var insert = connection.prepareStatement("""
-                        INSERT INTO society_setting (tenant_id, key, version, id, value, updated_by)
-                        VALUES (?, 'billing.invoice_day', 1, ?, '2'::jsonb, ?)
-                        """)) {
-                    insert.setObject(1, societyA);
-                    insert.setObject(2, changeId);
-                    insert.setObject(3, treasurerA.membershipId());
-                    insert.executeUpdate();
-                }
-                try (var query = connection.prepareStatement("""
-                        SELECT resource_type, resource_id FROM audit_log
-                        WHERE action = 'SOCIETY_SETTING_CHANGED' AND operation_id = ?
-                        """)) {
-                    query.setObject(1, changeId);
-                    try (var auditRow = query.executeQuery()) {
-                        assertThat(auditRow.next()).isTrue();
-                        assertThat(auditRow.getString("resource_type")).isEqualTo("society_setting");
-                        assertThat(auditRow.getObject("resource_id", UUID.class)).isEqualTo(changeId);
-                    }
-                }
-            } finally {
-                connection.rollback();
-            }
-        }
     }
 
     @Test
