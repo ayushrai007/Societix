@@ -218,6 +218,20 @@ class StoredFileService implements StoredFiles {
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int expireUploadsOf(UUID tenantId, UUID uploadedBy, Set<FilePurpose> purposes) {
+        tenantSql.setTenant(tenantId);
+        int expired = 0;
+        for (FilePurpose purpose : purposes) {
+            expired += jdbc.update("UPDATE stored_file SET delete_after = clock_timestamp() WHERE tenant_id = ?"
+                    + " AND created_by = ? AND purpose = ? AND status <> 'DELETED'"
+                    + " AND (delete_after IS NULL OR delete_after > clock_timestamp())", tenantId, uploadedBy,
+                    purpose.name());
+        }
+        return expired;
+    }
+
+    @Override
     @Transactional
     public DownloadGrant grant(UUID tenantId, UUID fileId, OwnerRecord owner) {
         tenantSql.setTenant(tenantId);

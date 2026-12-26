@@ -37,7 +37,7 @@ purge ledger was not built).
 
 ### PLT-13 · DPDP rights as a working service
 
-Planned (SOC-143, with purge records in SOC-141).
+Built in SOC-143; see [the task record](../../tasks/SOC-143.md) for what differs from the points below. Purge records are in SOC-141.
 - **Data map.** SOC-143 produces `docs/privacy/data-map.md`. For each table and column it lists the
   personal-data class, purpose, lawful basis, retention class, and whether it is erasable or must be
   kept. Books of account are kept for statutory periods (inferred).

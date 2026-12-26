@@ -2,6 +2,7 @@ package com.societix.platform.files;
 
 import java.net.URI;
 import java.time.Instant;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -29,6 +30,13 @@ public interface StoredFiles {
      *     available file
      */
     DownloadGrant grant(UUID tenantId, UUID fileId, OwnerRecord owner);
+
+    /**
+     * Marks every file of the given purposes that {@code uploadedBy} uploaded as due for deletion now,
+     * in the caller's transaction. The file retention job then removes the bytes and keeps the row as
+     * proof of the purge. Used by a privacy erasure (SOC-143). Returns how many files were marked.
+     */
+    int expireUploadsOf(UUID tenantId, UUID uploadedBy, Set<FilePurpose> purposes);
 
     /** The owning record, for example {@code ("ticket", ticketId)}. */
     record OwnerRecord(String type, UUID id) {

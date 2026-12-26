@@ -992,7 +992,7 @@ _No ads, 30-day auto-delete of visitor data, resident consent._
 
 ### SOC-143 — DPDP data-principal rights service and data map
 
-- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy,nbh-review`
+- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy,nbh-review`
 
 **Description:** M5 promises consent, purge and masking, but no access, correction, erasure, grievance or nomination workflow exists. Write docs/privacy/data-map.md (every table and column with personal-data class, purpose, lawful basis, retention class, erasable or retained), add data_rights_request with due dates, run erasure as a job that tombstones personal fields and cascades to files and embeddings, and record deletion records that a restore must re-apply. Access and erasure also cover retained import data (SOC-200, SOC-201): the original export files and the unmapped records. The DPDP Rules were notified in November 2025 with phased commencement (inferred); counsel must confirm dates and duties. (Review items: PLT-13.)
 

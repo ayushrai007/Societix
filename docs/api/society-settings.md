@@ -35,6 +35,7 @@ is finite, so this collection is bounded.
 | billing.vacancy_policy | EXEMPT | EXEMPT, CHARGE | Treasurer |
 | billing.note_approval_threshold_minor | 0 | Nonnegative integer paise | Treasurer |
 | amenity.default_advance_days | null | Nonnegative integer days or null | Secretary |
+| privacy.grievance_contact | null | Text of 1 to 200 characters, or null | Secretary |
 
 The note threshold defaults to requiring approval for any positive note. A null start date leaves
 billing unconfigured. SOC-101 will enforce the complete billing activation, scheduling, tax and
