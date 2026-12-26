@@ -133,4 +133,22 @@ class ParallelRunCalculatorTest {
         assertThat(line(lines, "B").difference()).isEqualTo(new Totals(50L, 0L, 0L, 50L));
         assertThat(line(lines, "F").difference()).isEqualTo(new Totals(-50L, 0L, 0L, -50L));
     }
+
+    @Test
+    void theLedgerDigestChangesWithAnyTotalAndNotWithTheOrderTheTotalsArrive() {
+        List<DailyTotal> ledger = societix();
+        String digest = ParallelRunCalculator.ledgerDigest(ledger);
+        assertThat(digest).matches("[0-9a-f]{64}");
+        assertThat(ParallelRunCalculator.ledgerDigest(ledger.reversed())).isEqualTo(digest);
+
+        List<DailyTotal> moreDebits = new ArrayList<>(ledger);
+        DailyTotal first = moreDebits.getFirst();
+        moreDebits.set(0, new DailyTotal(first.accountCode(), first.date(), first.debitMinor() + 1, first.creditMinor(),
+                0, 0, 0));
+        assertThat(ParallelRunCalculator.ledgerDigest(moreDebits)).isNotEqualTo(digest);
+
+        List<DailyTotal> anotherDay = new ArrayList<>(ledger);
+        anotherDay.add(new DailyTotal("B", THROUGH, 1, 0, 0, 0, 0));
+        assertThat(ParallelRunCalculator.ledgerDigest(anotherDay)).isNotEqualTo(digest);
+    }
 }

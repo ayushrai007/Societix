@@ -22,11 +22,11 @@ class ParallelRunRepository {
             run.id, run.import_job_id, run.status, run.version, run.cutover_date, run.starts_on, run.ends_on,
             run.started_by, run.started_at, run.switched_over_on, run.switched_over_by, run.switched_over_at,
             latest.id AS latest_id, latest.comparison_number AS latest_number, latest.status AS latest_status,
-            latest.through_date AS latest_through
+            latest.through_date AS latest_through, latest.ledger_digest AS latest_ledger_digest
             """;
     private static final String RUN_FROM = """
             parallel_run run
-            LEFT JOIN LATERAL (SELECT id, comparison_number, status, through_date FROM parallel_comparison
+            LEFT JOIN LATERAL (SELECT id, comparison_number, status, through_date, ledger_digest FROM parallel_comparison
                                WHERE run_id = run.id ORDER BY comparison_number DESC LIMIT 1) latest ON true
             """;
     private static final String COMPARISON_COLUMNS = """
@@ -118,20 +118,22 @@ class ParallelRunRepository {
                 Integer.class, runId);
     }
 
-    void insertComparison(UUID tenantId, ParallelComparison comparison, List<Line> lines) {
+    /** Stores the comparison, its lines and the digest of the ledger totals it compared. */
+    void insertComparison(UUID tenantId, ParallelComparison comparison, List<Line> lines, String ledgerDigest) {
         jdbc.update(
                 """
                 INSERT INTO parallel_comparison(id, tenant_id, run_id, comparison_number, source_kind, status,
                     file_sha256, file_size_bytes, from_date, through_date, range_entry_count, later_entry_count,
-                    compared_on, line_count, matched_count, mismatched_count, unverifiable_count, created_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    compared_on, line_count, matched_count, mismatched_count, unverifiable_count, ledger_digest,
+                    created_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 comparison.id(), tenantId, comparison.runId(), comparison.comparisonNumber(),
                 comparison.sourceKind().name(), comparison.status().name(), comparison.fileSha256(),
                 comparison.fileSizeBytes(), comparison.fromDate(), comparison.throughDate(),
                 comparison.rangeEntryCount(), comparison.laterEntryCount(), comparison.comparedOn(),
                 comparison.lineCount(), comparison.matchedCount(), comparison.mismatchedCount(),
-                comparison.unverifiableCount(), comparison.createdBy());
+                comparison.unverifiableCount(), ledgerDigest, comparison.createdBy());
         List<Object[]> rows = new ArrayList<>();
         for (int position = 0; position < lines.size(); position++) {
             Line line = lines.get(position);
@@ -203,7 +205,8 @@ class ParallelRunRepository {
                         latestId,
                         row.getInt("latest_number"),
                         ParallelComparison.Status.valueOf(row.getString("latest_status")),
-                        row.getObject("latest_through", LocalDate.class)));
+                        row.getObject("latest_through", LocalDate.class),
+                        row.getString("latest_ledger_digest")));
     }
 
     private ParallelComparison comparison(ResultSet row, int number) throws SQLException {

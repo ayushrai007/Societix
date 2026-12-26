@@ -3,8 +3,10 @@
 -- running, and the treasurer uploads the old system's figures for comparison. Those figures are compared,
 -- never posted. Each comparison stores one line per account (and per unmapped old-system ledger) with the
 -- old system's opening, debits, credits and closing against Societix's, the differences and a status, and
--- keeps every line whatever its status. The run can switch over only when its latest comparison is CLEAN
--- (every line matched) and covers the whole run; switching over records the date and changes nothing else.
+-- keeps every line whatever its status, and a digest of the ledger totals it compared. The run can switch
+-- over only when its latest comparison is CLEAN (every line matched) and runs through exactly the run's end
+-- date; the service also checks, at the switch-over, that the ledger totals still have the stored digest.
+-- Switching over records the date and changes nothing else.
 -- Needs V52 (import_job). Merges after V59 (SOC-200 part 3).
 
 CREATE TABLE parallel_run (
@@ -62,6 +64,9 @@ CREATE TABLE parallel_comparison (
     matched_count INTEGER NOT NULL CHECK (matched_count >= 0),
     mismatched_count INTEGER NOT NULL CHECK (mismatched_count >= 0),
     unverifiable_count INTEGER NOT NULL CHECK (unverifiable_count >= 0),
+    -- SHA-256 of the Societix side as compared: per account, the totals before from_date and per date
+    -- through through_date. The switch-over reads the ledger again and is refused when it differs.
+    ledger_digest TEXT NOT NULL CHECK (ledger_digest ~ '^[0-9a-f]{64}$'),
     created_by UUID NOT NULL REFERENCES identity_account(id),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     -- Set by the guard trigger; lines may be written only in the comparison's own transaction.
@@ -124,7 +129,9 @@ CREATE TABLE parallel_comparison_line (
 );
 
 -- A run is started RUNNING. While RUNNING only its end date may change, or it switches over once, and only
--- when its latest comparison is CLEAN and runs through the end date. After the switch-over nothing changes.
+-- when its latest comparison is CLEAN and runs through exactly the end date: a clean comparison through a
+-- later date does not cover a shortened run, since differences can cancel out over the longer range. After
+-- the switch-over nothing changes.
 -- Nothing is ever deleted.
 CREATE FUNCTION guard_parallel_run() RETURNS trigger
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
@@ -157,7 +164,7 @@ BEGIN
         END IF;
         SELECT * INTO latest FROM parallel_comparison
         WHERE tenant_id = OLD.tenant_id AND run_id = OLD.id ORDER BY comparison_number DESC LIMIT 1;
-        IF NOT FOUND OR latest.status <> 'CLEAN' OR latest.through_date < OLD.ends_on THEN
+        IF NOT FOUND OR latest.status <> 'CLEAN' OR latest.through_date <> OLD.ends_on THEN
             RAISE EXCEPTION 'a parallel run switches over only after a clean comparison of its whole period'
                 USING ERRCODE = '23514';
         END IF;

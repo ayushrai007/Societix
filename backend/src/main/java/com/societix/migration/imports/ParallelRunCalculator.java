@@ -5,8 +5,10 @@ import com.societix.migration.imports.VerificationCalculator.LineStatus;
 import com.societix.migration.source.SourceVoucher;
 import com.societix.migration.source.SourceVoucherLine;
 import com.societix.treasury.posting.HistoryLedgerReads.DailyTotal;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -107,6 +109,21 @@ final class ParallelRunCalculator {
             lines.add(fold(pair[0], pair[1], inSource));
         }
         return lines;
+    }
+
+    /**
+     * The SHA-256, in lower-case hex, of the Societix side a comparison read: every account's debits and
+     * credits per date, in account and date order. Ledger entries are append-only and each has a non-zero
+     * debit or credit, so any entry added on or before the last compared day changes some account's total
+     * for its date (or the total before the range), and with it this digest.
+     */
+    static String ledgerDigest(List<DailyTotal> ledgerTotals) {
+        StringBuilder text = new StringBuilder();
+        ledgerTotals.stream()
+                .sorted(Comparator.comparing(DailyTotal::accountCode).thenComparing(DailyTotal::date))
+                .forEach(total -> text.append(total.accountCode()).append('\u0000').append(total.date()).append('\u0000')
+                        .append(total.debitMinor()).append('\u0000').append(total.creditMinor()).append('\n'));
+        return HistoryImportService.sha256(text.toString().getBytes(StandardCharsets.UTF_8));
     }
 
     private static Line fold(VerificationCalculator.Line opening, VerificationCalculator.Line range, Set<String> inSource) {

@@ -12,6 +12,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.societix.SocietyFixtures.Member;
+import com.societix.migration.imports.ImportConflictException;
+import com.societix.migration.imports.ParallelRunService;
 import com.societix.platform.society.internal.SocietyOnboardingService;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -21,6 +23,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -32,6 +40,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -53,6 +62,8 @@ class ParallelRunIT {
     private final MockMvc mockMvc;
     private final JdbcTemplate jdbcTemplate;
     private final SocietyFixtures fixtures;
+    private final ParallelRunService parallelRuns;
+    private final TransactionTemplate transactions;
 
     @Autowired
     ParallelRunIT(
@@ -60,10 +71,13 @@ class ParallelRunIT {
             SocietyOnboardingService onboarding,
             JdbcTemplate jdbcTemplate,
             JsonMapper jsonMapper,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            ParallelRunService parallelRuns) {
         this.mockMvc = mockMvc;
         this.jdbcTemplate = jdbcTemplate;
         this.fixtures = new SocietyFixtures(onboarding, jdbcTemplate, jsonMapper, transactionManager);
+        this.parallelRuns = parallelRuns;
+        this.transactions = new TransactionTemplate(transactionManager);
     }
 
     private record Society(UUID tenant, Member treasurer, Member secretary) {}
@@ -161,12 +175,38 @@ class ParallelRunIT {
                 .content(fixtures.json(body)));
     }
 
-    /** A society with the history imported up to the cut-over date and a running parallel run. */
+    /**
+     * A society with the history imported up to the cut-over date and verified by SOC-202, and a running
+     * parallel run.
+     */
     private JsonNode running(Society society, Map<String, Object> body) throws Exception {
+        JsonNode run = runningUnverified(society, body);
+        verifyImports(society, tally(HISTORY));
+        return run;
+    }
+
+    /** As {@link #running}, with the import committed but not verified. */
+    private JsonNode runningUnverified(Society society, Map<String, Object> body) throws Exception {
         importHistory(society, tally(HISTORY)).andExpect(status().isOk());
         return fixtures.read(start(society.treasurer(), body, UUID.randomUUID().toString())
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString());
+    }
+
+    private List<UUID> committedImports(Society society) {
+        return fixtures.inTenant(society.tenant(), () -> jdbcTemplate.queryForList(
+                "SELECT id FROM import_job WHERE status = 'COMMITTED' ORDER BY id", UUID.class));
+    }
+
+    /** Runs SOC-202's verification of every committed import, which must come out VERIFIED. */
+    private void verifyImports(Society society, byte[] content) throws Exception {
+        for (UUID job : committedImports(society)) {
+            mockMvc.perform(multipart("/api/v1/imports/{id}/verifications", job).file(file(content))
+                            .header("Idempotency-Key", UUID.randomUUID().toString())
+                            .with(fixtures.as(society.treasurer())))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.status").value("VERIFIED"));
+        }
     }
 
     private ResultActions compare(Member member, UUID run, String kind, byte[] content, LocalDate through, String key)
@@ -638,8 +678,8 @@ class ParallelRunIT {
                         "INSERT INTO parallel_comparison(id, tenant_id, run_id, comparison_number, source_kind, status, "
                                 + "file_sha256, file_size_bytes, from_date, through_date, range_entry_count, "
                                 + "later_entry_count, compared_on, line_count, matched_count, mismatched_count, "
-                                + "unverifiable_count, created_by) VALUES (?, ?, ?, 99, 'TALLY_XML', 'CLEAN', ?, 1, ?, ?, "
-                                + "0, 0, now()::date, 1, 1, 0, 0, ?)",
+                                + "unverifiable_count, ledger_digest, created_by) VALUES (?, ?, ?, 99, 'TALLY_XML', "
+                                + "'CLEAN', ?, 1, ?, ?, 0, 0, now()::date, 1, 1, 0, 0, repeat('a', 64), ?)",
                         UUID.randomUUID(), tenant, run, comparison.get("fileSha256").asString(), CUTOVER.plusDays(1),
                         PARALLEL.date(), treasurer)))
                 .rootCause()
@@ -666,5 +706,234 @@ class ParallelRunIT {
                         "UPDATE parallel_run SET ends_on = ends_on + 1 WHERE id = ?", run)))
                 .rootCause()
                 .hasMessageContaining("switched over cannot change");
+    }
+
+    /**
+     * Societix records the old system's 200.00 receipt as 150.00 on its day and 50.00 the next day. Over both
+     * days the two differences cancel out, so a comparison through the later day is clean; once the run is
+     * shortened to the first day, that comparison is not accepted and one through the new end date is not
+     * clean.
+     */
+    @Test
+    void aCleanComparisonThroughALaterDateDoesNotCoverAShortenedRun() throws Exception {
+        Society society = society();
+        LocalDate day = PARALLEL.date();
+        UUID run = id(running(society, Map.of("endsOn", day.plusDays(1).toString())));
+        societixJournal(society.tenant(), day, "receipt-1", "IMP-BANK", "IMP-DUES", 15_000);
+        societixJournal(society.tenant(), day.plusDays(1), "receipt-2", "IMP-BANK", "IMP-DUES", 5_000);
+        byte[] export = tally(List.of(HISTORY.get(0), HISTORY.get(1), PARALLEL));
+
+        JsonNode whole = compared(society.treasurer(), run, "TALLY_XML", export, null);
+        assertThat(whole.get("status").asString()).isEqualTo("CLEAN");
+        assertThat(whole.get("throughDate").asString()).isEqualTo(day.plusDays(1).toString());
+
+        endDate(society.treasurer(), run, 0, day).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/parallel-runs/{id}", run).with(fixtures.as(society.treasurer())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.latestComparison.status").value("CLEAN"))
+                .andExpect(jsonPath("$.readyToSwitchOver").value(false));
+        switchOver(society.treasurer(), run, 1, UUID.randomUUID().toString())
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-CONFLICT-PARALLEL-RUN"))
+                .andExpect(jsonPath("$.detail").value(containsString(
+                        "runs through " + day.plusDays(1) + ", not the end date, " + day)));
+        // The database refuses the same switch-over made around the service.
+        assertThatThrownBy(() -> fixtures.inTenant(society.tenant(), () -> jdbcTemplate.update(
+                        "UPDATE parallel_run SET status = 'SWITCHED_OVER', switched_over_on = now()::date, "
+                                + "switched_over_by = ?, switched_over_at = now() WHERE id = ?",
+                        society.treasurer().userId(), run)))
+                .rootCause()
+                .hasMessageContaining("only after a clean comparison");
+
+        // Through the new end date the first day's difference shows.
+        JsonNode shortened = compared(society.treasurer(), run, "TALLY_XML", export, null);
+        assertThat(shortened.get("throughDate").asString()).isEqualTo(day.toString());
+        assertThat(shortened.get("status").asString()).isEqualTo("DIFFERENCES");
+        assertThat(line(lines(society.treasurer(), run, id(shortened), "MISMATCHED"), "IMP-BANK")
+                .get("difference").get("debitMinor").asLong()).isEqualTo(-5_000);
+        switchOver(society.treasurer(), run, 1, UUID.randomUUID().toString())
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("has differences")));
+        assertThat(runStatus(society, run)).isEqualTo("RUNNING");
+    }
+
+    /**
+     * A posting dated inside the compared range after a clean comparison makes the switch-over refuse until
+     * the run is compared again; a posting dated after the end date changes nothing that was compared.
+     */
+    @Test
+    void aPostingIntoTheComparedRangeAfterACleanComparisonKeepsTheRunFromSwitchingOver() throws Exception {
+        Society society = society();
+        LocalDate endsOn = LATER.date();
+        UUID run = id(running(society, Map.of("endsOn", endsOn.toString())));
+        societixJournal(society.tenant(), PARALLEL.date(), "receipt", "IMP-BANK", "IMP-DUES", 20_000);
+        JsonNode clean = compared(society.treasurer(), run, "TALLY_XML",
+                tally(List.of(HISTORY.get(0), HISTORY.get(1), PARALLEL)), null);
+        assertThat(clean.get("status").asString()).isEqualTo("CLEAN");
+        assertThat(clean.get("throughDate").asString()).isEqualTo(endsOn.toString());
+
+        // Societix records the old system's later charge, on a day the comparison covered.
+        societixJournal(society.tenant(), LATER.date(), "charge", "IMP-DUES", "IMP-INCOME", 10_000);
+        switchOver(society.treasurer(), run, 0, UUID.randomUUID().toString())
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-CONFLICT-PARALLEL-RUN"))
+                .andExpect(jsonPath("$.detail").value(containsString(
+                        "The ledger has changed through " + endsOn + " since comparison 1")));
+        assertThat(runStatus(society, run)).isEqualTo("RUNNING");
+
+        // Compared again with the old system's charge, the run is clean; a posting dated after the end date
+        // is outside what was compared, and the unchanged ledger lets the run switch over.
+        JsonNode again = compared(society.treasurer(), run, "TALLY_XML",
+                tally(List.of(HISTORY.get(0), HISTORY.get(1), PARALLEL, LATER)), null);
+        assertThat(again.get("status").asString()).isEqualTo("CLEAN");
+        societixJournal(society.tenant(), TODAY, "after-the-end", "IMP-EXTRA", "IMP-BANK", 1_000);
+        switchOver(society.treasurer(), run, 0, UUID.randomUUID().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SWITCHED_OVER"));
+    }
+
+    /** [Decided 2026-12-26] Switching over also needs every committed import verified by SOC-202. */
+    @Test
+    void switchingOverWaitsForTheImportsToBeVerified() throws Exception {
+        Society society = society();
+        UUID run = id(runningUnverified(society, Map.of("endsOn", PARALLEL.date().toString())));
+        societixJournal(society.tenant(), PARALLEL.date(), "receipt", "IMP-BANK", "IMP-DUES", 20_000);
+        byte[] export = tally(List.of(HISTORY.get(0), HISTORY.get(1), PARALLEL));
+        JsonNode clean = compared(society.treasurer(), run, "TALLY_XML", export, null);
+        assertThat(clean.get("status").asString()).isEqualTo("CLEAN");
+        mockMvc.perform(get("/api/v1/parallel-runs/{id}", run).with(fixtures.as(society.treasurer())))
+                .andExpect(jsonPath("$.readyToSwitchOver").value(true));
+
+        UUID job = committedImports(society).getFirst();
+        switchOver(society.treasurer(), run, 0, UUID.randomUUID().toString())
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-CONFLICT-PARALLEL-RUN"))
+                .andExpect(jsonPath("$.detail").value(containsString(
+                        "Import " + job + " is not verified (it has no verification run)")));
+        assertThat(runStatus(society, run)).isEqualTo("RUNNING");
+
+        verifyImports(society, tally(HISTORY));
+        switchOver(society.treasurer(), run, 0, UUID.randomUUID().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SWITCHED_OVER"));
+    }
+
+    private String runStatus(Society society, UUID run) {
+        return fixtures.inTenant(society.tenant(), () -> jdbcTemplate.queryForObject(
+                "SELECT status FROM parallel_run WHERE id = ?", String.class, run));
+    }
+
+    /** A run compared clean through its end date, ready to switch over. */
+    private record Ready(Society society, UUID run) {}
+
+    private Ready ready() throws Exception {
+        Society society = society();
+        UUID run = id(running(society, Map.of("endsOn", PARALLEL.date().toString())));
+        societixJournal(society.tenant(), PARALLEL.date(), "receipt", "IMP-BANK", "IMP-DUES", 20_000);
+        JsonNode clean = compared(society.treasurer(), run, "TALLY_XML",
+                tally(List.of(HISTORY.get(0), HISTORY.get(1), PARALLEL)), null);
+        assertThat(clean.get("status").asString()).isEqualTo("CLEAN");
+        return new Ready(society, run);
+    }
+
+    /** Waits until another session waits for a row lock, an accounting period row here. */
+    private void awaitRowLockWait() throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (System.nanoTime() < deadline) {
+            Integer waiting = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                            + "AND wait_event_type = 'Lock' AND wait_event IN ('transactionid', 'tuple')",
+                    Integer.class);
+            if (waiting != null && waiting > 0) {
+                return;
+            }
+            Thread.sleep(50);
+        }
+        throw new AssertionError("no session waited for a row lock");
+    }
+
+    /**
+     * A posting into the compared range is inserted, holding its period FOR SHARE, and not yet committed when
+     * the switch-over starts. The switch-over waits for the period's row, then reads the ledger with the
+     * posting and refuses.
+     */
+    @Test
+    void aPostingInProgressMakesAConcurrentSwitchOverWaitAndRefuse() throws Exception {
+        Ready ready = ready();
+        UUID tenant = ready.society().tenant();
+        CountDownLatch posted = new CountDownLatch(1);
+        CountDownLatch commitPosting = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> posting = pool.submit(() -> transactions.executeWithoutResult(status -> {
+                societixJournal(tenant, PARALLEL.date(), "racing", "IMP-EXTRA", "IMP-BANK", 1_000);
+                posted.countDown();
+                try {
+                    commitPosting.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+            assertThat(posted.await(30, TimeUnit.SECONDS)).isTrue();
+
+            Future<?> switchOver = pool.submit(() -> {
+                parallelRuns.switchOver(tenant, ready.society().treasurer().userId(), ready.run(), 0);
+            });
+            awaitRowLockWait();
+            assertThat(switchOver.isDone()).as("the switch-over waits for the posting in progress").isFalse();
+
+            commitPosting.countDown();
+            posting.get(30, TimeUnit.SECONDS);
+            assertThatThrownBy(() -> switchOver.get(30, TimeUnit.SECONDS))
+                    .isInstanceOf(ExecutionException.class)
+                    .cause()
+                    .isInstanceOf(ImportConflictException.class)
+                    .hasMessageContaining("The ledger has changed");
+        } finally {
+            commitPosting.countDown();
+            pool.shutdownNow();
+        }
+        assertThat(runStatus(ready.society(), ready.run())).isEqualTo("RUNNING");
+        assertThat(fixtures.count(tenant, "ledger_transaction", "source_ref = 'racing'")).isEqualTo(1);
+    }
+
+    /**
+     * The switch-over holds the period rows first, having read the ledger as compared. A posting into the
+     * compared range waits for it and lands after the switch-over has committed.
+     */
+    @Test
+    void aSwitchOverHoldingThePeriodsFirstMakesAPostingIntoTheComparedRangeWaitUntilItCommits() throws Exception {
+        Ready ready = ready();
+        UUID tenant = ready.society().tenant();
+        CountDownLatch switched = new CountDownLatch(1);
+        CountDownLatch commitSwitchOver = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> switchOver = pool.submit(() -> transactions.executeWithoutResult(status -> {
+                parallelRuns.switchOver(tenant, ready.society().treasurer().userId(), ready.run(), 0);
+                switched.countDown();
+                try {
+                    commitSwitchOver.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+            assertThat(switched.await(30, TimeUnit.SECONDS)).isTrue();
+
+            Future<?> posting = pool.submit(() ->
+                    societixJournal(tenant, PARALLEL.date(), "racing", "IMP-EXTRA", "IMP-BANK", 1_000));
+            awaitRowLockWait();
+            assertThat(posting.isDone()).as("the posting waits for the switch-over").isFalse();
+            assertThat(fixtures.count(tenant, "ledger_transaction", "source_ref = 'racing'")).isZero();
+
+            commitSwitchOver.countDown();
+            switchOver.get(30, TimeUnit.SECONDS);
+            posting.get(30, TimeUnit.SECONDS);
+        } finally {
+            commitSwitchOver.countDown();
+            pool.shutdownNow();
+        }
+        assertThat(runStatus(ready.society(), ready.run())).isEqualTo("SWITCHED_OVER");
+        assertThat(fixtures.count(tenant, "ledger_transaction", "source_ref = 'racing'")).isEqualTo(1);
     }
 }

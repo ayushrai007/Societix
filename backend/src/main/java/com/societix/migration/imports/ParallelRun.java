@@ -35,12 +35,20 @@ record ParallelRun(
         SWITCHED_OVER
     }
 
-    record LatestComparison(UUID id, int comparisonNumber, ParallelComparison.Status status, LocalDate throughDate) {}
+    /**
+     * @param ledgerDigest the digest of the Societix totals the comparison read (see
+     *     {@link ParallelRunCalculator#ledgerDigest})
+     */
+    record LatestComparison(
+            UUID id, int comparisonNumber, ParallelComparison.Status status, LocalDate throughDate, String ledgerDigest) {}
 
-    /** Whether the latest comparison is clean and covers the whole run, so the treasurer may switch over. */
+    /**
+     * Whether the latest comparison is clean and runs through exactly the end date. The switch-over also
+     * needs the imports verified and the ledger unchanged since that comparison; it checks both itself.
+     */
     boolean readyToSwitchOver() {
         return status == Status.RUNNING && latestComparison != null
                 && latestComparison.status() == ParallelComparison.Status.CLEAN
-                && !latestComparison.throughDate().isBefore(endsOn);
+                && latestComparison.throughDate().equals(endsOn);
     }
 }

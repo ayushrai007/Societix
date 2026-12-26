@@ -16,6 +16,7 @@ import com.societix.platform.paging.Cursors;
 import com.societix.platform.web.StaleVersionException;
 import com.societix.treasury.posting.HistoryLedgerReads;
 import com.societix.treasury.posting.HistoryLedgerReads.DailyTotal;
+import com.societix.treasury.posting.PeriodCloseLock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -23,6 +24,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -36,8 +38,17 @@ import org.springframework.transaction.annotation.Transactional;
  * (read with the import readers and mapped with the cut-over import's mapping) or its trial balance, and
  * every comparison stores one line per account. The old system's entries are only compared: nothing here
  * posts to the ledger, and a history import cannot post after a run's cut-over date either. Once the latest
- * comparison is clean and covers the run's whole period, the treasurer may switch over, which records the
+ * comparison is clean and runs through exactly the run's end date, the ledger still holds the totals that
+ * comparison read, and every committed import is verified, the treasurer may switch over, which records the
  * date and changes nothing else.
+ *
+ * <p>Lock order of the switch-over: the run row, the society's cut-over lock, then the society's period lock
+ * and the unclosed period rows through the end date ({@link PeriodCloseLock#holdPostingsThrough}). An import
+ * commit takes its job row, then the cut-over lock, then its periods {@code FOR SHARE} as it posts; a
+ * verification run or acceptance takes its job row, then the period lock; a close step takes the period
+ * lock, then its period row; any other posting takes only its period row {@code FOR SHARE}. None of them
+ * takes the run row, and each takes the shared locks in the same order, so none waits for the switch-over
+ * in a cycle.
  */
 @Service
 public class ParallelRunService {
@@ -48,6 +59,8 @@ public class ParallelRunService {
     private final HistoryImportService imports;
     private final HistoryLedgerReads ledger;
     private final BusinessCalendar calendar;
+    private final ImportVerificationRepository verifications;
+    private final PeriodCloseLock periodLock;
 
     public ParallelRunService(
             TenantSql tenantSql,
@@ -55,13 +68,17 @@ public class ParallelRunService {
             ImportJobRepository jobs,
             HistoryImportService imports,
             HistoryLedgerReads ledger,
-            BusinessCalendar calendar) {
+            BusinessCalendar calendar,
+            ImportVerificationRepository verifications,
+            PeriodCloseLock periodLock) {
         this.tenantSql = tenantSql;
         this.runs = runs;
         this.jobs = jobs;
         this.imports = imports;
         this.ledger = ledger;
         this.calendar = calendar;
+        this.verifications = verifications;
+        this.periodLock = periodLock;
     }
 
     public record Page<T>(List<T> items, String nextCursor) {}
@@ -188,14 +205,20 @@ public class ParallelRunService {
                 mismatched + unverifiable == 0 ? ParallelComparison.Status.CLEAN : ParallelComparison.Status.DIFFERENCES,
                 HistoryImportService.sha256(file), file.length, run.startsOn(), last, rangeEntries, laterEntries, today,
                 lines.size(), matched, mismatched, unverifiable, actorId, null, true);
-        runs.insertComparison(tenantId, comparison, lines);
+        // The totals are read in one statement, so the digest is of exactly what was compared.
+        runs.insertComparison(tenantId, comparison, lines, ParallelRunCalculator.ledgerDigest(totals));
         return runs.findComparison(runId, comparison.id()).orElseThrow();
     }
 
-    /** Records the switch-over date, once the latest comparison is clean and covers the whole run. */
+    /**
+     * Records the switch-over date. Refused unless the latest comparison is clean and runs through exactly
+     * the end date, every committed import's latest verification run is {@code VERIFIED} or
+     * {@code ACCEPTED}, and the ledger's totals through that date are still the ones the comparison read.
+     */
     @Transactional
     public ParallelRun switchOver(UUID tenantId, UUID actorId, UUID runId, long expectedVersion) {
         tenantSql.setTenant(tenantId);
+        // The run's lock keeps its end date and its latest comparison as read here.
         ParallelRun run = lockRunning(runId, expectedVersion);
         ParallelRun.LatestComparison latest = run.latestComparison();
         if (latest == null) {
@@ -205,9 +228,35 @@ public class ParallelRunService {
             throw conflict(ProblemCode.CONFLICT, "The latest comparison (number " + latest.comparisonNumber()
                     + ") has differences; switching over needs a clean comparison");
         }
-        if (latest.throughDate().isBefore(run.endsOn())) {
+        // Exactly the end date: differences on two days can cancel out over a longer range, so a clean
+        // comparison through a later date says nothing about a run that was shortened since.
+        if (!latest.throughDate().equals(run.endsOn())) {
             throw conflict(ProblemCode.CONFLICT, "The latest comparison runs through " + latest.throughDate()
-                    + "; compare through the end date, " + run.endsOn() + ", or change the end date");
+                    + ", not the end date, " + run.endsOn() + "; compare through the end date, or change the end date");
+        }
+
+        // An import cannot become COMMITTED, a verification run be published, or a posting dated on or before
+        // the end date land until this transaction ends; postings in progress there commit first.
+        runs.lockCutover(tenantId);
+        periodLock.holdPostingsThrough(tenantId, run.endsOn());
+
+        // [Decided 2026-12-26] The imported history is verified before the old system is left.
+        // Every committed import holds dates up to the cut-over date: none may post after it (decision 7).
+        Optional<ImportVerificationRepository.UnverifiedJob> unverified =
+                verifications.unverifiedCommittedJobs().stream().findFirst();
+        if (unverified.isPresent()) {
+            ImportVerificationRepository.UnverifiedJob job = unverified.get();
+            throw conflict(ProblemCode.CONFLICT, "Import " + job.id() + " is not verified"
+                    + (job.latestStatus() == null ? " (it has no verification run)"
+                            : " (its latest verification run is " + job.latestStatus() + ")")
+                    + "; verify it, or accept its differences with a reason, before switching over");
+        }
+        // The Societix side as it stands now, under the locks above, against the one the comparison read.
+        String now = ParallelRunCalculator.ledgerDigest(ledger.ledgerTotals(tenantId, run.startsOn(), latest.throughDate()));
+        if (!now.equals(latest.ledgerDigest())) {
+            throw conflict(ProblemCode.CONFLICT, "The ledger has changed through " + latest.throughDate()
+                    + " since comparison " + latest.comparisonNumber()
+                    + "; compare again before switching over");
         }
         runs.switchOver(runId, calendar.today(tenantId), actorId);
         return runs.find(runId).orElseThrow();

@@ -170,6 +170,18 @@ public class AccountingPeriodRepository {
                 periodId);
     }
 
+    /**
+     * Locks every period that starts on or before {@code through} and is not {@code CLOSED}, in date order:
+     * waits for postings in progress in them (each holds its period {@code FOR SHARE}) and keeps new ones out
+     * until the transaction ends. Call under {@link #lockSociety}, which keeps the statuses as they are.
+     */
+    public void lockUnclosedStartingThrough(LocalDate through) {
+        jdbc.query(
+                "SELECT id FROM accounting_period WHERE starts_on <= ? AND status <> 'CLOSED' ORDER BY starts_on FOR UPDATE",
+                result -> {},
+                through);
+    }
+
     /** Serializes generation and period changes of one society until the transaction ends. */
     public void lockSociety(UUID tenantId) {
         jdbc.query("SELECT lock_accounting_periods(?)", result -> {}, tenantId);

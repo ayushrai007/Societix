@@ -107,6 +107,7 @@ erDiagram
         int4 matched_count
         int4 mismatched_count
         int4 unverifiable_count
+        text ledger_digest
         uuid created_by FK
         timestamptz created_at
         xid8 created_in_xact

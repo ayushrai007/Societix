@@ -48,8 +48,9 @@ has switched over.
 }
 ```
 
-`readyToSwitchOver` is true when the run is `RUNNING` and its latest comparison is `CLEAN` and runs through
-`endsOn`. `switchOver` is `{switchedOverOn, switchedOverBy, switchedOverAt}` once the society switched over.
+`readyToSwitchOver` is true when the run is `RUNNING` and its latest comparison is `CLEAN` and its
+`throughDate` equals `endsOn`. It covers the comparison only: the switch-over also checks that the imports are
+verified and that the ledger has not changed since that comparison. `switchOver` is `{switchedOverOn, switchedOverBy, switchedOverAt}` once the society switched over.
 
 ## Change the end date: `PUT /api/v1/parallel-runs/{id}/end-date`
 
@@ -132,11 +133,27 @@ billing (SOC-101); they will be lines with their own scope.
 
 ## Switch over: `POST /api/v1/parallel-runs/{id}/switch-over`
 
-Body `{"expectedVersion": 0}`. Allowed only while `RUNNING` and only when the latest comparison is `CLEAN`
-and its `throughDate` is on or after `endsOn` [Decided 2026-12-26]; otherwise
-`409 SOC-409-CONFLICT-PARALLEL-RUN` says which (no comparison yet, differences, or not compared through the
-end date). An accepted difference does not count as clean. The database refuses the same switch-over made
-around the service.
+Body `{"expectedVersion": 0}`. Allowed only while `RUNNING`, and only when:
+
+1. the latest comparison is `CLEAN` [Decided 2026-12-26];
+2. its `throughDate` equals `endsOn` exactly. After the end date is moved earlier, a clean comparison through
+   a later date is not accepted: differences on two days can cancel out over the longer range, so the run is
+   compared again through the new end date;
+3. every committed import's latest verification run (SOC-202) is `VERIFIED` or `ACCEPTED`
+   [Decided 2026-12-26];
+4. the ledger's totals through `throughDate` are still the ones the comparison read. Each comparison stores a
+   SHA-256 of the Societix side it compared; the switch-over reads the ledger again and compares. A posting
+   dated on or before `throughDate` since the comparison (one dated after `endsOn` is not compared and does not
+   count) means comparing again.
+
+Otherwise `409 SOC-409-CONFLICT-PARALLEL-RUN` says which: no comparison yet, differences, not compared through
+the end date, `Import {id} is not verified …`, or `The ledger has changed through {date} since comparison
+{n} …`. An accepted difference does not count as clean. The database refuses a switch-over made around the
+service unless checks 1 and 2 hold.
+
+The switch-over holds the society's period lock and the rows of the unclosed periods through `endsOn` while it
+reads the ledger, so a posting in progress there commits first (and is read), and a new one waits until the
+switch-over has committed.
 
 `200` with the run: `status` `SWITCHED_OVER` and `switchOver.switchedOverOn` (the society-local date).
 Switching over records that date, who and when, and changes nothing else: every other part of the app works
