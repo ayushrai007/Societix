@@ -4,12 +4,14 @@ Purchase requests, vendor quotations and, in part 2, purchase orders and goods r
 says what the society wants to buy. Quotations from vendors in the vendor master (SOC-112, DNC-14)
 are recorded against it. One quotation is selected and the request is submitted: the request's lines,
 every quotation and the selected one freeze, and an approval round opens through the approval
-engine (SOC-114) under the subject type `PURCHASE_REQUEST`. An approved request can then be ordered
-(part 2).
+engine (SOC-114) under the subject type `PURCHASE_REQUEST`. An approved request is then ordered: a
+purchase order copies the selected quotation's lines and is approved on its own (`PURCHASE_ORDER`).
+Goods are received against the order's lines, and a receipt beyond what remains needs its own
+approval (`GOODS_RECEIPT`). Vendor bills (SOC-113) can point at an issued order.
 
-This page is the design for the whole ticket. **Part 1** (this PR) builds requests, quotations,
-submission, approval, rejection and cancellation. **Part 2** builds purchase orders, goods receipts and
-the over-receipt approval; its sections are marked *Part 2* and are not built yet. See the split plan in
+**Part 1** ([#98](https://github.com/ayushrai007/Societix/pull/98)) built requests, quotations,
+submission, approval, rejection and cancellation. **Part 2** builds purchase orders, amendments, goods
+receipts, the over-receipt approval and the link from vendor bills. See the split plan in
 [SOC-115](../tasks/SOC-115.md).
 
 All endpoints need a verified Firebase ID token with Societix `tenantId`, `userId`, `roles` and
@@ -18,15 +20,16 @@ token's verified society ([request society context](request-tenancy.md)). A requ
 another society returns `404`. Errors use `application/problem+json` with the codes
 `SOC-400-VALIDATION-PURCHASE-REQUEST`, `SOC-404-NOT-FOUND-PURCHASE-REQUEST`,
 `SOC-404-NOT-FOUND-QUOTATION`, `SOC-409-INVALID-TRANSITION-PURCHASE-REQUEST` and the shared codes
-([conventions](conventions.md#error-code-catalogue)).
+([conventions](conventions.md#error-code-catalogue)); orders and receipts use the same codes with the
+`PURCHASE-ORDER` and `GOODS-RECEIPT` suffixes.
 
 ## Roles
 
 | Who | Roles | May |
 |---|---|---|
-| Makers | `TREASURER`, `SECRETARY`, `ACCOUNTANT` | Raise and edit requests, record and edit quotations, submit, cancel |
-| Readers | the makers, `COMMITTEE_MEMBER`, `AUDITOR` | Read requests, quotations, revisions and quotation documents |
-| Approvers | `COMMITTEE_MEMBER`, `SECRETARY`, `TREASURER` through the [approvals inbox](approvals.md) | Approve or reject a submitted request; never the person who raised or submitted it |
+| Makers | `TREASURER`, `SECRETARY`, `ACCOUNTANT` | Raise and edit requests, record and edit quotations, submit, cancel; raise, submit, amend, cancel and close orders; record and reverse goods receipts |
+| Readers | the makers, `COMMITTEE_MEMBER`, `AUDITOR` | Read requests, quotations, revisions, quotation documents, orders and receipts |
+| Approvers | `COMMITTEE_MEMBER`, `SECRETARY`, `TREASURER` through the [approvals inbox](approvals.md) | Approve or reject a submitted request or order, and an over-receipt; never the person who raised or submitted the request or order, or who recorded the receipt |
 
 A `FACILITY_MANAGER` has no access yet: it has no finance access anywhere (SOC-51).
 
@@ -63,12 +66,12 @@ stateDiagram-v2
     SUBMITTED --> DRAFT: approver rejects (revision + 1)
     DRAFT --> CANCELLED: cancel
     SUBMITTED --> CANCELLED: cancel (round closed)
-    APPROVED --> CANCELLED: cancel (no live purchase order, part 2)
-    APPROVED --> ORDERED: purchase order issued (part 2)
-    ORDERED --> CLOSED: every order line received or closed (part 2)
+    APPROVED --> CANCELLED: cancel (no purchase order that is not cancelled)
     CANCELLED --> [*]
-    CLOSED --> [*]
 ```
+
+An approved request stays `APPROVED` once it is ordered; its order carries the ordering and receiving
+states.
 
 ```json
 {
@@ -241,7 +244,7 @@ the round's digest. The person who raised the request and the person who submitt
 |---|---|---|
 | `DRAFT` | yes | `CANCELLED` |
 | `SUBMITTED` | yes | `CANCELLED`; the pending round is `CLOSED` and the revision's outcome is `CANCELLED` |
-| `APPROVED` | yes, while no purchase order is live (part 2 adds that check) | `CANCELLED` |
+| `APPROVED` | yes, while it has no purchase order that is not cancelled (`409` otherwise; the database refuses it too) | `CANCELLED` |
 | `CANCELLED` | a repeat with the same key replays; otherwise `409` | none |
 
 A cancelled request never changes again, and nothing in procurement is ever deleted.
@@ -262,37 +265,176 @@ back to draft) and `PURCHASE_REQUEST_CANCELLED`. The outbox gets `treasury.purch
 `.approved`, `.returned` and `.cancelled`, all `AUDIT_ONLY`; the request and its revisions are the
 record ([events](events.md)).
 
-## Purchase orders *(Part 2)*
+
+## Endpoints (part 2)
+
+| Method | Path | Role | Result |
+|---|---|---|---|
+| `POST` | `/api/v1/purchase-orders` with `Idempotency-Key` | makers | `201`, status `DRAFT`, revision 1 |
+| `GET` | `/api/v1/purchase-orders?status=&requestId=&page=&size=` | readers | `200`, `{items, page, size}`, newest first |
+| `GET` | `/api/v1/purchase-orders/{orderId}` | readers | `200`, the order with its lines, received quantities and revisions |
+| `PUT` | `/api/v1/purchase-orders/{orderId}` with `expectedVersion` | makers | `200`, terms (and lines, when given) replaced; `DRAFT` only |
+| `POST` | `/api/v1/purchase-orders/{orderId}/submit` with `Idempotency-Key` and `expectedVersion` | makers | `200`, status `SUBMITTED`, an approval round opened |
+| `POST` | `/api/v1/purchase-orders/{orderId}/amend` with `Idempotency-Key` and `expectedVersion` | makers | `200`, an issued order back to `DRAFT` as the next revision |
+| `POST` | `/api/v1/purchase-orders/{orderId}/cancel` with `Idempotency-Key`, `expectedVersion` and `reason` | makers | `200`, status `CANCELLED` |
+| `POST` | `/api/v1/purchase-orders/{orderId}/close` with `Idempotency-Key`, `expectedVersion` and `reason` | makers | `200`, status `CLOSED` |
+| `GET` | `/api/v1/purchase-orders/{orderId}/revisions/{revision}` | readers | `200`, the terms frozen at that submission |
+| `POST` | `/api/v1/purchase-orders/{orderId}/receipts` with `Idempotency-Key` and `expectedOrderVersion` | makers | `201`, status `RECORDED`, or `PENDING_APPROVAL` beyond what remains |
+| `GET` | `/api/v1/purchase-orders/{orderId}/receipts` | readers | `200`, `{items, nextCursor: null}`, oldest first |
+| `GET` | `/api/v1/purchase-orders/{orderId}/receipts/{receiptId}` | readers | `200`, one receipt with its lines |
+| `POST` | `/api/v1/purchase-orders/{orderId}/receipts/{receiptId}/reverse` with `Idempotency-Key`, `expectedVersion` and `reason` | makers | `200`, status `REVERSED` |
+
+An order's approval and an over-receipt's approval use `POST /api/v1/approvals/{roundId}/decisions`.
+
+## Purchase orders
 
 ```mermaid
 stateDiagram-v2
-    [*] --> DRAFT: from an approved request's selected quotation, or standalone
-    DRAFT --> ISSUED: approved through SOC-114 (subject PURCHASE_ORDER)
-    DRAFT --> CANCELLED
-    ISSUED --> PART_RECEIVED: a receipt for some of the ordered quantity
-    PART_RECEIVED --> RECEIVED: every line fully received
+    [*] --> DRAFT: from an approved request's selected quotation, or standalone (revision 1)
+    DRAFT --> DRAFT: edit terms (and lines)
+    DRAFT --> SUBMITTED: submit (terms freeze, round opens)
+    SUBMITTED --> ISSUED: last approval level approves
+    SUBMITTED --> DRAFT: approver rejects (revision + 1)
+    ISSUED --> PART_RECEIVED: a receipt counts for some of the ordered quantity
+    PART_RECEIVED --> RECEIVED: every line received in full
     ISSUED --> RECEIVED
-    ISSUED --> CANCELLED: nothing received
-    PART_RECEIVED --> CLOSED: remaining quantity closed short
-    RECEIVED --> CLOSED
+    RECEIVED --> PART_RECEIVED: a receipt reversed
+    PART_RECEIVED --> ISSUED: a receipt reversed
+    ISSUED --> DRAFT: amend (revision + 1)
+    PART_RECEIVED --> DRAFT: amend (revision + 1)
+    RECEIVED --> DRAFT: amend (revision + 1)
+    DRAFT --> CANCELLED: cancel (nothing received)
+    SUBMITTED --> CANCELLED: cancel (round closed, nothing received)
+    ISSUED --> CANCELLED: cancel (nothing received, no live bills)
+    ISSUED --> CLOSED: close
+    PART_RECEIVED --> CLOSED: close short
+    RECEIVED --> CLOSED: close
+    CANCELLED --> [*]
+    CLOSED --> [*]
 ```
 
-`purchase_order(number, vendor_id, request_id NULL, quotation_id NULL, order_date, status, revision)` and
-`purchase_order_line(hsn_sac, qty, uom, rate_minor, discount_minor, cgst_minor, sgst_minor, igst_minor)`.
-An order from a request copies the selected quotation's frozen lines; an amendment after issue is a new
-revision approved again. A vendor bill's `poId` (SOC-113) then points at an order.
+An amended order approved again goes straight to the status its receipts give (`ISSUED`,
+`PART_RECEIVED` or `RECEIVED`).
 
-## Goods receipts *(Part 2)*
+**From a request.** `POST /api/v1/purchase-orders` with `{"requestId": "..."}` needs the request
+`APPROVED` and no other order of it that is not cancelled (`409`). The order takes the approved
+revision's selected quotation: its vendor (still `ACTIVE`), each line with its HSN/SAC, quantity,
+unit, rate, discount and CGST/SGST or IGST, and the request line it prices; the quotation's delivery and
+payment terms unless the body gives others. `orderDate` defaults to today in the society's calendar;
+`expectedDelivery` is optional and not before `orderDate`. Sending `lines` is `400`. Until the order is
+first issued, a `PUT` may change its dates and terms but not its lines (`409`): the approved request
+fixed them.
+
+**Standalone.** `{"vendorId": "...", "lines": [...]}` names an `ACTIVE` vendor and 1 to 100 lines:
+
+```json
+{"description": "Cement bags", "hsnSac": "2523", "qty": 10, "uom": "NOS", "rateMinor": 40000,
+ "discountMinor": 0, "cgstMinor": 36000, "sgstMinor": 36000, "igstMinor": 0}
+```
+
+Line rules are those of a quotation line. The order's `amountMinor` and `gstMinor` are the sums of its
+lines, checked by the database at commit; `totalMinor` is their sum. Exactly one of `requestId` and
+`vendorId` is given (`400` otherwise).
+
+**Lines keep their ids.** As with request lines, a `PUT` that sends a line with its `id` keeps it, a
+line without one is new, and a current line left out is removed (marked, never deleted). Receipts name
+order lines by these ids. Each line in a response has `receivedQty` (in `RECORDED` receipts) and
+`remainingQty` (ordered less received, negative after an approved over-receipt).
+
+**Submission and approval.** `POST /submit` writes revision `n` (header and lines as JSON with its
+SHA-256, `amendment` true when an earlier revision was issued) and opens a `PURCHASE_ORDER` round with
+the order's `totalMinor` as the amount and the submitter as the maker. The round pins the policy
+version. The person who raised the order and the one who submitted it cannot decide. The last
+approval issues the order (`issuedRevision` = `n`); a rejection with a reason returns it to `DRAFT` as
+revision `n + 1`. While it is not `DRAFT`, the database refuses any change to its terms and lines.
+
+**Amendment.** `POST /amend` on an issued order (`ISSUED`, `PART_RECEIVED` or `RECEIVED`) returns it to
+`DRAFT` as the next revision; `issuedRevision` still names the terms last approved. Its terms and lines
+can then change, for an order from a request too, but a line never goes below its received quantity
+and a line with received quantity is never removed (`409`, and the database refuses both). The amended
+terms are submitted and approved again like the first revision, for the new total. While an amendment
+is a draft or waiting for approval, no goods are received or reversed against the order, and its vendor
+bills are still checked against the issued revision ([below](#vendor-bills-against-an-order)). The
+order's response shows the amended terms meanwhile, so `totalMinor`, `qty` and `remainingQty` are those of
+the draft; the terms in force are `GET /revisions/{issuedRevision}`. An amendment is refused while a
+receipt of the order waits for approval.
+
+The last approval of an amendment is refused with `409 SOC-409-CONFLICT` when the order's vendor bills
+that are not cancelled already come to more than the amended total. Nothing of that approval is kept:
+the round still waits, and it can be approved once enough bills are cancelled, or rejected. A total
+of exactly what is billed is issued.
+
+**Cancel and close.** `POST /cancel` with a reason cancels an order that has received nothing and has
+no vendor bills that are not cancelled; from `SUBMITTED` the round is closed and the revision's outcome
+is `CANCELLED`. An order with recorded receipts is closed instead: `POST /close` with a reason, from
+`ISSUED`, `PART_RECEIVED` or `RECEIVED`. Neither is allowed while a receipt waits for approval. A
+cancelled or closed order never changes, and nothing is ever deleted.
+
+## Goods receipts
 
 ```mermaid
 stateDiagram-v2
-    [*] --> RECORDED: quantities within what remains on each order line
-    [*] --> PENDING_APPROVAL: a line exceeds what remains
-    PENDING_APPROVAL --> RECORDED: over-receipt approved (subject GOODS_RECEIPT)
+    [*] --> RECORDED: every line within what remains on its order line
+    [*] --> PENDING_APPROVAL: a line beyond what remains (round GOODS_RECEIPT)
+    PENDING_APPROVAL --> RECORDED: over-receipt approved
     PENDING_APPROVAL --> REJECTED: over-receipt rejected
     RECORDED --> REVERSED: receipt reversed
 ```
 
-`goods_receipt` and `goods_receipt_line(order_line_no, qty_received)`. A receipt cannot exceed the
-remaining ordered quantity of a line (ordered less received in `RECORDED` receipts) unless the excess
-is approved separately; the database enforces the limit for a receipt without that approval.
+`POST /receipts` with
+
+```json
+{"expectedOrderVersion": 4, "receivedOn": "2026-12-21", "note": "Gate entry 118",
+ "lines": [{"orderLineId": "uuid", "qty": 4}]}
+```
+
+records goods against an issued order at the order version the maker saw. Each line names a current
+order line by `orderLineId` (or `orderLineNo`), at most once, with a quantity above zero (3 decimals).
+`receivedOn` defaults to today and is never in the future.
+
+- What **remains** on a line is its ordered quantity less what `RECORDED` receipts hold. The database
+  stores it on each receipt line as `remainingBefore`, with `excessQty` the part of the quantity beyond
+  it.
+- A receipt within what remains on every line is `RECORDED` at once, and the order moves to
+  `PART_RECEIVED` or `RECEIVED`.
+- A receipt with any excess is `PENDING_APPROVAL`. It opens a `GOODS_RECEIPT` round with the value of the
+  excess as the amount (`excessMinor`: for each line, the excess quantity times the line's total
+  including GST over its ordered quantity, rounded half up) and the recorder as the maker. Only its
+  approval makes the receipt `RECORDED`, with the excess counted; a rejection (with a reason) makes it
+  `REJECTED` and nothing is received. The recorder cannot decide.
+- While a receipt waits, the order takes no other receipt, amendment, cancellation or close (`409`).
+- The database refuses a `RECORDED` receipt that takes any line past its ordered quantity unless its
+  over-receipt round approved it. Receipt lines never change.
+- `POST /receipts/{receiptId}/reverse` with the receipt's `expectedVersion` and a reason stops a
+  `RECORDED` receipt counting, while the order is issued; the order's status follows.
+
+## Vendor bills against an order
+
+A vendor bill (SOC-113) may name `poId`: an order of the same vendor that has been issued and is not
+cancelled. The order's bills that are not cancelled (`DRAFT`, `APPROVED`, `PART_PAID` and `PAID`) may add
+up (`grossMinor + gstInputMinor`) to no more than the total of the **last issued revision**
+(`409` otherwise). Cancelling a bill frees its amount. An order with bills that are not cancelled cannot
+be cancelled.
+
+| The order | Total its bills are checked against |
+|---|---|
+| Never issued (`DRAFT` or `SUBMITTED`, `issuedRevision` empty) | none: it takes no bill |
+| Issued or closed | the issued revision's |
+| Amendment in `DRAFT`, waiting for approval, or rejected back to `DRAFT` | the revision issued before the amendment |
+| Amendment approved | the amended revision's |
+
+A bill and the issue of an amendment both lock the order first, so whichever comes second is checked
+against what the first one committed: a bill entered before a smaller amendment is issued stops that
+amendment, and one entered after it is held to the smaller total. The database enforces both checks under
+the same lock. See [vendor bills](vendor-bills.md).
+
+## Order audit and events
+
+Order status changes write the audit chain with resource type `purchase_order`:
+`PURCHASE_ORDER_SUBMITTED`, `PURCHASE_ORDER_ISSUED`, `PURCHASE_ORDER_RETURNED`,
+`PURCHASE_ORDER_AMENDMENT_STARTED`, `PURCHASE_ORDER_CANCELLED` and `PURCHASE_ORDER_CLOSED` (receipts
+moving it between the issued states write the receipt's entry instead). Receipts write resource type
+`goods_receipt`: `GOODS_RECEIPT_RECORDED`, `GOODS_RECEIPT_HELD` (waiting for approval),
+`GOODS_RECEIPT_REJECTED` and `GOODS_RECEIPT_REVERSED`. The outbox gets the matching
+`treasury.purchase-order.*` and `treasury.goods-receipt.*` events, all `AUDIT_ONLY`
+([events](events.md)).

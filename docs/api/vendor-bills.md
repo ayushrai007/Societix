@@ -44,7 +44,14 @@ from another society returns `404`. Commands need an `Idempotency-Key` of 1 to 2
 - `expenseAccountId` is an active expense account of the society; left out, it is `5000` Vendor
   Expense. The vendor's payable account is the vendor master's `payableAccountId`, or `2000` Vendors
   Payable, which V46 adds to every society. Both are fixed when the bill is recorded.
-- `poId` waits for purchase orders (SOC-115) and must be empty for now.
+- `poId` is optional. When given it must be a purchase order of the society
+  ([procurement](procurement.md#vendor-bills-against-an-order)) from the same vendor that has been
+  issued and is not cancelled (`400` if it is not the society's or is another vendor's, `409` if it
+  was never issued or is cancelled). The order's bills that are not cancelled, this one included, may
+  add up (`grossMinor + gstInputMinor`) to no more than the total of the order's last issued revision;
+  otherwise `409`. An amendment that is a draft or waits for approval does not raise or lower that total
+  until it is issued, and it is not issued below the order's bills that are not cancelled. The database
+  checks the order, its vendor and the total too.
 
 ## Approval and the accrual journal
 

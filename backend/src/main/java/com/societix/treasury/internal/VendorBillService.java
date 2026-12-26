@@ -3,6 +3,7 @@ package com.societix.treasury.internal;
 import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.outbox.OutboxEvent;
 import com.societix.platform.outbox.OutboxWriter;
+import com.societix.treasury.data.PurchaseOrderRepository;
 import com.societix.treasury.data.VendorBillLedgerRepository;
 import com.societix.treasury.data.VendorBillRepository;
 import com.societix.treasury.data.VendorBillRepository.OpenBill;
@@ -47,6 +48,7 @@ public class VendorBillService {
     private final AccountingPeriodService periods;
     private final OutboxWriter outbox;
     private final JsonMapper jsonMapper;
+    private final PurchaseOrderRepository orders;
     private final Clock clock = Clock.systemUTC();
 
     public VendorBillService(
@@ -56,7 +58,8 @@ public class VendorBillService {
             VendorRepository vendors,
             AccountingPeriodService periods,
             OutboxWriter outbox,
-            JsonMapper jsonMapper) {
+            JsonMapper jsonMapper,
+            PurchaseOrderRepository orders) {
         this.tenantSql = tenantSql;
         this.bills = bills;
         this.ledger = ledger;
@@ -64,6 +67,7 @@ public class VendorBillService {
         this.periods = periods;
         this.outbox = outbox;
         this.jsonMapper = jsonMapper;
+        this.orders = orders;
     }
 
     public record BillDetails(
@@ -87,13 +91,12 @@ public class VendorBillService {
         if (existing.isPresent()) {
             return matching(existing.get(), makerId, details);
         }
-        if (details.poId() != null) {
-            // SOC-115 adds purchase orders; until then no order can be linked.
-            throw VendorBillException.invalid("Purchase orders are not available yet; leave poId empty");
-        }
         Vendor vendor = vendors.find(details.vendorId()).orElseThrow(VendorBillException::vendorNotFound);
         if (!vendor.active()) {
             throw VendorBillException.invalidTransition("The vendor is inactive");
+        }
+        if (details.poId() != null) {
+            checkOrder(details);
         }
         String invoiceNo = details.vendorInvoiceNo().trim();
         String section = details.tdsSection() != null ? details.tdsSection()
@@ -119,7 +122,8 @@ public class VendorBillService {
 
         Instant now = Instant.now();
         VendorBill bill = new VendorBill(UUID.randomUUID(), tenantId, vendor.id(), invoiceNo, details.billDate(),
-                details.dueOn(), null, details.grossMinor(), details.gstInputMinor(), section, details.tdsMinor(),
+                details.dueOn(), details.poId(), details.grossMinor(), details.gstInputMinor(), section,
+                details.tdsMinor(),
                 details.grossMinor() + details.gstInputMinor() - details.tdsMinor(), expenseAccount, payableAccount,
                 VendorBillStatus.DRAFT, blankToNull(details.description()), makerId, null, null, null, null, null,
                 null, null, key, now, 0);
@@ -275,6 +279,34 @@ public class VendorBillService {
         return new Ageing(date, rows, totals, total);
     }
 
+    /**
+     * A bill names an issued purchase order (SOC-115) of its own vendor, and the order's bills that are
+     * not cancelled, with this one, add up to no more than the order's total including GST. The vendor and
+     * the total are those of the last issued revision: an amendment that is a draft or waits for approval
+     * counts only once it is issued. The order is locked, as it is while an amendment is issued, so two
+     * bills, or a bill and a smaller amendment, cannot pass the check together. The database checks the
+     * same when the bill is stored.
+     */
+    private void checkOrder(BillDetails details) {
+        var order = orders.findForUpdate(details.poId())
+                .orElseThrow(() -> VendorBillException.invalid("poId is not a purchase order of the society"));
+        var issued = orders.issuedTerms(order.id());
+        if (!issued.map(PurchaseOrderRepository.IssuedTerms::vendorId).orElse(order.vendorId())
+                .equals(details.vendorId())) {
+            throw VendorBillException.invalid("The purchase order is from another vendor");
+        }
+        if (issued.isEmpty() || order.status() == com.societix.treasury.domain.PurchaseOrderStatus.CANCELLED) {
+            throw VendorBillException.invalidTransition("Only an issued purchase order can be billed");
+        }
+        long billed = Math.addExact(orders.billedMinor(order.id()),
+                Math.addExact(details.grossMinor(), details.gstInputMinor()));
+        long total = issued.get().totalMinor();
+        if (billed > total) {
+            throw VendorBillException.invalidTransition("The purchase order's bills would come to " + billed
+                    + " paise, more than its total of " + total + " in issued revision " + issued.get().revision());
+        }
+    }
+
     private VendorBill matching(VendorBill existing, UUID makerId, BillDetails details) {
         boolean same = existing.makerId().equals(makerId)
                 && existing.vendorId().equals(details.vendorId())
@@ -286,7 +318,8 @@ public class VendorBillService {
                 && existing.tdsMinor() == details.tdsMinor()
                 && (details.tdsSection() == null || details.tdsSection().equals(existing.tdsSection()))
                 && (details.expenseAccountId() == null || details.expenseAccountId() == existing.expenseAccountId())
-                && Objects.equals(existing.description(), blankToNull(details.description()));
+                && Objects.equals(existing.description(), blankToNull(details.description()))
+                && Objects.equals(existing.poId(), details.poId());
         if (!same) {
             throw VendorBillException.idempotencyConflict();
         }

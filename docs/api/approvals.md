@@ -5,6 +5,9 @@ policies per subject type. Each approval round pins the policy version it opened
 members see everything waiting for them in one inbox. Payouts (SOC-106) are the first subject type:
 `PAYOUT`. Purchase requests (SOC-115) are the second: `PURCHASE_REQUEST`, opened when a request is
 submitted, with the selected quotation's total as the amount ([procurement](procurement.md)).
+Purchase orders add `PURCHASE_ORDER`, opened when an order or an amendment is submitted, with the
+order's total including GST as the amount, and `GOODS_RECEIPT`, opened when a receipt goes beyond what
+remains on an order line, with the value of the excess as the amount.
 
 All endpoints need a verified Firebase ID token with Societix `tenantId`, `userId`, `roles` and
 `authorizationVersion` claims and an approved membership in that society. The society is always the
