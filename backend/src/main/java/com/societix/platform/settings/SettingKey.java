@@ -24,7 +24,10 @@ public enum SettingKey {
     BILLING_NOTE_APPROVAL_THRESHOLD("billing.note_approval_threshold_minor", "nonnegative integer paise",
             number(0), Role.TREASURER, value -> integerBetween(value, 0, Long.MAX_VALUE)),
     AMENITY_ADVANCE_DAYS("amenity.default_advance_days", "nonnegative integer days or null",
-            absent(), Role.SECRETARY, value -> value.isNull() || integerBetween(value, 0, Integer.MAX_VALUE));
+            absent(), Role.SECRETARY, value -> value.isNull() || integerBetween(value, 0, Integer.MAX_VALUE)),
+    /** How many quotations a purchase request needs before it can be submitted (SOC-115). */
+    PROCUREMENT_MIN_QUOTATIONS("procurement.min_quotations", "integer 1–10", number(3), Role.SECRETARY,
+            value -> integerBetween(value, 1, 10));
 
     private final String key;
     private final String schema;

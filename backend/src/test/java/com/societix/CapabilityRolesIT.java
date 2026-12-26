@@ -118,7 +118,7 @@ class CapabilityRolesIT {
                 assertThat(roles).as(capability.action()).doesNotContain(Role.ACCOUNTANT);
             }
             if (capability.action().contains("/payouts") || capability.action().contains("/vendors")
-                    || capability.action().contains("/ledger")) {
+                    || capability.action().contains("/ledger") || capability.action().contains("/purchase-requests")) {
                 assertThat(roles).as(capability.action()).doesNotContain(Role.FACILITY_MANAGER);
             }
         }

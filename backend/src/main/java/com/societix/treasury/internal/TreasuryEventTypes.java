@@ -24,6 +24,10 @@ class TreasuryEventTypes implements EventTypeDeclarations {
     static final String BILL_RECORDED = "treasury.vendor-bill.recorded";
     static final String BILL_APPROVED = "treasury.vendor-bill.approved";
     static final String BILL_CANCELLED = "treasury.vendor-bill.cancelled";
+    static final String PURCHASE_REQUEST_SUBMITTED = "treasury.purchase-request.submitted";
+    static final String PURCHASE_REQUEST_APPROVED = "treasury.purchase-request.approved";
+    static final String PURCHASE_REQUEST_RETURNED = "treasury.purchase-request.returned";
+    static final String PURCHASE_REQUEST_CANCELLED = "treasury.purchase-request.cancelled";
     /** Waits for the notification consumer, so no reminder is lost before one exists. */
     static final String CONTRACT_RENEWAL_DUE = "treasury.contract.renewal-due";
     /** Acknowledged by {@link AccountingPeriodEventHandlers}; the history row is the lasting record. */
@@ -45,6 +49,10 @@ class TreasuryEventTypes implements EventTypeDeclarations {
                 EventTypeDeclaration.auditOnly(BILL_RECORDED, 1, "treasury"),
                 EventTypeDeclaration.auditOnly(BILL_APPROVED, 1, "treasury"),
                 EventTypeDeclaration.auditOnly(BILL_CANCELLED, 1, "treasury"),
+                EventTypeDeclaration.auditOnly(PURCHASE_REQUEST_SUBMITTED, 1, "treasury"),
+                EventTypeDeclaration.auditOnly(PURCHASE_REQUEST_APPROVED, 1, "treasury"),
+                EventTypeDeclaration.auditOnly(PURCHASE_REQUEST_RETURNED, 1, "treasury"),
+                EventTypeDeclaration.auditOnly(PURCHASE_REQUEST_CANCELLED, 1, "treasury"),
                 EventTypeDeclaration.consumed("treasury.period.created", 1, "treasury", PERIOD_HISTORY_CONSUMER),
                 EventTypeDeclaration.consumed("treasury.period.request-raised", 1, "treasury", PERIOD_HISTORY_CONSUMER),
                 EventTypeDeclaration.consumed("treasury.period.request-decided", 1, "treasury", PERIOD_HISTORY_CONSUMER),
