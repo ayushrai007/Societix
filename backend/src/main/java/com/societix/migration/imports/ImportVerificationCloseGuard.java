@@ -14,6 +14,11 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>An import holds the dates from its opening date (its opening journal's, or a later file's compared
  * opening balances', else its first voucher's) to its last voucher.
+ *
+ * <p>The close calls this under the society's period lock. {@link ImportVerificationService} publishes runs
+ * and acceptances under the same lock, so the latest run read here stays the latest until the close commits.
+ * An import commit that posts into the period takes its row FOR SHARE (V17), so it commits before the close
+ * locks the row, and is read here as COMMITTED, or waits and then meets a period that no longer accepts it.
  */
 @Component
 class ImportVerificationCloseGuard implements PeriodCloseGuard {

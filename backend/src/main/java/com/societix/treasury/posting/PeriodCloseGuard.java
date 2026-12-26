@@ -9,7 +9,9 @@ import java.util.UUID;
  * implements it so that a period holding an import that is not yet verified cannot close.
  *
  * <p>It runs inside the close's transaction, with the society already set, when a close starts and when it
- * is confirmed.
+ * is confirmed. By then the close holds the society's period lock and the period row. A guard only reads
+ * and takes no lock; whatever changes its answer is written under {@link PeriodCloseLock}, so the answer
+ * stays true until the close commits.
  */
 public interface PeriodCloseGuard {
 
