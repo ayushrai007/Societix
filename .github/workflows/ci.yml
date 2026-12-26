@@ -26,6 +26,21 @@ jobs:
           java-version: '25'
           cache: maven
       - run: ./mvnw -B verify
+      # SOC-7: verify fails when docs/api/openapi.json differs from the controllers. This step only
+      # shows reviewers how the contract differs from the base branch.
+      - name: API contract changes against the base branch
+        if: always()
+        working-directory: .
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          {
+            echo '### API contract changes'
+            echo '```'
+            git diff --stat "origin/$BASE_REF" -- docs/api/openapi.json docs/api/endpoints.md
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   gate-mobile:
     name: Type check and test (gate mobile)

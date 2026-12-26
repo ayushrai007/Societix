@@ -39,6 +39,18 @@ spring:
       # instead of being truncated to 10, which would change a ledger amount without telling anyone.
       accept-float-as-int: false
 
+springdoc:
+  api-docs:
+    # SOC-7: the OpenAPI contract, for signed-in callers only. docs/api/openapi.json is the same document.
+    path: /api/v1/openapi.json
+  # Only the versioned API: not the webhooks, health checks or local file endpoints.
+  paths-to-match: /api/v1/**
+  writer-with-order-by-keys: true
+  # Two records in different modules may share a short name; the full name keeps their shapes apart.
+  use-fqn: true
+  default-produces-media-type: application/json
+  default-consumes-media-type: application/json
+
 logging:
   structured:
     format:

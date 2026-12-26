@@ -84,6 +84,10 @@ class ApiConventionsIT {
             if (!info.getMethodsCondition().getMethods().contains(RequestMethod.GET)) {
                 return;
             }
+            if (!method.getBeanType().getPackageName().startsWith("com.societix")) {
+                // The OpenAPI contract (SOC-7) is served by a library as bytes; its body is a JSON object.
+                return;
+            }
             Type type = method.getMethod().getGenericReturnType();
             if (type instanceof ParameterizedType parameterized && parameterized.getRawType() == ResponseEntity.class) {
                 type = parameterized.getActualTypeArguments()[0];
