@@ -4,6 +4,7 @@ import com.societix.platform.approval.ApprovalLevelSpec;
 import com.societix.platform.approval.ApprovalPolicyView;
 import com.societix.platform.approval.ApprovalRound;
 import com.societix.platform.approval.ApprovalRoundStatus;
+import com.societix.platform.identity.domain.Role;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -23,7 +24,7 @@ public class ApprovalRepository {
             r.policy_id, p.policy_version, r.status, r.current_level, r.final_level, l.required_approvals,
             (SELECT count(*) FROM approval_decision d WHERE d.tenant_id = r.tenant_id AND d.round_id = r.id
                 AND d.level_no = r.current_level AND d.decision = 'APPROVE') AS approvals_at_level,
-            r.version, r.opened_at
+            l.approver_role, l.approver_user_id, r.version, r.opened_at
             FROM approval_round r
             JOIN approval_policy p ON p.tenant_id = r.tenant_id AND p.id = r.policy_id
             JOIN approval_level l ON l.tenant_id = r.tenant_id AND l.policy_id = r.policy_id
@@ -57,10 +58,11 @@ public class ApprovalRepository {
 
     public List<ApprovalLevelSpec> levels(UUID policyId) {
         return jdbc.query("""
-                SELECT threshold_minor, required_approvals FROM approval_level WHERE policy_id = ?
-                ORDER BY level_no
+                SELECT threshold_minor, required_approvals, approver_role, approver_user_id FROM approval_level
+                WHERE policy_id = ? ORDER BY level_no
                 """, (rs, row) -> new ApprovalLevelSpec((Long) rs.getObject("threshold_minor"),
-                rs.getInt("required_approvals")), policyId);
+                rs.getInt("required_approvals"), role(rs.getString("approver_role")),
+                rs.getObject("approver_user_id", UUID.class)), policyId);
     }
 
     public int nextPolicyVersion(String subjectType) {
@@ -77,9 +79,12 @@ public class ApprovalRepository {
                 """, tenantId, id, subjectType, version, createdBy);
         for (int i = 0; i < levels.size(); i++) {
             jdbc.update("""
-                    INSERT INTO approval_level (tenant_id, policy_id, level_no, threshold_minor, required_approvals)
-                    VALUES (?, ?, ?, ?, ?)
-                    """, tenantId, id, i + 1, levels.get(i).thresholdMinor(), levels.get(i).requiredApprovals());
+                    INSERT INTO approval_level (tenant_id, policy_id, level_no, threshold_minor, required_approvals,
+                        approver_role, approver_user_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """, tenantId, id, i + 1, levels.get(i).thresholdMinor(), levels.get(i).requiredApprovals(),
+                    levels.get(i).approverRole() == null ? null : levels.get(i).approverRole().name(),
+                    levels.get(i).approverUserId());
         }
     }
 
@@ -158,16 +163,42 @@ public class ApprovalRepository {
                 ApprovalRepository::round, subjectType, subjectId).stream().findFirst();
     }
 
-    /** Pending rounds the caller may decide on: not their own, and not yet decided by them. Oldest first. */
+    /** Whether the person has an approved membership in the society that holds the role. */
+    public boolean holdsRole(UUID userId, Role role) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM society_membership
+                               WHERE identity_id = ? AND status = 'APPROVED' AND roles @> jsonb_build_array(?::text))
+                """, Boolean.class, userId, role.name()));
+    }
+
+    /** Whether the person has an approved membership in the society with at least one committee role. */
+    public boolean isCommitteeMember(UUID userId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM society_membership
+                               WHERE identity_id = ? AND status = 'APPROVED'
+                                 AND (roles @> '["SECRETARY"]' OR roles @> '["TREASURER"]'
+                                      OR roles @> '["COMMITTEE_MEMBER"]'))
+                """, Boolean.class, userId));
+    }
+
+    /**
+     * Pending rounds the caller may decide on: not their own, not yet decided by them, and with a current
+     * level whose role or named person, if it has one, is theirs. Oldest first.
+     */
     public List<ApprovalRound> inbox(UUID userId, Instant afterOpenedAt, UUID afterId, int limit) {
         return jdbc.query("SELECT " + ROUND_COLUMNS + """
                  WHERE r.status = 'PENDING' AND r.maker_id <> ?
                    AND NOT EXISTS (SELECT 1 FROM approval_decision d
                                    WHERE d.tenant_id = r.tenant_id AND d.round_id = r.id AND d.decider_id = ?)
+                   AND (l.approver_user_id IS NULL OR l.approver_user_id = ?)
+                   AND (l.approver_role IS NULL OR EXISTS (
+                        SELECT 1 FROM society_membership m
+                        WHERE m.tenant_id = r.tenant_id AND m.identity_id = ? AND m.status = 'APPROVED'
+                          AND m.roles @> jsonb_build_array(l.approver_role)))
                    AND (?::timestamptz IS NULL OR (r.opened_at, r.id) > (?::timestamptz, ?::uuid))
                  ORDER BY r.opened_at, r.id
                  LIMIT ?
-                """, ApprovalRepository::round, userId, userId,
+                """, ApprovalRepository::round, userId, userId, userId, userId,
                 afterOpenedAt == null ? null : Timestamp.from(afterOpenedAt),
                 afterOpenedAt == null ? null : Timestamp.from(afterOpenedAt), afterId, limit);
     }
@@ -188,7 +219,13 @@ public class ApprovalRepository {
                 rs.getInt("final_level"),
                 rs.getInt("required_approvals"),
                 rs.getInt("approvals_at_level"),
+                role(rs.getString("approver_role")),
+                rs.getObject("approver_user_id", UUID.class),
                 rs.getLong("version"),
                 rs.getTimestamp("opened_at").toInstant());
+    }
+
+    private static Role role(String name) {
+        return name == null ? null : Role.valueOf(name);
     }
 }

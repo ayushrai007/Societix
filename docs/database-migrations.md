@@ -57,7 +57,8 @@ backend/src/main/resources/db/migration/
 ├── V51__create_approval_chains.sql    # SOC-114 versioned approval policies, levels, rounds and decisions
 ├── V52__create_history_imports.sql   # SOC-200 part 2 import jobs, ledger mappings, read errors
 ├── V53__create_society_documents.sql # SOC-165 document folders, documents and versions
-└── V58__create_import_verification.sql # SOC-202 verification runs and lines, audited acceptance
+├── V58__create_import_verification.sql # SOC-202 verification runs and lines, audited acceptance
+└── V65__configure_verification_signoff.sql # SOC-202 configurable sign-off: approver limits per level, acceptance requests
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -114,6 +115,8 @@ Recent and reserved versions:
 | V53 | SOC-165 ([#89](https://github.com/ayushrai007/Societix/pull/89)) | `V53__create_society_documents.sql`: document folders with a visibility, documents and their append-only versions with `effective_from` and `superseded_by`, under forced tenant RLS; triggers keep version numbers contiguous, effective dates in order, a version's only change its one-time `superseded_by`, and nothing removable. Uses the existing `DOCUMENT` file purpose, so V37 is unchanged. Runs after V41 to V52 |
 | V58 | SOC-202 ([#94](https://github.com/ayushrai007/Societix/pull/94)) | `V58__create_import_verification.sql`: `import_verification_run` (numbered per job; `VERIFIED` only when every line matched, else `MISMATCHED`; `ACCEPTED` only by updating the latest run once with who, when and why) and `import_verification_line` (one per account and checkpoint, source against ledger, insert-only and written only in its run's transaction). A deferred check makes a run's counts equal its lines. Forced RLS, no `DELETE` grant, guard triggers, and the `IMPORT_VERIFICATION_RECORDED` and `IMPORT_MISMATCH_ACCEPTED` audit actions added to the allowlist without dropping earlier ones. Needs V52. V53 to V56 are held by #89, #90, #88 and #91, and V57 by SOC-168, so it merges after V57. |
 
+| V65 | SOC-202 follow-up (configurable sign-off, decided 2026-12-26; stacked on #94, merges after V64) | `V65__configure_verification_signoff.sql`: `approval_level.approver_role` (a committee role) and `approval_level.approver_user_id` (one person, one approval), at most one per level, existing levels unchanged; `import_verification_acceptance_request` (the round's maker and reason, insert-only, forced RLS, its round must be a sign-off round of its own run); a trigger that refuses to accept a run while it has a pending `IMPORT_VERIFICATION_ACCEPTANCE` round. V63 and V64 are held by other follow-ups, so it merges after V64. |
+
 ### Order of the reserved versions
 
 V1 through V53 have landed. The open PRs hold the next numbers, and they merge in this order on
@@ -148,6 +151,8 @@ whatever order they merged in. Whoever merges a migration must check this table 
 **New work takes V61 or later.** Once a migration is merged, a change to its schema is always a new migration.
 **Other merge constraints:**
 - #96 (V59) and #97 (V60) are stacked on #94 and are retargeted to `master` once it merges.
+- V65 (configurable sign-off on accepting a mismatched verification run) is stacked on #94 too, and
+  merges after V64; it is retargeted to `master` once #94 merges.
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were

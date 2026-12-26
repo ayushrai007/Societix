@@ -13,6 +13,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.societix.SocietyFixtures.Member;
 import com.societix.migration.imports.ImportVerificationService;
+import com.societix.platform.approval.ApprovalDecisionType;
+import com.societix.platform.approval.ApprovalEngine;
 import com.societix.platform.society.internal.SocietyOnboardingService;
 import com.societix.treasury.domain.AccountingPeriod;
 import com.societix.treasury.domain.AccountingPeriodConflictException;
@@ -61,6 +63,7 @@ class ImportVerificationIT {
     private final ImportVerificationService verifications;
     private final AccountingPeriodCloseService closes;
     private final TransactionTemplate transactions;
+    private final ApprovalEngine approvals;
 
     @Autowired
     ImportVerificationIT(
@@ -70,13 +73,15 @@ class ImportVerificationIT {
             JsonMapper jsonMapper,
             PlatformTransactionManager transactionManager,
             ImportVerificationService verifications,
-            AccountingPeriodCloseService closes) {
+            AccountingPeriodCloseService closes,
+            ApprovalEngine approvals) {
         this.mockMvc = mockMvc;
         this.jdbcTemplate = jdbcTemplate;
         this.fixtures = new SocietyFixtures(onboarding, jdbcTemplate, jsonMapper, transactionManager);
         this.verifications = verifications;
         this.closes = closes;
         this.transactions = new TransactionTemplate(transactionManager);
+        this.approvals = approvals;
     }
 
     private record Society(UUID tenant, Member treasurer, Member secretary) {}
@@ -728,5 +733,320 @@ class ImportVerificationIT {
         Map<String, Object> unchanged = new HashMap<>(fixtures.inTenant(tenant, () -> jdbcTemplate.queryForMap(
                 "SELECT status, line_count, mismatched_count FROM import_verification_run WHERE id = ?", runId)));
         assertThat(unchanged).containsEntry("status", "MISMATCHED");
+    }
+
+    // ---- configurable sign-off on accepting a mismatched run (decided 2026-12-26) ----------------------
+
+    private static final String SIGN_OFF = "IMPORT_VERIFICATION_ACCEPTANCE";
+    private static final String WHY = "Voucher R-7 was deleted in Tally after the export; confirmed with the auditor";
+
+    private ResultActions definePolicy(Member secretary, String levels) throws Exception {
+        return mockMvc.perform(put("/api/v1/approvals/policies/{type}", SIGN_OFF)
+                .with(fixtures.as(secretary))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"levels\": " + levels + "}"));
+    }
+
+    private ResultActions decide(Member member, UUID round, String decision, long version, String reason)
+            throws Exception {
+        Map<String, Object> body = new HashMap<>(Map.of("decision", decision, "expectedVersion", version));
+        if (reason != null) {
+            body.put("reason", reason);
+        }
+        return mockMvc.perform(post("/api/v1/approvals/{round}/decisions", round)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .with(fixtures.as(member))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(fixtures.json(body)));
+    }
+
+    private JsonNode inbox(Member member) throws Exception {
+        return fixtures.read(mockMvc.perform(get("/api/v1/approvals/inbox").with(fixtures.as(member)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).get("items");
+    }
+
+    private JsonNode run(Member member, UUID job, UUID run) throws Exception {
+        return fixtures.read(mockMvc.perform(get("/api/v1/imports/{id}/verifications/{run}", job, run)
+                        .with(fixtures.as(member)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+    }
+
+    private JsonNode requested(Member treasurer, UUID job, UUID run) throws Exception {
+        return fixtures.read(accept(treasurer, job, run, 0, WHY, UUID.randomUUID().toString())
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.status").value("MISMATCHED"))
+                .andExpect(jsonPath("$.acceptance").isEmpty())
+                .andExpect(jsonPath("$.signOff.status").value("PENDING"))
+                .andExpect(jsonPath("$.signOff.requestedBy").value(treasurer.userId().toString()))
+                .andExpect(jsonPath("$.signOff.reason").value(WHY))
+                .andReturn().getResponse().getContentAsString()).get("signOff");
+    }
+
+    /** A committed import that runs across the end of an earlier open period, and its MISMATCHED run. */
+    private record Mismatch(Society society, long period, UUID job, UUID run, byte[] content) {}
+
+    private Mismatch mismatchAcrossAPeriod() throws Exception {
+        Society society = society();
+        LocalDate firstPeriod = fixtures.inTenant(society.tenant(), () -> jdbcTemplate.queryForObject(
+                "SELECT min(starts_on) FROM accounting_period", LocalDate.class));
+        LocalDate periodEnd = firstPeriod.minusDays(1);
+        long period = fixtures.inTenant(society.tenant(), () -> jdbcTemplate.queryForObject(
+                "INSERT INTO accounting_period(tenant_id, starts_on, ends_on) VALUES (?, ?, ?) RETURNING id",
+                Long.class, society.tenant(), firstPeriod.minusMonths(1), periodEnd));
+        byte[] content = tally(periodEnd, firstPeriod, Map.of("A-101", "100.00"));
+        UUID job = committed(society, content);
+        JsonNode run = verified(society.treasurer(), job, content);
+        assertThat(run.get("status").asString()).isEqualTo("MISMATCHED");
+        return new Mismatch(society, period, job, id(run), content);
+    }
+
+    private ResultActions startClose(Mismatch mismatch) throws Exception {
+        return mockMvc.perform(post("/api/v1/accounting-periods/{id}/start-close", mismatch.period())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .with(fixtures.as(mismatch.society().treasurer())));
+    }
+
+    private void closeIsRefused(Mismatch mismatch) throws Exception {
+        startClose(mismatch)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("not verified")));
+    }
+
+    @Test
+    void theDefaultSignOffPolicyIsTheTreasurerAloneAsBefore() throws Exception {
+        Mismatch mismatch = mismatchAcrossAPeriod();
+        Society society = mismatch.society();
+        mockMvc.perform(get("/api/v1/approvals/policies/{type}", SIGN_OFF).with(fixtures.as(society.secretary())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.levels").isEmpty());
+        closeIsRefused(mismatch);
+
+        accept(society.treasurer(), mismatch.job(), mismatch.run(), 0, WHY, UUID.randomUUID().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACCEPTED"))
+                .andExpect(jsonPath("$.acceptance.acceptedBy").value(society.treasurer().userId().toString()))
+                .andExpect(jsonPath("$.acceptance.reason").value(WHY))
+                .andExpect(jsonPath("$.signOff").isEmpty());
+        assertThat(fixtures.count(society.tenant(), "approval_round", "subject_type = ?", SIGN_OFF)).isZero();
+        assertThat(inbox(society.secretary())).isEmpty();
+        startClose(mismatch).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CLOSING"));
+
+        // Only this subject type may go back to no levels; payouts still need one, and this one has no amount.
+        definePolicy(society.secretary(), "[]").andExpect(status().isOk()).andExpect(jsonPath("$.version").value(2));
+        mockMvc.perform(put("/api/v1/approvals/policies/PAYOUT").with(fixtures.as(society.secretary()))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"levels\": []}"))
+                .andExpect(status().isBadRequest());
+        definePolicy(society.secretary(), "[{\"requiredApprovals\": 1}, {\"thresholdMinor\": 100, \"requiredApprovals\": 1}]")
+                .andExpect(status().isBadRequest());
+        definePolicy(society.secretary(), "[{\"requiredApprovals\": 1, \"approverRole\": \"AUDITOR\"}]")
+                .andExpect(status().isBadRequest());
+        definePolicy(society.treasurer(), "[{\"requiredApprovals\": 1}]").andExpect(status().isForbidden());
+    }
+
+    @Test
+    void aTwoLevelPolicyNeedsBothLevelsBeforeTheRunIsAcceptedAndTheCloseGoesAhead() throws Exception {
+        Mismatch mismatch = mismatchAcrossAPeriod();
+        Society society = mismatch.society();
+        Member committee = fixtures.member(society.tenant(), "COMMITTEE_MEMBER");
+        definePolicy(society.secretary(), """
+                [{"requiredApprovals": 1, "approverRole": "SECRETARY"},
+                 {"requiredApprovals": 1, "approverRole": "COMMITTEE_MEMBER"}]
+                """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.levels[0].approverRole").value("SECRETARY"))
+                .andExpect(jsonPath("$.levels[1].thresholdMinor").isEmpty());
+
+        JsonNode signOff = requested(society.treasurer(), mismatch.job(), mismatch.run());
+        UUID round = UUID.fromString(signOff.get("roundId").asString());
+        assertThat(signOff.get("finalLevel").asInt()).isEqualTo(2);
+        assertThat(signOff.get("approverRole").asString()).isEqualTo("SECRETARY");
+        closeIsRefused(mismatch);
+
+        // Level 1 is the secretary's: the committee member neither sees it nor decides it; the maker never does.
+        assertThat(inbox(committee)).isEmpty();
+        assertThat(inbox(society.treasurer())).isEmpty();
+        assertThat(inbox(society.secretary())).hasSize(1);
+        decide(committee, round, "APPROVE", 1, null).andExpect(status().isForbidden());
+        decide(society.treasurer(), round, "APPROVE", 1, null).andExpect(status().isConflict());
+        // The database refuses an acceptance while the round is pending, whatever path tries.
+        assertThatThrownBy(() -> fixtures.inTenant(society.tenant(), () -> jdbcTemplate.update(
+                        "UPDATE import_verification_run SET status = 'ACCEPTED', accepted_by = ?, accepted_at = now(), "
+                                + "acceptance_reason = 'x' WHERE id = ?", society.treasurer().userId(), mismatch.run())))
+                .rootCause()
+                .hasMessageContaining("pending sign-off round");
+
+        decide(society.secretary(), round, "APPROVE", 1, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.currentLevel").value(2))
+                .andExpect(jsonPath("$.approverRole").value("COMMITTEE_MEMBER"));
+        assertThat(run(society.secretary(), mismatch.job(), mismatch.run()).get("status").asString())
+                .isEqualTo("MISMATCHED");
+        closeIsRefused(mismatch);
+        assertThat(inbox(society.secretary())).isEmpty();
+        assertThat(inbox(committee)).hasSize(1);
+
+        decide(committee, round, "APPROVE", 2, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"));
+        JsonNode accepted = run(society.secretary(), mismatch.job(), mismatch.run());
+        assertThat(accepted.get("status").asString()).isEqualTo("ACCEPTED");
+        assertThat(accepted.get("acceptance").get("acceptedBy").asString())
+                .isEqualTo(society.treasurer().userId().toString());
+        assertThat(accepted.get("acceptance").get("reason").asString()).isEqualTo(WHY);
+        assertThat(accepted.get("signOff").get("status").asString()).isEqualTo("APPROVED");
+        assertThat(audits(society.tenant(), "IMPORT_MISMATCH_ACCEPTED", mismatch.run())).isEqualTo(1);
+        startClose(mismatch).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CLOSING"));
+    }
+
+    @Test
+    void aRejectedSignOffLeavesTheRunUnacceptedAndANamedPersonDecidesAlone() throws Exception {
+        Mismatch mismatch = mismatchAcrossAPeriod();
+        Society society = mismatch.society();
+        Member otherSecretary = fixtures.member(society.tenant(), "SECRETARY");
+        definePolicy(society.secretary(), "[{\"requiredApprovals\": 1, \"approverUserId\": \""
+                + society.secretary().userId() + "\"}]")
+                .andExpect(status().isOk());
+        UUID round = UUID.fromString(requested(society.treasurer(), mismatch.job(), mismatch.run())
+                .get("roundId").asString());
+
+        assertThat(inbox(otherSecretary)).isEmpty();
+        decide(otherSecretary, round, "REJECT", 1, "Not me").andExpect(status().isForbidden());
+        decide(society.secretary(), round, "REJECT", 1, null).andExpect(status().isBadRequest());
+        decide(society.secretary(), round, "REJECT", 1, "Ask the auditor to confirm R-7 first")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"));
+
+        JsonNode rejected = run(society.treasurer(), mismatch.job(), mismatch.run());
+        assertThat(rejected.get("status").asString()).isEqualTo("MISMATCHED");
+        assertThat(rejected.get("acceptance").isNull()).isTrue();
+        assertThat(rejected.get("signOff").get("status").asString()).isEqualTo("REJECTED");
+        assertThat(audits(society.tenant(), "IMPORT_MISMATCH_ACCEPTED", mismatch.run())).isZero();
+        closeIsRefused(mismatch);
+
+        // The treasurer may ask again, which opens a new round.
+        UUID again = UUID.fromString(requested(society.treasurer(), mismatch.job(), mismatch.run())
+                .get("roundId").asString());
+        assertThat(again).isNotEqualTo(round);
+    }
+
+    @Test
+    void aNewerRunClosesThePendingSignOffRound() throws Exception {
+        Mismatch mismatch = mismatchAcrossAPeriod();
+        Society society = mismatch.society();
+        definePolicy(society.secretary(), "[{\"requiredApprovals\": 1, \"approverRole\": \"SECRETARY\"}]")
+                .andExpect(status().isOk());
+        UUID round = UUID.fromString(requested(society.treasurer(), mismatch.job(), mismatch.run())
+                .get("roundId").asString());
+
+        JsonNode second = verified(society.treasurer(), mismatch.job(), mismatch.content());
+        assertThat(second.get("status").asString()).isEqualTo("MISMATCHED");
+        assertThat(second.get("signOff").isNull()).isTrue();
+        assertThat(inbox(society.secretary())).isEmpty();
+        decide(society.secretary(), round, "APPROVE", 1, null).andExpect(status().isConflict());
+
+        JsonNode first = run(society.secretary(), mismatch.job(), mismatch.run());
+        assertThat(first.get("latest").asBoolean()).isFalse();
+        assertThat(first.get("status").asString()).isEqualTo("MISMATCHED");
+        assertThat(first.get("signOff").get("status").asString()).isEqualTo("CLOSED");
+        closeIsRefused(mismatch);
+    }
+
+    /**
+     * The last sign-off holds the society's period lock, not yet committed, when the period's close is
+     * confirmed. The confirm waits, then reads the run as ACCEPTED and closes the period.
+     */
+    @Test
+    void aLastSignOffPublishedFirstMakesAConcurrentConfirmCloseWaitAndThenClose() throws Exception {
+        ClosingRace race = closingAgainstAVerifiedRun();
+        Society society = race.society();
+        UUID tenant = society.tenant();
+        JsonNode second = verified(society.treasurer(), race.job(), race.content());
+        assertThat(second.get("status").asString()).isEqualTo("MISMATCHED");
+        Member committee = fixtures.member(tenant, "COMMITTEE_MEMBER");
+        definePolicy(society.secretary(), "[{\"requiredApprovals\": 1, \"approverRole\": \"COMMITTEE_MEMBER\"}]")
+                .andExpect(status().isOk());
+        UUID round = UUID.fromString(requested(society.treasurer(), race.job(), id(second)).get("roundId").asString());
+        // Until the round is approved, the close guard refuses the confirm.
+        assertThatThrownBy(() -> closes.confirmClose(
+                        tenant, society.secretary().userId(), race.period(), UUID.randomUUID().toString()))
+                .isInstanceOf(AccountingPeriodConflictException.class)
+                .hasMessageContaining("not verified yet");
+
+        CountDownLatch decided = new CountDownLatch(1);
+        CountDownLatch commitDecision = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> decision = pool.submit(() -> transactions.executeWithoutResult(status -> {
+                approvals.decide(tenant, round, committee.userId(), ApprovalDecisionType.APPROVE, null, 1);
+                decided.countDown();
+                try {
+                    commitDecision.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+            assertThat(decided.await(30, TimeUnit.SECONDS)).isTrue();
+
+            Future<AccountingPeriod> confirm = pool.submit(() -> closes.confirmClose(
+                    tenant, society.secretary().userId(), race.period(), UUID.randomUUID().toString()));
+            awaitAdvisoryLockWait();
+            assertThat(confirm.isDone()).as("the confirm waits for the sign-off being published").isFalse();
+
+            commitDecision.countDown();
+            decision.get(30, TimeUnit.SECONDS);
+            assertThat(confirm.get(30, TimeUnit.SECONDS).status()).isEqualTo(PeriodStatus.CLOSED);
+        } finally {
+            commitDecision.countDown();
+            pool.shutdownNow();
+        }
+        assertThat(periodStatus(race)).isEqualTo(PeriodStatus.CLOSED.name());
+        assertThat(runStatuses(race)).containsExactly("1:VERIFIED", "2:ACCEPTED");
+    }
+
+    @Test
+    void anotherSocietyCannotSeeDecideOrNameSomeoneForTheSignOff() throws Exception {
+        Mismatch mismatch = mismatchAcrossAPeriod();
+        Society owner = mismatch.society();
+        Society other = society();
+        definePolicy(owner.secretary(), "[{\"requiredApprovals\": 1, \"approverRole\": \"SECRETARY\"}]")
+                .andExpect(status().isOk());
+        UUID round = UUID.fromString(requested(owner.treasurer(), mismatch.job(), mismatch.run())
+                .get("roundId").asString());
+
+        assertThat(inbox(other.secretary())).isEmpty();
+        mockMvc.perform(get("/api/v1/approvals/{round}", round).with(fixtures.as(other.secretary())))
+                .andExpect(status().isNotFound());
+        decide(other.secretary(), round, "APPROVE", 1, null).andExpect(status().isNotFound());
+        // The other society's policy is its own, and cannot name the owner's secretary.
+        mockMvc.perform(get("/api/v1/approvals/policies/{type}", SIGN_OFF).with(fixtures.as(other.secretary())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.levels").isEmpty());
+        definePolicy(other.secretary(), "[{\"requiredApprovals\": 1, \"approverUserId\": \""
+                + owner.secretary().userId() + "\"}]")
+                .andExpect(status().isBadRequest());
+
+        String table = "import_verification_acceptance_request";
+        assertThat(fixtures.count(other.tenant(), table, "true")).isZero();
+        assertThat(fixtures.count(null, table, "true")).isZero();
+        assertThat(fixtures.count(owner.tenant(), table, "true")).isEqualTo(1);
+        assertThatThrownBy(() -> fixtures.inTenant(other.tenant(), () -> jdbcTemplate.update(
+                        "INSERT INTO import_verification_acceptance_request(tenant_id, round_id, run_id, requested_by, "
+                                + "reason) VALUES (?, ?, ?, ?, 'x')",
+                        owner.tenant(), round, mismatch.run(), owner.treasurer().userId())))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = ?::regclass",
+                Boolean.class, table)).isTrue();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT has_table_privilege(current_user, ?, 'DELETE') OR has_table_privilege(current_user, ?, 'UPDATE')",
+                Boolean.class, table, table)).isFalse();
+
+        decide(owner.secretary(), round, "APPROVE", 1, null).andExpect(status().isOk());
+        assertThat(run(owner.secretary(), mismatch.job(), mismatch.run()).get("status").asString())
+                .isEqualTo("ACCEPTED");
     }
 }

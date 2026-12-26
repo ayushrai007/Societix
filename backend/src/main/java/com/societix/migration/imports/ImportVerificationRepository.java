@@ -77,6 +77,42 @@ class ImportVerificationRepository {
                 .stream().findFirst();
     }
 
+    Optional<VerificationRun> findById(UUID runId) {
+        return jdbc.query("SELECT " + RUN_COLUMNS + " FROM import_verification_run run WHERE run.id = ?", this::run, runId)
+                .stream().findFirst();
+    }
+
+    /** The job's latest run, if it has one. */
+    Optional<UUID> latestRunId(UUID jobId) {
+        return jdbc.queryForList(
+                        "SELECT id FROM import_verification_run WHERE job_id = ? ORDER BY run_number DESC LIMIT 1",
+                        UUID.class, jobId)
+                .stream().findFirst();
+    }
+
+    /** Keeps the reason a sign-off round was opened for; a round already recorded keeps its first row. */
+    void insertAcceptanceRequest(UUID tenantId, UUID roundId, UUID runId, UUID requestedBy, String reason) {
+        jdbc.update(
+                """
+                INSERT INTO import_verification_acceptance_request(tenant_id, round_id, run_id, requested_by, reason)
+                VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
+                """,
+                tenantId, roundId, runId, requestedBy, reason);
+    }
+
+    Optional<AcceptanceRequest> acceptanceRequest(UUID roundId) {
+        return jdbc.query(
+                        "SELECT requested_by, reason, requested_at FROM import_verification_acceptance_request "
+                                + "WHERE round_id = ?",
+                        (row, number) -> new AcceptanceRequest(row.getObject("requested_by", UUID.class),
+                                row.getString("reason"), instant(row, "requested_at")),
+                        roundId)
+                .stream().findFirst();
+    }
+
+    /** Who asked for a run's differences to be accepted through a sign-off round, and why. */
+    record AcceptanceRequest(UUID requestedBy, String reason, Instant requestedAt) {}
+
     /** Locks the run until the transaction ends, so two acceptances run one at a time. */
     Optional<VerificationRun> lock(UUID jobId, UUID runId) {
         jdbc.query("SELECT id FROM import_verification_run WHERE job_id = ? AND id = ? FOR UPDATE",

@@ -215,6 +215,16 @@ Branch `fm/soc-200-source-readers`. Plain Java in the `migration` module, packag
   that overlaps a committed import's dates cannot start closing or be confirmed closed until the
   import's latest verification run is `VERIFIED` or `ACCEPTED`. A run or an acceptance is published under
   the society's period lock, after the import job's row lock, so it is ordered with every close step.
+- **[Decided 2026-12-26]** Who signs off accepting a mismatched run is configurable. The product owner:
+  "it should be made configurable, like the hierarchy thing. Like he can select who else need to be give
+  the sign off, like the secretary, or maybe they can select a hierarchy kind of thing." It reuses the
+  SOC-114 approval chains as the subject type `IMPORT_VERIFICATION_ACCEPTANCE`: the treasurer's request is
+  their own sign-off, and the society's policy lists who else signs off, level by level (a committee role
+  or a named person, and how many). The default policy has no levels, so the treasurer alone accepts, as
+  before. The run is accepted only when the round is approved, under the same period lock; a rejection
+  leaves it unaccepted, and a newer run closes the pending round. **Built** on
+  `feat/soc-202-configurable-signoff`, stacked on #94, migration V65
+  ([API](../../api/imports.md#sign-off-on-an-acceptance-decided-2026-12-26)).
 - **[Proposed]** The last imported date is the cut-over date. After it, the parallel run (SOC-203) only
   compares the old system's entries. It does not import them, so nothing is counted twice.
 

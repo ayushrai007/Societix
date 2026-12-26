@@ -1,5 +1,6 @@
 package com.societix.platform.approval;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -12,4 +13,18 @@ public interface ApprovalSubjectHandler {
     String subjectType();
 
     void decide(UUID tenantId, ApprovalRound round, UUID deciderId, ApprovalDecisionType decision, String reason);
+
+    /**
+     * The policy a society gets for this subject type before it defines one. An empty list means the
+     * maker's own request is enough and no round is opened ({@link ApprovalEngine#openIfRequired}); only a
+     * subject type whose default is empty may be given an empty policy.
+     */
+    default List<ApprovalLevelSpec> defaultLevels() {
+        return ApprovalEngine.DEFAULT_LEVELS;
+    }
+
+    /** Whether rounds of this subject type carry an amount. Without one, levels take no threshold. */
+    default boolean hasAmount() {
+        return true;
+    }
 }

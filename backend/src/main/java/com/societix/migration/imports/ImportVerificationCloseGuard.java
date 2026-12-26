@@ -11,7 +11,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * SOC-202: a period that holds a committed import cannot close until that import is verified, by a run
- * whose every line matched or by a treasurer's recorded acceptance of the latest run.
+ * whose every line matched or by a recorded acceptance of the latest run. An acceptance is recorded only
+ * once it has the sign-offs the society's policy asks for, so a pending sign-off round still holds the
+ * close.
  *
  * <p>An import holds the dates from its opening journal (else its first voucher) to its last voucher.
  *
