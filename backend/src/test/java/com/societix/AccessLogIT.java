@@ -13,8 +13,11 @@ import com.societix.platform.accesslog.AccessLogCheckpoints;
 import com.societix.platform.error.TraceId;
 import java.nio.ByteBuffer;
 import java.sql.DriverManager;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -46,7 +49,7 @@ class AccessLogIT {
     @Autowired AccessLogCheckpoints checkpoints;
     @Autowired PostgreSQLContainer postgres;
     @Autowired MockMvc mvc;
-    @Value("${societix.jobs.zone}") String zone;
+    @Value("${societix.jobs.zone}") String checkpointZone;
 
     @Test
     void eachKindOfAccessWritesOneRowWithItsPurposeAndTraceId() throws Exception {
@@ -151,17 +154,32 @@ class AccessLogIT {
         UUID tenant = society();
         Member secretary = member(tenant, "SECRETARY");
         Member auditor = member(tenant, "AUDITOR");
-        for (int i = 0; i < 2; i++) {
-            inTenant(tenant, () -> {
-                accessLog.record(tenant, secretary.identity(), AccessLog.Kind.DIRECTORY_SEARCH, null, null, "Directory");
-                return null;
-            });
+        ZoneId zone = ZoneId.of(checkpointZone);
+        LocalDate day = LocalDate.now(zone).minusDays(3);
+        Instant from = day.atStartOfDay(zone).toInstant();
+        Instant to = day.plusDays(1).atStartOfDay(zone).toInstant();
+        // Put a row near each end of the business day, including the part outside its UTC calendar date.
+        try (var owner = DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                var insert = owner.prepareStatement("""
+                        INSERT INTO access_log (tenant_id, kind, actor_identity_id, actor_membership_id, purpose,
+                                                trace_id, recorded_at)
+                        VALUES (?, 'DIRECTORY_SEARCH', ?, ?, 'Directory', repeat('0', 32), ?)
+                        """)) {
+            insert.setObject(1, tenant);
+            insert.setObject(2, secretary.identity());
+            insert.setObject(3, secretary.membership());
+            for (Instant recordedAt : List.of(from.plusSeconds(60), to.minusSeconds(60))) {
+                insert.setTimestamp(4, Timestamp.from(recordedAt));
+                insert.executeUpdate();
+            }
         }
-        assertThat(checkpoints.sealFinishedDays(Instant.now())).as("today has not ended").isZero();
+        checkpoints.sealFinishedDays(to);
+        assertThat(inTenant(tenant, () -> jdbc.queryForObject(
+                "SELECT count(*) FROM access_log_checkpoint", Integer.class))).as("the grace period is active").isZero();
 
-        Instant tomorrow = Instant.now().plus(Duration.ofDays(2));
-        assertThat(checkpoints.sealFinishedDays(tomorrow)).isGreaterThanOrEqualTo(1);
-        assertThat(checkpoints.sealFinishedDays(tomorrow)).as("a sealed day is not sealed again").isZero();
+        Instant afterGrace = to.plus(Duration.ofHours(1));
+        assertThat(checkpoints.sealFinishedDays(afterGrace)).isGreaterThanOrEqualTo(1);
+        assertThat(checkpoints.sealFinishedDays(afterGrace)).as("a sealed day is not sealed again").isZero();
 
         Map<String, Object> checkpoint = inTenant(tenant, () -> jdbc.queryForMap(
                 "SELECT log_date, entry_count, digest, audit_operation_id FROM access_log_checkpoint"));
@@ -176,13 +194,8 @@ class AccessLogIT {
                 .isEqualTo(1);
 
         // Recomputing the day's digest matches; changing a row (possible only by lifting the trigger) would not.
-        // The day is a calendar day in the jobs' zone, as the sealer reads it, not in the session's zone: from
-        // 18:30 UTC, Asia/Kolkata is already on the next date, and that date's UTC bounds hold none of the rows.
-        String day = checkpoint.get("log_date").toString();
-        assertThat(inTenant(tenant, () -> jdbc.queryForObject(
-                        "SELECT digest = ? FROM access_log_day_digest(?, ?::date::timestamp AT TIME ZONE ?,"
-                                + " (?::date + 1)::timestamp AT TIME ZONE ?)",
-                        Boolean.class, digest, tenant, day, zone, day, zone)))
+        assertThat(checkpoint.get("log_date").toString()).isEqualTo(day.toString());
+        assertThat(matchesCheckpointDigest(tenant, digest, from, to))
                 .isTrue();
         try (var owner = DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
                 var statement = owner.createStatement()) {
@@ -190,10 +203,7 @@ class AccessLogIT {
             statement.execute("UPDATE access_log SET purpose = 'Something else' WHERE tenant_id = '" + tenant + "'");
             statement.execute("ALTER TABLE access_log ENABLE TRIGGER access_log_immutable");
         }
-        assertThat(inTenant(tenant, () -> jdbc.queryForObject(
-                        "SELECT digest = ? FROM access_log_day_digest(?, ?::date::timestamp AT TIME ZONE ?,"
-                                + " (?::date + 1)::timestamp AT TIME ZONE ?)",
-                        Boolean.class, digest, tenant, day, zone, day, zone)))
+        assertThat(matchesCheckpointDigest(tenant, digest, from, to))
                 .isFalse();
 
         String chainHead = mvc.perform(get("/api/v1/audit-log/checkpoint").with(auditor.token()))
@@ -265,6 +275,14 @@ class AccessLogIT {
                         .claim("authorizationVersion", 1).claim("roles", List.of(role)))
                 .authorities(new SimpleGrantedAuthority("ROLE_" + role));
         return new Member(identity, membership, token);
+    }
+
+    private boolean matchesCheckpointDigest(UUID tenant, byte[] digest, Instant from, Instant to) {
+        return inTenant(tenant, () -> {
+            jdbc.execute("SET LOCAL TIME ZONE 'UTC'");
+            return jdbc.queryForObject("SELECT digest = ? FROM access_log_day_digest(?, ?, ?)",
+                    Boolean.class, digest, tenant, Timestamp.from(from), Timestamp.from(to));
+        });
     }
 
     private UUID society() {
