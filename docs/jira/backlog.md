@@ -80,7 +80,7 @@ _Repo, build, local infra, CI skeleton, walking skeleton._
 
 ### SOC-7 — Machine-readable API contract (OpenAPI) and drift check
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-1,setup,api,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-1,setup,api,nbh-review`
 
 **Description:** Publish the HTTP API as OpenAPI (springdoc or a maintained docs/api/openapi.yaml) and fail CI when an endpoint is undocumented or a shape changes without the document changing. Generate the endpoint tables in docs/api from it. Why: the review found docs-versus-code drift, and the web and mobile clients need typed contracts. (Review items: PLT-10.)
 

@@ -42,8 +42,11 @@ Item ids such as PLT-01 point to the NoBrokerHood comparison register,
 - **Current (SOC-50).** List endpoints take domain filters (`status`, `unitId`, `from`, `to`) plus a
   cursor or a capped page. They never take UI-table parameters such as column indexes, grid sort models or free-form
   query strings (DNC-04).
-- **Target (SOC-7).** A machine-readable OpenAPI contract and a drift check. None exists today
-  (PLT-10).
+- **Current (SOC-7).** The API has a machine-readable contract: [openapi.json](openapi.json), built from
+  the controllers and also served at `GET /api/v1/openapi.json` to signed-in callers. The build fails
+  when the committed file differs from the controllers, so an endpoint or a shape cannot change
+  without the contract changing in the same pull request. [endpoints.md](endpoints.md) lists every
+  endpoint and is generated from the contract. See [the contract page](openapi.md) (PLT-10).
 
 ## 2. Society (tenant) scope
 
@@ -322,4 +325,4 @@ These archived rules no longer apply:
 | OIDC token with a `tenant_id` claim and an `X-Tenant-Id` gateway header | §2: Firebase ID token, `tenantId` claim checked against the membership, no tenant header |
 | Role list includes `RESIDENT` | Roles are `PLATFORM_ADMIN`, `SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER`, `OWNER`, `TENANT`, `GUARD`, `AUDITOR`, `FACILITY_MANAGER`, `ACCOUNTANT` (`Role.java`); see [capabilities.md](capabilities.md) |
 | `ETag` + `If-Match`, `423` on conflict | §6: `expectedVersion` or `If-Match`, `409 SOC-409-STALE-VERSION` |
-| OpenAPI published at `/v3/api-docs` or `/api/v1/openapi.json` | Not built. Planned (SOC-7) |
+| OpenAPI published at `/v3/api-docs` or `/api/v1/openapi.json` | Built (SOC-7): `/api/v1/openapi.json`, signed-in callers only; see [openapi.md](openapi.md) |

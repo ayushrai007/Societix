@@ -1,0 +1,59 @@
+# Endpoints that a docs/api page names but that are not built yet.
+# One "METHOD /path" a line. OpenApiContractIT fails when a page names an endpoint that is neither
+# in openapi.json nor here, and when an endpoint listed here has been built.
+
+# billing.md
+POST /api/v1/bank-statements
+GET /api/v1/bank-statements/{id}/lines
+POST /api/v1/billing/advance-refunds/{id}/approve
+GET /api/v1/billing/arrears
+POST /api/v1/billing/credit-notes
+POST /api/v1/billing/debit-notes
+POST /api/v1/billing/deferments
+POST /api/v1/billing/disputes
+POST /api/v1/billing/disputes/{id}/resolve
+PATCH /api/v1/billing/heads/{id}
+GET /api/v1/billing/invoices
+POST /api/v1/billing/invoices
+GET /api/v1/billing/invoices/{id}
+POST /api/v1/billing/invoices/{id}/cancel
+GET /api/v1/billing/invoices/{id}/document
+POST /api/v1/billing/notes/{id}/approve
+POST /api/v1/billing/payment-claims/{id}/decision
+GET /api/v1/billing/receipts
+POST /api/v1/billing/receipts
+POST /api/v1/billing/receipts/{id}/bounce
+GET /api/v1/billing/reminder-rules
+PUT /api/v1/billing/reminder-rules/{step}
+GET /api/v1/billing/runs
+POST /api/v1/billing/runs
+POST /api/v1/billing/runs/{id}/cancel
+POST /api/v1/billing/runs/{id}/cancel-unposted
+POST /api/v1/billing/runs/{id}/post
+POST /api/v1/billing/runs/{id}/preview
+POST /api/v1/billing/runs/{id}/retry
+POST /api/v1/billing/suspense/{lineId}/allocate
+GET /api/v1/billing/tax-rules
+POST /api/v1/billing/tax-rules
+POST /api/v1/billing/units/{unitId}/advance-refunds
+POST /api/v1/billing/waivers
+POST /api/v1/billing/waivers/{id}/approve
+POST /api/v1/billing/waivers/{id}/reject
+POST /api/v1/billing/waivers/{id}/withdraw
+GET /api/v1/me/units/{unitId}/dues
+GET /api/v1/me/units/{unitId}/invoices
+POST /api/v1/me/units/{unitId}/invoices/{invoiceId}/dispute
+POST /api/v1/me/units/{unitId}/invoices/{invoiceId}/dispute/withdraw
+GET /api/v1/me/units/{unitId}/invoices/{invoiceId}/document
+POST /api/v1/me/units/{unitId}/payment-claims
+GET /api/v1/me/units/{unitId}/statement
+POST /api/v1/reconciliation-matches
+
+# conventions.md
+GET /api/v1/tickets/{id}/attachments/{fileId}
+
+# reports.md
+GET /api/v1/dashboard/summary
+POST /api/v1/report-runs
+GET /api/v1/report-runs/{id}
+GET /api/v1/report-runs/{id}/download
