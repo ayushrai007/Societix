@@ -1,7 +1,8 @@
 # SOC-200 — Full-history import and retained source data (plan, not built)
 
-**Status:** Planned. No code or migration exists. SOC-200 waits for
-[SOC-100 part 2](SOC-100-accounting-periods.md), because nothing can post before periods exist.
+**Status:** Part 1 built the file readers; part 2 built import jobs with a preview, ledger mapping
+and a second reviewer's commit into existing open periods (see [Built in this part](#built-in-this-part)).
+Earlier years' periods, file storage, retained source data and verification are still to come.
 **Who should read it:** whoever builds SOC-200, SOC-201, SOC-202 or SOC-203, or reviews their privacy
 impact.
 
@@ -18,6 +19,123 @@ There is no separate endpoint for loading balances. Everything goes through the 
 
 Rules marked **[Decided]** follow directly from that decision or its instructions. Rules marked
 **[Proposed]** are details worked out to make it safe, for the team to confirm in review.
+
+## Built in this part
+
+### Part 2: import jobs, mapping and commit
+
+Branch `fm/soc-200-import-jobs`, stacked on #84. API: [imports.md](../../api/imports.md).
+
+- **Migration `V52__create_history_imports.sql`** (V49 to V51 are taken by #81 to #83, so it merges
+  after them): `import_job` (kind `TALLY_XML` or `LEDGER_SHEET`; status `PREVIEWED`, `COMMITTING`,
+  `COMMITTED`, `FAILED`, `CANCELLED`; `version` raised by the V24 trigger; file SHA-256 and size;
+  `created_by`, `committed_by`, which the database keeps different; counts),
+  `import_ledger_mapping` (source ledger name, opening balance, voucher count, and its target:
+  account code, plus a unit or a bill head placeholder) and `import_row_error` (location and message
+  only). Forced fail-closed RLS with the usual policy text and tenant-qualified foreign keys.
+- **No file and no raw rows are stored.** That waits for the private file service (SOC-52, #69). So the
+  commit takes the same file again and is refused unless its SHA-256 equals the job's: what is posted is
+  exactly the file that was previewed and mapped.
+- **Endpoints:** `POST /api/v1/imports` (multipart, `TREASURER` or `SECRETARY`, 20 MiB cap as a
+  setting) reads the file and returns `202` with the previewed job; `GET /api/v1/imports/{id}` with
+  `…/ledgers` and `…/errors` cursor pages; `PUT /api/v1/imports/{id}/mappings` with `expectedVersion`;
+  `POST /api/v1/imports/{id}/commit` with `expectedVersion` and the file.
+- **Commit rules:** refused while the job has read errors or is incomplete, while the opening balances
+  do not balance, while a ledger with a non-zero balance or with vouchers is unmapped, when the caller
+  created the job (`409 SOC-409-MAKER-CHECKER`: both kinds are financial), when the file differs, and
+  when a new journal's date has no `OPEN` period. A journal already posted with the same content needs
+  no open period, so an export that repeats an unchanged voucher from a closed period still imports
+  its new vouchers; a changed one is still a `409`.
+- **Posting** goes through a new treasury named interface, `treasury.posting.HistoryPostings`: the
+  opening balances as one balanced `ORDINARY` journal (source key `opening`), then each non-cancelled
+  voucher as an `ORDINARY` transaction on its own date, `source_type` `IMPORT_TALLY` or `IMPORT_SHEET`,
+  `source_ref` the source key, idempotency key `import:<source_type>:<source key>`. A key already posted
+  with the same content posts nothing; with other content it is a `409` conflict, never an overwrite.
+  Narration is not posted (it may hold residents' personal data); the description is
+  `Imported <type> <number>`.
+- **One transaction, not `JobRuns`:** the commit is one reviewer's command, so it runs in the request
+  and one transaction with a row lock on the job. `JobRuns` claims recurring background occurrences.
+  `COMMITTING` and `FAILED` are reserved for an asynchronous commit once files are stored.
+- **Tests:** `HistoryImportIT` (preview counts, ledger paging and errors without field values; stale
+  mapping version; unmapped ledger; creator's commit; wrong file; a second reviewer's commit whose trial
+  balance matches the source; retry and repeat post nothing twice; changed content is a conflict; a
+  date with no open period; an overlapping export that repeats unchanged vouchers from a closed period
+  posts only its new ones, and a changed voucher there is still a conflict; another society sees nothing; a ledger sheet preview).
+
+### Not built in part 2
+
+- Creating earlier financial years' periods through the import path, and the `409` for an existing
+  `CLOSED` period. Dates outside an open period are refused for now.
+- Storage of the file and retained source data (SOC-52), the retention job, and the download before
+  deletion.
+- A cancel command, an asynchronous commit, later files' opening balances compared with computed
+  balances, verification (SOC-202) and closing the imported periods.
+- Posting member dues per unit: a `UNIT` or `BILL_HEAD` mapping is recorded, but posts to its account.
+
+### Part 1: file readers
+
+Branch `fm/soc-200-source-readers`. Plain Java in the `migration` module, package
+`com.societix.migration.source`. No database, endpoint, job, storage or migration.
+
+- **`TallyXmlReader`** streams a Tally export (`ENVELOPE/BODY/IMPORTDATA/REQUESTDATA/TALLYMESSAGE`) with
+  StAX and reads:
+  - `GROUP` → `SourceGroup(name, parentGroup, sourceKey)`;
+  - `LEDGER` → `SourceLedger(name, parentGroup, openingBalanceMinor, sourceKey)`. The opening balance is
+    in paise, **debit positive**: Tally's own sign (negative = debit) is reversed on read.
+    An `OPENINGBALANCE` whose sign cannot be reversed in a 64-bit paise value (exactly
+    -92233720368547758.08) is an error row, never a silently wrong sign.
+    `SourceReadResult.openingBalanceDifferenceMinor()` is the sum, zero when the starting balances balance;
+  - `VOUCHER` → `SourceVoucher(sourceKey, type, number, date, narration, cancelled, lines)` from
+    `DATE` (YYYYMMDD), `VOUCHERTYPENAME` (else the `VCHTYPE` attribute), `VOUCHERNUMBER`, `NARRATION`,
+    `ISCANCELLED` and every `ALLLEDGERENTRIES.LIST` / `LEDGERENTRIES.LIST` (`LEDGERNAME`, `AMOUNT`).
+    Each line is `debitMinor` or `creditMinor`; a negative `AMOUNT` is a debit, and an
+    `ISDEEMEDPOSITIVE` that disagrees with the sign is an error, as is a negative `AMOUNT` too large to
+    turn into a debit (exactly -92233720368547758.08). Nested `BILLALLOCATIONS.LIST` amounts
+    are ignored.
+  - The source key is `GUID`, else the `REMOTEID` attribute. A record without one, or a key that repeats
+    in the file, is an error.
+- **`LedgerSheetReader`** reads a ledger sheet as CSV (RFC 4180: quoted commas, doubled quotes and line
+  breaks) or `.xlsx` (first sheet). Columns `Date`, `Voucher Type`, `Voucher No`, `Ledger`, `Debit`,
+  `Credit`, optional `Narration`, matched case-insensitively. Consecutive rows with the same type, number
+  and date make one voucher; a row with those three blank continues the voucher above. Dates are
+  day-first: `2024-04-01`, `01-04-2024`, `01/04/2024`, `01-Apr-2024`, `1-Apr-24`. Amounts may use digit
+  grouping (`1,50,000.00`). **Derived source key:** `sheet:<type>|<number>|<date>`, since a sheet has no
+  voucher identifier and those three fields do not change between exports, so the voucher number is
+  required. A cancelled flag is not read from sheets.
+- **Amounts** are converted to exact paise through `BigDecimal`. More than two decimals, exponents or
+  any other text is an error, never rounded. In `.xlsx`, a numeric cell is first cut to the 15
+  significant digits Excel shows, so floating-point noise is not mistaken for a third decimal.
+- **Row-level errors.** Every problem is a `ReadError(location, message)` in the result, not an
+  exception. A voucher with any error, or whose debits and credits differ, is left out of `vouchers()`
+  and listed as an error. Messages and locations never quote narration or other field values (they may
+  hold residents' personal data); they name the line, record number, voucher number or source key.
+  `complete()` is false when reading stopped early (malformed file, or a limit reached); such a result
+  must never be committed.
+- **Safety.** DTDs and external entities are disabled (`SUPPORT_DTD=false`,
+  `IS_SUPPORTING_EXTERNAL_ENTITIES=false`), so an XXE or entity-expansion file stops with an error and
+  nothing is fetched. `ReadLimits` caps bytes (100 MB), XML elements or sheet rows (5 million) and listed
+  errors (10,000); nesting is capped at 64 levels. Text is UTF-8 or UTF-16, with or without a BOM,
+  decoded strictly. Tally's `&#4;` control-character references, which XML 1.0 forbids, are dropped
+  before parsing. For `.xlsx`, POI's zip-bomb guards are set (minimum inflate ratio 0.01, 200 MB per
+  entry, 10 million characters of text); formulas are never evaluated, only their cached values read;
+  an Excel error cell is a row error.
+- **Dependency:** `org.apache.poi:poi-ooxml` 5.5.1 (Maven Central), used only by `LedgerSheetReader`.
+  POI's zip guards are JVM-wide settings; nothing else in Societix uses POI.
+- **Tests:** `TallyXmlReaderTest`, `LedgerSheetReaderTest` and `MinorUnitsTest`, with sample files in
+  `backend/src/test/resources/migration/`: balanced vouchers, an unbalanced voucher, a UTF-16 file with
+  a BOM, an XXE file that must not resolve (and one pointing at a local file, which must not leak),
+  malformed amounts and dates, opening balances, a CSV with quoted commas, a UTF-8 BOM CSV, an `.xlsx`
+  with a formula cell, and a zip bomb.
+
+### Not built in part 1, and why
+
+- **Storage of the original file and of retained source data:** waits for the private file service
+  (SOC-52, #69). The retention period is decided (open question 1 below): 1 year after verification,
+  as a setting.
+- **Import jobs, preview, endpoints, mapping and commit:** built in part 2 (above).
+- **Migrations:** none in part 1; part 2 adds V52.
+- **Units and members (`UNITS`, `MEMBERS` kinds), and Tally's optional or memo vouchers
+  (`ISOPTIONAL`):** not read yet. Cancelled vouchers are read and marked `cancelled`, not posted.
 
 ## Import flow
 
@@ -138,9 +256,20 @@ purged on time. The original MyGate file is kept only as a copy with that data r
 
 ## Open questions
 
-1. **How long is retained source data kept?** This is undecided, and no number is proposed here. Both
-   the original file and the retained rows need a retention rule. **[Proposed]** SOC-200 must not take
-   a real society's export until this is answered.
+1. **How long is retained source data kept?** **Decided by the product owner on 2026-12-25:**
+   - The original file and the retained (unmatched) rows are kept for **1 year after the import is
+     verified** (SOC-202), then both are deleted automatically.
+   - The period is a setting, not a constant, so it can change without a code change.
+   - Before deletion, the Secretary or Treasurer can download the file and the retained rows. Societies
+     often have to keep vouchers for 5 to 10 years, and this lets them keep their own copy.
+   - The import report and the file's SHA-256 stay after deletion. Imported ledger entries are ordinary
+     books and are never deleted by this rule.
+   - Gate visitor personal data keeps the 30-day limit (SOC-201), whatever this period is.
+   - Reason: the files hold residents' personal details, which the DPDP Act says to erase once the
+     purpose is served, while the DPDP Rules are reported to require keeping data and logs for at least
+     a year (from about May 2027). This rests on summaries of the law: a lawyer must confirm the period
+     before launch.
+   - No real society's export is imported until Ayush and Shree have also agreed to this rule.
 2. How do a member's imported arrears become payable items in SOC-101, SOC-103 and SOC-104? The import
    creates ledger entries, not bills.
 3. How should year-end closing journals in the source be handled? Posted as they are, they would zero

@@ -17,6 +17,11 @@ returns `404`, as for a payout that does not exist.
 | `POST` | `/api/v1/payouts` | `TREASURER` or `ACCOUNTANT` (maker) | `201`, status `REQUESTED` |
 | `POST` | `/api/v1/payouts/{id}/approve` with `If-Match: "<version>"` | `COMMITTEE_MEMBER` (checker, not the maker) | `200`, status `APPROVED` |
 | `POST` | `/api/v1/payouts/{id}/execute` with `If-Match: "<version>"` | `TREASURER` | `202`, status `SUBMITTED` |
+| `POST` | `/api/v1/payouts/{id}/reject` with `If-Match` and `{"reason": "..."}` | `COMMITTEE_MEMBER` or `SECRETARY`, not the maker | `200`, status `REJECTED` (SOC-111) |
+| `POST` | `/api/v1/payouts/{id}/cancel` with `If-Match` and optional `{"reason": "..."}` | `TREASURER` or `ACCOUNTANT`, the maker only | `200`, status `CANCELLED` (SOC-111) |
+| `GET` | `/api/v1/payouts?status=&cursor=&size=` | `TREASURER`, `SECRETARY`, `COMMITTEE_MEMBER`, `AUDITOR` | `200`, newest first, `nextCursor` (SOC-111) |
+| `GET` | `/api/v1/payouts/{id}` | as the list | `200`, the payout with `closure`, `history`, `reconciliationCases` (SOC-111) and the `bills` it pays (SOC-113) |
+| `POST` | `/webhooks/payouts/{provider}` | none: the provider signs the body | `200` with `outcome` (SOC-111, see below) |
 
 Request body for `POST /api/v1/payouts`:
 
@@ -34,6 +39,37 @@ Amounts are paise. The net amount paid to the vendor is base + GST − TDS and m
 Replaying a request with the same key and body returns the original payout; the same key with a
 different body returns `409`.
 
+### Paying vendor bills (SOC-113)
+
+A payout can pay approved [vendor bills](vendor-bills.md) instead of standing alone. List the bills
+and how much of each this payout pays:
+
+```json
+{
+  "vendorId": "uuid",
+  "payoutDate": "2026-11-23",
+  "baseAmountMinor": 80000,
+  "gstInputTaxMinor": 0,
+  "tdsWithheldMinor": 0,
+  "bills": [
+    {"billId": "uuid of an APPROVED or PART_PAID bill of this vendor", "amountMinor": 50000},
+    {"billId": "uuid", "amountMinor": 30000}
+  ]
+}
+```
+
+- `baseAmountMinor` must equal the total of `bills`, and GST and TDS must be `0`, because each bill's
+  approval already booked them. Otherwise `400 SOC-400-VALIDATION-PAYOUT`.
+- Each bill must be an approved bill of the same vendor, and no bill can take more than it still
+  owes, counting payouts that are requested, approved, submitted or executed. Otherwise
+  `409 SOC-409-INVALID-TRANSITION-PAYOUT`. A rejected, cancelled, failed or returned payout frees its
+  share.
+- When the payout executes, its journal debits each bill's vendor payable account and credits the
+  bank (`1000`), instead of booking expense again. The bill becomes `PART_PAID` or `PAID`. A failure
+  or return after execution reverses the journal and puts the bill back.
+- `GET /api/v1/payouts/{id}` returns `bills`: `[{"billId", "amountMinor"}]`, empty for a standalone
+  payout. A replay with the same key must name the same bills.
+
 ### Replays, versions and error codes (SOC-50)
 
 - A replay with the same `Idempotency-Key`, caller and request returns the **original** status and
@@ -48,6 +84,22 @@ different body returns `409`.
   `409 SOC-409-MAKER-CHECKER` (the checker is the maker), `409 SOC-409-INVALID-TRANSITION-PAYOUT`
   (the state does not allow the command), `409 SOC-409-IDEMPOTENCY-CONFLICT` and
   `409 SOC-409-STALE-VERSION`.
+
+## Approval rounds (SOC-114)
+
+Payouts run through the [approval engine](approvals.md) as subject type `PAYOUT`. A request opens an
+approval round, so the payout shows in the approvals inbox, and approve, reject and cancel record
+on that round. Under the default policy (one approval by someone other than the maker) the endpoints
+above behave exactly as before. A society that sets a payout policy with more levels or approvals
+keeps an approved-once payout `REQUESTED`, with `200` and the payout unchanged, until the round's
+last level is approved. A retry of that partial approval with the same `Idempotency-Key` returns the
+same `200` and records nothing new. A committee member can also decide from the inbox with
+`POST /api/v1/approvals/{roundId}/decisions`.
+
+A round is pinned to the vendor's approved bank account. When a bank-account change is approved,
+every `REQUESTED` payout of the vendor starts approval again on a new round for the new account: the
+approvals given while the earlier account was current no longer count, and the keys they were made
+under return `409 SOC-409-IDEMPOTENCY-CONFLICT`.
 
 ## Vendor and bank account (SOC-112)
 
@@ -80,23 +132,83 @@ confirmed as moved: the payout is `SUBMITTED`, `ledgerTransactionId`, `providerR
 is not approved, or when no open accounting period covers the payout date. Retrying execute on a
 `SUBMITTED` or `EXECUTED` payout returns it unchanged.
 
+## Rejecting and cancelling (SOC-111)
+
+A committee member or the Secretary who is not the maker rejects a `REQUESTED` payout with a reason
+(`409` for the maker, `400` without a reason). The maker, a `TREASURER` or an `ACCOUNTANT`, cancels
+their own `REQUESTED` payout; another user gets `409`, and so does a payout that is already
+approved. An accountant cancels only a payout they requested and never approves or rejects one
+(SOC-51). Both name the version they act on in
+`If-Match`, take an `Idempotency-Key`, and close the payout for good: the database refuses any later
+change. `GET /api/v1/payouts/{id}` shows `closure` with `closedBy`, `closedAt` and `reason`, and the
+history row `REJECTED` or `CANCELLED`. The audit chain records `PAYOUT_REJECTED` or
+`PAYOUT_CANCELLED`, and `treasury.payout.rejected` or `treasury.payout.cancelled` is written.
+
+## Hand-off to the payment aggregator (SOC-111)
+
+`treasury.payout.submitted` is consumed by the payout hand-off (handler key
+`treasury-payout-provider-v1`). It hands the payout to the enabled provider once, using the payout ID
+as the merchant reference, and records `payout_provider_submission` and a `HANDED_TO_PROVIDER`
+history row. With no provider enabled the event retries and is parked. The daily
+`treasury.payout-hand-off-replay` job hands off every `SUBMITTED` payout that has no hand-off yet, so a
+parked event or an outage loses no payout.
+
+Only the **test provider** exists until a real aggregator is chosen. It moves no money and is enabled
+only when `SOCIETIX_PAYOUT_TEST_PROVIDER_SECRET` (`societix.payouts.test-provider.webhook-secret`,
+at least 16 characters) is set.
+
+## Provider callbacks (SOC-111)
+
+`POST /webhooks/payouts/{provider}` takes the provider's result. It needs no user token: the
+provider signs the raw body, and `X-Societix-Payout-Signature` is `sha256=` and the lower-case hex
+HMAC-SHA256 of the body under the provider's secret.
+
+```json
+{
+  "eventId": "evt_123",
+  "type": "PAYOUT_SUCCESS | PAYOUT_FAILED | PAYOUT_RETURNED",
+  "merchantRef": "the payout id",
+  "providerReference": "UTR, required for a success",
+  "amountMinor": 116000,
+  "reason": "for a failure or a return"
+}
+```
+
+The society comes from the payout that `merchantRef` names, never from the request. Each callback is
+stored once in `payout_provider_event`, keyed by (provider, merchant reference, event id), with the
+SHA-256 of its body. A redelivery returns the first outcome with `"replay": true` and changes nothing;
+the same key with another body returns `409`. The answer's `outcome` is:
+
+- `APPLIED`: the result was booked.
+- `RECONCILIATION`: no open accounting period accepts the journal (for example the payout's period
+  closed after submission). The payout stays `SUBMITTED`, a `payout_reconciliation_case` is opened
+  with the provider reference and amount, and the history gets `RECONCILIATION_OPENED`. Nothing fails.
+- `REFUSED`: the result does not fit the payout, such as a wrong amount or a return before execution.
+  It is stored, so a redelivery is still a no-op.
+
+A bad signature returns `401`; an unknown or disabled provider, or an unknown payout, `404`. An
+`amountMinor` that is not a whole number, or does not fit a signed 64-bit integer, returns `400`
+and is not stored.
+
+`PAYOUT_FAILED` on a `SUBMITTED` payout makes it `FAILED` with no journal. `PAYOUT_FAILED` or
+`PAYOUT_RETURNED` on an `EXECUTED` payout posts a reversal journal (`source_type`
+`VENDOR_PAYOUT_REVERSAL`, the original's lines with debits and credits swapped, `reverses_txn` set),
+dated today in an open period, and makes it `FAILED` or `RETURNED` with `reversalTransactionId` in
+`closure`. A provider ending writes `treasury.payout.failed` or `treasury.payout.returned`.
+
 ## Provider confirmation
 
-No HTTP endpoint marks a payout `EXECUTED`. A PA adapter calls
-`PayoutService.confirmProviderExecution(tenantId, ProviderPayoutConfirmation)` after it verifies
-the PA webhook signature. This is not a user request and has no request society, so the call binds
+A success callback reaches `PayoutService.confirmProviderExecution(tenantId,
+ProviderPayoutConfirmation)` once the signature is verified. This is not a user request and has no request society, so the call binds
 the given society explicitly for its transaction. The confirmation carries the payout ID, the provider reference (for
 example the UTR), the provider event ID, and the amount paid. It is accepted only for a
 `SUBMITTED` payout whose net amount equals the paid amount. In one transaction it posts the
 balanced payout journal, sets `EXECUTED` with the provider reference, appends the `EXECUTED` audit
 row, and writes `treasury.payout.executed`. Redelivery with the same provider reference and amount
 is a no-op; a mismatched amount is rejected even after execution.
-If the accounting period closes or a required ledger account is deactivated after submission, the
-confirmation fails with a specific conflict and is logged without provider or payment details. The
-payout stays `SUBMITTED`; no journal, executed action, or executed event is written. An operator
-must reconcile it until the accounting-period lifecycle defines how to book that confirmed transfer.
-
-**No PA payout client or webhook is wired yet.** Until one lands, payouts stop at `SUBMITTED`.
+If the accounting period closes after submission, the callback opens a reconciliation case, as
+described above. If a required ledger account is deactivated, the result is `REFUSED`. Either way the
+payout stays `SUBMITTED`; no journal, executed action, or executed event is written.
 
 Response body (all endpoints):
 
@@ -110,7 +222,7 @@ Response body (all endpoints):
   "gstInputTaxMinor": 18000,
   "tdsWithheldMinor": 2000,
   "netAmountMinor": 116000,
-  "status": "REQUESTED | APPROVED | SUBMITTED | EXECUTED",
+  "status": "REQUESTED | APPROVED | SUBMITTED | EXECUTED | REJECTED | CANCELLED | FAILED | RETURNED",
   "makerId": "uuid",
   "checkerId": "uuid or null",
   "vendorBankRevisionId": "uuid of the approved bank account, or null until approved",
@@ -131,7 +243,5 @@ The behaviour above is what is built. The NoBrokerHood comparison found these ga
 
 | Item | Gap today | Plan |
 |---|---|---|
-| FIN-11 | There is no `GET` to list payouts or read one, so a checker cannot see the approval queue through the API. | Planned (SOC-111): `GET /api/v1/payouts?status&cursor` and `GET /api/v1/payouts/{id}` with action history. |
-| FIN-11 | The only statuses are `REQUESTED`, `APPROVED`, `SUBMITTED` and `EXECUTED`. A checker cannot decline, a maker cannot withdraw, and a provider failure or return has no state. | Planned (SOC-111): `REJECTED` (checker declines with a reason), `CANCELLED` (maker withdraws before approval), `FAILED` and `RETURNED` (money did not move, or came back), with reversal journals where a journal was posted. Added in a new migration, never by editing V12. |
-| FIN-11 | `treasury.payout.*` events have no consumer yet. | SOC-24 registers `requested`, `approved` and `executed` as `AUDIT_ONLY`, so they are acknowledged and no longer parked. `treasury.payout.submitted` is `AWAITING_CONSUMER`: it is the hand-off to the PA, so it keeps retrying until parked, and SOC-111 replays parked or `SUBMITTED` payouts. SOC-111 adds the `payout_provider_event` provider inbox and the payout adapter. See [`events.md`](events.md#event-types-and-consumers). |
-| PLT-09 | `POST /api/v1/payouts` returns a `Location` header for `/api/v1/payouts/{id}`, but no `GET` exists at that path. | Planned (SOC-111 adds the `GET`; SOC-54 adds a test that follows every `201` `Location`). |
+| FIN-11 | A real payment aggregator is not chosen; only the test provider exists. | A provider adapter implements `PayoutProviderGateway` with its own callback secret. |
+| FIN-11 | A reconciliation case can be opened but not yet resolved through the API. | A follow-up adds booking a case in an open period. |

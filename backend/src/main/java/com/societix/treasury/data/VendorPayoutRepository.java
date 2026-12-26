@@ -130,6 +130,14 @@ public class VendorPayoutRepository {
                 vendorId);
     }
 
+    /** The vendor's payouts that wait for approval. */
+    public List<VendorPayout> requestedForVendor(UUID vendorId) {
+        return jdbcTemplate.query(
+                "SELECT " + SELECT_COLUMNS + " FROM vendor_payout WHERE vendor_id = ? AND status = 'REQUESTED' ORDER BY id",
+                rowMapper,
+                vendorId);
+    }
+
     public boolean hasAction(UUID payoutId, String action, String idempotencyKey) {
         return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
                 "SELECT EXISTS (SELECT 1 FROM payout_action WHERE payout_id = ? AND action = ? AND idempotency_key = ?)",
@@ -179,8 +187,72 @@ public class VendorPayoutRepository {
     /** Payouts requested, approved or submitted but not yet executed, oldest first. */
     public List<VendorPayout> notExecuted() {
         return jdbcTemplate.query(
-                "SELECT " + SELECT_COLUMNS + " FROM vendor_payout WHERE status <> 'EXECUTED' ORDER BY requested_at, id",
+                "SELECT " + SELECT_COLUMNS + " FROM vendor_payout WHERE status IN ('REQUESTED', 'APPROVED', 'SUBMITTED') "
+                        + "ORDER BY requested_at, id",
                 rowMapper);
+    }
+
+    /** A payout's closing details: who or what closed it, when, why, and its reversal journal. */
+    public record Closure(UUID closedBy, Instant closedAt, String reason, UUID reversalTransactionId) {}
+
+    /** One row of a payout's history. */
+    public record HistoryRow(String action, UUID actorId, Instant actedAt) {}
+
+    public Optional<VendorPayout> findById(UUID payoutId) {
+        return one("SELECT " + SELECT_COLUMNS + " FROM vendor_payout WHERE id = ?", payoutId);
+    }
+
+    /** Newest first, after the cursor (requested_at, id) when one is given; {@code status} null for all. */
+    public List<VendorPayout> page(PayoutStatus status, Instant beforeRequestedAt, UUID beforeId, int limit) {
+        List<Object> arguments = new java.util.ArrayList<>();
+        StringBuilder where = new StringBuilder("WHERE true");
+        if (status != null) {
+            where.append(" AND status = ?");
+            arguments.add(status.name());
+        }
+        if (beforeRequestedAt != null) {
+            where.append(" AND (requested_at, id) < (?, ?)");
+            arguments.add(timestamp(beforeRequestedAt));
+            arguments.add(beforeId);
+        }
+        arguments.add(limit);
+        return jdbcTemplate.query("SELECT " + SELECT_COLUMNS + " FROM vendor_payout " + where
+                + " ORDER BY requested_at DESC, id DESC LIMIT ?", rowMapper, arguments.toArray());
+    }
+
+    public Optional<Closure> closure(UUID payoutId) {
+        return jdbcTemplate.query(
+                        "SELECT closed_by, closed_at, close_reason, reversal_transaction_id FROM vendor_payout "
+                                + "WHERE id = ? AND closed_at IS NOT NULL",
+                        (result, row) -> new Closure(
+                                result.getObject("closed_by", UUID.class),
+                                instant(result, "closed_at"),
+                                result.getString("close_reason"),
+                                result.getObject("reversal_transaction_id", UUID.class)),
+                        payoutId)
+                .stream()
+                .findFirst();
+    }
+
+    public List<HistoryRow> history(UUID payoutId) {
+        return jdbcTemplate.query(
+                "SELECT action, actor_id, acted_at FROM payout_action WHERE payout_id = ? ORDER BY acted_at, id",
+                (result, row) -> new HistoryRow(
+                        result.getString("action"), result.getObject("actor_id", UUID.class), instant(result, "acted_at")),
+                payoutId);
+    }
+
+    /** Closes a payout; false if another transaction changed its status first. */
+    public boolean saveClosure(VendorPayout payout, PayoutStatus from, UUID closedBy, Instant at, String reason,
+            UUID reversalTransactionId) {
+        return jdbcTemplate.update(
+                """
+                UPDATE vendor_payout SET status = ?, closed_by = ?, closed_at = ?, close_reason = ?,
+                    reversal_transaction_id = ?
+                WHERE id = ? AND status = ?
+                """,
+                payout.status().name(), closedBy, timestamp(at), reason, reversalTransactionId, payout.id(),
+                from.name()) == 1;
     }
 
     private Optional<VendorPayout> one(String sql, Object argument) {
