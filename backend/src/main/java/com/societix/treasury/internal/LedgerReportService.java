@@ -64,6 +64,20 @@ public class LedgerReportService {
         return ledger(account, from, to, cursor, size);
     }
 
+    /** Reads one account's entire range for a background export, with no cursor re-reads. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public LedgerReports.GeneralLedger generalLedgerExport(UUID tenantId, String accountCode, LocalDate from, LocalDate to) {
+        range(from, to, Integer.MAX_VALUE);
+        tenantSql.setTenant(tenantId);
+        AccountRow account = reports.account(accountCode)
+                .orElseThrow(() -> invalid("accountCode is not an account of the society"));
+        BigInteger opening = reports.balanceBefore(account, from);
+        List<LedgerReports.LedgerLine> lines = reports.lines(account, from, to, opening, null, null, Integer.MAX_VALUE);
+        BigInteger closing = lines.isEmpty() ? opening : lines.getLast().runningBalanceMinor();
+        return new LedgerReports.GeneralLedger(new LedgerReports.Account(account.code(), account.name(), account.type()),
+                from, to, opening, closing, List.copyOf(lines), null);
+    }
+
     /** {@code book} is {@code CASH} or {@code BANK}. */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public LedgerReports.Book book(UUID tenantId, String book, LocalDate from, LocalDate to) {

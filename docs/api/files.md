@@ -190,8 +190,9 @@ without changing any caller. Settings are in the
   `("society_document_version", versionId)`, and `GET /api/v1/documents/{id}/download` issues its
   grants ([society documents](documents.md)). Ticket attachments (SOC-221) and bill documents
   (SOC-101) add the next owning endpoints.
-- Societix-generated files (`BILL_PDF`, `REPORT_EXPORT`) need a server-side writer, which arrives
-  with SOC-101 and SOC-25.
+- [Report runs](report-runs.md) use the shared `StoredFiles.store` API to validate and write generated
+  bytes, then attach the file in the same transaction to start its retention period. On rollback the
+  stored bytes are removed. Confirmed minutes also use this API in SOC-168.
 - No antivirus engine (SOC-57) and no cloud storage adapter (SOC-56).
 - Backups of the storage folder are not covered: a file deleted by retention may survive in a backup
   until that backup expires.

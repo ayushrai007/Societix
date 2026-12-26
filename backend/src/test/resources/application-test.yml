@@ -1,4 +1,6 @@
 societix:
+  reports:
+    poller-enabled: false
   security:
     firebase:
       project-id: societix-test

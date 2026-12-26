@@ -302,7 +302,7 @@ _The outbox table + background jobs that power automatic behaviour._
 
 ### SOC-25 — Asynchronous report runs with expiring downloads
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Platform  |  **Labels:** `phase-2,reports,privacy,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Platform  |  **Labels:** `phase-2,reports,privacy,nbh-review`
 
 **Description:** Reports are synchronous today and large ledgers will time out; exports are the main path for personal data to leave. Add report_run with immutable parameters and as-of time, POST /api/v1/report-runs (202, Idempotency-Key), status, and a download that rechecks roles and returns a 5-minute grant. Neutralise spreadsheet formulas and stamp every export with society, as-of time and requester. (Review items: RPT-01.)
 

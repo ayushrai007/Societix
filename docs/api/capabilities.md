@@ -190,6 +190,10 @@ can change purchase cost, depreciation and ledger account. Auditors can read the
 | `POST /api/v1/polls/{pollId}/responses` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/polls/{pollId}/responses/mine` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/polls/{pollId}/results` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/report-runs` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/report-runs/types` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/report-runs/{runId}` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/report-runs/{runId}/download` | | yes | yes | | | | | yes | | yes |
 | `GET /api/v1/resolutions/{resolutionId}` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `GET /api/v1/resolutions/{resolutionId}/ballots` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `POST /api/v1/resolutions/{resolutionId}/ballots` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |

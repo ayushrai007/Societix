@@ -58,7 +58,7 @@ class ErdDiagramIT {
                 "resident_notification", "notification_delivery_attempt", "whatsapp_delivery_attempt",
                 "resident_notification_preference"));
         modules.put("platform-audit", List.of("audit_log", "access_log", "access_log_checkpoint"));
-        modules.put("platform-files", List.of("stored_file"));
+        modules.put("platform-files", List.of("stored_file", "report_run"));
         modules.put("platform-idempotency", List.of("idempotency_record"));
         modules.put("platform-approval", List.of(
                 "approval_policy", "approval_level", "approval_round", "approval_decision"));
