@@ -65,6 +65,12 @@ class ImportJobRepository {
                 .stream().findFirst();
     }
 
+    /** The society's committed jobs, newest commit first (SOC-203 finds the cut-over date among them). */
+    List<ImportJob> committed() {
+        return jdbc.query("SELECT " + JOB_COLUMNS + " FROM import_job WHERE status = 'COMMITTED' "
+                + "ORDER BY committed_at DESC, id DESC", this::job);
+    }
+
     /** Locks the job until the transaction ends, so mapping and commit run one at a time. */
     Optional<ImportJob> lock(UUID id) {
         return jdbc.query("SELECT " + JOB_COLUMNS + " FROM import_job WHERE id = ? FOR UPDATE", this::job, id)

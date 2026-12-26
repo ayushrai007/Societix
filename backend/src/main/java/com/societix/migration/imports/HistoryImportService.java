@@ -6,6 +6,7 @@ import com.societix.migration.source.SourceLedger;
 import com.societix.migration.source.SourceReadResult;
 import com.societix.migration.source.SourceVoucher;
 import com.societix.migration.source.SourceVoucherLine;
+import com.societix.migration.source.TrialBalanceReader;
 import com.societix.platform.BadRequestException;
 import com.societix.platform.error.ProblemCode;
 import com.societix.platform.identity.domain.TenantSql;
@@ -51,13 +52,19 @@ public class HistoryImportService {
     private final TenantSql tenantSql;
     private final ImportJobRepository jobs;
     private final HistoryPostings postings;
+    private final ParallelRunRepository parallelRuns;
     private final ReadLimits limits;
 
     public HistoryImportService(
-            TenantSql tenantSql, ImportJobRepository jobs, HistoryPostings postings, ImportLimits importLimits) {
+            TenantSql tenantSql,
+            ImportJobRepository jobs,
+            HistoryPostings postings,
+            ParallelRunRepository parallelRuns,
+            ImportLimits importLimits) {
         this.tenantSql = tenantSql;
         this.jobs = jobs;
         this.postings = postings;
+        this.parallelRuns = parallelRuns;
         this.limits = new ReadLimits(
                 importLimits.maxFileBytes(), ReadLimits.DEFAULT.maxElements(), ReadLimits.DEFAULT.maxErrors());
     }
@@ -227,6 +234,14 @@ public class HistoryImportService {
         } catch (ImportedJournalConflictException exception) {
             throw new ImportConflictException(ProblemCode.CONFLICT, exception.getMessage());
         }
+        // SOC-203: after a parallel run's cut-over date the old system's entries are compared, never imported.
+        parallelRuns.lockCutover(tenantId);
+        Optional<LocalDate> cutover = parallelRuns.cutoverDate();
+        if (cutover.isPresent() && dates.stream().anyMatch(date -> date.isAfter(cutover.get()))) {
+            throw new ImportConflictException(ProblemCode.CONFLICT, "The import has entries dated after the cut-over "
+                    + "date, " + cutover.get() + "; the parallel run compares the old system's later entries and "
+                    + "never imports them");
+        }
         Optional<LocalDate> closed = postings.firstDateWithoutOpenPeriod(tenantId, dates);
         if (closed.isPresent()) {
             throw new ImportConflictException(ProblemCode.CONFLICT, "No open accounting period accepts " + closed.get()
@@ -314,6 +329,13 @@ public class HistoryImportService {
                     ? new LedgerSheetReader(limits).readXlsx(new ByteArrayInputStream(file))
                     : new LedgerSheetReader(limits).readCsv(new ByteArrayInputStream(file));
         };
+    }
+
+    /** Reads an old system's trial balance with the import limits (SOC-203 parallel run). */
+    TrialBalanceReader.Result readTrialBalance(byte[] file) {
+        return isZip(file)
+                ? new TrialBalanceReader(limits).readXlsx(new ByteArrayInputStream(file))
+                : new TrialBalanceReader(limits).readCsv(new ByteArrayInputStream(file));
     }
 
     /** An .xlsx is a zip file; anything else is read as CSV. */

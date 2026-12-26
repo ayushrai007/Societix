@@ -1,12 +1,8 @@
 package com.societix.migration.source;
 
-import java.io.BufferedReader;
-import java.io.IOException;
+import com.societix.migration.source.SheetRows.RawRow;
 import java.io.InputStream;
-import java.io.Reader;
 import java.math.BigDecimal;
-import java.math.MathContext;
-import java.nio.charset.CharacterCodingException;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
@@ -19,13 +15,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import org.apache.poi.openxml4j.util.ZipSecureFile;
-import org.apache.poi.ss.usermodel.Cell;
-import org.apache.poi.ss.usermodel.CellType;
-import org.apache.poi.ss.usermodel.DateUtil;
-import org.apache.poi.ss.usermodel.Row;
-import org.apache.poi.ss.usermodel.Sheet;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 /**
  * Reads a simple ledger sheet, as CSV or .xlsx, with the columns {@code Date}, {@code Voucher Type},
@@ -45,17 +34,6 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
  * read), and POI's zip-bomb guards are tightened.
  */
 public final class LedgerSheetReader {
-
-    static final long MAX_ZIP_ENTRY_BYTES = 200L * 1024 * 1024;
-    static final long MAX_XLSX_TEXT_CHARS = 10L * 1024 * 1024;
-    private static final int MAX_COLUMNS = 256;
-
-    static {
-        // POI's guards are JVM-wide. Tightened here; nothing else in Societix uses POI.
-        ZipSecureFile.setMinInflateRatio(0.01);
-        ZipSecureFile.setMaxEntrySize(MAX_ZIP_ENTRY_BYTES);
-        ZipSecureFile.setMaxTextSize(MAX_XLSX_TEXT_CHARS);
-    }
 
     private enum Column {
         DATE("date"), TYPE("voucher type"), NUMBER("voucher no", "voucher no.", "voucher number"),
@@ -88,144 +66,16 @@ public final class LedgerSheetReader {
         this.limits = limits;
     }
 
-    /** One sheet row; a {@code null} cell is an Excel error value such as {@code #REF!}. */
-    private record RawRow(int number, List<String> cells) {
-    }
-
     public SourceReadResult readCsv(InputStream input) {
         Assembler assembler = new Assembler(limits);
-        try (Reader text = new BufferedReader(TextInput.open(input, limits.maxBytes()))) {
-            CsvRows rows = new CsvRows(text);
-            List<String> cells;
-            int number = 0;
-            while ((cells = rows.next()) != null) {
-                if (!assembler.accept(new RawRow(++number, cells))) {
-                    break;
-                }
-            }
-        } catch (TextInput.TooLargeException tooLarge) {
-            assembler.stop("the file is larger than the " + limits.maxBytes() + "-byte limit");
-        } catch (CharacterCodingException encoding) {
-            assembler.stop("the file is not valid UTF-8 or UTF-16 text");
-        } catch (IOException unreadable) {
-            assembler.stop("the file could not be read");
-        }
+        SheetRows.readCsv(input, limits, assembler);
         return assembler.finish();
     }
 
     public SourceReadResult readXlsx(InputStream input) {
         Assembler assembler = new Assembler(limits);
-        try (XSSFWorkbook workbook = new XSSFWorkbook(TextInput.limited(input, limits.maxBytes()))) {
-            if (workbook.getNumberOfSheets() == 0) {
-                assembler.stop("the workbook has no sheets");
-                return assembler.finish();
-            }
-            Sheet sheet = workbook.getSheetAt(0);
-            for (Row row : sheet) {
-                List<String> cells = new ArrayList<>();
-                int width = Math.min(Math.max(row.getLastCellNum(), 0), MAX_COLUMNS);
-                for (int i = 0; i < width; i++) {
-                    cells.add(cellText(row.getCell(i)));
-                }
-                if (!assembler.accept(new RawRow(row.getRowNum() + 1, cells))) {
-                    break;
-                }
-            }
-        } catch (TextInput.TooLargeException tooLarge) {
-            assembler.stop("the file is larger than the " + limits.maxBytes() + "-byte limit");
-        } catch (IOException | RuntimeException unreadable) {
-            boolean bomb = false;
-            for (Throwable cause = unreadable; cause != null && !bomb; cause = cause.getCause()) {
-                bomb = String.valueOf(cause.getMessage()).toLowerCase(Locale.ROOT).contains("zip bomb");
-            }
-            assembler.stop(bomb
-                    ? "the workbook expands far more than its size suggests (zip bomb guard), so it was not read"
-                    : "the file is not a readable .xlsx workbook");
-        }
+        SheetRows.readXlsx(input, limits, assembler);
         return assembler.finish();
-    }
-
-    /** Reads a cell without evaluating formulas: a formula cell gives its cached value. */
-    private static String cellText(Cell cell) {
-        if (cell == null) {
-            return "";
-        }
-        CellType type = cell.getCellType() == CellType.FORMULA ? cell.getCachedFormulaResultType() : cell.getCellType();
-        return switch (type) {
-            case STRING -> cell.getStringCellValue();
-            case NUMERIC -> DateUtil.isCellDateFormatted(cell)
-                    ? cell.getLocalDateTimeCellValue().toLocalDate().toString()
-                    : plain(cell.getNumericCellValue());
-            case BOOLEAN -> Boolean.toString(cell.getBooleanCellValue());
-            case ERROR -> null;
-            default -> "";
-        };
-    }
-
-    /** Excel shows 15 significant digits; floating noise beyond them is not part of the amount. */
-    private static String plain(double value) {
-        return new BigDecimal(Double.toString(value)).round(new MathContext(15)).stripTrailingZeros().toPlainString();
-    }
-
-    /** Minimal RFC 4180 reader: quoted fields may hold commas, doubled quotes and line breaks. */
-    private static final class CsvRows {
-        private final Reader in;
-        private boolean done;
-
-        CsvRows(Reader in) {
-            this.in = in;
-        }
-
-        List<String> next() throws IOException {
-            if (done) {
-                return null;
-            }
-            List<String> cells = new ArrayList<>();
-            StringBuilder cell = new StringBuilder();
-            boolean quoted = false;
-            boolean any = false;
-            while (true) {
-                int c = in.read();
-                if (c < 0) {
-                    done = true;
-                    if (!any && cell.isEmpty() && cells.isEmpty()) {
-                        return null;
-                    }
-                    cells.add(cell.toString());
-                    return cells;
-                }
-                any = true;
-                if (quoted) {
-                    if (c == '"') {
-                        in.mark(1);
-                        int next = in.read();
-                        if (next == '"') {
-                            cell.append('"');
-                        } else {
-                            quoted = false;
-                            if (next >= 0) {
-                                in.reset();
-                            }
-                        }
-                    } else {
-                        cell.append((char) c);
-                    }
-                } else if (c == '"' && cell.isEmpty()) {
-                    quoted = true;
-                } else if (c == ',') {
-                    cells.add(cell.toString());
-                    cell.setLength(0);
-                    if (cells.size() > MAX_COLUMNS) {
-                        throw new IOException("too many columns");
-                    }
-                } else if (c == '\n') {
-                    cells.add(cell.toString());
-                    return cells;
-                } else if (c != '\r') {
-                    cell.append((char) c);
-                }
-            }
-        }
     }
 
     private static final class VoucherInProgress {
@@ -254,7 +104,7 @@ public final class LedgerSheetReader {
         }
     }
 
-    private static final class Assembler {
+    private static final class Assembler implements SheetRows.Sink {
         private final ReadLimits limits;
         private final ErrorList errors;
         private final List<SourceVoucher> vouchers = new ArrayList<>();
@@ -269,12 +119,14 @@ public final class LedgerSheetReader {
             this.errors = new ErrorList(limits.maxErrors());
         }
 
-        void stop(String message) {
+        @Override
+        public void stop(String message) {
             complete = false;
             errors.add("file", message);
         }
 
-        boolean accept(RawRow row) {
+        @Override
+        public boolean accept(RawRow row) {
             if (++rows > limits.maxElements()) {
                 stop("the sheet has more than " + limits.maxElements() + " rows");
                 return false;

@@ -1,5 +1,6 @@
 package com.societix.treasury.posting;
 
+import java.time.LocalDate;
 import java.util.UUID;
 
 /**
@@ -22,4 +23,18 @@ public interface PeriodCloseLock {
      * caller's transaction ends. Joins the caller's transaction, which must exist.
      */
     void holdCloses(UUID tenantId);
+
+    /**
+     * Takes the society's period lock as {@link #holdCloses} does, then locks every period that starts on or
+     * before {@code through} and is not {@code CLOSED}, in date order, so that the ledger's entries dated on
+     * or before {@code through} stay as they are until the caller's transaction ends (SOC-203).
+     *
+     * <p>Every posting takes its period's row {@code FOR SHARE} (V17), so this waits for postings in progress
+     * in those periods and keeps new ones out. A {@code CLOSED} period accepts no posting, and it can only be
+     * reopened under the society's period lock, which the caller now holds. The order (society lock, then
+     * period rows by date) is the one every close step uses, and a posting holds no lock that is taken
+     * after a period row here, so this cannot wait in a cycle with a close step or a posting. Joins the
+     * caller's transaction, which must exist.
+     */
+    void holdPostingsThrough(UUID tenantId, LocalDate through);
 }

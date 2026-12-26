@@ -8,8 +8,9 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Ledger and period reads that let the history import check what it posted against its source (SOC-202).
- * Every method joins the caller's transaction and reads only the given society.
+ * Ledger and period reads that let the history import check what it posted against its source (SOC-202),
+ * and the parallel run compare the old system's figures with the ledger (SOC-203). Every method joins the
+ * caller's transaction and reads only the given society.
  */
 public interface HistoryLedgerReads {
 
@@ -31,6 +32,14 @@ public interface HistoryLedgerReads {
      * other entry.
      */
     List<DailyTotal> dailyTotals(UUID tenantId, Collection<String> accountCodes, LocalDate through, ImportedSource source);
+
+    /**
+     * Per account, the ledger's totals for every entry dated on or before {@code through}, whoever posted it
+     * (SOC-203): everything dated before {@code from} as one total on the day before {@code from}, then one
+     * total per date from {@code from}. The import split is not made, so the opening and other amounts are
+     * zero.
+     */
+    List<DailyTotal> ledgerTotals(UUID tenantId, LocalDate from, LocalDate through);
 
     /** One accounting period, as the period read API lists it. */
     record PeriodEnd(long periodId, LocalDate startsOn, LocalDate endsOn, String status) {}

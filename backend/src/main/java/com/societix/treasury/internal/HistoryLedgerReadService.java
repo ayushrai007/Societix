@@ -16,7 +16,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Ledger and period reads for verifying a history import (SOC-202). Row-level security scopes each query. */
+/**
+ * Ledger and period reads for verifying a history import (SOC-202) and comparing a parallel run (SOC-203).
+ * Row-level security scopes each query.
+ */
 @Service
 public class HistoryLedgerReadService implements HistoryLedgerReads {
 
@@ -125,6 +128,33 @@ public class HistoryLedgerReadService implements HistoryLedgerReads {
                 source.sourceType(),
                 textArray(refs(source)),
                 textArray(accountCodes),
+                through);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    public List<DailyTotal> ledgerTotals(UUID tenantId, LocalDate from, LocalDate through) {
+        tenantSql.setTenant(tenantId);
+        return jdbc.query(
+                """
+                SELECT account.code, greatest(txn.txn_date, CAST(? AS DATE) - 1) AS day,
+                       sum(entry.debit_minor) AS debit, sum(entry.credit_minor) AS credit
+                FROM ledger_entry entry
+                JOIN ledger_transaction txn ON txn.tenant_id = entry.tenant_id AND txn.id = entry.txn_id
+                JOIN ledger_account account ON account.tenant_id = entry.tenant_id AND account.id = entry.account_id
+                WHERE txn.txn_date <= ?
+                GROUP BY account.code, day
+                ORDER BY account.code, day
+                """,
+                (row, number) -> new DailyTotal(
+                        row.getString("code"),
+                        row.getObject("day", LocalDate.class),
+                        row.getLong("debit"),
+                        row.getLong("credit"),
+                        0,
+                        0,
+                        0),
+                from,
                 through);
     }
 
