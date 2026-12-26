@@ -55,7 +55,8 @@ backend/src/main/resources/db/migration/
 ├── V49__create_copilot_query_layer.sql # SOC-182 copilot views and the copilot query log
 ├── V50__create_knowledge_index.sql # SOC-180 pgvector knowledge index of help articles
 ├── V51__create_approval_chains.sql    # SOC-114 versioned approval policies, levels, rounds and decisions
-└── V52__create_history_imports.sql   # SOC-200 part 2 import jobs, ledger mappings, read errors
+├── V52__create_history_imports.sql   # SOC-200 part 2 import jobs, ledger mappings, read errors
+└── V53__create_society_documents.sql # SOC-165 document folders, documents and versions
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -109,13 +110,14 @@ Recent and reserved versions:
 | V50 | SOC-180 ([#82](https://github.com/ayushrai007/Societix/pull/82); merges after SOC-182's V49, [#81](https://github.com/ayushrai007/Societix/pull/81)) | `V50__create_knowledge_index.sql`: the `vector` extension, `knowledge_source` and `knowledge_chunk` with `vector(1024)` embeddings and an HNSW cosine index, read policy `tenant_id IS NULL OR tenant_id = app.tenant_id`, the `knowledge_store_help_chunk` and `knowledge_prune_help_chunks` definer functions, and the first four HELP articles ([API](api/knowledge-index.md)) |
 | V51 | SOC-114 ([#83](https://github.com/ayushrai007/Societix/pull/83), stacked on #75; merges after #76's V46 and the V47–V50 PRs) | `V51__create_approval_chains.sql`: `approval_policy` (versioned per subject type), `approval_level` (threshold and required approvals), `approval_round` (pins the policy version, one pending round per subject) and `approval_decision` (round version, the `Idempotency-Key` it was made under, a check that the decider is never the round's maker); forced RLS; the runtime role may update only a round's progress columns |
 | V52 | SOC-200 part 2 ([#85](https://github.com/ayushrai007/Societix/pull/85)) | `V52__create_history_imports.sql`: `import_job` (kind, status, version, file SHA-256 and size, creator, counts), `import_ledger_mapping` (source ledger → account, unit or bill head placeholder) and `import_row_error` (location and message only), all with forced RLS and tenant-qualified keys. No file or raw rows yet; SOC-52 storage (#69) has landed, so they can follow. Merges after V51 (#83). |
+| V53 | SOC-165 ([#89](https://github.com/ayushrai007/Societix/pull/89)) | `V53__create_society_documents.sql`: document folders with a visibility, documents and their append-only versions with `effective_from` and `superseded_by`, under forced tenant RLS; triggers keep version numbers contiguous, effective dates in order, a version's only change its one-time `superseded_by`, and nothing removable. Uses the existing `DOCUMENT` file purpose, so V37 is unchanged. Runs after V41 to V52 |
 
 ### Order of the reserved versions
 
-V1 through V51 have landed. The open PRs hold the next numbers, and they merge in this order on
+V1 through V52 have landed. The open PRs hold the next numbers, and they merge in this order on
 every shared database:
 
-**V52 (#85) → V53 (#89) → V54 (#90) → V55 (#88) → V56 (#91) → V57 (#93) → V58 (#94) → V59 (#96) → V60 (#97)**
+**V53 (#89) → V54 (#90) → V55 (#88) → V56 (#91) → V57 (#93) → V58 (#94) → V59 (#96) → V60 (#97)**
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then
@@ -143,8 +145,8 @@ whatever order they merged in. Whoever merges a migration must check this table 
 
 **New work takes V61 or later.** Once a migration is merged, a change to its schema is always a new migration.
 **Other merge constraints:**
-- #93 (V57) is stacked on #89 (V53), and #94 (V58) is stacked on #85 (V52). #96 (V59) and #97
-  (V60) are stacked on #94. Each is retargeted to `master` once the PR below it merges.
+- #93 (V57) is stacked on #89 (V53), #96 (V59) and #97
+  (V60) are stacked on #94, which now targets `master`. Each is retargeted to `master` once the PR below it merges.
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were
