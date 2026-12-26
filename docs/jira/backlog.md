@@ -1151,7 +1151,7 @@ _Plain-English Q&A, auto minutes, bylaw & tender help._
 
 ### SOC-181 — Natural-language financial Q&A (RAG)
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** W5  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** W5  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
 
 **Description:** Let a committee member ask plain-English questions and get grounded answers with citations, built on retrieval (find relevant data) + generation (AI writes the answer). Must stay within the user's society and answer in under 2.5s (cache repeats). See the archived RAG deep-dive. Review deltas: the first slice answers how-to questions from the HELP corpus with links to screens; financial Q&A follows once billing data exists. Answers cite sources with versions or abstain with an 'ask the committee' handoff; turns are deduplicated by client message id; retrieval is filtered by role and unit; a ticket is created only from a draft the user confirms.
 
