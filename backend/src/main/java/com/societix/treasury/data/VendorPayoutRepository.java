@@ -130,6 +130,14 @@ public class VendorPayoutRepository {
                 vendorId);
     }
 
+    /** The vendor's payouts that wait for approval. */
+    public List<VendorPayout> requestedForVendor(UUID vendorId) {
+        return jdbcTemplate.query(
+                "SELECT " + SELECT_COLUMNS + " FROM vendor_payout WHERE vendor_id = ? AND status = 'REQUESTED' ORDER BY id",
+                rowMapper,
+                vendorId);
+    }
+
     public boolean hasAction(UUID payoutId, String action, String idempotencyKey) {
         return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
                 "SELECT EXISTS (SELECT 1 FROM payout_action WHERE payout_id = ? AND action = ? AND idempotency_key = ?)",
