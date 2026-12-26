@@ -1,0 +1,930 @@
+package com.societix;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.societix.governance.domain.BallotCrypto;
+import com.societix.platform.identity.api.AddUnitOwnerRequest;
+import com.societix.platform.identity.api.MembershipResponse;
+import com.societix.platform.identity.api.ProposedUnitDetails;
+import com.societix.platform.identity.api.UnitApplicationRequest;
+import com.societix.platform.identity.domain.MembershipType;
+import com.societix.platform.identity.domain.Role;
+import com.societix.platform.identity.domain.UnitRelationship;
+import com.societix.platform.identity.internal.FirebaseClaimsClient;
+import com.societix.platform.identity.internal.MembershipService;
+import com.societix.platform.identity.internal.UnitAdministrationService;
+import com.societix.platform.society.api.CreateSocietyRequest;
+import com.societix.platform.society.internal.SocietyOnboardingService;
+import java.math.BigDecimal;
+import java.nio.ByteBuffer;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
+import org.flywaydb.core.Flyway;
+import org.hamcrest.Matchers;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * SOC-162 secret, verifiable e-voting against the frozen voter roll of SOC-161.
+ *
+ * <p>The society: A-101 owned by Asha (first) and Bhavesh (added later), B-202 owned by Chitra with Dev
+ * renting a room there, C-303 owned by Asha too and rented by Esha, D-404 owned by Farah, the Secretary,
+ * and E-505 rented by Gita, a committee member who owns nothing. With one vote per flat the roll has
+ * four lines: Asha for A-101 and C-303, Chitra for B-202 and Farah for D-404.
+ *
+ * <p>Acceptance criteria:
+ * <ul>
+ *   <li>an eligible owner casts exactly one weighted vote per unit:
+ *       {@link #eligibleOwnersCastOneWeightedVotePerUnitAndTheTallyVerifiesFromTheCommitments()}</li>
+ *   <li>the tally is verifiable without revealing individual votes to members, the committee or auditors
+ *       (full database access is an accepted limit of this release): the same test, and
+ *       {@link #storedDataCannotLinkAVoterToAChoice()}</li>
+ *   <li>duplicate or ineligible votes are rejected and logged:
+ *       {@link #aSecondVoteIsRejectedAndLoggedWithoutTheChoice()},
+ *       {@link #onlyTheFrozenRollDecidesWhoVotesNeverRoles()}</li>
+ *   <li>eligibility is checked against the frozen voter roll, never against roles: the last test, and
+ *       {@link #votingNeedsAFrozenRollAndAnOpenWindow()}</li>
+ *   <li>a ballot is admitted only for a membership still approved when it is written:
+ *       {@link #aSuspensionCommittedDuringACastRefusesTheCast()},
+ *       {@link #aSuspensionStartedDuringACastWaitsForTheCast()}</li>
+ *   <li>a window that ends between the service's check and the insert is the documented refusal:
+ *       {@link #aWindowEndingDuringACastIsTheDocumentedRefusalAndIsLogged()}</li>
+ * </ul>
+ */
+@SpringBootTest(properties = "societix.outbox.poller.enabled=false")
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+class EVotingIT {
+
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final HexFormat HEX = HexFormat.of();
+
+    @Autowired MockMvc mvc;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired TransactionTemplate transactions;
+    @Autowired SocietyOnboardingService societies;
+    @Autowired MembershipService memberships;
+    @Autowired UnitAdministrationService units;
+    @Autowired JsonMapper jsonMapper;
+    @Autowired Flyway flyway;
+    @Autowired com.societix.platform.audit.AuditLog auditLog;
+
+    @MockitoBean FirebaseClaimsClient firebaseClaims;
+
+    @BeforeEach
+    void firebaseIsConfigured() {
+        Mockito.when(firebaseClaims.isConfigured()).thenReturn(true);
+    }
+
+    private record Member(UUID membership, UUID identity, RequestPostProcessor token) {}
+
+    private record Society(UUID id, Member asha, Member bhavesh, Member chitra, Member dev, Member esha, Member farah,
+                           Member gita) {}
+
+    /** What the voter's device keeps: the nonce and the commitment. */
+    private record Receipt(String nonce, String commitment) {}
+
+    @Test
+    void eligibleOwnersCastOneWeightedVotePerUnitAndTheTallyVerifiesFromTheCommitments() throws Exception {
+        Society s = society();
+        UUID meeting = noticedMeeting(s);
+        UUID resolution = resolution(s, meeting, Instant.now().plus(Duration.ofDays(1)));
+        UUID a101 = unitId(s.id, "A-101");
+        UUID c303 = unitId(s.id, "C-303");
+
+        // Asha votes for two flats, so she names each one.
+        cast(s.asha, resolution, null, 0, receipt(resolution, 0)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION-RESOLUTION"));
+        Receipt ashaA = receipt(resolution, 0);
+        cast(s.asha, resolution, a101, 0, ashaA).andExpect(status().isCreated())
+                .andExpect(header().string("Location", "/api/v1/resolutions/" + resolution + "/participation/mine"))
+                .andExpect(jsonPath("$.unitLabel").value("A-101"))
+                .andExpect(jsonPath("$.weight").value(1))
+                .andExpect(jsonPath("$.option").doesNotExist())
+                .andExpect(jsonPath("$.commitment").doesNotExist());
+        Receipt ashaC = receipt(resolution, 1);
+        cast(s.asha, resolution, c303, 1, ashaC).andExpect(status().isCreated());
+        Receipt chitra = receipt(resolution, 0);
+        cast(s.chitra, resolution, null, 0, chitra).andExpect(status().isCreated());
+        // The receipt finds the ballot while voting is open, with the option recorded and no proof yet.
+        receiptOf(s.chitra, resolution, chitra).andExpect(status().isOk())
+                .andExpect(jsonPath("$.option").value(0))
+                .andExpect(jsonPath("$.tallied").value(false));
+        mvc.perform(get("/api/v1/resolutions/{id}/tally", resolution).with(s.farah.token))
+                .andExpect(status().isConflict());
+        mvc.perform(get("/api/v1/resolutions/{id}/ballots", resolution).with(s.farah.token))
+                .andExpect(status().isConflict());
+
+        mvc.perform(get("/api/v1/resolutions/{id}/participation/mine", resolution).with(s.asha.token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lines.length()").value(2))
+                .andExpect(jsonPath("$.lines[*].voted").value(Matchers.contains(true, true)));
+        Receipt farah = receipt(resolution, 0);
+        cast(s.farah, resolution, null, 0, farah).andExpect(status().isCreated());
+        mvc.perform(get("/api/v1/resolutions/{id}/participation", resolution).with(s.farah.token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(4))
+                .andExpect(jsonPath("$.items[0].option").doesNotExist())
+                .andExpect(jsonPath("$.nextCursor").value(Matchers.nullValue()));
+
+        // Everyone on the roll has voted, so the Secretary may close before the window ends.
+        JsonNode tally = json(close(s, resolution, 0).andExpect(status().isOk())
+                .andExpect(jsonPath("$.options[0].weight").value(3))
+                .andExpect(jsonPath("$.options[1].weight").value(1))
+                .andExpect(jsonPath("$.options[2].weight").value(0))
+                .andExpect(jsonPath("$.rollWeight").value(4))
+                .andExpect(jsonPath("$.ballotCount").value(4))
+                .andExpect(jsonPath("$.participationCount").value(4))
+                .andExpect(jsonPath("$.verification.verified").value(true)));
+
+        // Anyone in the society recomputes the tally from the published ballots, as an auditor would.
+        JsonNode ballots = json(mvc.perform(get("/api/v1/resolutions/{id}/ballots", resolution).with(s.dev.token))
+                .andExpect(status().isOk()));
+        List<BallotCrypto.Ballot> published = new ArrayList<>();
+        int[] weights = new int[3];
+        int[] counts = new int[3];
+        for (JsonNode ballot : ballots.get("items")) {
+            byte[] commitment = HEX.parseHex(ballot.get("commitment").stringValue());
+            int option = ballot.get("option").intValue();
+            byte[] nonce = HEX.parseHex(ballot.get("nonce").stringValue());
+            assertThat(BallotCrypto.opens(commitment, resolution, option, nonce)).isTrue();
+            published.add(new BallotCrypto.Ballot(commitment, option, ballot.get("weight").intValue(), nonce));
+            weights[option] += ballot.get("weight").intValue();
+            counts[option]++;
+        }
+        assertThat(published).hasSize(4);
+        assertThat(published.stream().map(b -> HEX.formatHex(b.commitment())).toList())
+                .containsExactlyInAnyOrder(ashaA.commitment, ashaC.commitment, chitra.commitment, farah.commitment)
+                .isSorted();
+        byte[] root = BallotCrypto.merkleRoot(BallotCrypto.leaves(BallotCrypto.sorted(published)));
+        assertThat(HEX.formatHex(root)).isEqualTo(tally.get("merkleRoot").stringValue());
+        byte[] digest = BallotCrypto.tallyDigest(resolution, root, 4, 4, 4, 4, 4, weights, counts);
+        assertThat(HEX.formatHex(digest)).isEqualTo(tally.get("tallyDigest").stringValue());
+        ByteBuffer prefix = ByteBuffer.wrap(digest, 0, 16);
+        UUID operation = new UUID(prefix.getLong(), prefix.getLong());
+        assertThat(tally.get("auditOperationId").stringValue()).isEqualTo(operation.toString());
+        assertThat(inTenant(s.id, () -> jdbc.queryForObject("""
+                SELECT count(*) FROM audit_log WHERE action = 'RESOLUTION_TALLIED' AND operation_id = ?
+                  AND resource_type = 'governance_resolution' AND resource_id = ?
+                """, Integer.class, operation, resolution))).isEqualTo(1);
+        assertThat(inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT count(*) FROM audit_log WHERE action = 'VOTE_RECORDED' AND resource_id = ?", Integer.class,
+                resolution))).isEqualTo(4);
+        assertThat(inTenant(s.id, () -> auditLog.verify(s.id, auditLog.checkpoint(s.id).orElseThrow()).valid()))
+                .as("the audit chain that pins the tally verifies")
+                .isTrue();
+
+        // Asha's receipt for C-303 proves her ballot is in the published root.
+        JsonNode proof = json(receiptOf(s.asha, resolution, ashaC).andExpect(status().isOk())
+                .andExpect(jsonPath("$.option").value(1))
+                .andExpect(jsonPath("$.label").value("Against"))
+                .andExpect(jsonPath("$.tallied").value(true)));
+        List<BallotCrypto.ProofStep> steps = new ArrayList<>();
+        proof.get("proof").forEach(step -> steps.add(new BallotCrypto.ProofStep(
+                BallotCrypto.Side.valueOf(step.get("side").stringValue()), HEX.parseHex(step.get("hash").stringValue()))));
+        byte[] leaf = BallotCrypto.leaf(HEX.parseHex(ashaC.commitment), 1, 1);
+        assertThat(BallotCrypto.verifyProof(leaf, steps, root)).isTrue();
+        receiptOf(s.asha, resolution, receipt(resolution, 1)).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("SOC-404-NOT-FOUND-BALLOT"));
+
+        // A closed resolution takes no more ballots, and closing it again returns the same tally.
+        cast(s.chitra, resolution, null, 1, receipt(resolution, 1)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-INVALID-TRANSITION-BALLOT"));
+        close(s, resolution, 1).andExpect(status().isOk())
+                .andExpect(jsonPath("$.tallyDigest").value(tally.get("tallyDigest").stringValue()));
+    }
+
+    @Test
+    void aSecondVoteIsRejectedAndLoggedWithoutTheChoice() throws Exception {
+        Society s = society();
+        UUID resolution = resolution(s, noticedMeeting(s), Instant.now().plus(Duration.ofDays(1)));
+        cast(s.chitra, resolution, null, 0, receipt(resolution, 0)).andExpect(status().isCreated());
+        cast(s.chitra, resolution, null, 1, receipt(resolution, 1)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-CONFLICT-BALLOT"));
+
+        assertThat(participations(s, resolution)).isEqualTo(1);
+        assertThat(ballotsAsOwner(resolution)).isEqualTo(1);
+        mvc.perform(get("/api/v1/resolutions/{id}/rejections", resolution).with(s.farah.token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].reason").value("ALREADY_VOTED"))
+                .andExpect(jsonPath("$.items[0].membershipId").value(s.chitra.membership.toString()))
+                .andExpect(jsonPath("$.items[0].identityId").value(s.chitra.identity.toString()))
+                .andExpect(jsonPath("$.items[0].option").doesNotExist());
+        assertThat(inTenant(s.id, () -> jdbc.queryForObject("""
+                SELECT count(*) FROM audit_log WHERE action = 'VOTE_REJECTED' AND resource_id = ? AND actor_membership_id = ?
+                """, Integer.class, resolution, s.chitra.membership))).isEqualTo(1);
+        // A resident cannot read who voted or who was refused.
+        mvc.perform(get("/api/v1/resolutions/{id}/rejections", resolution).with(s.chitra.token))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/resolutions/{id}/participation", resolution).with(s.chitra.token))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void onlyTheFrozenRollDecidesWhoVotesNeverRoles() throws Exception {
+        Society s = society();
+        UUID resolution = resolution(s, noticedMeeting(s), Instant.now().plus(Duration.ofDays(1)));
+        // Bhavesh holds the OWNER role and co-owns A-101, but Asha casts the flat's vote.
+        cast(s.bhavesh, resolution, null, 0, receipt(resolution, 0)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("SOC-403-FORBIDDEN-BALLOT"));
+        // Tenants are not on an owners' roll.
+        cast(s.dev, resolution, null, 0, receipt(resolution, 0)).andExpect(status().isForbidden());
+        cast(s.esha, resolution, null, 0, receipt(resolution, 0)).andExpect(status().isForbidden());
+        // Gita is on the committee but owns no flat: her role gives her no vote.
+        cast(s.gita, resolution, null, 0, receipt(resolution, 0)).andExpect(status().isForbidden());
+        // Asha cannot vote for a flat she does not cast the vote of.
+        UUID b202 = unitId(s.id, "B-202");
+        cast(s.asha, resolution, b202, 0, receipt(resolution, 0)).andExpect(status().isForbidden());
+        // A token for this society whose identity has no membership here.
+        UUID stranger = memberOf(otherSociety()).identity;
+        RequestPostProcessor strangerToken = jwt().jwt(jwt -> jwt.subject("e-voting-stranger")
+                        .claim("userId", stranger.toString()).claim("tenantId", s.id.toString())
+                        .claim("roles", List.of(Role.OWNER.name())))
+                .authorities(new SimpleGrantedAuthority(Role.OWNER.authority()));
+        mvc.perform(post("/api/v1/resolutions/{id}/ballots", resolution).with(strangerToken)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON).content(ballotBody(null, 0, receipt(resolution, 0))))
+                .andExpect(result -> assertThat(result.getResponse().getStatus()).isIn(401, 403));
+
+        assertThat(participations(s, resolution)).isZero();
+        assertThat(ballotsAsOwner(resolution)).isZero();
+        JsonNode rejected = json(mvc.perform(get("/api/v1/resolutions/{id}/rejections", resolution).with(s.farah.token))
+                .andExpect(status().isOk()));
+        List<String> reasons = new ArrayList<>();
+        rejected.get("items").forEach(item -> reasons.add(item.get("reason").stringValue()));
+        assertThat(reasons).contains("NOT_ON_ROLL", "NOT_ON_ROLL", "NOT_ON_ROLL", "NOT_ON_ROLL", "NOT_ON_ROLL");
+        assertThat(rejected.get("items").get(4).get("requestedUnitId").stringValue()).isEqualTo(b202.toString());
+
+        // The rightful voter for each flat still votes.
+        cast(s.asha, resolution, unitId(s.id, "A-101"), 2, receipt(resolution, 2)).andExpect(status().isCreated());
+    }
+
+    @Test
+    void votingNeedsAFrozenRollAndAnOpenWindow() throws Exception {
+        Society s = society();
+        UUID unnoticed = meeting(s);
+        createResolution(s, unnoticed, null, Instant.now().plus(Duration.ofDays(1)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-INVALID-TRANSITION-RESOLUTION"));
+
+        UUID meeting = noticedMeeting(s);
+        UUID later = id(createResolution(s, meeting, Instant.now().plus(Duration.ofHours(1)),
+                Instant.now().plus(Duration.ofDays(1))).andExpect(status().isCreated()));
+        cast(s.chitra, later, null, 0, receipt(later, 0)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-INVALID-TRANSITION-BALLOT"));
+
+        Instant closesAt = Instant.now().plus(Duration.ofSeconds(3));
+        UUID brief = id(createResolution(s, meeting, null, closesAt).andExpect(status().isCreated()));
+        cast(s.chitra, brief, null, 1, receipt(brief, 1)).andExpect(status().isCreated());
+        close(s, brief, 0).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-INVALID-TRANSITION-RESOLUTION"));
+        close(s, brief, 7).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SOC-409-STALE-VERSION"));
+        Thread.sleep(Math.max(0, Duration.between(Instant.now(), closesAt).toMillis() + 200));
+        cast(s.farah, brief, null, 0, receipt(brief, 0)).andExpect(status().isConflict());
+        close(s, brief, 0).andExpect(status().isOk())
+                .andExpect(jsonPath("$.ballotCount").value(1))
+                .andExpect(jsonPath("$.rollWeight").value(4))
+                .andExpect(jsonPath("$.options[1].weight").value(1))
+                .andExpect(jsonPath("$.verification.verified").value(true));
+        JsonNode rejected = json(mvc.perform(get("/api/v1/resolutions/{id}/rejections", later).with(s.farah.token)));
+        assertThat(rejected.get("items").get(0).get("reason").stringValue()).isEqualTo("VOTING_NOT_OPEN");
+        // A resident cannot put or close a resolution.
+        createResolution(s.chitra, meeting, null, Instant.now().plus(Duration.ofDays(1))).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void aMalformedBallotIsRefusedBeforeAnythingIsWritten() throws Exception {
+        Society s = society();
+        UUID resolution = resolution(s, noticedMeeting(s), Instant.now().plus(Duration.ofDays(1)));
+        Receipt forOne = receipt(resolution, 1);
+        cast(s.chitra, resolution, null, 0, forOne).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION-RESOLUTION"));
+        cast(s.chitra, resolution, null, 3, receipt(resolution, 3)).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/resolutions/{id}/ballots", resolution).with(s.chitra.token)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"option\":0,\"nonce\":\"00\",\"commitment\":\"00\"}"))
+                .andExpect(status().isBadRequest());
+        assertThat(participations(s, resolution)).isZero();
+        cast(s.chitra, resolution, null, 1, forOne).andExpect(status().isCreated());
+    }
+
+    @Test
+    void twoCastsRacingForOneFlatGiveExactlyOneBallot() throws Exception {
+        Society s = society();
+        UUID resolution = resolution(s, noticedMeeting(s), Instant.now().plus(Duration.ofDays(1)));
+        int racers = 6;
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(racers);
+        try {
+            List<Future<Integer>> results = new ArrayList<>();
+            for (int index = 0; index < racers; index++) {
+                int option = index % 3;
+                Callable<Integer> racer = () -> {
+                    start.await();
+                    return cast(s.chitra, resolution, null, option, receipt(resolution, option))
+                            .andReturn().getResponse().getStatus();
+                };
+                results.add(pool.submit(racer));
+            }
+            start.countDown();
+            List<Integer> statuses = new ArrayList<>();
+            for (Future<Integer> result : results) {
+                statuses.add(result.get());
+            }
+            assertThat(statuses).filteredOn(code -> code == 201).hasSize(1);
+            assertThat(statuses).filteredOn(code -> code == 409).hasSize(racers - 1);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(participations(s, resolution)).isEqualTo(1);
+        assertThat(ballotsAsOwner(resolution)).isEqualTo(1);
+        assertThat(inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT count(*) FROM governance_ballot_rejection WHERE resolution_id = ? AND reason = 'ALREADY_VOTED'",
+                Integer.class, resolution))).isEqualTo(racers - 1);
+    }
+
+    /**
+     * The suspension has changed the row but not committed when the cast starts, so the cast's first,
+     * unlocked lookup still reads the membership as approved. The suspension commits before the cast
+     * writes anything: the cast must see it and be refused, never admit a ballot for a suspended member.
+     */
+    @Test
+    void aSuspensionCommittedDuringACastRefusesTheCast() throws Exception {
+        Society s = society();
+        UUID resolution = resolution(s, noticedMeeting(s), Instant.now().plus(Duration.ofDays(1)));
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch suspended = new CountDownLatch(1);
+        Held suspension = null;
+        try {
+            suspension = heldTransaction(pool, s.id, () -> {
+                memberships.setSuspended(s.id, s.chitra.membership, true);
+                suspended.countDown();
+            });
+            assertThat(suspended.await(10, TimeUnit.SECONDS)).isTrue();
+            Future<MvcResult> cast = pool.submit(() -> cast(s.chitra, resolution, null, 0, receipt(resolution, 0))
+                    .andReturn());
+            awaitBlockedBy(suspension.pid());
+            suspension.release().countDown();
+            suspension.done().get(10, TimeUnit.SECONDS);
+            MvcResult refused = cast.get(10, TimeUnit.SECONDS);
+            assertThat(refused.getResponse().getStatus()).isEqualTo(403);
+            assertThat(jsonMapper.readTree(refused.getResponse().getContentAsString()).get("code").stringValue())
+                    .isEqualTo("SOC-403-FORBIDDEN-BALLOT");
+        } finally {
+            if (suspension != null) {
+                suspension.release().countDown();
+            }
+            pool.shutdownNow();
+        }
+        assertThat(participations(s, resolution)).isZero();
+        assertThat(ballotsAsOwner(resolution)).isZero();
+        assertThat(rejectionReasons(s, resolution)).containsExactly("NOT_A_MEMBER");
+        assertThat(rejectedAudits(s, resolution)).isEqualTo(1);
+    }
+
+    /**
+     * A suspension that starts once the cast holds its share lock on the membership waits for the cast to
+     * commit (the vote was cast by an approved member), and the two never deadlock.
+     */
+    @Test
+    void aSuspensionStartedDuringACastWaitsForTheCast() throws Exception {
+        Society s = society();
+        UUID resolution = resolution(s, noticedMeeting(s), Instant.now().plus(Duration.ofDays(1)));
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        Held pause = null;
+        Held suspension = null;
+        try {
+            // Pauses the cast after it has locked the society row and before it gets the membership row.
+            pause = heldTransaction(pool, s.id, () -> jdbc.queryForList(
+                    "SELECT id FROM society_membership WHERE id = ? FOR UPDATE", UUID.class, s.chitra.membership));
+            Future<MvcResult> cast = pool.submit(() -> cast(s.chitra, resolution, null, 0, receipt(resolution, 0))
+                    .andReturn());
+            awaitBlockedBy(pause.pid());
+            suspension = heldTransaction(pool, s.id, () -> memberships.setSuspended(s.id, s.chitra.membership, true));
+            int waiting = suspension.pid();
+            awaitWaiting(waiting);
+            assertThat(jdbc.queryForObject("SELECT ? = ANY(pg_blocking_pids(?))", Boolean.class, pause.pid(), waiting))
+                    .as("the suspension waits for the cast, not for the pause").isFalse();
+            pause.release().countDown();
+            // The suspension stays uncommitted until the cast's answer (and its Location, read as the voter) is in.
+            assertThat(cast.get(10, TimeUnit.SECONDS).getResponse().getStatus()).isEqualTo(201);
+            suspension.release().countDown();
+            suspension.done().get(10, TimeUnit.SECONDS);
+        } finally {
+            if (pause != null) {
+                pause.release().countDown();
+            }
+            if (suspension != null) {
+                suspension.release().countDown();
+            }
+            pool.shutdownNow();
+        }
+        assertThat(participations(s, resolution)).isEqualTo(1);
+        assertThat(ballotsAsOwner(resolution)).isEqualTo(1);
+        assertThat(inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT status FROM society_membership WHERE id = ?", String.class, s.chitra.membership)))
+                .isEqualTo("SUSPENDED");
+    }
+
+    /**
+     * The cast passes the service's window check, then waits on the membership row while the window ends.
+     * The database's own window check refuses the insert; the answer is the documented 409 and the refusal
+     * is logged like any other, instead of escaping as a database error.
+     */
+    @Test
+    void aWindowEndingDuringACastIsTheDocumentedRefusalAndIsLogged() throws Exception {
+        Society s = society();
+        Instant closesAt = Instant.now().plus(Duration.ofSeconds(2));
+        UUID resolution = resolution(s, noticedMeeting(s), closesAt);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        Held pause = null;
+        try {
+            pause = heldTransaction(pool, s.id, () -> jdbc.queryForList(
+                    "SELECT id FROM society_membership WHERE id = ? FOR UPDATE", UUID.class, s.chitra.membership));
+            Future<MvcResult> cast = pool.submit(() -> cast(s.chitra, resolution, null, 0, receipt(resolution, 0))
+                    .andReturn());
+            // Blocked here means it is past the service's window check, which it passed before closesAt.
+            awaitBlockedBy(pause.pid());
+            Thread.sleep(Math.max(0, Duration.between(Instant.now(), closesAt).toMillis() + 300));
+            pause.release().countDown();
+            MvcResult refused = cast.get(10, TimeUnit.SECONDS);
+            assertThat(refused.getResponse().getStatus()).isEqualTo(409);
+            assertThat(jsonMapper.readTree(refused.getResponse().getContentAsString()).get("code").stringValue())
+                    .isEqualTo("SOC-409-INVALID-TRANSITION-BALLOT");
+        } finally {
+            if (pause != null) {
+                pause.release().countDown();
+            }
+            pool.shutdownNow();
+        }
+        assertThat(participations(s, resolution)).isZero();
+        assertThat(ballotsAsOwner(resolution)).isZero();
+        assertThat(rejectionReasons(s, resolution)).containsExactly("VOTING_NOT_OPEN");
+        assertThat(rejectedAudits(s, resolution)).isEqualTo(1);
+        assertThat(inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT membership_id FROM governance_ballot_rejection WHERE resolution_id = ?", UUID.class, resolution)))
+                .isEqualTo(s.chitra.membership);
+    }
+
+    @Test
+    void aRetriedCastIsReplayedAndKeepsNoChoiceInItsIdempotencyRecord() throws Exception {
+        Society s = society();
+        UUID resolution = resolution(s, noticedMeeting(s), Instant.now().plus(Duration.ofDays(1)));
+        String key = UUID.randomUUID().toString();
+        Receipt ballot = receipt(resolution, 2);
+        cast(s.farah, resolution, null, 2, ballot, key).andExpect(status().isCreated());
+        cast(s.farah, resolution, null, 2, ballot, key).andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"));
+        assertThat(participations(s, resolution)).isEqualTo(1);
+        assertThat(ballotsAsOwner(resolution)).isEqualTo(1);
+
+        String sharedKey = UUID.randomUUID().toString();
+        cast(s.asha, resolution, unitId(s.id, "A-101"), 0, receipt(resolution, 0), sharedKey).andExpect(status().isCreated());
+        cast(s.asha, resolution, unitId(s.id, "C-303"), 0, receipt(resolution, 0), sharedKey)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-IDEMPOTENCY-CONFLICT"));
+
+        String stored = inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT response_body::text FROM idempotency_record WHERE idempotency_key = ?", String.class, key));
+        assertThat(stored).doesNotContain("option", ballot.commitment, ballot.nonce);
+        assertThat(inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT count(*) FROM idempotency_record WHERE response_body::text LIKE ?", Integer.class,
+                "%" + ballot.commitment + "%"))).isZero();
+    }
+
+    @Test
+    void storedDataCannotLinkAVoterToAChoice() throws Exception {
+        Society s = society();
+        UUID resolution = resolution(s, noticedMeeting(s), Instant.now().plus(Duration.ofDays(1)));
+        cast(s.chitra, resolution, null, 1, receipt(resolution, 1)).andExpect(status().isCreated());
+        JdbcTemplate owner = new JdbcTemplate(flyway.getConfiguration().getDataSource());
+
+        // No table holds a choice or a commitment next to anything that names or dates a voter.
+        List<String> linking = owner.queryForList("""
+                SELECT DISTINCT c.table_name FROM information_schema.columns c
+                WHERE c.table_schema = 'public' AND c.table_name LIKE 'governance\\_%'
+                  AND c.column_name IN ('option_index', 'commitment', 'nonce')
+                  AND EXISTS (SELECT 1 FROM information_schema.columns other
+                              WHERE other.table_schema = 'public' AND other.table_name = c.table_name
+                                AND (other.column_name IN ('id', 'membership_id', 'identity_id', 'unit_id', 'roll_entry_id',
+                                                           'participation_id', 'created_by', 'actor_membership_id')
+                                     OR other.data_type LIKE 'timestamp%'))
+                """, String.class);
+        assertThat(linking).isEmpty();
+        assertThat(owner.queryForList("""
+                SELECT column_name FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'governance_ballot' ORDER BY ordinal_position
+                """, String.class))
+                .containsExactly("tenant_id", "resolution_id", "commitment", "option_index", "weight", "nonce");
+        // No key leads from a ballot to a voter, and no view reads the ballot box.
+        assertThat(owner.queryForObject("""
+                SELECT count(*) FROM pg_constraint
+                WHERE contype = 'f' AND conrelid = 'governance_ballot'::regclass
+                  AND confrelid <> 'governance_resolution'::regclass AND confrelid <> 'society'::regclass
+                """, Integer.class)).isZero();
+        assertThat(owner.queryForObject("""
+                SELECT count(*) FROM information_schema.view_table_usage
+                WHERE table_schema = 'public' AND table_name = 'governance_ballot'
+                """, Integer.class)).isZero();
+        // The runtime role can write the box but not read it, so not its insertion order or transaction ids either.
+        assertThat(owner.queryForObject("""
+                SELECT has_table_privilege('societix_app', 'governance_ballot', 'SELECT')
+                    OR has_column_privilege('societix_app', 'governance_ballot', 'option_index', 'SELECT')
+                    OR has_table_privilege('societix_app', 'governance_ballot', 'UPDATE')
+                    OR has_table_privilege('societix_app', 'governance_ballot', 'DELETE')
+                """, Boolean.class)).isFalse();
+        for (String query : List.of("SELECT option_index FROM governance_ballot", "SELECT xmin, ctid FROM governance_ballot",
+                "SELECT count(*) FROM governance_ballot")) {
+            assertThatThrownBy(() -> inTenant(s.id, () -> jdbc.queryForList(query)))
+                    .as(query).isInstanceOf(DataAccessException.class).hasStackTraceContaining("permission denied");
+        }
+        // The only ways in give nothing of an open resolution but one ballot by its commitment.
+        assertThat(inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT count(*) FROM governance_published_ballots(?, NULL, NULL)", Integer.class, resolution))).isZero();
+        // What was recorded about Chitra's vote names no choice.
+        assertThat(inTenant(s.id, () -> jdbc.queryForMap(
+                "SELECT * FROM governance_ballot_participation WHERE resolution_id = ?", resolution)))
+                .doesNotContainKeys("option_index", "commitment", "nonce");
+    }
+
+    @Test
+    void anotherSocietyCannotSeeOrCastOnAResolution() throws Exception {
+        Society s = society();
+        UUID resolution = resolution(s, noticedMeeting(s), Instant.now().plus(Duration.ofDays(1)));
+        cast(s.chitra, resolution, null, 0, receipt(resolution, 0)).andExpect(status().isCreated());
+        Member outsider = memberOf(otherSociety());
+
+        mvc.perform(get("/api/v1/resolutions/{id}", resolution).with(outsider.token)).andExpect(status().isNotFound());
+        cast(outsider, resolution, null, 0, receipt(resolution, 0)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/resolutions/{id}/participation", resolution).with(outsider.token))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/api/v1/resolutions/{id}/close", resolution).with(outsider.token)
+                        .header("Idempotency-Key", UUID.randomUUID().toString()).header("If-Match", "0"))
+                .andExpect(status().isNotFound());
+
+        UUID other = otherSociety();
+        for (String table : List.of("governance_resolution", "governance_ballot_participation",
+                "governance_resolution_tally", "governance_ballot_rejection")) {
+            assertThat(inTenant(other, () -> jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class)))
+                    .as("%s from another society", table).isZero();
+            Integer unbound = transactions.execute(status -> jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class));
+            assertThat(unbound).as("%s with no society bound", table).isZero();
+        }
+        assertThat(inTenant(other, () -> jdbc.queryForObject(
+                "SELECT count(*) FROM governance_ballot_receipt(?, ?)", Integer.class, resolution,
+                HEX.parseHex(receipt(resolution, 0).commitment)))).isZero();
+        Receipt forged = receipt(resolution, 0);
+        assertThatThrownBy(() -> inTenant(other, () -> jdbc.update("""
+                INSERT INTO governance_ballot (tenant_id, resolution_id, commitment, option_index, weight, nonce)
+                VALUES (?, ?, ?, 0, 1, ?)
+                """, s.id, resolution, HEX.parseHex(forged.commitment), HEX.parseHex(forged.nonce))))
+                .isInstanceOf(DataAccessException.class);
+    }
+
+    @Test
+    void theDatabaseKeepsTheBallotBoxAppendOnlyBalancedAndHonest() throws Exception {
+        Society s = society();
+        UUID meeting = noticedMeeting(s);
+        UUID resolution = resolution(s, meeting, Instant.now().plus(Duration.ofDays(1)));
+        Receipt chitra = receipt(resolution, 0);
+        cast(s.chitra, resolution, null, 0, chitra).andExpect(status().isCreated());
+        JdbcTemplate owner = new JdbcTemplate(flyway.getConfiguration().getDataSource());
+        TransactionTemplate ownerTransactions = new TransactionTemplate(
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(flyway.getConfiguration().getDataSource()));
+
+        for (String table : List.of("governance_resolution", "governance_ballot_participation", "governance_ballot",
+                "governance_resolution_tally", "governance_ballot_rejection")) {
+            assertThat(owner.queryForObject("SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = ?::regclass",
+                    Boolean.class, table)).as("forced RLS on %s", table).isTrue();
+            assertThat(owner.queryForObject("SELECT has_table_privilege('societix_app', ?, 'DELETE')", Boolean.class, table))
+                    .as("no DELETE on %s", table).isFalse();
+        }
+        assertThat(owner.queryForObject(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'audit_log_action_check'", String.class))
+                .contains("RESOLUTION_OPENED", "VOTE_REJECTED", "RESOLUTION_TALLIED", "VOTE_RECORDED", "LEDGER_POSTED",
+                        "SOCIETY_SETTING_CHANGED", "COMMITTEE_DELEGATION_GRANTED");
+
+        // Even the owner cannot change a choice, delete a vote or rewrite a resolution.
+        for (String change : List.of(
+                "UPDATE governance_ballot SET option_index = 1 WHERE resolution_id = ?",
+                "DELETE FROM governance_ballot WHERE resolution_id = ?",
+                "DELETE FROM governance_ballot_participation WHERE resolution_id = ?",
+                "UPDATE governance_resolution SET title = 'Changed' WHERE id = ?",
+                "DELETE FROM governance_resolution WHERE id = ?")) {
+            assertThatThrownBy(() -> owner.update(change, resolution)).as(change).isInstanceOf(DataAccessException.class);
+        }
+        // A ballot whose commitment does not open to its choice is refused.
+        Receipt other = receipt(resolution, 0);
+        assertThatThrownBy(() -> owner.update("""
+                INSERT INTO governance_ballot (tenant_id, resolution_id, commitment, option_index, weight, nonce)
+                VALUES (?, ?, ?, 1, 1, ?)
+                """, s.id, resolution, HEX.parseHex(other.commitment), HEX.parseHex(other.nonce)))
+                .hasMessageContaining("governance_ballot_commitment_opens");
+        // A ballot without a voter, or a voter without a ballot, cannot commit.
+        assertThatThrownBy(() -> ownerTransactions.executeWithoutResult(status -> owner.update("""
+                INSERT INTO governance_ballot (tenant_id, resolution_id, commitment, option_index, weight, nonce)
+                VALUES (?, ?, ?, 0, 1, ?)
+                """, s.id, resolution, HEX.parseHex(other.commitment), HEX.parseHex(other.nonce))))
+                .hasStackTraceContaining("every ballot needs one participation");
+        UUID farahLine = owner.queryForObject("""
+                SELECT id FROM governance_voter_roll_entry WHERE tenant_id = ? AND meeting_id = ? AND membership_id = ?
+                """, UUID.class, s.id, meeting, s.farah.membership);
+        UUID d404 = unitId(s.id, "D-404");
+        assertThatThrownBy(() -> ownerTransactions.executeWithoutResult(status -> owner.update("""
+                INSERT INTO governance_ballot_participation (id, tenant_id, resolution_id, roll_entry_id, membership_id,
+                    unit_id, weight, cast_at)
+                VALUES (?, ?, ?, ?, ?, ?, 1, now())
+                """, UUID.randomUUID(), s.id, resolution, farahLine, s.farah.membership, d404)))
+                .hasStackTraceContaining("every ballot needs one participation");
+        // A participation must match its roll line.
+        assertThatThrownBy(() -> owner.update("""
+                INSERT INTO governance_ballot_participation (id, tenant_id, resolution_id, roll_entry_id, membership_id,
+                    unit_id, weight, cast_at)
+                VALUES (?, ?, ?, ?, ?, ?, 1, now())
+                """, UUID.randomUUID(), s.id, resolution, farahLine, s.chitra.membership, d404))
+                .hasMessageContaining("frozen voter roll");
+        // No tally while open; once closed, a tally is written once and never changed.
+        assertThatThrownBy(() -> owner.update("""
+                INSERT INTO governance_resolution_tally (tenant_id, resolution_id, roll_weight, ballot_count, ballot_weight,
+                    participation_count, participation_weight, option_weights, option_ballots, merkle_root, tally_digest,
+                    audit_operation_id, tallied_by)
+                VALUES (?, ?, 4, 1, 1, 1, 1, '[1,0,0]', '[1,0,0]', ?, ?, ?, ?)
+                """, s.id, resolution, new byte[32], new byte[32], UUID.randomUUID(), UUID.randomUUID()))
+                .hasMessageContaining("only once it is closed");
+        cast(s.bhavesh, resolution, null, 1, receipt(resolution, 1)).andExpect(status().isForbidden());
+        cast(s.asha, resolution, unitId(s.id, "A-101"), 1, receipt(resolution, 1)).andExpect(status().isCreated());
+        cast(s.asha, resolution, unitId(s.id, "C-303"), 1, receipt(resolution, 1)).andExpect(status().isCreated());
+        cast(s.farah, resolution, null, 1, receipt(resolution, 1)).andExpect(status().isCreated());
+        close(s, resolution, 0).andExpect(status().isOk());
+        for (String change : List.of(
+                "UPDATE governance_resolution_tally SET ballot_count = 0 WHERE resolution_id = ?",
+                "DELETE FROM governance_resolution_tally WHERE resolution_id = ?",
+                "UPDATE governance_ballot_rejection SET reason = 'NOT_A_MEMBER' WHERE resolution_id = ?")) {
+            assertThatThrownBy(() -> owner.update(change, resolution)).as(change).isInstanceOf(DataAccessException.class);
+        }
+        assertThatThrownBy(() -> owner.update("""
+                INSERT INTO governance_ballot (tenant_id, resolution_id, commitment, option_index, weight, nonce)
+                VALUES (?, ?, ?, 0, 1, ?)
+                """, s.id, resolution, HEX.parseHex(other.commitment), HEX.parseHex(other.nonce)))
+                .hasMessageContaining("not open for voting");
+    }
+
+    // --- fixtures -----------------------------------------------------------------------------------
+
+    private Society society() {
+        UUID id = societies.onboard(new CreateSocietyRequest("E-voting " + UUID.randomUUID(), "1 Test Road, Pune", "MH")).getId();
+        Member farah = member(id, "+919810000006", proposed("D-404", UnitRelationship.OWNER), Role.SECRETARY);
+        Member asha = member(id, "+919810000001", proposed("A-101", UnitRelationship.OWNER), Role.OWNER);
+        Member bhavesh = member(id, "+919810000002", existing(id, "A-101", UnitRelationship.OWNER), Role.OWNER);
+        Member chitra = member(id, "+919810000003", proposed("B-202", UnitRelationship.OWNER), Role.OWNER);
+        Member dev = member(id, "+919810000004", existing(id, "B-202", UnitRelationship.TENANT), Role.TENANT);
+        Member esha = member(id, "+919810000005", proposed("C-303", UnitRelationship.TENANT), Role.TENANT);
+        Member gita = member(id, "+919810000007", proposed("E-505", UnitRelationship.TENANT), Role.COMMITTEE_MEMBER);
+        units.addOwner(id, unitId(id, "C-303"), new AddUnitOwnerRequest(asha.membership, 10000, null));
+        mvc(() -> mvc.perform(put("/api/v1/governance/notice-policy").with(farah.token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"minimumNoticeDays\":14,\"confirmed\":true}"))
+                .andExpect(status().isOk()));
+        return new Society(id, asha, bhavesh, chitra, dev, esha, farah, gita);
+    }
+
+    private UUID otherSociety() {
+        return societies.onboard(new CreateSocietyRequest("Other " + UUID.randomUUID(), "2 Test Road, Pune", "MH")).getId();
+    }
+
+    private Member memberOf(UUID society) {
+        return member(society, "+919810000099", proposed("Z-1", UnitRelationship.OWNER), Role.SECRETARY);
+    }
+
+    private Member member(UUID society, String phone, UnitApplicationRequest unit, Role role) {
+        String uid = "e-voting-" + UUID.randomUUID();
+        MembershipResponse requested = memberships.requestMembership(uid, phone, society, MembershipType.RESIDENT, unit,
+                "Voting Member", null);
+        long version = memberships.approve(society, requested.membershipId(), Set.of(role), "platform-admin")
+                .authorizationVersion();
+        UUID identity = jdbc.queryForObject("SELECT id FROM identity_account WHERE firebase_uid = ?", UUID.class, uid);
+        RequestPostProcessor token = jwt().jwt(jwt -> jwt.subject(uid)
+                        .claim("userId", identity.toString()).claim("tenantId", society.toString())
+                        .claim("authorizationVersion", version).claim("membershipAuthorizationVersion", version)
+                        .claim("roles", List.of(role.name())))
+                .authorities(new SimpleGrantedAuthority(role.authority()));
+        return new Member(requested.membershipId(), identity, token);
+    }
+
+    private static UnitApplicationRequest proposed(String label, UnitRelationship relationship) {
+        return new UnitApplicationRequest(null, new ProposedUnitDetails(label, "A", "1", BigDecimal.valueOf(800)), relationship);
+    }
+
+    private UnitApplicationRequest existing(UUID society, String label, UnitRelationship relationship) {
+        return new UnitApplicationRequest(unitId(society, label), null, relationship);
+    }
+
+    private UUID unitId(UUID society, String label) {
+        return inTenant(society, () -> jdbc.queryForObject("SELECT id FROM society_unit WHERE unit_label = ?", UUID.class, label));
+    }
+
+    private UUID meeting(Society s) throws Exception {
+        String body = """
+                {"type":"AGM","title":"Annual general meeting","agenda":"1. Repainting","venue":"Clubhouse","scheduledAt":"%s"}
+                """.formatted(Instant.now().plus(Duration.ofDays(20)));
+        return id(mvc.perform(post("/api/v1/meetings").with(s.farah.token)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()));
+    }
+
+    /** A meeting whose notice is issued, which freezes its voter roll. */
+    private UUID noticedMeeting(Society s) throws Exception {
+        UUID meeting = meeting(s);
+        mvc.perform(post("/api/v1/meetings/{id}/notices", meeting).with(s.farah.token)).andExpect(status().isCreated());
+        return meeting;
+    }
+
+    private ResultActions createResolution(Society s, UUID meeting, Instant opensAt, Instant closesAt) throws Exception {
+        return createResolution(s.farah, meeting, opensAt, closesAt);
+    }
+
+    private ResultActions createResolution(Member by, UUID meeting, Instant opensAt, Instant closesAt) throws Exception {
+        String body = """
+                {"title":"Repaint the building","body":"Resolved that the building be repainted.",
+                 "options":["For","Against","Abstain"],%s"closesAt":"%s"}
+                """.formatted(opensAt == null ? "" : "\"opensAt\":\"" + opensAt + "\",", closesAt);
+        return mvc.perform(post("/api/v1/meetings/{id}/resolutions", meeting).with(by.token)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private UUID resolution(Society s, UUID meeting, Instant closesAt) throws Exception {
+        return id(createResolution(s, meeting, null, closesAt).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.binding").value(true))
+                .andExpect(jsonPath("$.acceptingBallots").value(true)));
+    }
+
+    /** What the voter's device does: draw a nonce and commit to the option. */
+    private static Receipt receipt(UUID resolution, int option) {
+        byte[] nonce = new byte[BallotCrypto.NONCE_BYTES];
+        RANDOM.nextBytes(nonce);
+        return new Receipt(HEX.formatHex(nonce), HEX.formatHex(BallotCrypto.commitment(resolution, option, nonce)));
+    }
+
+    private static String ballotBody(UUID unitId, int option, Receipt receipt) {
+        return """
+                {%s"option":%d,"nonce":"%s","commitment":"%s"}
+                """.formatted(unitId == null ? "" : "\"unitId\":\"" + unitId + "\",", option, receipt.nonce, receipt.commitment);
+    }
+
+    private ResultActions cast(Member voter, UUID resolution, UUID unitId, int option, Receipt receipt) throws Exception {
+        return cast(voter, resolution, unitId, option, receipt, UUID.randomUUID().toString());
+    }
+
+    private ResultActions cast(Member voter, UUID resolution, UUID unitId, int option, Receipt receipt, String key)
+            throws Exception {
+        return mvc.perform(post("/api/v1/resolutions/{id}/ballots", resolution).with(voter.token)
+                .header("Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON).content(ballotBody(unitId, option, receipt)));
+    }
+
+    private ResultActions receiptOf(Member reader, UUID resolution, Receipt receipt) throws Exception {
+        return mvc.perform(get("/api/v1/resolutions/{id}/receipts/{c}", resolution, receipt.commitment).with(reader.token));
+    }
+
+    private ResultActions close(Society s, UUID resolution, long version) throws Exception {
+        return mvc.perform(post("/api/v1/resolutions/{id}/close", resolution).with(s.farah.token)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .header("If-Match", "\"" + version + "\""));
+    }
+
+    /** A transaction on another thread, kept open until {@code release} counts down, and its backend. */
+    private record Held(int pid, CountDownLatch release, Future<?> done) {}
+
+    private Held heldTransaction(ExecutorService pool, UUID society, Runnable work) throws InterruptedException {
+        AtomicInteger pid = new AtomicInteger();
+        CountDownLatch begun = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Future<?> done = pool.submit(() -> transactions.executeWithoutResult(status -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, society.toString());
+            pid.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
+            begun.countDown();
+            work.run();
+            try {
+                if (!release.await(30, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("never released");
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(interrupted);
+            }
+        }));
+        assertThat(begun.await(10, TimeUnit.SECONDS)).isTrue();
+        return new Held(pid.get(), release, done);
+    }
+
+    /** Waits until some backend is blocked on a lock that {@code pid} holds. */
+    private void awaitBlockedBy(int pid) throws InterruptedException {
+        Instant deadline = Instant.now().plus(Duration.ofSeconds(10));
+        while (jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))",
+                Integer.class, pid) == 0) {
+            assertThat(Instant.now()).as("a backend waits on %s", pid).isBefore(deadline);
+            Thread.sleep(20);
+        }
+    }
+
+    /** Waits until backend {@code pid} is itself blocked on a lock. */
+    private void awaitWaiting(int pid) throws InterruptedException {
+        Instant deadline = Instant.now().plus(Duration.ofSeconds(10));
+        while (jdbc.queryForObject("SELECT cardinality(pg_blocking_pids(?))", Integer.class, pid) == 0) {
+            assertThat(Instant.now()).as("backend %s waits", pid).isBefore(deadline);
+            Thread.sleep(20);
+        }
+    }
+
+    private List<String> rejectionReasons(Society s, UUID resolution) {
+        return inTenant(s.id, () -> jdbc.queryForList(
+                "SELECT reason FROM governance_ballot_rejection WHERE resolution_id = ? ORDER BY attempted_at",
+                String.class, resolution));
+    }
+
+    private int rejectedAudits(Society s, UUID resolution) {
+        return inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT count(*) FROM audit_log WHERE action = 'VOTE_REJECTED' AND resource_id = ?", Integer.class,
+                resolution));
+    }
+
+    private int participations(Society s, UUID resolution) {
+        return inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT count(*) FROM governance_ballot_participation WHERE resolution_id = ?", Integer.class, resolution));
+    }
+
+    /** The ballot box, counted as the owner role: the runtime role cannot read it. */
+    private int ballotsAsOwner(UUID resolution) {
+        return new JdbcTemplate(flyway.getConfiguration().getDataSource()).queryForObject(
+                "SELECT count(*) FROM governance_ballot WHERE resolution_id = ?", Integer.class, resolution);
+    }
+
+    private UUID id(ResultActions created) throws Exception {
+        return UUID.fromString(json(created).get("id").stringValue());
+    }
+
+    private JsonNode json(ResultActions result) throws Exception {
+        return jsonMapper.readTree(result.andReturn().getResponse().getContentAsString());
+    }
+
+    private interface Work {
+        void run() throws Exception;
+    }
+
+    private static void mvc(Work work) {
+        try {
+            work.run();
+        } catch (Exception exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    private <T> T inTenant(UUID society, Supplier<T> work) {
+        return transactions.execute(status -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, society.toString());
+            return work.get();
+        });
+    }
+}
