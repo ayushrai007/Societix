@@ -37,6 +37,10 @@ import org.springframework.transaction.annotation.Transactional;
  * commitment). Nothing returned, logged, audited or kept for idempotency carries the choice next to the
  * voter. The close computes the tally from the ballots, has the database check it, and pins its digest,
  * which covers the Merkle root of every ballot, into the audit chain.
+ *
+ * <p>The vote is secret from members, the committee and auditors. It is not secret from Societix's own
+ * operators: the server sees the choice as it is cast, and someone with full database access can match the
+ * two rows by their shared transaction. That limit is accepted for this release (docs/api/e-voting.md).
  */
 @Service
 public class ResolutionService {

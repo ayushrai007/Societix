@@ -75,7 +75,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <ul>
  *   <li>an eligible owner casts exactly one weighted vote per unit:
  *       {@link #eligibleOwnersCastOneWeightedVotePerUnitAndTheTallyVerifiesFromTheCommitments()}</li>
- *   <li>the tally is verifiable without revealing individual votes: the same test, and
+ *   <li>the tally is verifiable without revealing individual votes to members, the committee or auditors
+ *       (full database access is an accepted limit of this release): the same test, and
  *       {@link #storedDataCannotLinkAVoterToAChoice()}</li>
  *   <li>duplicate or ineligible votes are rejected and logged:
  *       {@link #aSecondVoteIsRejectedAndLoggedWithoutTheChoice()},

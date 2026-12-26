@@ -7,6 +7,8 @@ import java.util.UUID;
 /**
  * A motion put to a secret vote at a meeting whose voter roll is frozen (SOC-162). Its wording, options
  * and voting window never change; it can only close, once, and its tally is written when it closes.
+ * The vote is secret from members, the committee and auditors, not from someone with full database access
+ * (docs/api/e-voting.md, Trust model).
  */
 public record Resolution(
         UUID id,

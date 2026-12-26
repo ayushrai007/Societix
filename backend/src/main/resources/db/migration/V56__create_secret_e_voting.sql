@@ -7,6 +7,9 @@
 --                                    SHA-256(tag || resolution || option || nonce). No member, unit, time
 --                                    or sequence, and the runtime role cannot read it (so it cannot read
 --                                    its system columns either); it is read through two functions only.
+-- Secret means from members, the committee, auditors and the application's own role. Accepted for this
+-- release: the server sees the choice as it is cast, and someone with full database access can match a
+-- ballot to its voter, because one transaction writes both rows (docs/api/e-voting.md, Trust model).
 -- After the close, the tally is computed from the ballots, checked against them by the database, and its
 -- digest (which covers the Merkle root of the commitments) is pinned into the audit chain.
 
