@@ -6,8 +6,9 @@ import java.util.UUID;
 
 /**
  * A motion put to a secret vote at a meeting whose voter roll is frozen (SOC-162). Its wording, options,
- * voting window and pass rule never change; it can only close, once, and its tally is written when it
- * closes. {@code passRule} is null for a resolution that only gives totals per option.
+ * voting window, pass rule and quorum never change; it can only close, once, and its tally is written when
+ * it closes. Every resolution is binding, so {@code passRule} is never null (decided 2026-12-26), and
+ * {@code quorumRequired} is the meeting's frozen roll's quorum, copied when the resolution is put.
  */
 public record Resolution(
         UUID id,
@@ -25,12 +26,14 @@ public record Resolution(
         Instant closedAt,
         UUID closedBy,
         long version,
-        PassRule passRule) {
+        PassRule passRule,
+        int quorumRequired) {
 
     public enum Status { OPEN, CLOSED }
 
     public Resolution {
         options = List.copyOf(options);
+        java.util.Objects.requireNonNull(passRule, "every resolution has a pass rule");
     }
 
     public boolean acceptsBallotsAt(Instant now) {

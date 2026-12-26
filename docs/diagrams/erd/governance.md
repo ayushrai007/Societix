@@ -221,6 +221,7 @@ erDiagram
         varchar pass_base
         int4 pass_numerator
         int4 pass_denominator
+        int4 quorum_required
     }
     governance_resolution_tally {
         uuid tenant_id PK, FK

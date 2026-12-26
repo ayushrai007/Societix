@@ -32,7 +32,7 @@ public class ResolutionRepository {
     private static final String COLUMNS = """
             id, tenant_id, meeting_id, title, body, options::text AS options, opens_at, closes_at, status, created_by,
             created_at, idempotency_key, closed_at, closed_by, version, pass_rule, pass_base, pass_numerator,
-            pass_denominator
+            pass_denominator, quorum_required
             """;
 
     /** A line of the frozen roll the caller may vote for. */
@@ -45,8 +45,8 @@ public class ResolutionRepository {
     public record Participation(UUID id, UUID membershipId, UUID unitId, String unitLabel, int weight, Instant castAt) {}
 
     /**
-     * The stored tally, with the audit entry that pins it. {@code outcome} is the frozen pass rule applied to
-     * the totals, null for a resolution without one.
+     * The stored tally, with the audit entry that pins it. {@code outcome} is the frozen pass rule and quorum
+     * applied to the totals.
      */
     public record Tally(UUID resolutionId, int rollWeight, int ballotCount, int ballotWeight, int participationCount,
                         int participationWeight, int[] optionWeights, int[] optionBallots, byte[] merkleRoot,
@@ -76,16 +76,16 @@ public class ResolutionRepository {
         PassRule rule = resolution.passRule();
         return jdbc.update("""
                 INSERT INTO governance_resolution (id, tenant_id, meeting_id, title, body, options, opens_at, closes_at,
-                    created_by, created_at, idempotency_key, pass_rule, pass_base, pass_numerator, pass_denominator)
-                VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    created_by, created_at, idempotency_key, pass_rule, pass_base, pass_numerator, pass_denominator,
+                    quorum_required)
+                VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
                 """,
                 resolution.id(), resolution.tenantId(), resolution.meetingId(), resolution.title(), resolution.body(),
                 jsonMapper.writeValueAsString(resolution.options()), Timestamp.from(resolution.opensAt()),
                 Timestamp.from(resolution.closesAt()), resolution.createdBy(), Timestamp.from(resolution.createdAt()),
-                resolution.idempotencyKey(), rule == null ? null : rule.type().name(),
-                rule == null ? null : rule.base().name(), rule == null ? null : rule.numerator(),
-                rule == null ? null : rule.denominator()) == 1;
+                resolution.idempotencyKey(), rule.type().name(), rule.base().name(), rule.numerator(),
+                rule.denominator(), resolution.quorumRequired()) == 1;
     }
 
     public Optional<Resolution> find(UUID tenantId, UUID id) {
@@ -267,7 +267,7 @@ public class ResolutionRepository {
                 tally.participationCount(), tally.participationWeight(),
                 jsonMapper.writeValueAsString(tally.optionWeights()), jsonMapper.writeValueAsString(tally.optionBallots()),
                 tally.merkleRoot(), tally.tallyDigest(), tally.auditOperationId(), Timestamp.from(tally.talliedAt()),
-                tally.talliedBy(), tally.outcome() == null ? null : tally.outcome().name());
+                tally.talliedBy(), tally.outcome().name());
     }
 
     public Optional<Tally> tally(UUID tenantId, UUID resolutionId) {
@@ -282,7 +282,7 @@ public class ResolutionRepository {
                         ints(rs.getString("option_ballots")), rs.getBytes("merkle_root"), rs.getBytes("tally_digest"),
                         rs.getObject("audit_operation_id", UUID.class), instant(rs, "tallied_at"),
                         rs.getObject("tallied_by", UUID.class),
-                        rs.getString("outcome") == null ? null : PassRule.Outcome.valueOf(rs.getString("outcome"))),
+                        PassRule.Outcome.valueOf(rs.getString("outcome"))),
                 tenantId, resolutionId).stream().findFirst();
     }
 
@@ -346,15 +346,12 @@ public class ResolutionRepository {
                 instant(rs, "closed_at"),
                 rs.getObject("closed_by", UUID.class),
                 rs.getLong("version"),
-                passRule(rs));
+                passRule(rs),
+                rs.getInt("quorum_required"));
     }
 
     private static PassRule passRule(ResultSet rs) throws SQLException {
-        String type = rs.getString("pass_rule");
-        if (type == null) {
-            return null;
-        }
-        return new PassRule(PassRule.Type.valueOf(type), PassRule.Base.valueOf(rs.getString("pass_base")),
+        return new PassRule(PassRule.Type.valueOf(rs.getString("pass_rule")), PassRule.Base.valueOf(rs.getString("pass_base")),
                 rs.getObject("pass_numerator", Integer.class), rs.getObject("pass_denominator", Integer.class));
     }
 

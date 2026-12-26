@@ -11,8 +11,9 @@ All endpoints act on the society in the verified token ([request tenancy](reques
 
 ## How it works
 
-1. The Secretary puts a resolution with 2 to 10 options and a voting window to a meeting. This needs the
-   meeting's roll to be frozen (its notice issued); before that the answer is `409`.
+1. The Secretary puts a resolution (a motion: for, against and optionally abstain), its pass rule and a
+   voting window to a meeting. This needs the meeting's roll to be frozen (its notice issued); before that
+   the answer is `409`. The meeting's quorum is frozen with the resolution.
 2. The voter's device draws a random 32-byte **nonce**, computes the **commitment** (below) for the chosen
    option, keeps both as its **receipt**, and sends the option, the nonce and the commitment.
 3. The server checks the commitment, then checks the caller against the frozen roll only (never their
@@ -77,24 +78,29 @@ Create:
 
 ```json
 {"title": "Repaint the building", "body": "Resolved that ...", "options": ["For", "Against", "Abstain"],
- "opensAt": "2027-01-04T04:30:00Z", "closesAt": "2027-01-04T12:30:00Z"}
+ "opensAt": "2027-01-04T04:30:00Z", "closesAt": "2027-01-04T12:30:00Z", "passRule": {"type": "SIMPLE_MAJORITY"}}
 ```
 
-`opensAt` defaults to now. `closesAt` must be after `opensAt` and in the future. The wording, options,
-window and pass rule never change.
+`opensAt` defaults to now. `closesAt` must be after `opensAt` and in the future. `passRule` is required.
+The wording, options, window, pass rule and quorum never change. The answer carries `quorumRequired`, the
+meeting's frozen quorum (below).
 
 ### Pass rules
 
-**[Decided 2026-12-26]** Kanha chose to support both a simple and a special majority. `passRule` is
-optional; a resolution with one is a motion, whose options are, in order, for (0), against (1) and
-optionally abstain (2), so it has 2 or 3 options. Without one, the tally gives totals only.
+**[Decided 2026-12-26]** Kanha chose to support both a simple and a special majority.
+
+**[Decided 2026-12-26]** Kanha: every binding resolution must have a pass rule. Every resolution is binding
+(`binding: true`; polls are the non-binding kind), so `passRule` is **required**: a create without it is
+`400 SOC-400-VALIDATION` naming the `passRule` field, and the database has `pass_rule` and `pass_base`
+`NOT NULL`. A resolution is therefore a motion,
+whose options are, in order, for (0), against (1) and optionally abstain (2), so it has 2 or 3 options.
 
 ```json
 {"title": "Amend bye-law 5", "options": ["For", "Against", "Abstain"], "closesAt": "2027-01-04T12:30:00Z",
  "passRule": {"type": "SPECIAL_MAJORITY", "numerator": 2, "denominator": 3, "base": "VOTES_CAST"}}
 ```
 
-| `type` | Passes when | Fields |
+| `type` | The rule holds when | Fields |
 |---|---|---|
 | `SIMPLE_MAJORITY` | `FOR > AGAINST` | `base` is always `VOTES_CAST`; no fraction |
 | `SPECIAL_MAJORITY` | `base > 0` and `FOR × denominator ≥ numerator × base` | `numerator`/`denominator` default to 2/3, must be above 1/2 and at most 1, `denominator ≤ 100`; `base` defaults to `VOTES_CAST` |
@@ -109,7 +115,29 @@ optionally abstain (2), so it has 2 or 3 options. Without one, the tally gives t
 
 The rule is frozen with the resolution: the guard trigger refuses any change to it, and the runtime role
 has no `UPDATE` on its columns. The resolution's answer carries `passRule` (`type`, `base`, `numerator`,
-`denominator`, and `formula`, the test in words), or `null`.
+`denominator`, and `formula`, the rule's test in words).
+
+### Quorum
+
+**[Decided 2026-12-26]** Kanha: a resolution must also meet quorum to pass. A resolution passes only when
+its rule holds **and** quorum is met:
+
+```
+turnout    = FOR + AGAINST + ABSTAIN            (the weight of every ballot cast; = participationWeight)
+quorumMet  = rollWeight > 0 AND turnout ≥ quorumRequired
+outcome    = PASSED if (rule holds AND quorumMet) else FAILED
+```
+
+- `quorumRequired` is the meeting's quorum from live quorum ([SOC-161](live-quorum.md)): the frozen roll's
+  `quorumRequired`, the Maharashtra default (two thirds of the roll's weight, rounded up, at most 20) or
+  the Secretary's number. It is in the roll's weight units and is copied onto the resolution when it is put,
+  so it is frozen with it; the database refuses an insert whose quorum is not the roll's, and any change.
+- **Abstentions count toward turnout** (they are not votes cast for the rule's test). Not voting does not.
+  Attendance check-ins play no part: the ballot is the presence.
+- Exactly at quorum is met. With a roll of weight 4 the default quorum is 3: two for and none against
+  fails for want of quorum; two for and one abstention passes.
+
+The database's tally trigger applies the same formula, so a stored outcome that ignores quorum is refused.
 
 Cast:
 
@@ -135,17 +163,18 @@ The tally:
  "options": [{"option": 0, "label": "For", "weight": 3, "ballots": 3}, ...],
  "result": {"passRule": {"type": "SIMPLE_MAJORITY", "base": "VOTES_CAST", "numerator": null,
                          "denominator": null, "formula": "FOR > AGAINST; abstentions are not counted; a tie fails"},
-            "forWeight": 3, "againstWeight": 1, "abstainWeight": 0, "baseWeight": 4, "outcome": "PASSED"},
+            "forWeight": 3, "againstWeight": 1, "abstainWeight": 0, "baseWeight": 4, "ruleMet": true,
+            "turnoutWeight": 4, "quorumRequired": 3, "quorumMet": true, "outcome": "PASSED"},
  "merkleRoot": "hex", "tallyDigest": "hex", "auditOperationId": "uuid", "auditChainPosition": 57,
  "verification": {"ballotsMatchCommitments": true, "totalsMatch": true, "merkleRootMatches": true,
                   "digestMatches": true, "outcomeMatches": true, "inAuditChain": true, "verified": true}}
 ```
 
-`result` is `null` for a resolution without a pass rule. The outcome is applied at the close and stored;
-the database refuses a tally whose outcome is not what the frozen rule gives for its totals, or whose roll
-weight is not the frozen roll's. Every read applies the rule again to the totals recomputed from the
-published ballots (`outcomeMatches`). The outcome is not hashed into the tally digest: anyone recomputes
-it from the digest's totals and the rule.
+The outcome is applied at the close and stored; the database refuses a tally whose outcome is not what
+the frozen rule and quorum give for its totals, or whose roll weight is not the frozen roll's. Every read
+applies the rule and quorum again to the totals recomputed from the published ballots (`outcomeMatches`).
+The outcome is not hashed into the tally digest: anyone recomputes it from the digest's totals, the rule
+and the quorum shown with the resolution.
 
 **Who sees results. [Decided 2026-12-26]** Kanha: any signed-in member of the society, tenants included,
 sees the tally, its rule and outcome, the published ballots and receipts. This is `isAuthenticated()`
@@ -163,7 +192,8 @@ proof: [{side: LEFT|RIGHT, hash}]}`. Fold the leaf with each step (`node(hash, v
 
 | Code | When |
 |---|---|
-| `400 SOC-400-VALIDATION-RESOLUTION` | bad options or window; a pass rule that is malformed (a fraction not above one half, a simple majority with a fraction or another base) or on a resolution without 2 or 3 options; option out of range; nonce or commitment not 32 bytes; the commitment does not open; `unitId` missing for a voter with several flats |
+| `400 SOC-400-VALIDATION` | no `passRule` (or another malformed body): request validation, with the field in `errors` |
+| `400 SOC-400-VALIDATION-RESOLUTION` | bad options or window; a pass rule that is malformed (a fraction not above one half, a simple majority with a fraction or another base); not 2 or 3 options; option out of range; nonce or commitment not 32 bytes; the commitment does not open; `unitId` missing for a voter with several flats |
 | `403 SOC-403-FORBIDDEN-BALLOT` | not an approved member (checked again under a lock when the ballot is written, so a suspension that commits during the cast counts), or not on the frozen roll (for that unit). Logged. |
 | `409 SOC-409-CONFLICT-BALLOT` | the roll line already voted (logged), or the commitment is already in the box (reuse of a nonce) |
 | `409 SOC-409-INVALID-TRANSITION-BALLOT` | before the window opens, after it ends, or once closed, by the server's clock or, when the ballot is written, the database's. Logged. |
@@ -193,9 +223,9 @@ proof: [{side: LEFT|RIGHT, hash}]}`. Fold the leaf with each step (`node(hash, v
 - **Balanced box.** A deferred constraint trigger checks at every commit that a resolution has as many
   ballots as participations, with the same total weight.
 - **Frozen tally.** Written once, only for a closed resolution, only with the totals its ballots give,
-  the frozen roll's weight and the outcome its pass rule gives (V66); never changed.
-- **Resolutions** exist only for a frozen roll (foreign key) and change only to close, once; the pass rule
-  is frozen with them (V66).
+  the frozen roll's weight and the outcome its pass rule and quorum give (V66); never changed.
+- **Resolutions** exist only for a frozen roll (foreign key) and change only to close, once; every one has
+  a pass rule, and the rule and the meeting's quorum are frozen with them (V66).
 
 ## Trust model and limits
 
@@ -234,6 +264,5 @@ anonymous cast.
 ## Not done yet
 
 - The resident app's voting screens, including computing the commitment on the device.
-- Whether the meeting's quorum must be met by the votes cast; a pass rule tests only the votes.
 - An event to tell members the result; cancelling or amending a resolution; adjourned meetings.
 - Capex resolutions with live fund balances (SOC-163).

@@ -89,8 +89,10 @@ import tools.jackson.databind.json.JsonMapper;
  *       {@link #aWindowEndingDuringACastIsTheDocumentedRefusalAndIsLogged()}</li>
  *   <li>pass rules, decided 2026-12-26: {@link #aSimpleMajorityPassesFailsOnATieAndLeavesAbstentionsOut()},
  *       {@link #aSpecialMajorityPassesAtExactlyItsFractionAndFailsJustUnder()},
- *       {@link #thePassRuleIsFrozenWithTheResolutionAndTheDatabaseChecksTheOutcome()}; the formulas themselves
- *       in {@code PassRuleTest}</li>
+ *       {@link #thePassRuleIsFrozenWithTheResolutionAndTheDatabaseChecksTheOutcome()},
+ *       {@link #creatingABindingResolutionWithoutAPassRuleIsRefused()}; quorum, decided the same day:
+ *       {@link #quorumNotMetFailsEvenWithAClearMajority()}, {@link #exactlyAtQuorumPasses()},
+ *       {@link #abstentionsCountTowardTurnout()}; the formulas themselves in {@code PassRuleTest}</li>
  * </ul>
  */
 @SpringBootTest(properties = "societix.outbox.poller.enabled=false")
@@ -756,13 +758,6 @@ class EVotingIT {
                 .andExpect(jsonPath("$.result.abstainWeight").value(3))
                 .andExpect(jsonPath("$.result.baseWeight").value(1))
                 .andExpect(jsonPath("$.result.outcome").value("PASSED"));
-
-        // Without a rule the tally gives totals only, as before.
-        UUID totalsOnly = resolution(s, meeting, Instant.now().plus(Duration.ofDays(1)));
-        voteEveryLine(s, totalsOnly, 0, 1, 0, 1);
-        close(s, totalsOnly, 0).andExpect(status().isOk())
-                .andExpect(jsonPath("$.result").value(Matchers.nullValue()))
-                .andExpect(jsonPath("$.verification.verified").value(true));
     }
 
     @Test
@@ -825,13 +820,15 @@ class EVotingIT {
 
         UUID resolution = id(motion(s, meeting, "{\"type\":\"SPECIAL_MAJORITY\"}").andExpect(status().isCreated()));
         mvc.perform(get("/api/v1/resolutions/{id}", resolution).with(s.chitra.token)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.passRule.type").value("SPECIAL_MAJORITY"));
+                .andExpect(jsonPath("$.passRule.type").value("SPECIAL_MAJORITY"))
+                .andExpect(jsonPath("$.quorumRequired").value(3));
         JdbcTemplate owner = new JdbcTemplate(flyway.getConfiguration().getDataSource());
         // Once put, the rule never changes, even for the owner.
         for (String change : List.of(
                 "UPDATE governance_resolution SET pass_rule = 'SIMPLE_MAJORITY', pass_numerator = NULL, pass_denominator = NULL WHERE id = ?",
                 "UPDATE governance_resolution SET pass_numerator = 3, pass_denominator = 4 WHERE id = ?",
                 "UPDATE governance_resolution SET pass_base = 'ROLL_WEIGHT' WHERE id = ?",
+                "UPDATE governance_resolution SET quorum_required = 0 WHERE id = ?",
                 "UPDATE governance_resolution SET pass_rule = NULL, pass_base = NULL, pass_numerator = NULL, pass_denominator = NULL WHERE id = ?")) {
             assertThatThrownBy(() -> owner.update(change, resolution)).as(change).isInstanceOf(DataAccessException.class);
         }
@@ -850,7 +847,8 @@ class EVotingIT {
                     audit_operation_id, tallied_by, outcome)
                 VALUES (?, ?, ?, 1, 1, 1, 1, '[1,0,0]', '[1,0,0]', ?, ?, ?, ?, ?)
                 """;
-        for (Object[] wrong : List.<Object[]>of(new Object[] {4, "FAILED"}, new Object[] {4, null}, new Object[] {1, "PASSED"})) {
+        // One ballot of weight 1 against a quorum of 3: the rule holds but quorum is not met, so only FAILED is right.
+        for (Object[] wrong : List.<Object[]>of(new Object[] {4, "PASSED"}, new Object[] {4, null}, new Object[] {1, "FAILED"})) {
             assertThatThrownBy(() -> ownerTransactions.executeWithoutResult(status -> {
                 owner.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, s.id.toString());
                 owner.update(insert, s.id, resolution, wrong[0], new byte[32], new byte[32], UUID.randomUUID(),
@@ -860,11 +858,129 @@ class EVotingIT {
         ownerTransactions.executeWithoutResult(status -> {
             owner.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, s.id.toString());
             owner.update(insert, s.id, resolution, 4, new byte[32], new byte[32], UUID.randomUUID(), s.farah.identity,
-                    "PASSED");
+                    "FAILED");
         });
     }
 
+    @Test
+    void creatingABindingResolutionWithoutAPassRuleIsRefused() throws Exception {
+        Society s = society();
+        UUID meeting = noticedMeeting(s);
+        // Every resolution is binding (polls are the non-binding kind), so the API refuses one without a rule.
+        for (String missing : List.of("", ",\"passRule\":null")) {
+            String body = """
+                    {"title":"Repaint the building","body":"Resolved.","options":["For","Against","Abstain"],
+                     "closesAt":"%s"%s}
+                    """.formatted(Instant.now().plus(Duration.ofDays(1)), missing);
+            mvc.perform(post("/api/v1/meetings/{id}/resolutions", meeting).with(s.farah.token)
+                            .header("Idempotency-Key", UUID.randomUUID().toString())
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"))
+                    .andExpect(jsonPath("$.errors[*].field").value(Matchers.contains("passRule")));
+        }
+        assertThat(inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT count(*) FROM governance_resolution WHERE meeting_id = ?", Integer.class, meeting))).isZero();
+
+        // The database refuses one too, and one whose quorum is not its meeting's frozen quorum.
+        JdbcTemplate owner = new JdbcTemplate(flyway.getConfiguration().getDataSource());
+        TransactionTemplate ownerTransactions = new TransactionTemplate(
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(flyway.getConfiguration().getDataSource()));
+        String insert = """
+                INSERT INTO governance_resolution (id, tenant_id, meeting_id, title, body, options, opens_at, closes_at,
+                    created_by, idempotency_key, pass_rule, pass_base, quorum_required)
+                VALUES (?, ?, ?, 'Repaint', '', '["For","Against"]', now(), now() + interval '1 day', ?, ?, ?, 'VOTES_CAST', ?)
+                """;
+        for (Object[] wrong : List.<Object[]>of(new Object[] {null, 3, "pass_rule"},
+                new Object[] {"SIMPLE_MAJORITY", 1, "frozen quorum"})) {
+            assertThatThrownBy(() -> ownerTransactions.executeWithoutResult(status -> {
+                owner.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, s.id.toString());
+                owner.update(insert, UUID.randomUUID(), s.id, meeting, s.farah.identity, UUID.randomUUID().toString(),
+                        wrong[0], wrong[1]);
+            })).as("rule %s, quorum %s", wrong[0], wrong[1]).hasStackTraceContaining((String) wrong[2]);
+        }
+    }
+
+    @Test
+    void quorumNotMetFailsEvenWithAClearMajority() throws Exception {
+        Society s = society();
+        UUID meeting = noticedMeeting(s);
+        Instant closesAt = Instant.now().plus(Duration.ofSeconds(4));
+        // The roll weighs 4, so the Maharashtra default quorum is 3; it is frozen with the resolution.
+        UUID resolution = id(briefMotion(s, meeting, closesAt).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.quorumRequired").value(3)));
+        // Two for, none against: unanimous among those voting, but a turnout of 2.
+        cast(s.asha, resolution, unitId(s.id, "A-101"), 0, receipt(resolution, 0)).andExpect(status().isCreated());
+        cast(s.chitra, resolution, null, 0, receipt(resolution, 0)).andExpect(status().isCreated());
+        awaitClose(closesAt);
+        close(s, resolution, 0).andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.forWeight").value(2))
+                .andExpect(jsonPath("$.result.againstWeight").value(0))
+                .andExpect(jsonPath("$.result.ruleMet").value(true))
+                .andExpect(jsonPath("$.result.turnoutWeight").value(2))
+                .andExpect(jsonPath("$.result.quorumRequired").value(3))
+                .andExpect(jsonPath("$.result.quorumMet").value(false))
+                .andExpect(jsonPath("$.result.outcome").value("FAILED"))
+                .andExpect(jsonPath("$.verification.outcomeMatches").value(true))
+                .andExpect(jsonPath("$.verification.verified").value(true));
+    }
+
+    @Test
+    void exactlyAtQuorumPasses() throws Exception {
+        Society s = society();
+        UUID meeting = noticedMeeting(s);
+        Instant closesAt = Instant.now().plus(Duration.ofSeconds(4));
+        UUID resolution = id(briefMotion(s, meeting, closesAt).andExpect(status().isCreated()));
+        // Two for, one against: a turnout of 3, exactly the quorum.
+        cast(s.asha, resolution, unitId(s.id, "A-101"), 0, receipt(resolution, 0)).andExpect(status().isCreated());
+        cast(s.chitra, resolution, null, 0, receipt(resolution, 0)).andExpect(status().isCreated());
+        cast(s.farah, resolution, null, 1, receipt(resolution, 1)).andExpect(status().isCreated());
+        awaitClose(closesAt);
+        close(s, resolution, 0).andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.turnoutWeight").value(3))
+                .andExpect(jsonPath("$.result.quorumRequired").value(3))
+                .andExpect(jsonPath("$.result.quorumMet").value(true))
+                .andExpect(jsonPath("$.result.ruleMet").value(true))
+                .andExpect(jsonPath("$.result.outcome").value("PASSED"))
+                .andExpect(jsonPath("$.verification.verified").value(true));
+    }
+
+    @Test
+    void abstentionsCountTowardTurnout() throws Exception {
+        Society s = society();
+        UUID meeting = noticedMeeting(s);
+        Instant closesAt = Instant.now().plus(Duration.ofSeconds(4));
+        UUID resolution = id(briefMotion(s, meeting, closesAt).andExpect(status().isCreated()));
+        // Two for and one abstention: the abstention is no vote cast for the rule, but it brings turnout to 3.
+        cast(s.asha, resolution, unitId(s.id, "A-101"), 0, receipt(resolution, 0)).andExpect(status().isCreated());
+        cast(s.chitra, resolution, null, 0, receipt(resolution, 0)).andExpect(status().isCreated());
+        cast(s.farah, resolution, null, 2, receipt(resolution, 2)).andExpect(status().isCreated());
+        awaitClose(closesAt);
+        close(s, resolution, 0).andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.abstainWeight").value(1))
+                .andExpect(jsonPath("$.result.baseWeight").value(2))
+                .andExpect(jsonPath("$.result.turnoutWeight").value(3))
+                .andExpect(jsonPath("$.result.quorumMet").value(true))
+                .andExpect(jsonPath("$.result.outcome").value("PASSED"))
+                .andExpect(jsonPath("$.verification.verified").value(true));
+    }
+
     // --- fixtures -----------------------------------------------------------------------------------
+
+    /** A simple-majority motion whose window ends soon, so it can be closed without every line voting. */
+    private ResultActions briefMotion(Society s, UUID meeting, Instant closesAt) throws Exception {
+        String body = """
+                {"title":"Amend the bye-laws","body":"Resolved that the bye-laws be amended.",
+                 "options":["For","Against","Abstain"],"closesAt":"%s","passRule":{"type":"SIMPLE_MAJORITY"}}
+                """.formatted(closesAt);
+        return mvc.perform(post("/api/v1/meetings/{id}/resolutions", meeting).with(s.farah.token)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private static void awaitClose(Instant closesAt) throws InterruptedException {
+        Thread.sleep(Math.max(0, Duration.between(Instant.now(), closesAt).toMillis() + 200));
+    }
 
     private Society society() {
         UUID id = societies.onboard(new CreateSocietyRequest("E-voting " + UUID.randomUUID(), "1 Test Road, Pune", "MH")).getId();
@@ -941,7 +1057,7 @@ class EVotingIT {
     private ResultActions createResolution(Member by, UUID meeting, Instant opensAt, Instant closesAt) throws Exception {
         String body = """
                 {"title":"Repaint the building","body":"Resolved that the building be repainted.",
-                 "options":["For","Against","Abstain"],%s"closesAt":"%s"}
+                 "options":["For","Against","Abstain"],%s"closesAt":"%s","passRule":{"type":"SIMPLE_MAJORITY"}}
                 """.formatted(opensAt == null ? "" : "\"opensAt\":\"" + opensAt + "\",", closesAt);
         return mvc.perform(post("/api/v1/meetings/{id}/resolutions", meeting).with(by.token)
                 .header("Idempotency-Key", UUID.randomUUID().toString())

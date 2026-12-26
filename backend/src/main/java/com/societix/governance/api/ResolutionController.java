@@ -79,14 +79,14 @@ public class ResolutionController {
             @NotNull @Size(min = 2, max = 10) List<@NotNull String> options,
             Instant opensAt,
             @NotNull Instant closesAt,
-            @Valid PassRuleRequest passRule) {}
+            @NotNull @Valid PassRuleRequest passRule) {}
 
     /** The frozen pass rule, with the test it applies in words. */
     public record PassRuleResponse(PassRule.Type type, PassRule.Base base, Integer numerator, Integer denominator,
                                    String formula) {
 
         static PassRuleResponse from(PassRule rule) {
-            return rule == null ? null : new PassRuleResponse(rule.type(), rule.base(), rule.numerator(),
+            return new PassRuleResponse(rule.type(), rule.base(), rule.numerator(),
                     rule.denominator(), rule.formula());
         }
     }
@@ -104,13 +104,14 @@ public class ResolutionController {
     public record ResolutionResponse(
             UUID id, UUID meetingId, String title, String body, boolean binding, List<String> options, Instant opensAt,
             Instant closesAt, Resolution.Status status, boolean acceptingBallots, UUID createdBy, Instant createdAt,
-            Instant closedAt, long version, PassRuleResponse passRule) {
+            Instant closedAt, long version, PassRuleResponse passRule, int quorumRequired) {
 
         static ResolutionResponse from(Resolution resolution) {
             return new ResolutionResponse(resolution.id(), resolution.meetingId(), resolution.title(), resolution.body(),
                     true, resolution.options(), resolution.opensAt(), resolution.closesAt(), resolution.status(),
                     resolution.acceptsBallotsAt(Instant.now()), resolution.createdBy(), resolution.createdAt(),
-                    resolution.closedAt(), resolution.version(), PassRuleResponse.from(resolution.passRule()));
+                    resolution.closedAt(), resolution.version(), PassRuleResponse.from(resolution.passRule()),
+                    resolution.quorumRequired());
         }
     }
 
@@ -134,22 +135,25 @@ public class ResolutionController {
             boolean outcomeMatches, boolean inAuditChain, boolean verified) {}
 
     /**
-     * The frozen rule applied to the totals: the for, against and abstain weights, the weight the rule is
-     * measured against ({@code baseWeight}) and the outcome.
+     * The frozen rule and quorum applied to the totals: the for, against and abstain weights, the weight the
+     * rule is measured against ({@code baseWeight}) and whether the rule holds ({@code ruleMet}); the turnout
+     * (every ballot's weight, abstentions included), the frozen quorum and whether it is met
+     * ({@code roll weight > 0 and turnoutWeight >= quorumRequired}); and the outcome, {@code PASSED} only when
+     * both hold.
      */
     public record ResultResponse(
             PassRuleResponse passRule, int forWeight, int againstWeight, int abstainWeight, int baseWeight,
-            PassRule.Outcome outcome) {
+            boolean ruleMet, long turnoutWeight, int quorumRequired, boolean quorumMet, PassRule.Outcome outcome) {
 
         static ResultResponse from(Resolution resolution, ResolutionRepository.Tally stored) {
             PassRule rule = resolution.passRule();
-            if (rule == null) {
-                return null;
-            }
             int[] weights = stored.optionWeights();
+            long turnout = PassRule.turnout(weights);
             return new ResultResponse(PassRuleResponse.from(rule), weights[PassRule.FOR], weights[PassRule.AGAINST],
                     weights.length > PassRule.ABSTAIN ? weights[PassRule.ABSTAIN] : 0,
-                    rule.baseWeight(weights, stored.rollWeight()), stored.outcome());
+                    rule.baseWeight(weights, stored.rollWeight()), rule.holds(weights, stored.rollWeight()), turnout,
+                    resolution.quorumRequired(),
+                    PassRule.quorumMet(turnout, stored.rollWeight(), resolution.quorumRequired()), stored.outcome());
         }
     }
 
@@ -198,8 +202,7 @@ public class ResolutionController {
                 List.of(actor, meetingId, request), ResolutionResponse.class, () -> {
                     Resolution resolution = resolutions.create(tenant, actor, meetingId, idempotencyKey,
                             new ResolutionService.Details(request.title(), request.body(), request.options(),
-                                    request.opensAt(), request.closesAt(),
-                                    request.passRule() == null ? null : request.passRule().toRule()));
+                                    request.opensAt(), request.closesAt(), request.passRule().toRule()));
                     return ResponseEntity.created(URI.create("/api/v1/resolutions/" + resolution.id()))
                             .body(ResolutionResponse.from(resolution));
                 });

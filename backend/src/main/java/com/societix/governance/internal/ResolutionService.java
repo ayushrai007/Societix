@@ -8,6 +8,7 @@ import com.societix.governance.domain.BallotRejection;
 import com.societix.governance.domain.PassRule;
 import com.societix.governance.domain.Resolution;
 import com.societix.governance.domain.VoteException;
+import com.societix.governance.domain.VoterRoll;
 import com.societix.platform.audit.AuditLog;
 import com.societix.platform.identity.access.MembershipAccess;
 import com.societix.platform.identity.domain.TenantSql;
@@ -63,7 +64,10 @@ public class ResolutionService {
         this.auditLog = auditLog;
     }
 
-    /** What the Secretary puts. {@code passRule} is null for a resolution that only gives totals. */
+    /**
+     * What the Secretary puts. {@code passRule} is required: every resolution is binding (decided 2026-12-26);
+     * a null one is refused.
+     */
     public record Details(String title, String body, List<String> options, Instant opensAt, Instant closesAt,
                           PassRule passRule) {}
 
@@ -72,7 +76,7 @@ public class ResolutionService {
 
     /**
      * A tally with its live re-check against the ballot box and the audit chain. {@code outcomeMatches}: the
-     * frozen pass rule, applied again to the totals the ballots give, gives the stored outcome.
+     * frozen pass rule and quorum, applied again to the totals the ballots give, give the stored outcome.
      */
     public record Tally(Resolution resolution, ResolutionRepository.Tally stored, Long auditChainPosition,
                         boolean ballotsMatchCommitments, boolean totalsMatch, boolean merkleRootMatches,
@@ -92,24 +96,27 @@ public class ResolutionService {
     public Resolution create(UUID tenantId, UUID actorId, UUID meetingId, String idempotencyKey, Details details) {
         tenantSql.setTenant(tenantId);
         meetings.findById(tenantId, meetingId).orElseThrow(VoteException::meetingNotFound);
+        if (details.passRule() == null) {
+            throw VoteException.invalid("Every resolution is binding, so it needs a passRule: SIMPLE_MAJORITY or"
+                    + " SPECIAL_MAJORITY");
+        }
         String key = idempotencyKey.trim();
         Optional<Resolution> existing = resolutions.findByIdempotencyKey(tenantId, key);
         if (existing.isPresent()) {
             return matching(existing.get(), actorId, meetingId, details);
         }
-        if (quorum.roll(tenantId, meetingId).isEmpty()) {
-            throw VoteException.invalidTransition("A resolution can be put to the vote only once the meeting's voter"
-                    + " roll is frozen, which happens when its notice is issued");
-        }
+        VoterRoll roll = quorum.roll(tenantId, meetingId).orElseThrow(() -> VoteException.invalidTransition(
+                "A resolution can be put to the vote only once the meeting's voter roll is frozen, which happens"
+                        + " when its notice is issued"));
         List<String> options = details.options().stream().map(String::trim).toList();
         if (options.size() < 2 || options.size() > 10
                 || options.stream().anyMatch(option -> option.isEmpty() || option.length() > 100)
                 || new HashSet<>(options.stream().map(String::toLowerCase).toList()).size() != options.size()) {
             throw VoteException.invalid("A resolution needs 2 to 10 distinct options of 1 to 100 characters");
         }
-        if (details.passRule() != null && !PassRule.fits(options.size())) {
-            throw VoteException.invalid("A resolution with a pass rule is a motion: its options are, in order, for,"
-                    + " against and optionally abstain");
+        if (!PassRule.fits(options.size())) {
+            throw VoteException.invalid("Every resolution has a pass rule, so it is a motion: its options are, in"
+                    + " order, for, against and optionally abstain");
         }
         Instant now = now();
         Instant opensAt = details.opensAt() == null ? now : details.opensAt().truncatedTo(ChronoUnit.MICROS);
@@ -119,7 +126,7 @@ public class ResolutionService {
         }
         Resolution resolution = new Resolution(UUID.randomUUID(), tenantId, meetingId, details.title().trim(),
                 details.body() == null ? "" : details.body().trim(), options, opensAt, closesAt, Resolution.Status.OPEN,
-                actorId, now, key, null, null, 0, details.passRule());
+                actorId, now, key, null, null, 0, details.passRule(), roll.quorumRequired());
         if (!resolutions.insert(resolution)) {
             return matching(resolutions.findByIdempotencyKey(tenantId, key).orElseThrow(VoteException::idempotencyConflict),
                     actorId, meetingId, details);
@@ -291,7 +298,7 @@ public class ResolutionService {
         byte[] digest = BallotCrypto.tallyDigest(resolutionId, root, rollWeight, ballots.size(), ballotWeight,
                 participation[0], participation[1], weights, counts);
         UUID operation = BallotCrypto.auditOperationId(digest);
-        PassRule.Outcome outcome = current.passRule() == null ? null : current.passRule().outcome(weights, rollWeight);
+        PassRule.Outcome outcome = current.passRule().outcome(weights, rollWeight, current.quorumRequired());
         resolutions.insertTally(tenantId, new ResolutionRepository.Tally(resolutionId, rollWeight, ballots.size(),
                 ballotWeight, participation[0], participation[1], weights, counts, root, digest, operation, now, actorId,
                 outcome));
@@ -387,8 +394,8 @@ public class ResolutionService {
                 stored.optionWeights(), stored.optionBallots());
         boolean digestMatches = MessageDigest.isEqual(digest, stored.tallyDigest())
                 && BallotCrypto.auditOperationId(digest).equals(stored.auditOperationId());
-        boolean outcomeMatches = Objects.equals(stored.outcome(), resolution.passRule() == null ? null
-                : resolution.passRule().outcome(weights, stored.rollWeight()));
+        boolean outcomeMatches = stored.outcome()
+                == resolution.passRule().outcome(weights, stored.rollWeight(), resolution.quorumRequired());
         Long position = resolutions.tallyAuditPosition(tenantId, resolution.id(), stored.auditOperationId()).orElse(null);
         return new Tally(resolution, stored, position, opens, totals, rootMatches, digestMatches, outcomeMatches);
     }
