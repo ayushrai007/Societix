@@ -71,7 +71,8 @@ class ErdDiagramIT {
         modules.put("helpdesk", List.of("ticket", "ticket_event"));
         modules.put("copilot", List.of("copilot_query_log", "knowledge_source", "knowledge_chunk"));
         modules.put("migration", List.of("import_job", "import_ledger_mapping", "import_row_error",
-                "import_verification_run", "import_verification_line"));
+                "import_verification_run", "import_verification_line", "parallel_run", "parallel_comparison",
+                "parallel_comparison_line"));
         modules.put("treasury", List.of(
                 "accounting_financial_year", "accounting_period", "accounting_period_event",
                 "accounting_period_policy", "accounting_period_request", "ledger_account", "ledger_transaction", "ledger_entry",

@@ -119,6 +119,7 @@ Refused, in this order, with nothing posted:
 | `409 SOC-409-CONFLICT-IMPORT` | A required ledger (non-zero balance, or used by a voucher) is unmapped |
 | `409 SOC-409-CONFLICT-IMPORT` | A mapped account is no longer active |
 | `400 SOC-400-VALIDATION-IMPORT` | `openingDate` is after the first voucher, or missing when there are opening balances but no vouchers |
+| `409 SOC-409-CONFLICT-IMPORT` | The society has a parallel run (SOC-203) and a new journal is dated after its cut-over date: after it the old system's entries are compared, never imported ([parallel-runs.md](parallel-runs.md)) |
 | `409 SOC-409-CONFLICT-IMPORT` | A new journal's date that no `OPEN` accounting period accepts. A journal already posted with the same date and lines needs no open period, so an export that repeats unchanged vouchers from a closed period still imports its new ones. Imports never move an entry to the current period (R7.5 does not apply); creating earlier financial years' periods is a later part. |
 | `409 SOC-409-CONFLICT-IMPORT` | A source key that was posted before with different content (never overwritten; a correction is a reversal) |
 

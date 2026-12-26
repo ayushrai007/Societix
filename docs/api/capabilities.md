@@ -143,6 +143,15 @@ will use do not exist yet.
 | `POST /api/v1/notices/{noticeId}/corrections` | | yes | | | | | | | | |
 | `POST /api/v1/notices/{noticeId}/publish` | | yes | | | | | | | | |
 | `GET /api/v1/notices/{noticeId}/recipients` | | yes | yes | yes | | | | yes | | |
+| `GET /api/v1/parallel-runs` | | yes | yes | | | | | yes | | yes |
+| `POST /api/v1/parallel-runs` | | | yes | | | | | | | |
+| `GET /api/v1/parallel-runs/{id}` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/parallel-runs/{id}/comparisons` | | yes | yes | | | | | yes | | yes |
+| `POST /api/v1/parallel-runs/{id}/comparisons` | | | yes | | | | | | | |
+| `GET /api/v1/parallel-runs/{id}/comparisons/{comparisonId}` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/parallel-runs/{id}/comparisons/{comparisonId}/lines` | | yes | yes | | | | | yes | | yes |
+| `PUT /api/v1/parallel-runs/{id}/end-date` | | | yes | | | | | | | |
+| `POST /api/v1/parallel-runs/{id}/switch-over` | | | yes | | | | | | | |
 | `GET /api/v1/parking-allotments` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/parking-allotments` | | yes | yes | yes | | | | | | |
 | `GET /api/v1/parking-allotments/{allotmentId}` | | yes | yes | yes | | | | yes | | |

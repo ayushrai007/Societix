@@ -9,6 +9,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.societix.platform.audit.AuditLog;
 import com.societix.platform.tenancy.RequestTenantContext;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -23,6 +27,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -37,6 +42,7 @@ class AuditLogFiltersIT {
     @Autowired AuditLog reader;
     @Autowired MockMvc mvc;
     @Autowired JsonMapper jsonMapper;
+    @Autowired PostgreSQLContainer postgres;
 
     @Test
     void entriesNameTheirRecordAndTheActingMembershipOfTheRequest() {
@@ -172,11 +178,25 @@ class AuditLogFiltersIT {
     }
 
     @Test
-    void everyFilterHasAnIndex() {
+    void everyFilterHasAnIndex() throws SQLException {
         assertThat(jdbc.queryForList(
                         "SELECT indexname FROM pg_indexes WHERE tablename = 'audit_log' ORDER BY indexname", String.class))
                 .contains("audit_log_by_resource", "audit_log_by_actor", "audit_log_by_time");
         UUID tenant = society();
+        // The plan is a cost choice. For a society with one entry, its primary-key range costs the same as the
+        // resource index, and which one the planner keeps depends on how large the shared test database's
+        // indexes have grown. A society with many entries, with statistics that say so, is the case the index
+        // is for, so the test builds one and analyses the table as its owner.
+        transactions.executeWithoutResult(status -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, tenant.toString());
+            jdbc.update("INSERT INTO audit_log (tenant_id, action, operation_id) "
+                    + "SELECT ?, 'DATA_DELETED', gen_random_uuid() FROM generate_series(1, 2000)", tenant);
+        });
+        try (Connection owner = DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                Statement analyse = owner.createStatement()) {
+            analyse.execute("ANALYZE audit_log");
+        }
         String plan = transactions.execute(status -> {
             jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, tenant.toString());
             jdbc.execute("SET LOCAL enable_seqscan = off");

@@ -214,8 +214,10 @@ Branch `fm/soc-200-source-readers`. Plain Java in the `migration` module, packag
 - **[Proposed, built by SOC-202]** Closing is refused until SOC-202 marks the import verified: a period
   that overlaps a committed import's dates cannot start closing or be confirmed closed until the
   import's latest verification run is `VERIFIED` or `ACCEPTED`.
-- **[Proposed]** The last imported date is the cut-over date. After it, the parallel run (SOC-203) only
-  compares the old system's entries. It does not import them, so nothing is counted twice.
+- **[Proposed, built by SOC-203]** The last imported date is the cut-over date. After it, the parallel run
+  (SOC-203) only compares the old system's entries. It does not import them, so nothing is counted twice.
+  Built on `fm/soc-203-parallel-run` ([SOC-203.md](../../tasks/SOC-203.md)): once a society has a parallel
+  run, an import commit with a new journal dated after its cut-over date is refused with `409`.
 
 ## Retained source data
 
