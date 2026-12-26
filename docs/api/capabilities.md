@@ -54,6 +54,7 @@ will use do not exist yet.
 | `POST /api/v1/committee/delegations` | | yes | | | | | | | | |
 | `GET /api/v1/committee/delegations/{delegationId}` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/committee/delegations/{delegationId}/revoke` | | yes | | | | | | | | |
+| `POST /api/v1/copilot/answers` | | yes | yes | yes | yes | yes | yes | yes | | |
 | `GET /api/v1/copilot/knowledge/search` | | yes | yes | yes | yes | yes | yes | yes | | |
 | `POST /api/v1/copilot/queries` | | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `GET /api/v1/copilot/query-templates` | | yes | yes | yes | yes | yes | yes | yes | yes | yes |

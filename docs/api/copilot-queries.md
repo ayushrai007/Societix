@@ -76,6 +76,7 @@ The runtime role can only add log rows. It can't read, change or delete them.
 
 - Residents. A template that returns one unit's figures needs the caller's unit scope from SOC-19
   (#57, not merged), so none is listed yet.
-- Access log. SOC-144's `access_log` (#63, not merged) can join or replace `copilot_query_log` once
-  it merges.
-- The model side. SOC-181 turns a question into a template call; this layer is what it calls.
+- The model side. SOC-181 part 2 ([copilot answers](copilot-answers.md)) picks at most one template
+  from a question by fixed word rules and runs it through this layer, so each such run is validated
+  and logged here like any other; every question also writes a `COPILOT_QUERY` row to the
+  [access log](access-log.md).

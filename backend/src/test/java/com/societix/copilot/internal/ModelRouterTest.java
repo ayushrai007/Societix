@@ -325,6 +325,28 @@ class ModelRouterTest {
     }
 
     @Test
+    void aShorterRequestDeadlineCutsTheChainOffSoonerButNeverLengthensTheUseCasesDeadline() throws Exception {
+        bedrock.replies((model, n) -> Reply.hanging());
+        router = router(Map.of(
+                "use-cases.answers.deadline", "PT0.6S",
+                "use-cases.answers.timeout", "PT30S"));
+
+        long started = System.nanoTime();
+        GenerationFailure shorter = (GenerationFailure) generate(
+                new GenerationRequest("answers", SYSTEM, List.of(), PROMPT, null, Duration.ofMillis(200)));
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(450));
+        assertThat(shorter.reason()).isEqualTo(Reason.TIMEOUT);
+
+        started = System.nanoTime();
+        GenerationFailure longer = (GenerationFailure) generate(
+                new GenerationRequest("answers", SYSTEM, List.of(), PROMPT, null, Duration.ofSeconds(30)));
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(1000));
+        assertThat(longer.reason()).isEqualTo(Reason.TIMEOUT);
+        assertThatThrownBy(() -> new GenerationRequest("answers", "", List.of(), PROMPT, null, Duration.ZERO))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void theConcurrencyLimitIsEnforcedPerModel() throws Exception {
         bedrock.replies((model, n) -> n == 1 ? Reply.hanging() : Reply.ok("second", 1, 1));
         router = router(Map.of(
