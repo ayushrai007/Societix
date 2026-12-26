@@ -77,6 +77,8 @@ class ErdDiagramIT {
         modules.put("assets", List.of("asset_category", "asset", "asset_event"));
         modules.put("copilot", List.of("copilot_query_log", "knowledge_source", "knowledge_chunk"));
         modules.put("migration", List.of("import_job", "import_ledger_mapping", "import_row_error"));
+        modules.put("amenities", List.of("amenity", "amenity_unit", "amenity_slot_template", "amenity_policy",
+                "amenity_closure"));
         modules.put("treasury", List.of(
                 "accounting_financial_year", "accounting_period", "accounting_period_event",
                 "accounting_period_policy", "accounting_period_request", "ledger_account", "ledger_transaction", "ledger_entry",

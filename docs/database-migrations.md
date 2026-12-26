@@ -120,10 +120,18 @@ Recent and reserved versions:
 
 ### Order of the reserved versions
 
-V1 through V55 have landed. The open PRs hold the next numbers, and they merge in this order on
+V1 through V56 have landed. The open PRs hold the next numbers, and they merge in this order on
 every shared database:
 
-**V56 (#91) → V57 (#93) → V58 (#94) → V59 (#96) → V60 (#97)**
+**V57 (#93) → V58 (#94) → V59 (#96) → V60 (#97)**
+
+Later reservations include V62 (#98), V64 (#100), V65 (#102), V66 (#99), V67 (#106),
+V68 (#103), V69 (#92), V70 (#105), V71 (#104), V72 (#107) and V73 (#109).
+
+`V72__create_amenities.sql` adds amenities, units, slot templates, versioned policies
+and closures under forced tenant RLS. It uses the `btree_gist` extension from V17.
+Merge it after the lower reserved migrations or renumber any still-open lower migrations
+before they land.
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then
@@ -149,7 +157,7 @@ V21, every one of those still waiting takes a new number.
 **CI does not catch this.** Its tests migrate an empty database, where all the files run in order
 whatever order they merged in. Whoever merges a migration must check this table first.
 
-**New work takes V61 or later.** Once a migration is merged, a change to its schema is always a new migration.
+**Check all open reservations before assigning a new version.** Once a migration is merged, a change to its schema is always a new migration.
 **Other merge constraints:**
 - #93 (V57) is stacked on #89 (V53), #96 (V59) and #97
   (V60) are stacked on #94, which now targets `master`. Each is retargeted to `master` once the PR below it merges.
