@@ -31,8 +31,11 @@ import org.springframework.web.server.ResponseStatusException;
  * never decides, so a policy is refused when it names one person at two levels ({@link #definePolicy},
  * {@code 400}), and a round is refused with {@code 409} when a level that limits who approves names the
  * maker, or when the society's committee, the maker aside, has too few distinct people to fill every
- * level that applies ({@link #openIfRequired}). A policy whose levels limit no one opens as before: any
- * committee decider may approve, and the round waits for one.
+ * level that applies ({@link #openIfRequired}). An open round also keeps a way to completion: an approval
+ * after which the people left (the maker and everyone who has decided aside) could no longer fill the
+ * remaining levels is refused with {@code 409}, and the round is not in that person's inbox while it would
+ * be ({@link #record}, {@link #inbox}); rejections are always allowed. A policy whose levels limit no one
+ * opens and decides as before: any committee decider may approve, and the round waits for one.
  */
 @Service
 public class ApprovalEngine {
@@ -176,6 +179,9 @@ public class ApprovalEngine {
         }
         check(seen, deciderId, decision, reason);
         checkEligible(seen, deciderId);
+        if (decision == ApprovalDecisionType.APPROVE) {
+            checkStillCompletable(seen, deciderId);
+        }
         ApprovalSubjectHandler handler = handler(seen.subjectType());
         if (handler == null) {
             repository.lock(subjectLock(tenantId, seen.subjectType(), seen.subjectId()));
@@ -201,8 +207,9 @@ public class ApprovalEngine {
 
     /**
      * Records one decision on a pending round and moves it on: a rejection closes it; enough approvals
-     * at the current level move it to the next applicable level, or approve it at the last one. Used by
-     * subject handlers and by the engine itself.
+     * at the current level move it to the next applicable level, or approve it at the last one. An approval
+     * that would leave the round's remaining levels with no one to fill them is refused with {@code 409}
+     * ({@link #checkStillCompletable}). Used by subject handlers and by the engine itself.
      */
     @Transactional
     public ApprovalRound record(UUID tenantId, UUID roundId, UUID deciderId, ApprovalDecisionType decision,
@@ -224,6 +231,9 @@ public class ApprovalEngine {
         ApprovalRound round = repository.round(roundId).orElseThrow(ApprovalEngine::notFound);
         check(round, deciderId, decision, reason);
         checkEligible(round, deciderId);
+        if (decision == ApprovalDecisionType.APPROVE) {
+            checkStillCompletable(round, deciderId);
+        }
         Instant now = now();
         repository.insertDecision(round, deciderId, decision.name(), reason == null ? null : reason.trim(), now,
                 idempotencyKey);
@@ -269,11 +279,44 @@ public class ApprovalEngine {
                 repository.advance(round.id(), round.version(), ApprovalRoundStatus.CLOSED, round.currentLevel(), now()));
     }
 
-    /** Pending rounds across every module that the caller may decide on, oldest first. */
+    /**
+     * Pending rounds across every module that the caller may decide on, oldest first. A round whose
+     * approval by the caller would be refused because it leaves a later level with no one
+     * ({@link #checkStillCompletable}) is left out: someone else should approve the current level first.
+     */
     @Transactional(readOnly = true)
     public List<ApprovalRound> inbox(UUID tenantId, UUID userId, Instant afterOpenedAt, UUID afterId, int limit) {
         tenantSql.setTenant(tenantId);
-        return repository.inbox(userId, afterOpenedAt, afterId, limit);
+        List<ApprovalRound> shown = new ArrayList<>();
+        Map<UUID, List<ApprovalLevelSpec>> policies = new HashMap<>();
+        Map<UUID, Set<Role>> committee = null;
+        Instant cursorAt = afterOpenedAt;
+        UUID cursorId = afterId;
+        while (shown.size() < limit) {
+            List<ApprovalRound> batch = repository.inbox(userId, cursorAt, cursorId, limit);
+            for (ApprovalRound round : batch) {
+                List<ApprovalLevelSpec> levels = policies.computeIfAbsent(round.policyId(), repository::levels)
+                        .subList(0, round.finalLevel());
+                if (!limitsNoOne(levels)) {
+                    if (committee == null) {
+                        committee = repository.committeeRoles();
+                    }
+                    if (strandsALaterLevel(round, levels, committee, userId) >= 0) {
+                        continue;
+                    }
+                }
+                shown.add(round);
+                if (shown.size() == limit) {
+                    break;
+                }
+            }
+            if (batch.size() < limit) {
+                break;
+            }
+            cursorAt = batch.getLast().openedAt();
+            cursorId = batch.getLast().id();
+        }
+        return shown;
     }
 
     // ---- rules ---------------------------------------------------------------------------------------
@@ -314,7 +357,7 @@ public class ApprovalEngine {
      * per round): a matching of approvals to people, found by augmenting paths.
      */
     private void checkCompletable(String type, List<ApprovalLevelSpec> levels, UUID makerId) {
-        if (levels.stream().allMatch(level -> level.approverRole() == null && level.approverUserId() == null)) {
+        if (limitsNoOne(levels)) {
             return;
         }
         for (int i = 0; i < levels.size(); i++) {
@@ -326,10 +369,78 @@ public class ApprovalEngine {
         }
         Map<UUID, Set<Role>> committee = new HashMap<>(repository.committeeRoles());
         committee.remove(makerId);
+        int[] needed = levels.stream().mapToInt(ApprovalLevelSpec::requiredApprovals).toArray();
+        int level = unfillable(levels, needed, committee);
+        if (level >= 0) {
+            throw new ApprovalConflictException("Level " + (level + 1) + " of the " + type + " policy cannot be"
+                    + " completed: each person decides once per round and the maker never does, and the"
+                    + " committee has too few other people who may decide at every level that applies, so the"
+                    + " round is not opened; change the policy or the committee, then ask again");
+        }
+    }
+
+    /**
+     * Refuses an approval after which the round could no longer be completed. The people who may still
+     * decide are the current committee less the maker and everyone who has already decided in the round;
+     * after this approval the decider is one of the latter, and the current level needs one approval
+     * fewer. When those people can no longer fill the rest of the current level and every later level that
+     * applies, each at a level they may decide, the approval is refused with {@code 409}: it would leave
+     * the round pending for good, since someone else must approve here so that the decider can fill the
+     * later level. Rejections are never refused. A round already past completion (the committee changed
+     * after it opened) loses nothing by an approval, so that is not refused either. Only rounds whose
+     * applicable levels limit who approves are checked, so a policy that limits no one decides as before.
+     */
+    private void checkStillCompletable(ApprovalRound round, UUID deciderId) {
+        List<ApprovalLevelSpec> levels = repository.levels(round.policyId()).subList(0, round.finalLevel());
+        if (limitsNoOne(levels)) {
+            return;
+        }
+        int level = strandsALaterLevel(round, levels, repository.committeeRoles(), deciderId);
+        if (level >= 0) {
+            throw new ApprovalConflictException("Approving level " + round.currentLevel() + " now would leave level "
+                    + (level + 1) + " of this round with no one left who may approve it: each person decides once per"
+                    + " round and the maker never does, so another eligible person must approve level "
+                    + round.currentLevel() + " first; a rejection is still allowed");
+        }
+    }
+
+    /**
+     * The 0-based level that the round could no longer fill if {@code deciderId} approved its current
+     * level now, or -1 when a way to completion would remain (or none remains even without the approval).
+     */
+    private int strandsALaterLevel(ApprovalRound round, List<ApprovalLevelSpec> levels,
+            Map<UUID, Set<Role>> committee, UUID deciderId) {
+        Map<UUID, Set<Role>> people = new HashMap<>(committee);
+        people.remove(round.makerId());
+        people.keySet().removeAll(repository.deciders(round.id()));
+        int current = round.currentLevel() - 1;
+        int[] needed = new int[levels.size()];
+        needed[current] = Math.max(0, round.requiredApprovals() - round.approvalsAtLevel());
+        for (int i = current + 1; i < levels.size(); i++) {
+            needed[i] = levels.get(i).requiredApprovals();
+        }
+        if (unfillable(levels, needed, people) >= 0) {
+            return -1;
+        }
+        people.remove(deciderId);
+        needed[current] = Math.max(0, needed[current] - 1);
+        return unfillable(levels, needed, people);
+    }
+
+    private static boolean limitsNoOne(List<ApprovalLevelSpec> levels) {
+        return levels.stream().allMatch(level -> level.approverRole() == null && level.approverUserId() == null);
+    }
+
+    /**
+     * The first 0-based level whose {@code needed} approvals cannot all be given by distinct people, each
+     * eligible at the level they fill, or -1 when every approval can be: a matching of approvals to
+     * people, found by augmenting paths.
+     */
+    private static int unfillable(List<ApprovalLevelSpec> levels, int[] needed, Map<UUID, Set<Role>> committee) {
         List<UUID> people = new ArrayList<>(committee.keySet());
         List<Integer> slots = new ArrayList<>();
         for (int i = 0; i < levels.size(); i++) {
-            for (int n = 0; n < levels.get(i).requiredApprovals(); n++) {
+            for (int n = 0; n < needed[i]; n++) {
                 slots.add(i);
             }
         }
@@ -337,13 +448,10 @@ public class ApprovalEngine {
         Arrays.fill(filledBy, -1);
         for (int slot = 0; slot < slots.size(); slot++) {
             if (!assign(slot, slots, levels, people, committee, filledBy, new boolean[people.size()])) {
-                int level = slots.get(slot);
-                throw new ApprovalConflictException("Level " + (level + 1) + " of the " + type + " policy cannot be"
-                        + " completed: each person decides once per round and the maker never does, and the"
-                        + " committee has too few other people who may decide at every level that applies, so the"
-                        + " round is not opened; change the policy or the committee, then ask again");
+                return slots.get(slot);
             }
         }
+        return -1;
     }
 
     private static boolean assign(int slot, List<Integer> slots, List<ApprovalLevelSpec> levels, List<UUID> people,

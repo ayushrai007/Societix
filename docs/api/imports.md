@@ -285,7 +285,12 @@ of sign-offs. It reuses the SOC-114 approval chains ([approvals](approvals.md)) 
   set (`400`). A request whose round could not be completed, because a level names the requesting
   treasurer or the committee has too few other people for its levels, is refused with `409` before the
   round opens, so no sign-off is left pending for good: the period's close waits only on the import being
-  verified or accepted, and the same request succeeds once the policy is fixed.
+  verified or accepted, and the same request succeeds once the policy is fixed. An open round keeps a
+  way to completion too: an approval after which the remaining people (the treasurer and everyone who
+  has decided aside) could no longer fill the later levels is refused with `409` on
+  `POST /api/v1/approvals/{roundId}/decisions`, and that round is not in the approver's inbox while it
+  would be. With an unlimited level 1 and level 2 for Alex, Alex is not offered level 1 and is refused
+  there; another member approves level 1 and Alex signs off level 2. Rejections are always allowed.
 - The database refuses to accept a run while it has a pending sign-off round (V65), and keeps each
   round's request (who asked and why) in the insert-only `import_verification_acceptance_request`.
 

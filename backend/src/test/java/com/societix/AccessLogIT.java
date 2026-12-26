@@ -23,6 +23,7 @@ import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
@@ -45,6 +46,7 @@ class AccessLogIT {
     @Autowired AccessLogCheckpoints checkpoints;
     @Autowired PostgreSQLContainer postgres;
     @Autowired MockMvc mvc;
+    @Value("${societix.jobs.zone}") String zone;
 
     @Test
     void eachKindOfAccessWritesOneRowWithItsPurposeAndTraceId() throws Exception {
@@ -174,10 +176,13 @@ class AccessLogIT {
                 .isEqualTo(1);
 
         // Recomputing the day's digest matches; changing a row (possible only by lifting the trigger) would not.
+        // The day is a calendar day in the jobs' zone, as the sealer reads it, not in the session's zone: from
+        // 18:30 UTC, Asia/Kolkata is already on the next date, and that date's UTC bounds hold none of the rows.
         String day = checkpoint.get("log_date").toString();
         assertThat(inTenant(tenant, () -> jdbc.queryForObject(
-                        "SELECT digest = ? FROM access_log_day_digest(?, ?::date::timestamptz, (?::date + 1)::timestamptz)",
-                        Boolean.class, digest, tenant, day, day)))
+                        "SELECT digest = ? FROM access_log_day_digest(?, ?::date::timestamp AT TIME ZONE ?,"
+                                + " (?::date + 1)::timestamp AT TIME ZONE ?)",
+                        Boolean.class, digest, tenant, day, zone, day, zone)))
                 .isTrue();
         try (var owner = DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
                 var statement = owner.createStatement()) {
@@ -186,8 +191,9 @@ class AccessLogIT {
             statement.execute("ALTER TABLE access_log ENABLE TRIGGER access_log_immutable");
         }
         assertThat(inTenant(tenant, () -> jdbc.queryForObject(
-                        "SELECT digest = ? FROM access_log_day_digest(?, ?::date::timestamptz, (?::date + 1)::timestamptz)",
-                        Boolean.class, digest, tenant, day, day)))
+                        "SELECT digest = ? FROM access_log_day_digest(?, ?::date::timestamp AT TIME ZONE ?,"
+                                + " (?::date + 1)::timestamp AT TIME ZONE ?)",
+                        Boolean.class, digest, tenant, day, zone, day, zone)))
                 .isFalse();
 
         String chainHead = mvc.perform(get("/api/v1/audit-log/checkpoint").with(auditor.token()))

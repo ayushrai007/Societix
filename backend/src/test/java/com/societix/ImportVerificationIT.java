@@ -1010,6 +1010,96 @@ class ImportVerificationIT {
         startClose(mismatch).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CLOSING"));
     }
 
+    /**
+     * A round that opened with a way to completion keeps one. Alex, named at level 2, is also allowed at the
+     * unrestricted level 1, but once Alex decided there, the one-decision rule would leave level 2 with no
+     * one, so Alex's level-1 approval is refused and the round is not in Alex's inbox until level 2.
+     */
+    @Test
+    void anApprovalThatWouldLeaveANamedLaterLevelWithNoOneIsRefusedAndNotOffered() throws Exception {
+        Mismatch mismatch = mismatchAcrossAPeriod();
+        Society society = mismatch.society();
+        Member alex = fixtures.member(society.tenant(), "COMMITTEE_MEMBER");
+        Member bea = fixtures.member(society.tenant(), "COMMITTEE_MEMBER");
+        definePolicy(society.secretary(), "[{\"requiredApprovals\": 1},"
+                + " {\"requiredApprovals\": 1, \"approverUserId\": \"" + alex.userId() + "\"}]")
+                .andExpect(status().isOk());
+        UUID round = UUID.fromString(requested(society.treasurer(), mismatch.job(), mismatch.run())
+                .get("roundId").asString());
+
+        assertThat(inbox(alex)).isEmpty();
+        assertThat(inbox(bea)).hasSize(1);
+        assertThat(inbox(society.secretary())).hasSize(1);
+        decide(alex, round, "APPROVE", 1, null)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("would leave level 2")));
+        assertThat(fixtures.count(society.tenant(), "approval_decision", "round_id = ?", round)).isZero();
+
+        // Bea approves level 1 at the version Alex saw, since nothing was recorded; then Alex completes level 2.
+        decide(bea, round, "APPROVE", 1, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.currentLevel").value(2))
+                .andExpect(jsonPath("$.approverUserId").value(alex.userId().toString()));
+        assertThat(inbox(bea)).isEmpty();
+        assertThat(inbox(alex)).hasSize(1);
+        decide(alex, round, "APPROVE", 2, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"));
+        assertThat(run(society.treasurer(), mismatch.job(), mismatch.run()).get("status").asString())
+                .isEqualTo("ACCEPTED");
+        startClose(mismatch).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CLOSING"));
+    }
+
+    /**
+     * The same with roles: level 2 needs two secretaries and the society has two, one of whom is also a
+     * committee member allowed at level 1. Their level-1 approval would leave one secretary for two
+     * approvals, so it is refused and not offered; their rejection is still allowed. With the plain
+     * committee member at level 1, both secretaries complete level 2.
+     */
+    @Test
+    void anApprovalThatWouldExhaustALaterLevelsRoleIsRefusedButARejectionIsNot() throws Exception {
+        Mismatch mismatch = mismatchAcrossAPeriod();
+        Society society = mismatch.society();
+        Member both = fixtures.member(society.tenant(), "SECRETARY", "COMMITTEE_MEMBER");
+        Member committee = fixtures.member(society.tenant(), "COMMITTEE_MEMBER");
+        definePolicy(society.secretary(), "[{\"requiredApprovals\": 1, \"approverRole\": \"COMMITTEE_MEMBER\"},"
+                + " {\"requiredApprovals\": 2, \"approverRole\": \"SECRETARY\"}]")
+                .andExpect(status().isOk());
+        UUID round = UUID.fromString(requested(society.treasurer(), mismatch.job(), mismatch.run())
+                .get("roundId").asString());
+
+        assertThat(inbox(both)).isEmpty();
+        assertThat(inbox(committee)).hasSize(1);
+        decide(both, round, "APPROVE", 1, null)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("would leave level 2")));
+        decide(both, round, "REJECT", 1, "R-7 needs the auditor's note first")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"));
+        assertThat(run(society.treasurer(), mismatch.job(), mismatch.run()).get("status").asString())
+                .isEqualTo("MISMATCHED");
+
+        UUID again = UUID.fromString(requested(society.treasurer(), mismatch.job(), mismatch.run())
+                .get("roundId").asString());
+        assertThat(inbox(both)).isEmpty();
+        decide(committee, again, "APPROVE", 1, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentLevel").value(2))
+                .andExpect(jsonPath("$.approverRole").value("SECRETARY"));
+        assertThat(inbox(both)).hasSize(1);
+        assertThat(inbox(society.secretary())).hasSize(1);
+        decide(society.secretary(), again, "APPROVE", 2, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.approvalsAtLevel").value(1));
+        decide(both, again, "APPROVE", 3, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"));
+        assertThat(run(society.treasurer(), mismatch.job(), mismatch.run()).get("status").asString())
+                .isEqualTo("ACCEPTED");
+    }
+
     /** No round, no acceptance request and nothing in anyone's inbox: only the import itself holds the close. */
     private void nothingIsPending(Mismatch mismatch) throws Exception {
         Society society = mismatch.society();

@@ -133,6 +133,12 @@ public class ApprovalRepository {
                 Boolean.class, roundId, deciderId));
     }
 
+    /** Everyone who has recorded a decision in the round, at any level. */
+    public Set<UUID> deciders(UUID roundId) {
+        return Set.copyOf(jdbc.queryForList("SELECT decider_id FROM approval_decision WHERE round_id = ?", UUID.class,
+                roundId));
+    }
+
     public Optional<Long> decisionRoundVersion(UUID roundId, UUID deciderId) {
         return jdbc.queryForList("SELECT round_version FROM approval_decision WHERE round_id = ? AND decider_id = ?",
                 Long.class, roundId, deciderId).stream().findFirst();

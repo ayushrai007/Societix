@@ -53,6 +53,18 @@ maker never decides, a round that breaks these rules would stay `PENDING` for go
   that cannot be filled; the subject is left as it was (a superseded round rolls back with it), and the
   request can be made again once the policy or the committee changes. A policy whose levels limit no
   one opens its round as before and waits for a decider, so existing payout policies are unchanged.
+- **At each approval** (`409`, nothing recorded): only when an applicable level limits who approves.
+  An approval is accepted only if, after it, the people still free to decide (the current committee
+  without the maker and without everyone who has already decided in the round, the approver included)
+  can still fill the rest of the current level and every later applicable level, under the same rules
+  as at opening. Otherwise it is refused, naming the level it would strand, and the round stays at the
+  same version so someone else can approve the current level first. For example, with an unlimited
+  level 1 and a level 2 for Alex by name, Alex may not approve level 1, since Alex could then never
+  decide level 2; Bea approves level 1 and Alex level 2. The same holds for roles: with level 2 needing
+  two secretaries and the society having two, a secretary who is also a committee member may not
+  approve a committee-member level 1. Rejections are never refused. A round that the committee can no
+  longer complete at all (it changed after the round opened) loses nothing by an approval, so that is
+  not refused either; it can be rejected, or closed by its subject.
 
 ```json
 {"levels": [{"thresholdMinor": null, "requiredApprovals": 1, "approverRole": "TREASURER"},
@@ -111,7 +123,9 @@ rejection runs the payout's reject (SOC-111). When the decision completes the ro
 
 The inbox lists `PENDING` rounds of every subject type in the society where the caller is not the
 maker, has not decided yet, and may decide at the current level (its `approverRole`, if any, is one
-of theirs, and its `approverUserId`, if any, is them). It is oldest first, at most `size` (1 to 100, default 50) items, with
+of theirs, and its `approverUserId`, if any, is them). A round whose approval by the caller would be
+refused because it strands a later level (see above) is left out until the current level moves on, so
+the person a later level needs is not offered the earlier one; they can still reject it by its id. It is oldest first, at most `size` (1 to 100, default 50) items, with
 an opaque `nextCursor`. Each item is a round:
 
 ```json
