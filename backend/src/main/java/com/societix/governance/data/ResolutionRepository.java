@@ -32,7 +32,7 @@ public class ResolutionRepository {
     private static final String COLUMNS = """
             id, tenant_id, meeting_id, title, body, options::text AS options, opens_at, closes_at, status, created_by,
             created_at, idempotency_key, closed_at, closed_by, version, pass_rule, pass_base, pass_numerator,
-            pass_denominator, quorum_required
+            pass_denominator, quorum_required, before_pass_rules
             """;
 
     /** A line of the frozen roll the caller may vote for. */
@@ -46,7 +46,7 @@ public class ResolutionRepository {
 
     /**
      * The stored tally, with the audit entry that pins it. {@code outcome} is the frozen pass rule and quorum
-     * applied to the totals.
+     * applied to the totals, null for a resolution put before pass rules (V66).
      */
     public record Tally(UUID resolutionId, int rollWeight, int ballotCount, int ballotWeight, int participationCount,
                         int participationWeight, int[] optionWeights, int[] optionBallots, byte[] merkleRoot,
@@ -267,7 +267,7 @@ public class ResolutionRepository {
                 tally.participationCount(), tally.participationWeight(),
                 jsonMapper.writeValueAsString(tally.optionWeights()), jsonMapper.writeValueAsString(tally.optionBallots()),
                 tally.merkleRoot(), tally.tallyDigest(), tally.auditOperationId(), Timestamp.from(tally.talliedAt()),
-                tally.talliedBy(), tally.outcome().name());
+                tally.talliedBy(), tally.outcome() == null ? null : tally.outcome().name());
     }
 
     public Optional<Tally> tally(UUID tenantId, UUID resolutionId) {
@@ -282,7 +282,7 @@ public class ResolutionRepository {
                         ints(rs.getString("option_ballots")), rs.getBytes("merkle_root"), rs.getBytes("tally_digest"),
                         rs.getObject("audit_operation_id", UUID.class), instant(rs, "tallied_at"),
                         rs.getObject("tallied_by", UUID.class),
-                        PassRule.Outcome.valueOf(rs.getString("outcome"))),
+                        outcome(rs.getString("outcome"))),
                 tenantId, resolutionId).stream().findFirst();
     }
 
@@ -347,10 +347,19 @@ public class ResolutionRepository {
                 rs.getObject("closed_by", UUID.class),
                 rs.getLong("version"),
                 passRule(rs),
-                rs.getInt("quorum_required"));
+                rs.getObject("quorum_required", Integer.class),
+                rs.getBoolean("before_pass_rules"));
     }
 
+    private static PassRule.Outcome outcome(String stored) {
+        return stored == null ? null : PassRule.Outcome.valueOf(stored);
+    }
+
+    /** The frozen rule, or null for a resolution put before pass rules, which stores none. */
     private static PassRule passRule(ResultSet rs) throws SQLException {
+        if (rs.getBoolean("before_pass_rules")) {
+            return null;
+        }
         return new PassRule(PassRule.Type.valueOf(rs.getString("pass_rule")), PassRule.Base.valueOf(rs.getString("pass_base")),
                 rs.getObject("pass_numerator", Integer.class), rs.getObject("pass_denominator", Integer.class));
     }

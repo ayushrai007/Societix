@@ -86,7 +86,7 @@ public class ResolutionController {
                                    String formula) {
 
         static PassRuleResponse from(PassRule rule) {
-            return new PassRuleResponse(rule.type(), rule.base(), rule.numerator(),
+            return rule == null ? null : new PassRuleResponse(rule.type(), rule.base(), rule.numerator(),
                     rule.denominator(), rule.formula());
         }
     }
@@ -101,17 +101,22 @@ public class ResolutionController {
             @NotNull @Pattern(regexp = HEX_32) String nonce,
             @NotNull @Pattern(regexp = HEX_32) String commitment) {}
 
+    /**
+     * {@code beforePassRules} is true only for a resolution put before pass rules existed (V66): no rule was
+     * chosen for it, so {@code passRule} and {@code quorumRequired} are null and it has totals but no outcome.
+     */
     public record ResolutionResponse(
             UUID id, UUID meetingId, String title, String body, boolean binding, List<String> options, Instant opensAt,
             Instant closesAt, Resolution.Status status, boolean acceptingBallots, UUID createdBy, Instant createdAt,
-            Instant closedAt, long version, PassRuleResponse passRule, int quorumRequired) {
+            Instant closedAt, long version, PassRuleResponse passRule, Integer quorumRequired,
+            boolean beforePassRules) {
 
         static ResolutionResponse from(Resolution resolution) {
             return new ResolutionResponse(resolution.id(), resolution.meetingId(), resolution.title(), resolution.body(),
                     true, resolution.options(), resolution.opensAt(), resolution.closesAt(), resolution.status(),
                     resolution.acceptsBallotsAt(Instant.now()), resolution.createdBy(), resolution.createdAt(),
                     resolution.closedAt(), resolution.version(), PassRuleResponse.from(resolution.passRule()),
-                    resolution.quorumRequired());
+                    resolution.quorumRequired(), resolution.beforePassRules());
         }
     }
 
@@ -130,22 +135,26 @@ public class ResolutionController {
 
     public record OptionTotal(int option, String label, int weight, int ballots) {}
 
+    /** {@code outcomeMatches} is null when there is no outcome to check: a resolution put before pass rules. */
     public record Verification(
             boolean ballotsMatchCommitments, boolean totalsMatch, boolean merkleRootMatches, boolean digestMatches,
-            boolean outcomeMatches, boolean inAuditChain, boolean verified) {}
+            Boolean outcomeMatches, boolean inAuditChain, boolean verified) {}
 
     /**
      * The frozen rule and quorum applied to the totals: the for, against and abstain weights, the weight the
      * rule is measured against ({@code baseWeight}) and whether the rule holds ({@code ruleMet}); the turnout
      * (every ballot's weight, abstentions included), the frozen quorum and whether it is met
      * ({@code roll weight > 0 and turnoutWeight >= quorumRequired}); and the outcome, {@code PASSED} only when
-     * both hold.
+     * both hold. A resolution put before pass rules has no result: the tally's {@code result} is null.
      */
     public record ResultResponse(
             PassRuleResponse passRule, int forWeight, int againstWeight, int abstainWeight, int baseWeight,
             boolean ruleMet, long turnoutWeight, int quorumRequired, boolean quorumMet, PassRule.Outcome outcome) {
 
         static ResultResponse from(Resolution resolution, ResolutionRepository.Tally stored) {
+            if (resolution.beforePassRules()) {
+                return null;
+            }
             PassRule rule = resolution.passRule();
             int[] weights = stored.optionWeights();
             long turnout = PassRule.turnout(weights);

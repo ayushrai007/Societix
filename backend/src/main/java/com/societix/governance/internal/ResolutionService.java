@@ -80,15 +80,17 @@ public class ResolutionService {
 
     /**
      * A tally with its live re-check against the ballot box and the audit chain. {@code outcomeMatches}: the
-     * frozen pass rule and quorum, applied again to the totals the ballots give, give the stored outcome.
+     * frozen pass rule and quorum, applied again to the totals the ballots give, give the stored outcome. Null
+     * for a resolution put before pass rules, which has no outcome to check; the other checks still decide
+     * {@link #verified()}.
      */
     public record Tally(Resolution resolution, ResolutionRepository.Tally stored, Long auditChainPosition,
                         boolean ballotsMatchCommitments, boolean totalsMatch, boolean merkleRootMatches,
-                        boolean digestMatches, boolean outcomeMatches) {
+                        boolean digestMatches, Boolean outcomeMatches) {
 
         public boolean verified() {
-            return ballotsMatchCommitments && totalsMatch && merkleRootMatches && digestMatches && outcomeMatches
-                    && auditChainPosition != null;
+            return ballotsMatchCommitments && totalsMatch && merkleRootMatches && digestMatches
+                    && (outcomeMatches == null || outcomeMatches) && auditChainPosition != null;
         }
     }
 
@@ -130,7 +132,7 @@ public class ResolutionService {
         }
         Resolution resolution = new Resolution(UUID.randomUUID(), tenantId, meetingId, details.title().trim(),
                 details.body() == null ? "" : details.body().trim(), options, opensAt, closesAt, Resolution.Status.OPEN,
-                actorId, now, key, null, null, 0, details.passRule(), roll.quorumRequired());
+                actorId, now, key, null, null, 0, details.passRule(), roll.quorumRequired(), false);
         if (!resolutions.insert(resolution)) {
             return matching(resolutions.findByIdempotencyKey(tenantId, key).orElseThrow(VoteException::idempotencyConflict),
                     actorId, meetingId, details);
@@ -261,7 +263,8 @@ public class ResolutionService {
 
     /**
      * Closes the resolution and tallies it in the same transaction. Allowed once the window has ended, or
-     * earlier once every line of the roll has voted. Closing a closed resolution returns its tally.
+     * earlier once every line of the roll has voted. Closing a closed resolution returns its tally. A resolution
+     * put before pass rules is tallied the same way, with totals and no outcome.
      */
     @Transactional
     public Tally close(UUID tenantId, UUID actorId, UUID resolutionId, long expectedVersion) {
@@ -302,7 +305,7 @@ public class ResolutionService {
         byte[] digest = BallotCrypto.tallyDigest(resolutionId, root, rollWeight, ballots.size(), ballotWeight,
                 participation[0], participation[1], weights, counts);
         UUID operation = BallotCrypto.auditOperationId(digest);
-        PassRule.Outcome outcome = current.passRule().outcome(weights, rollWeight, current.quorumRequired());
+        PassRule.Outcome outcome = current.outcome(weights, rollWeight);
         resolutions.insertTally(tenantId, new ResolutionRepository.Tally(resolutionId, rollWeight, ballots.size(),
                 ballotWeight, participation[0], participation[1], weights, counts, root, digest, operation, now, actorId,
                 outcome));
@@ -398,8 +401,8 @@ public class ResolutionService {
                 stored.optionWeights(), stored.optionBallots());
         boolean digestMatches = MessageDigest.isEqual(digest, stored.tallyDigest())
                 && BallotCrypto.auditOperationId(digest).equals(stored.auditOperationId());
-        boolean outcomeMatches = stored.outcome()
-                == resolution.passRule().outcome(weights, stored.rollWeight(), resolution.quorumRequired());
+        Boolean outcomeMatches = resolution.beforePassRules() ? null
+                : stored.outcome() == resolution.outcome(weights, stored.rollWeight());
         Long position = resolutions.tallyAuditPosition(tenantId, resolution.id(), stored.auditOperationId()).orElse(null);
         return new Tally(resolution, stored, position, opens, totals, rootMatches, digestMatches, outcomeMatches);
     }

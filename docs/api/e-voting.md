@@ -90,7 +90,8 @@ Create:
 
 `opensAt` defaults to now. `closesAt` must be after `opensAt` and in the future. `passRule` is required.
 The wording, options, window, pass rule and quorum never change. The answer carries `quorumRequired`, the
-meeting's frozen quorum (below).
+meeting's frozen quorum (below), and `beforePassRules`, which is `false` for every resolution put with a rule
+(see [resolutions put before pass rules](#resolutions-put-before-pass-rules)).
 
 ### Pass rules
 
@@ -98,8 +99,8 @@ meeting's frozen quorum (below).
 
 **[Decided 2026-12-26]** Kanha: every binding resolution must have a pass rule. Every resolution is binding
 (`binding: true`; polls are the non-binding kind), so `passRule` is **required**: a create without it is
-`400 SOC-400-VALIDATION` naming the `passRule` field, and the database has `pass_rule` and `pass_base`
-`NOT NULL`. A resolution is therefore a motion,
+`400 SOC-400-VALIDATION` naming the `passRule` field, and the database refuses a new resolution without a
+complete rule. A resolution is therefore a motion,
 whose options are, in order, for (0), against (1) and optionally abstain (2), so it has 2 or 3 options.
 
 ```json
@@ -150,6 +151,31 @@ outcome    = PASSED if (rule holds AND quorumMet) else FAILED
 
 The database's tally trigger applies the same formula, so a stored outcome that ignores quorum is refused.
 
+### Resolutions put before pass rules
+
+E-voting shipped (V56) before pass rules (V66), so a society may hold resolutions, open or closed, that were
+put without a rule. The upgrade invents nothing for them: no rule, no quorum and no outcome.
+
+| Field | A resolution put before pass rules | Every other resolution |
+|---|---|---|
+| `beforePassRules` | `true` | `false` |
+| `passRule`, `quorumRequired` | `null`: none was set when it was put | always present |
+| tally `result` (with its `outcome`) | `null`: the vote has totals, and nothing in Societix says whether it passed | always present |
+| tally `verification.outcomeMatches` | `null`: there is no outcome to check | `true` or `false` |
+
+`null` here never means "failed" or "not yet known". A client shows the totals and says that the resolution was
+put before pass rules; what the totals decided is for the society's own minutes.
+
+- They keep their 2 to 10 options, wording, window, ballots, totals, tally digest and audit entries unchanged.
+- An open one still takes ballots and is closed as usual. Its tally gives the totals only, even when it is shaped
+  like a motion.
+- `GET /tally` re-checks them like any other: commitments, totals, Merkle root, digest and audit entry.
+  `verified` is `true` when all of those hold.
+- A close answered before the upgrade still replays under its `Idempotency-Key`, with `result` and
+  `outcomeMatches` `null`.
+- `beforePassRules` is set by the migration alone. No request can set it, and the database refuses a new
+  resolution that carries it and any change to it, so a new resolution can never leave its rule out.
+
 Cast:
 
 ```json
@@ -184,6 +210,8 @@ The tally:
 The outcome is applied at the close and stored; the database refuses a tally whose outcome is not what
 the frozen rule and quorum give for its totals, or whose roll weight is not the frozen roll's. Every read
 applies the rule and quorum again to the totals recomputed from the published ballots (`outcomeMatches`).
+`result` and `outcomeMatches` are `null` only for a resolution
+[put before pass rules](#resolutions-put-before-pass-rules).
 The outcome is not hashed into the tally digest: anyone recomputes it from the digest's totals, the rule
 and the quorum shown with the resolution.
 
@@ -234,9 +262,12 @@ proof: [{side: LEFT|RIGHT, hash}]}`. Fold the leaf with each step (`node(hash, v
 - **Balanced box.** A deferred constraint trigger checks at every commit that a resolution has as many
   ballots as participations, with the same total weight.
 - **Frozen tally.** Written once, only for a closed resolution, only with the totals its ballots give,
-  the frozen roll's weight and the outcome its pass rule and quorum give (V66); never changed.
+  the frozen roll's weight and the outcome its pass rule and quorum give (V66), or no outcome for a resolution
+  put before pass rules; never changed.
 - **Resolutions** exist only for a frozen roll (foreign key) and change only to close, once; every one has
-  a pass rule, and the rule and the meeting's quorum are frozen with them (V66).
+  a pass rule, and the rule and the meeting's quorum are frozen with them (V66). The only ones without are those
+  that existed when V66 ran, marked `before_pass_rules`: a trigger refuses the mark on every insert and any
+  change to it, even by the owner.
 
 ## Trust model and limits
 

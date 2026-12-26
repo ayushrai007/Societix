@@ -217,6 +217,7 @@ erDiagram
         timestamptz closed_at
         uuid closed_by
         int8 version
+        bool before_pass_rules
         varchar pass_rule
         varchar pass_base
         int4 pass_numerator
