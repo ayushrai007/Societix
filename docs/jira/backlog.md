@@ -1359,7 +1359,7 @@ _Asset register and planned preventive maintenance with one task per occurrence.
 
 ### SOC-260 — Asset register
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Assets  |  **Labels:** `phase-3,assets,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Assets  |  **Labels:** `phase-3,assets,nbh-review`
 
 **Description:** Decision recorded in docs/04-the-6-modules.md: build the asset register and service schedules first; store inventory later. Add asset categories and assets (parent asset, make, model, serial, location, vendor, AMC contract, purchase date and cost, warranty, depreciation rate, status) and retire rather than delete, so service history survives. The handover pack can then include assets and warranties. (Review items: INV-01, INV-02.)
 

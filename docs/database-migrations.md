@@ -111,10 +111,12 @@ Recent and reserved versions:
 | V51 | SOC-114 ([#83](https://github.com/ayushrai007/Societix/pull/83), stacked on #75; merges after #76's V46 and the V47–V50 PRs) | `V51__create_approval_chains.sql`: `approval_policy` (versioned per subject type), `approval_level` (threshold and required approvals), `approval_round` (pins the policy version, one pending round per subject) and `approval_decision` (round version, the `Idempotency-Key` it was made under, a check that the decider is never the round's maker); forced RLS; the runtime role may update only a round's progress columns |
 | V52 | SOC-200 part 2 ([#85](https://github.com/ayushrai007/Societix/pull/85)) | `V52__create_history_imports.sql`: `import_job` (kind, status, version, file SHA-256 and size, creator, counts), `import_ledger_mapping` (source ledger → account, unit or bill head placeholder) and `import_row_error` (location and message only), all with forced RLS and tenant-qualified keys. No file or raw rows yet; SOC-52 storage (#69) has landed, so they can follow. Merges after V51 (#83). |
 | V53 | SOC-165 ([#89](https://github.com/ayushrai007/Societix/pull/89)) | `V53__create_society_documents.sql`: document folders with a visibility, documents and their append-only versions with `effective_from` and `superseded_by`, under forced tenant RLS; triggers keep version numbers contiguous, effective dates in order, a version's only change its one-time `superseded_by`, and nothing removable. Uses the existing `DOCUMENT` file purpose, so V37 is unchanged. Runs after V41 to V52 |
+| V54 | SOC-260 ([#90](https://github.com/ayushrai007/Societix/pull/90)) | `V54__create_asset_register.sql`: asset categories, assets and an append-only asset history under forced tenant RLS |
+| V55 | SOC-125 ([#88](https://github.com/ayushrai007/Societix/pull/88)) | `V55__create_workers.sql`: workers, assignments, credentials, entries and request outcomes |
 
 ### Order of the reserved versions
 
-V1 through V52 have landed. The open PRs hold the next numbers, and they merge in this order on
+V1 through V53 have landed. The open PRs hold the next numbers, and they merge in this order on
 every shared database:
 
 **V53 (#89) → V54 (#90) → V55 (#88) → V56 (#91) → V57 (#93) → V58 (#94) → V59 (#96) → V60 (#97)**

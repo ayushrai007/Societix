@@ -10,8 +10,8 @@ method and path, and `GET /api/v1/me/capabilities` returns the keys the caller m
 
 Role rules that the table shows: an `ACCOUNTANT` drafts money commands (requests a payout,
 creates or edits a vendor, proposes bank details) but never approves or executes one. A
-`FACILITY_MANAGER` has no finance access; the helpdesk, amenity, asset and gate endpoints it
-will use do not exist yet.
+`FACILITY_MANAGER` manages assets and categories without finance access. Only the committee
+can change purchase cost, depreciation and ledger account. Auditors can read these fields.
 
 | Action | PLATFORM_ADMIN | SECRETARY | TREASURER | COMMITTEE_MEMBER | OWNER | TENANT | GUARD | AUDITOR | FACILITY_MANAGER | ACCOUNTANT |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -31,6 +31,14 @@ will use do not exist yet.
 | `PUT /api/v1/approvals/policies/{subjectType}` | | yes | | | | | | | | |
 | `GET /api/v1/approvals/{roundId}` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/approvals/{roundId}/decisions` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/asset-categories` | | yes | yes | yes | | | | yes | yes | |
+| `POST /api/v1/asset-categories` | | yes | yes | yes | | | | | yes | |
+| `GET /api/v1/asset-categories/{categoryId}` | | yes | yes | yes | | | | yes | yes | |
+| `GET /api/v1/assets` | | yes | yes | yes | | | | yes | yes | |
+| `POST /api/v1/assets` | | yes | yes | yes | | | | | yes | |
+| `GET /api/v1/assets/{assetId}` | | yes | yes | yes | | | | yes | yes | |
+| `PATCH /api/v1/assets/{assetId}` | | yes | yes | yes | | | | | yes | |
+| `POST /api/v1/assets/{assetId}/retire` | | yes | yes | yes | | | | | yes | |
 | `GET /api/v1/audit-log` | | | | | | | | yes | | |
 | `GET /api/v1/audit-log/checkpoint` | | | | | | | | yes | | |
 | `POST /api/v1/audit-log/verification` | | | | | | | | yes | | |
