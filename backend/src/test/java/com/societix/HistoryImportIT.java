@@ -366,13 +366,16 @@ class HistoryImportIT {
     @Test
     void commitIsRefusedForADateWithNoOpenPeriod() throws Exception {
         Society society = society();
-        byte[] file = tally(LocalDate.of(2001, 4, 2));
+        // Earlier years get periods (part 3); a date after the society's latest period never does.
+        LocalDate after = fixtures.inTenant(society.tenant(), () -> jdbcTemplate.queryForObject(
+                "SELECT max(ends_on) + 40 FROM accounting_period", LocalDate.class));
+        byte[] file = tally(after);
         JsonNode job = created(society.treasurer(), file);
         map(society.treasurer(), id(job), 0, MAPPINGS).andExpect(status().isOk());
 
         commit(society.secretary(), id(job), 1, file)
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail").value(containsString("No open accounting period accepts 2001-04-02")));
+                .andExpect(jsonPath("$.detail").value(containsString("No open accounting period accepts " + after)));
         assertThat(importedJournals(society.tenant())).isZero();
     }
 
@@ -394,6 +397,8 @@ class HistoryImportIT {
                 .andExpect(jsonPath("$.counts.postedJournals").value(3));
 
         // Close that month the way the period close does: a second person finishes what the first started.
+        // An import may still repeat its unchanged vouchers; it may not post anything new on or before its end
+        // (decided 2026-12-26).
         fixtures.inTenant(society.tenant(), () -> jdbcTemplate.update(
                 "UPDATE accounting_period SET status = 'CLOSING', closing_started_by = ?, closing_started_at = now() "
                         + "WHERE id = ?", society.treasurer().userId(), earlier));

@@ -32,6 +32,26 @@ public interface HistoryLedgerReads {
      */
     List<DailyTotal> dailyTotals(UUID tenantId, Collection<String> accountCodes, LocalDate through, ImportedSource source);
 
+    /**
+     * Every account of the society, with its type and its balances in paise, debit positive, from all of the
+     * society's entries dated before {@code date} and before {@code yearStart}. Accounts without entries have
+     * zero balances.
+     */
+    List<AccountPosition> accountPositions(UUID tenantId, LocalDate date, LocalDate yearStart);
+
+    /**
+     * One account's balances before a date and before the start of that date's financial year.
+     *
+     * @param type the account's type: {@code ASSET}, {@code LIABILITY}, {@code EQUITY}, {@code INCOME} or
+     *     {@code EXPENSE}
+     */
+    record AccountPosition(String accountCode, String type, long balanceBeforeMinor, long balanceBeforeYearStartMinor) {
+
+        public boolean incomeOrExpense() {
+            return "INCOME".equals(type) || "EXPENSE".equals(type);
+        }
+    }
+
     /** One accounting period, as the period read API lists it. */
     record PeriodEnd(long periodId, LocalDate startsOn, LocalDate endsOn, String status) {}
 

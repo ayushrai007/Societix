@@ -23,7 +23,42 @@ public record ImportJobResponse(
         UUID committedBy,
         Instant committedAt,
         PageResponse<LedgerResponse> ledgers,
-        PageResponse<ErrorResponse> errors) {
+        PageResponse<ErrorResponse> errors,
+        PageResponse<SkippedVoucher> skippedVouchers,
+        PlanResponse plan) {
+
+    /**
+     * What the commit would do now, or what it did.
+     *
+     * @param createdPeriods how many earlier periods the commit created; null before it
+     * @param earlierYearsNetMinor for a later file, the ledger's income and expense accounts' net balance from
+     *     before the file's financial year, debit positive (a surplus is negative); null otherwise
+     * @param blockers why the commit would be refused now
+     * @param notices what the commit still checks that the preview cannot, without the file
+     */
+    public record PlanResponse(
+            LocalDate openingDate,
+            OpeningTreatment openingTreatment,
+            int openingDifferences,
+            Integer createdPeriods,
+            PageResponse<PeriodResponse> earlierPeriods,
+            PageResponse<OpeningLine> openingComparison,
+            Long earlierYearsNetMinor,
+            List<String> blockers,
+            List<String> notices) {}
+
+    public record PeriodResponse(LocalDate startsOn, LocalDate endsOn, String mode, Long periodId) {}
+
+    static PageResponse<PeriodResponse> periods(HistoryImportService.Page<PlannedPeriod> page) {
+        return new PageResponse<>(
+                page.items().stream().map(period -> new PeriodResponse(
+                        period.startsOn(), period.endsOn(), period.mode(), period.periodId())).toList(),
+                page.nextCursor());
+    }
+
+    static <T> PageResponse<T> page(HistoryImportService.Page<T> page) {
+        return new PageResponse<>(page.items(), page.nextCursor());
+    }
 
     public record Counts(
             int ledgers,
@@ -32,7 +67,8 @@ public record ImportJobResponse(
             int cancelledVouchers,
             int errors,
             Integer postedJournals,
-            Integer alreadyPostedJournals) {}
+            Integer alreadyPostedJournals,
+            int yearEndClosingVouchers) {}
 
     public record PageResponse<T>(List<T> items, String nextCursor) {}
 
@@ -45,12 +81,14 @@ public record ImportJobResponse(
             MappingTarget targetKind,
             String accountCode,
             UUID unitId,
-            String billHead) {
+            String billHead,
+            boolean profitAndLoss) {
 
         static LedgerResponse from(LedgerMapping ledger) {
             return new LedgerResponse(
                     ledger.sourceName(), ledger.openingBalanceMinor(), ledger.voucherCount(), ledger.required(),
-                    ledger.mapped(), ledger.target(), ledger.accountCode(), ledger.unitId(), ledger.billHead());
+                    ledger.mapped(), ledger.target(), ledger.accountCode(), ledger.unitId(), ledger.billHead(),
+                    ledger.profitAndLoss());
         }
     }
 
@@ -68,14 +106,18 @@ public record ImportJobResponse(
 
     static ImportJobResponse from(HistoryImportService.Preview preview) {
         ImportJob job = preview.job();
+        HistoryImportService.Plan plan = preview.plan();
         return new ImportJobResponse(
                 job.id(), job.kind(), job.status(), job.version(), job.fileSha256(), job.fileSizeBytes(),
                 job.complete(),
                 new Counts(job.ledgerCount(), preview.unmappedRequiredCount(), job.voucherCount(),
                         job.cancelledVoucherCount(), job.errorCount(), job.postedJournalCount(),
-                        job.alreadyPostedJournalCount()),
+                        job.alreadyPostedJournalCount(), job.closingVoucherCount()),
                 job.openingBalanceDifferenceMinor(), job.firstDate(), job.lastDate(), job.createdBy(),
                 job.createdAt(), job.committedBy(), job.committedAt(), ledgers(preview.ledgers()),
-                errors(preview.errors()));
+                errors(preview.errors()), page(preview.skippedVouchers()),
+                new PlanResponse(plan.openingDate(), plan.openingTreatment(), plan.openingDifferences(),
+                        job.createdPeriodCount(), periods(plan.earlierPeriods()), page(plan.openingComparison()),
+                        plan.earlierYearsNetMinor(), plan.blockers(), plan.notices()));
     }
 }

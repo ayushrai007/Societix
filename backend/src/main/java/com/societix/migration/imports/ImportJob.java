@@ -4,7 +4,10 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 
-/** One import job row. */
+/**
+ * One import job row. {@code openingTreatment}, {@code openingDate} and {@code createdPeriodCount} are set
+ * by the commit; they are null before it, and for a job committed before V59.
+ */
 public record ImportJob(
         UUID id,
         ImportKind kind,
@@ -25,4 +28,8 @@ public record ImportJob(
         UUID committedBy,
         Instant committedAt,
         Integer postedJournalCount,
-        Integer alreadyPostedJournalCount) {}
+        Integer alreadyPostedJournalCount,
+        int closingVoucherCount,
+        OpeningTreatment openingTreatment,
+        LocalDate openingDate,
+        Integer createdPeriodCount) {}

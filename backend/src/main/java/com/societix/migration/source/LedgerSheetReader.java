@@ -29,8 +29,14 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 /**
  * Reads a simple ledger sheet, as CSV or .xlsx, with the columns {@code Date}, {@code Voucher Type},
- * {@code Voucher No}, {@code Ledger}, {@code Debit}, {@code Credit} and optionally {@code Narration}.
- * Headers are matched case-insensitively. Nothing is saved.
+ * {@code Voucher No}, {@code Ledger}, {@code Debit}, {@code Credit} and optionally {@code Narration} and
+ * {@code Year End Closing}. Headers are matched case-insensitively. Nothing is saved.
+ *
+ * <p>A voucher is a year-end closing entry ({@link YearEndClosing}) when a row of it says {@code Yes} (also
+ * {@code Y}, {@code True} or {@code 1}) in the {@code Year End Closing} column, and is not one when a row
+ * says {@code No} ({@code N}, {@code False}, {@code 0}). The rows of one voucher must not disagree. Where
+ * every row leaves the column blank, or the sheet has no such column, the voucher type decides: one of
+ * {@link YearEndClosing#VOUCHER_TYPES} is a closing entry.
  *
  * <p>Rows are numbered as a spreadsheet shows them: a quoted line break does not start a new row.
  *
@@ -59,7 +65,8 @@ public final class LedgerSheetReader {
 
     private enum Column {
         DATE("date"), TYPE("voucher type"), NUMBER("voucher no", "voucher no.", "voucher number"),
-        LEDGER("ledger"), DEBIT("debit"), CREDIT("credit"), NARRATION("narration");
+        LEDGER("ledger"), DEBIT("debit"), CREDIT("credit"), NARRATION("narration"),
+        YEAR_END_CLOSING("year end closing", "year-end closing", "closing entry");
 
         private final List<String> headers;
 
@@ -238,6 +245,8 @@ public final class LedgerSheetReader {
         final StringBuilder narration = new StringBuilder();
         final List<SourceVoucherLine> lines = new ArrayList<>();
         boolean bad;
+        /** The Year End Closing column's answer: null until a row of the voucher gives one. */
+        Boolean closingMark;
 
         VoucherInProgress(String key, String type, String number, LocalDate date, int row) {
             this.key = key;
@@ -305,7 +314,7 @@ public final class LedgerSheetReader {
             }
             List<String> missing = new ArrayList<>();
             for (Column column : Column.values()) {
-                if (column != Column.NARRATION && !found.containsKey(column)) {
+                if (column != Column.NARRATION && column != Column.YEAR_END_CLOSING && !found.containsKey(column)) {
                     missing.add(column.headers.getFirst());
                 }
             }
@@ -376,7 +385,28 @@ public final class LedgerSheetReader {
                 }
                 current.narration.append(narration);
             }
+            closingMark(cell(row, Column.YEAR_END_CLOSING), location);
             line(row, location).ifPresentOrElse(current.lines::add, () -> current.bad = true);
+        }
+
+        private void closingMark(String text, String location) {
+            if (text.isEmpty()) {
+                return;
+            }
+            Boolean mark = switch (text.toLowerCase(Locale.ROOT)) {
+                case "yes", "y", "true", "1" -> Boolean.TRUE;
+                case "no", "n", "false", "0" -> Boolean.FALSE;
+                default -> null;
+            };
+            if (mark == null) {
+                errors.add(location, "Year End Closing must be Yes or No");
+                current.bad = true;
+            } else if (current.closingMark != null && !current.closingMark.equals(mark)) {
+                errors.add(location, "the rows of one voucher disagree on Year End Closing");
+                current.bad = true;
+            } else {
+                current.closingMark = mark;
+            }
         }
 
         private Optional<SourceVoucherLine> line(RawRow row, String location) {
@@ -423,8 +453,11 @@ public final class LedgerSheetReader {
             if (voucher == null || voucher.bad) {
                 return;
             }
+            // The column, where a row fills it in, decides; otherwise the voucher type does.
+            boolean closing = voucher.closingMark != null
+                    ? voucher.closingMark : YearEndClosing.isClosingType(voucher.type);
             SourceVoucher read = new SourceVoucher(voucher.key, voucher.type, voucher.number, voucher.date,
-                    voucher.narration.isEmpty() ? null : voucher.narration.toString(), false, voucher.lines);
+                    voucher.narration.isEmpty() ? null : voucher.narration.toString(), false, voucher.lines, closing);
             if (read.totalDebitMinor() != read.totalCreditMinor()) {
                 errors.add(voucher.location(), "debits and credits do not balance: debits "
                         + BigDecimal.valueOf(read.totalDebitMinor(), 2).toPlainString() + ", credits "

@@ -417,6 +417,11 @@ The full design, the rules for retained source data and the open questions are i
 the latest) applies to the manual-period request, not to the import path. SOC-200 builds everything
 else, and still waits for part 2.
 
+**Built by SOC-200 part 3 (rules decided 2026-12-26):** the import's commit adds the earlier years'
+periods in the society's own mode, the one exception to R8.2, with the usual `PERIOD_CREATED` events. It
+is refused once any period is `CLOSED`, and adds no earlier period while one is `CLOSING`. See
+[earlier financial years](../../api/imports.md#earlier-financial-years-soc-200-part-3).
+
 ### First manual period and financial-year close: decided 2026-12-16
 
 - A society's first manual period must start on 1 April of its financial year.

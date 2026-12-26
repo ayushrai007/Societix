@@ -128,6 +128,33 @@ public class HistoryLedgerReadService implements HistoryLedgerReads {
                 through);
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    public List<AccountPosition> accountPositions(UUID tenantId, LocalDate date, LocalDate yearStart) {
+        tenantSql.setTenant(tenantId);
+        return jdbc.query(
+                """
+                SELECT account.code, account.type,
+                       coalesce(sum(entry.debit_minor - entry.credit_minor), 0) AS before_date,
+                       coalesce(sum(entry.debit_minor - entry.credit_minor) FILTER (WHERE txn.txn_date < ?), 0)
+                           AS before_year
+                FROM ledger_account account
+                LEFT JOIN (ledger_entry entry
+                           JOIN ledger_transaction txn
+                             ON txn.tenant_id = entry.tenant_id AND txn.id = entry.txn_id AND txn.txn_date < ?)
+                  ON entry.tenant_id = account.tenant_id AND entry.account_id = account.id
+                GROUP BY account.code, account.type
+                ORDER BY account.code COLLATE "C"
+                """,
+                (row, number) -> new AccountPosition(
+                        row.getString("code"),
+                        row.getString("type"),
+                        row.getLong("before_date"),
+                        row.getLong("before_year")),
+                yearStart,
+                date);
+    }
+
     private static Set<String> refs(ImportedSource source) {
         Set<String> refs = new HashSet<>(source.voucherKeys());
         if (source.openingKey() != null) {

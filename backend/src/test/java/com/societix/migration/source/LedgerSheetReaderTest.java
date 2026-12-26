@@ -42,6 +42,34 @@ class LedgerSheetReaderTest {
     }
 
     @Test
+    void theYearEndClosingColumnOrAClosingVoucherTypeMarksAClosingEntry() {
+        String csv = """
+                Date,Voucher Type,Voucher No,Ledger,Debit,Credit,Year End Closing
+                2025-03-31,Journal,J-9,Maintenance Charges,500.00,,Yes
+                ,,,Income and Expenditure,,500.00,
+                2025-03-31,Closing Entry,C-1,Maintenance Charges,1.00,,
+                ,,,Income and Expenditure,,1.00,
+                2025-03-31,Closing Entry,C-2,Maintenance Charges,1.00,,No
+                ,,,Income and Expenditure,,1.00,
+                2025-03-31,Journal,J-10,Maintenance Charges,1.00,,Yes
+                ,,,Income and Expenditure,,1.00,No
+                2025-03-31,Journal,J-11,Maintenance Charges,1.00,,Maybe
+                ,,,Income and Expenditure,,1.00,
+                """;
+        SourceReadResult result = reader.readCsv(new ByteArrayInputStream(csv.getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(result.vouchers()).extracting(SourceVoucher::number, SourceVoucher::yearEndClosing)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("J-9", true),
+                        org.assertj.core.groups.Tuple.tuple("C-1", true),
+                        // The column, when filled in, decides over the voucher type.
+                        org.assertj.core.groups.Tuple.tuple("C-2", false));
+        assertThat(result.errors()).extracting(ReadError::message).containsExactly(
+                "the rows of one voucher disagree on Year End Closing",
+                "Year End Closing must be Yes or No");
+    }
+
+    @Test
     void unbalancedVouchersAndMalformedAmountsAreErrorRows() {
         // Rows are counted as records, as a spreadsheet shows them: the quoted line break in row 4 is one row.
         SourceReadResult result = reader.readCsv(new ByteArrayInputStream(TallyXmlReaderTest.bytes("ledger-sheet.csv")));

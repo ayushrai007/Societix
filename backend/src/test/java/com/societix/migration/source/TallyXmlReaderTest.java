@@ -43,6 +43,23 @@ class TallyXmlReaderTest {
     }
 
     @Test
+    void aVoucherOfAYearEndClosingTypeIsMarkedSoItIsListedAndNotPosted() {
+        SourceReadResult result = read("tally-year-end-closing.xml");
+
+        assertThat(result.errors()).isEmpty();
+        assertThat(result.vouchers()).extracting(SourceVoucher::sourceKey, SourceVoucher::yearEndClosing,
+                        SourceVoucher::postable)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("v-1", false, true),
+                        // "Year-End  Closing": case, hyphens and spaces are ignored.
+                        org.assertj.core.groups.Tuple.tuple("v-close", true, false),
+                        // Cancelled wins: it is listed as cancelled, not as a closing entry.
+                        org.assertj.core.groups.Tuple.tuple("v-close-cancelled", false, false));
+        assertThat(YearEndClosing.isClosingType("Journal")).isFalse();
+        assertThat(YearEndClosing.isClosingType("closing_entries")).isTrue();
+    }
+
+    @Test
     void readsOpeningBalancesAsDebitPositivePaise() {
         SourceReadResult result = read("tally-balanced.xml");
 
@@ -228,6 +245,25 @@ class TallyXmlReaderTest {
         assertThat(result.ledgers().get(1).closingBalanceMinor()).isNull();
         assertThat(result.errors()).singleElement()
                 .satisfies(error -> assertThat(error.message()).contains("CLOSINGBALANCE"));
+    }
+
+    @Test
+    void marksTheProfitAndLossLedgerByItsReservedNameOrItsName() {
+        String xml = "<ENVELOPE><BODY><IMPORTDATA><REQUESTDATA>"
+                + "<TALLYMESSAGE><LEDGER NAME=\"Surplus Account\" RESERVEDNAME=\"Profit &amp; Loss A/c\">"
+                + "<GUID>l-pl</GUID><OPENINGBALANCE>300.00</OPENINGBALANCE></LEDGER></TALLYMESSAGE>"
+                + "<TALLYMESSAGE><LEDGER NAME=\"Income &amp; Expenditure A/c\"><GUID>l-ie</GUID></LEDGER></TALLYMESSAGE>"
+                + "<TALLYMESSAGE><LEDGER NAME=\"Cash\" RESERVEDNAME=\"Cash\"><GUID>l-c</GUID>"
+                + "<OPENINGBALANCE>-300.00</OPENINGBALANCE></LEDGER></TALLYMESSAGE>"
+                + "</REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>";
+
+        SourceReadResult result = reader.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(result.errors()).isEmpty();
+        assertThat(result.ledgers()).extracting(SourceLedger::name, SourceLedger::profitAndLoss).containsExactly(
+                org.assertj.core.groups.Tuple.tuple("Surplus Account", true),
+                org.assertj.core.groups.Tuple.tuple("Income & Expenditure A/c", true),
+                org.assertj.core.groups.Tuple.tuple("Cash", false));
     }
 
     private static void assertNoNarrationInErrors(SourceReadResult result) {
