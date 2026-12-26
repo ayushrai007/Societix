@@ -45,7 +45,8 @@ import tools.jackson.databind.node.ObjectNode;
  * quotation, whose lines it copies, or standalone, and edited as a draft. Submission freezes its terms
  * in a revision and opens an approval round ({@link #SUBJECT_TYPE}) that pins the policy version; the
  * last approval issues it. An amendment returns an issued order to draft as the next revision, to be
- * approved again; goods cannot be received while it is a draft. Every command locks the order first.
+ * approved again; goods cannot be received while it is a draft, and vendor bills stay checked against
+ * the issued revision ({@link PurchaseOrderRepository#issuedTerms}). Every command locks the order first.
  */
 @Service
 public class PurchaseOrderService {
@@ -337,7 +338,9 @@ public class PurchaseOrderService {
 
     /**
      * A decision on the order's round from the approvals inbox. The person who raised or submitted the
-     * order cannot decide, and the live terms must still be the ones the round was opened for.
+     * order cannot decide, and the live terms must still be the ones the round was opened for. The last
+     * approval is refused, and nothing of it kept, when the order's vendor bills that are not cancelled
+     * already come to more than the new total.
      */
     @Transactional
     public void decide(UUID tenantId, ApprovalRound round, UUID deciderId, ApprovalDecisionType decision,
@@ -360,6 +363,12 @@ public class PurchaseOrderService {
         }
         ApprovalRound after = approvals.record(tenantId, round.id(), deciderId, decision, reason);
         if (after.status() == ApprovalRoundStatus.APPROVED) {
+            long billed = orders.billedMinor(order.id());
+            if (billed > order.totalMinor()) {
+                throw new ApprovalConflictException("The purchase order's vendor bills already come to " + billed
+                        + " paise, more than the amended total of " + order.totalMinor()
+                        + "; cancel bills or reject the amendment");
+            }
             orders.decideRevision(pending.id(), PurchaseRequestRevision.Outcome.APPROVED, deciderId,
                     PurchaseRequestService.now(), null);
             orders.issue(order.id(), receivedStatus(order));

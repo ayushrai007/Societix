@@ -353,8 +353,16 @@ revision `n + 1`. While it is not `DRAFT`, the database refuses any change to it
 can then change, for an order from a request too, but a line never goes below its received quantity
 and a line with received quantity is never removed (`409`, and the database refuses both). The amended
 terms are submitted and approved again like the first revision, for the new total. While an amendment
-is a draft or waiting for approval, no goods are received against the order. An amendment is refused
-while a receipt of the order waits for approval.
+is a draft or waiting for approval, no goods are received or reversed against the order, and its vendor
+bills are still checked against the issued revision ([below](#vendor-bills-against-an-order)). The
+order's response shows the amended terms meanwhile, so `totalMinor`, `qty` and `remainingQty` are those of
+the draft; the terms in force are `GET /revisions/{issuedRevision}`. An amendment is refused while a
+receipt of the order waits for approval.
+
+The last approval of an amendment is refused with `409 SOC-409-CONFLICT` when the order's vendor bills
+that are not cancelled already come to more than the amended total. Nothing of that approval is kept:
+the round still waits, and it can be approved once enough bills are cancelled, or rejected. A total
+of exactly what is billed is issued.
 
 **Cancel and close.** `POST /cancel` with a reason cancels an order that has received nothing and has
 no vendor bills that are not cancelled; from `SUBMITTED` the round is closed and the revision's outcome
@@ -403,9 +411,22 @@ order line by `orderLineId` (or `orderLineNo`), at most once, with a quantity ab
 ## Vendor bills against an order
 
 A vendor bill (SOC-113) may name `poId`: an order of the same vendor that has been issued and is not
-cancelled. The order's bills that are not cancelled may add up (`grossMinor + gstInputMinor`) to no
-more than the order's `totalMinor`. An order with bills that are not cancelled cannot be cancelled. See
-[vendor bills](vendor-bills.md).
+cancelled. The order's bills that are not cancelled (`DRAFT`, `APPROVED`, `PART_PAID` and `PAID`) may add
+up (`grossMinor + gstInputMinor`) to no more than the total of the **last issued revision**
+(`409` otherwise). Cancelling a bill frees its amount. An order with bills that are not cancelled cannot
+be cancelled.
+
+| The order | Total its bills are checked against |
+|---|---|
+| Never issued (`DRAFT` or `SUBMITTED`, `issuedRevision` empty) | none: it takes no bill |
+| Issued or closed | the issued revision's |
+| Amendment in `DRAFT`, waiting for approval, or rejected back to `DRAFT` | the revision issued before the amendment |
+| Amendment approved | the amended revision's |
+
+A bill and the issue of an amendment both lock the order first, so whichever comes second is checked
+against what the first one committed: a bill entered before a smaller amendment is issued stops that
+amendment, and one entered after it is held to the smaller total. The database enforces both checks under
+the same lock. See [vendor bills](vendor-bills.md).
 
 ## Order audit and events
 

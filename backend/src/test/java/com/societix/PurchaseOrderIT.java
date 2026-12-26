@@ -17,6 +17,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,7 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
  * SOC-115 part 2 acceptance tests: purchase orders with lines from an approved request's selected
  * quotation or standalone, approved through their own SOC-114 chain; amendments approved again; goods
  * receipts that cannot exceed what remains without a separate approval; vendor bills linked to an
- * order; an approved request with a live order cannot be cancelled; idempotency and tenancy.
+ * order and kept within its last issued revision; an approved request with a live order cannot be cancelled; idempotency and tenancy.
  */
 @SpringBootTest(properties = "societix.outbox.poller.enabled=false")
 @AutoConfigureMockMvc
@@ -323,6 +329,149 @@ class PurchaseOrderIT {
                 .andExpect(jsonPath("$.detail").value(Matchers.containsString("vendor bills")));
     }
 
+    // An amendment nobody has approved raises nothing: bills stay within the last issued revision's total.
+    @Test
+    void billsStayWithinTheIssuedRevisionUntilAnAmendmentIsIssued() throws Exception {
+        Fixture f = fixture();
+        UUID vendor = f.vendors.get(0);
+        // An order waiting for its first approval was never issued, so it takes no bill.
+        UUID first = id(read(raiseStandalone(f, "cap-first").andExpect(status().isCreated())));
+        submitOrder(f, f.treasurer, first, "cap-first-submit").andExpect(status().isOk());
+        bill(f, vendor, first, "CAP-0", 1, "cap-0").andExpect(status().isConflict());
+
+        UUID orderId = issuedStandalone(f, "cap");
+        bill(f, vendor, orderId, "CAP-1", 700_000, "cap-1").andExpect(status().isCreated());
+        amendTo(f, orderId, "20", "cap-up").andExpect(jsonPath("$.totalMinor").value(1_168_000));
+        // The amendment is a draft: 768,000 still applies, in the API and the database.
+        bill(f, vendor, orderId, "CAP-2", 68_001, "cap-2").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-INVALID-TRANSITION-VENDOR-BILL"))
+                .andExpect(jsonPath("$.detail").value(Matchers.containsString("total of 768000 in issued revision 1")));
+        assertThatThrownBy(() -> fixtures.inTenant(f.tenant, () -> insertBill(f, vendor, orderId, 68_001)))
+                .hasStackTraceContaining("more than its issued total");
+        // It waits for approval: the same, and what the issued revision allows still goes through.
+        submitOrder(f, f.treasurer, orderId, "cap-up-submit").andExpect(status().isOk());
+        bill(f, vendor, orderId, "CAP-3", 68_001, "cap-3").andExpect(status().isConflict());
+        assertThatThrownBy(() -> fixtures.inTenant(f.tenant, () -> insertBill(f, vendor, orderId, 68_001)))
+                .hasStackTraceContaining("more than its issued total");
+        bill(f, vendor, orderId, "CAP-4", 68_000, "cap-4").andExpect(status().isCreated());
+        // Goods wait for the approval too, and an order with live bills is not cancelled meanwhile.
+        UUID cement = lineId(f, orderId, 0);
+        receive(f, orderId, orderVersion(f, orderId), "cap-recv", line(cement, "1")).andExpect(status().isConflict());
+        command(f, orderId, "cancel", "Not needed", "cap-cancel").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(Matchers.containsString("vendor bills")));
+
+        // Rejected: the order is a draft of revision 3 and the old total stays.
+        decide(f.checker, orderRound(f, orderId, 2), "REJECT", "Too much cement", "cap-reject")
+                .andExpect(status().isOk());
+        bill(f, vendor, orderId, "CAP-5", 1, "cap-5").andExpect(status().isConflict());
+        // Withdrawn: the maker puts the issued terms back. The old total stays before and after approval.
+        updateOrder(f, orderId, cementLines(f, orderId, "10")).andExpect(status().isOk());
+        bill(f, vendor, orderId, "CAP-6", 1, "cap-6").andExpect(status().isConflict());
+        submitOrder(f, f.treasurer, orderId, "cap-back-submit").andExpect(status().isOk());
+        decide(f.checker, orderRound(f, orderId, 3), "APPROVE", null, "cap-back").andExpect(status().isOk());
+        bill(f, vendor, orderId, "CAP-7", 1, "cap-7").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(Matchers.containsString("total of 768000 in issued revision 3")));
+
+        // Issued: from now on the new total applies, to the paisa.
+        amendTo(f, orderId, "20", "cap-up-2");
+        submitOrder(f, f.treasurer, orderId, "cap-up-2-submit").andExpect(status().isOk());
+        decide(f.checker, orderRound(f, orderId, 4), "APPROVE", null, "cap-up-2-approve").andExpect(status().isOk());
+        bill(f, vendor, orderId, "CAP-8", 400_001, "cap-8").andExpect(status().isConflict());
+        bill(f, vendor, orderId, "CAP-9", 400_000, "cap-9").andExpect(status().isCreated());
+        bill(f, vendor, orderId, "CAP-10", 1, "cap-10").andExpect(status().isConflict());
+    }
+
+    // A smaller amendment is not issued below the bills that count; down to exactly them it is.
+    @Test
+    void anAmendmentIsNotIssuedBelowTheOrdersLiveBills() throws Exception {
+        Fixture f = fixture();
+        UUID vendor = f.vendors.get(0);
+        UUID orderId = issuedStandalone(f, "less");
+        UUID approvedBill = id(read(bill(f, vendor, orderId, "LESS-1", 500_000, "less-1")
+                .andExpect(status().isCreated())));
+        perform(post("/api/v1/vendor-bills/{id}/approve", approvedBill).header("Idempotency-Key", "less-1-approve")
+                .header("If-Match", "\"0\""), f.checker).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"));
+        UUID draftBill = id(read(bill(f, vendor, orderId, "LESS-2", 68_000, "less-2").andExpect(status().isCreated())));
+        amendTo(f, orderId, "5", "less").andExpect(jsonPath("$.totalMinor").value(568_000));
+        // Until the smaller amendment is issued, the issued total still applies.
+        UUID extraBill = id(read(bill(f, vendor, orderId, "LESS-3", 1, "less-3").andExpect(status().isCreated())));
+        submitOrder(f, f.treasurer, orderId, "less-submit").andExpect(status().isOk());
+        UUID round = orderRound(f, orderId, 2);
+
+        decide(f.checker, round, "APPROVE", null, "less-approve-1").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-CONFLICT"))
+                .andExpect(jsonPath("$.detail").value(Matchers.containsString(
+                        "already come to 568001 paise, more than the amended total of 568000")));
+        // The refused approval left nothing behind: the round still waits and revision 1 still stands.
+        perform(get("/api/v1/purchase-orders/{id}", orderId), f.auditor)
+                .andExpect(jsonPath("$.status").value("SUBMITTED"))
+                .andExpect(jsonPath("$.issuedRevision").value(1))
+                .andExpect(jsonPath("$.revisions[1].outcome").value("PENDING"));
+        assertThat(fixtures.count(f.tenant, "approval_decision", "round_id = ?", round)).isZero();
+        assertThatThrownBy(() -> fixtures.inTenant(f.tenant, () -> issueInDatabase(f, orderId)))
+                .hasStackTraceContaining("cannot be issued below the order's vendor bills");
+
+        // Cancelling one paisa of bills leaves exactly the new total, which is issued.
+        cancelBill(f, extraBill, "less-cancel-3").andExpect(status().isOk());
+        decide(f.checker, round, "APPROVE", null, "less-approve-2").andExpect(status().isOk());
+        perform(get("/api/v1/purchase-orders/{id}", orderId), f.auditor)
+                .andExpect(jsonPath("$.status").value("ISSUED"))
+                .andExpect(jsonPath("$.issuedRevision").value(2));
+        bill(f, vendor, orderId, "LESS-4", 1, "less-4").andExpect(status().isConflict());
+        // Cancelled bills, a draft or an approved one, free their amount and no more.
+        cancelBill(f, draftBill, "less-cancel-2").andExpect(status().isOk());
+        cancelBill(f, approvedBill, "less-cancel-1").andExpect(status().isOk());
+        bill(f, vendor, orderId, "LESS-5", 568_001, "less-5").andExpect(status().isConflict());
+        bill(f, vendor, orderId, "LESS-6", 568_000, "less-6").andExpect(status().isCreated());
+    }
+
+    // Concurrency: whichever of a bill and a smaller amendment takes the order's lock first, the other
+    // waits and is then checked against what the first committed.
+    @Test
+    void aBillAndASmallerAmendmentCannotPassTheirChecksTogether() throws Exception {
+        Fixture f = fixture();
+        UUID vendor = f.vendors.get(0);
+        UUID billFirst = submittedDecrease(f, "bill-first");
+        assertThat(race(f, () -> code(bill(f, vendor, billFirst, "RACE-1", 568_001, "race-1")),
+                () -> code(decide(f.checker, orderRound(f, billFirst, 2), "APPROVE", null, "race-approve-1"))))
+                .containsExactly(201, 409);
+        assertThat(issuedRevision(f, billFirst)).isEqualTo(1);
+
+        UUID issueFirst = submittedDecrease(f, "issue-first");
+        assertThat(race(f, () -> code(decide(f.checker, orderRound(f, issueFirst, 2), "APPROVE", null,
+                "race-approve-2")), () -> code(bill(f, vendor, issueFirst, "RACE-2", 568_001, "race-2"))))
+                .containsExactly(200, 409);
+        assertThat(issuedRevision(f, issueFirst)).isEqualTo(2);
+        assertThat(fixtures.count(f.tenant, "vendor_bill", "po_id = ?", issueFirst)).isZero();
+    }
+
+    // The same two orders on the database's own guards, with no service lock taken first.
+    @Test
+    void theDatabaseGuardsHoldWhenABillAndASmallerAmendmentMeet() throws Exception {
+        Fixture f = fixture();
+        UUID vendor = f.vendors.get(0);
+        UUID billFirst = submittedDecrease(f, "db-bill-first");
+        assertThatThrownBy(() -> race(f, () -> insertBill(f, vendor, billFirst, 568_001),
+                () -> fixtures.inTenant(f.tenant, () -> issueInDatabase(f, billFirst))))
+                .hasStackTraceContaining("cannot be issued below the order's vendor bills");
+        assertThat(issuedRevision(f, billFirst)).isEqualTo(1);
+        assertThat(fixtures.count(f.tenant, "vendor_bill", "po_id = ?", billFirst)).isEqualTo(1);
+
+        UUID issueFirst = submittedDecrease(f, "db-issue-first");
+        assertThatThrownBy(() -> race(f, () -> issueInDatabase(f, issueFirst),
+                () -> fixtures.inTenant(f.tenant, () -> insertBill(f, vendor, issueFirst, 568_001))))
+                .hasStackTraceContaining("more than its issued total");
+        assertThat(issuedRevision(f, issueFirst)).isEqualTo(2);
+
+        // Two bills that only fit one at a time.
+        UUID twoBills = issuedStandalone(f, "db-two-bills");
+        assertThatThrownBy(() -> race(f, () -> insertBill(f, vendor, twoBills, 400_000),
+                () -> fixtures.inTenant(f.tenant, () -> insertBill(f, vendor, twoBills, 400_000))))
+                .hasStackTraceContaining("more than its issued total");
+        assertThat(fixtures.count(f.tenant, "vendor_bill", "po_id = ?", twoBills)).isEqualTo(1);
+    }
+
     // Mandatory idempotency: a repeated create or receipt with the same key makes nothing twice.
     @Test
     void repeatedCommandsWithTheSameKeyMakeNothingTwice() throws Exception {
@@ -387,6 +536,15 @@ class PurchaseOrderIT {
         command(b, orderId, "cancel", "Not ours", "b-cancel").andExpect(status().isNotFound());
         perform(get("/api/v1/purchase-orders"), b.treasurer).andExpect(jsonPath("$.items").isEmpty());
         bill(b, b.vendors.get(0), orderId, "B-INV", 100, "b-bill").andExpect(status().isBadRequest());
+        // Nor in the database, where society A's bills are not counted for society B either.
+        assertThatThrownBy(() -> fixtures.inTenant(b.tenant, () -> insertBill(b, b.vendors.get(0), orderId, 100)))
+                .hasStackTraceContaining("names an issued purchase order of the same vendor");
+        bill(a, a.vendors.get(0), orderId, "A-INV", 100, "a-bill").andExpect(status().isCreated());
+        String billed = "select purchase_order_billed(?, ?)";
+        assertThat(fixtures.inTenant(a.tenant, () -> jdbc.queryForObject(billed, Long.class, a.tenant, orderId)))
+                .isEqualTo(100);
+        assertThat(fixtures.inTenant(b.tenant, () -> jdbc.queryForObject(billed, Long.class, a.tenant, orderId)))
+                .isZero();
 
         for (String table : List.of("purchase_order", "purchase_order_line", "purchase_order_revision",
                 "goods_receipt", "goods_receipt_line")) {
@@ -558,6 +716,112 @@ class PurchaseOrderIT {
                 .contentType(MediaType.APPLICATION_JSON).content(fixtures.json(Map.of("vendorId", vendorId,
                         "vendorInvoiceNo", invoice, "billDate", "2026-12-22", "dueOn", "2027-01-21",
                         "poId", orderId, "grossMinor", gross, "gstInputMinor", 0, "tdsMinor", 0))), f.treasurer);
+    }
+
+    /** Amends an issued order to {@code cement} bags, keeping the sand: 5 make 568,000, 10 768,000, 20 1,168,000. */
+    private ResultActions amendTo(Fixture f, UUID orderId, String cement, String key) throws Exception {
+        command(f, orderId, "amend", null, "amend-" + key).andExpect(status().isOk());
+        return updateOrder(f, orderId, cementLines(f, orderId, cement)).andExpect(status().isOk());
+    }
+
+    /** The order's two current lines, with {@code qty} cement bags. */
+    private List<Map<String, Object>> cementLines(Fixture f, UUID orderId, String qty) throws Exception {
+        return List.of(orderLine(lineId(f, orderId, 0), "Cement bags", qty, 40_000),
+                orderLine(lineId(f, orderId, 1), "River sand", "1", 300_000));
+    }
+
+    private UUID lineId(Fixture f, UUID orderId, int index) throws Exception {
+        return UUID.fromString(read(perform(get("/api/v1/purchase-orders/{id}", orderId), f.treasurer))
+                .get("lines").get(index).get("id").asString());
+    }
+
+    /** An order issued for 768,000 whose amendment to 568,000 waits for approval. */
+    private UUID submittedDecrease(Fixture f, String key) throws Exception {
+        UUID orderId = issuedStandalone(f, key);
+        amendTo(f, orderId, "5", key);
+        submitOrder(f, f.treasurer, orderId, key + "-less").andExpect(status().isOk());
+        return orderId;
+    }
+
+    private Integer issuedRevision(Fixture f, UUID orderId) {
+        return fixtures.inTenant(f.tenant, () -> jdbc.queryForObject(
+                "select issued_revision from purchase_order where id = ?", Integer.class, orderId));
+    }
+
+    private ResultActions cancelBill(Fixture f, UUID billId, String key) throws Exception {
+        long version = fixtures.rowVersion(f.tenant, "vendor_bill", billId);
+        return perform(post("/api/v1/vendor-bills/{id}/cancel", billId).header("Idempotency-Key", key)
+                .header("If-Match", "\"" + version + "\"").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\": \"Entered twice\"}"), f.treasurer);
+    }
+
+    /** A draft bill stored without the service, so only the database checks it. Runs in the caller's transaction. */
+    private int insertBill(Fixture f, UUID vendorId, UUID orderId, long gross) {
+        return jdbc.update("""
+                insert into vendor_bill (id, tenant_id, vendor_id, vendor_invoice_no, bill_date, due_on, po_id,
+                    gross_minor, expense_account_id, payable_account_id, maker_id, idempotency_key)
+                values (?, ?, ?, ?, date '2026-12-22', date '2027-01-21', ?, ?,
+                    (select id from ledger_account where code = '5000'),
+                    (select id from ledger_account where code = '2000'), ?, ?)
+                """, UUID.randomUUID(), f.tenant, vendorId, "DB-" + UUID.randomUUID(), orderId, gross,
+                f.treasurer.userId(), UUID.randomUUID().toString());
+    }
+
+    /** Issues the submitted revision without the service, so only the database checks it. */
+    private int issueInDatabase(Fixture f, UUID orderId) {
+        jdbc.update("update purchase_order_revision set outcome = 'APPROVED', decided_by = ?, decided_at = now() "
+                + "where order_id = ? and outcome = 'PENDING'", f.checker.userId(), orderId);
+        return jdbc.update("update purchase_order set status = 'ISSUED', issued_revision = revision "
+                + "where id = ? and status = 'SUBMITTED'", orderId);
+    }
+
+    /**
+     * Runs {@code first} in a transaction that stays open until {@code second}, in a transaction of its
+     * own, waits for a database lock; then commits it and gives both results. {@code second} must wait.
+     */
+    private List<Integer> race(Fixture f, Callable<Integer> first, Callable<Integer> second) throws Exception {
+        CountDownLatch firstRan = new CountDownLatch(1);
+        CountDownLatch commit = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> one = pool.submit(() -> fixtures.inTenant(f.tenant, () -> {
+                try {
+                    int result = first.call();
+                    firstRan.countDown();
+                    if (!commit.await(60, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("never told to commit");
+                    }
+                    return result;
+                } catch (Exception exception) {
+                    throw new IllegalStateException(exception);
+                } finally {
+                    firstRan.countDown();
+                }
+            }));
+            assertThat(firstRan.await(30, TimeUnit.SECONDS)).isTrue();
+            Future<Integer> two = pool.submit(second);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (!two.isDone() && lockWaits() == 0 && System.nanoTime() < deadline) {
+                Thread.sleep(20);
+            }
+            assertThat(two.isDone()).as("the second waits for the first to commit").isFalse();
+            assertThat(lockWaits()).as("the second waits for a database lock").isPositive();
+            commit.countDown();
+            int firstResult = one.get(30, TimeUnit.SECONDS);
+            return List.of(firstResult, two.get(30, TimeUnit.SECONDS));
+        } finally {
+            commit.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    private int lockWaits() {
+        return jdbc.queryForObject("select count(*) from pg_stat_activity where datname = current_database() "
+                + "and wait_event_type = 'Lock'", Integer.class);
+    }
+
+    private static int code(ResultActions result) {
+        return result.andReturn().getResponse().getStatus();
     }
 
     private ResultActions decide(Member decider, UUID roundId, String decision, String reason, String key)

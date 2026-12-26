@@ -48,8 +48,10 @@ from another society returns `404`. Commands need an `Idempotency-Key` of 1 to 2
   ([procurement](procurement.md#vendor-bills-against-an-order)) from the same vendor that has been
   issued and is not cancelled (`400` if it is not the society's or is another vendor's, `409` if it
   was never issued or is cancelled). The order's bills that are not cancelled, this one included, may
-  add up (`grossMinor + gstInputMinor`) to no more than the order's `totalMinor`; otherwise `409`. The
-  database checks the order and its vendor too.
+  add up (`grossMinor + gstInputMinor`) to no more than the total of the order's last issued revision;
+  otherwise `409`. An amendment that is a draft or waits for approval does not raise or lower that total
+  until it is issued, and it is not issued below the order's bills that are not cancelled. The database
+  checks the order, its vendor and the total too.
 
 ## Approval and the accrual journal
 

@@ -196,6 +196,13 @@ LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
     WHERE line.tenant_id = p_tenant AND line.order_line_id = p_line AND receipt.status = 'RECORDED'
 $$;
 
+-- What an order's vendor bills come to, including GST: every bill that is not cancelled, drafts included.
+CREATE FUNCTION purchase_order_billed(p_tenant UUID, p_order UUID) RETURNS NUMERIC
+LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
+    SELECT COALESCE(sum(bill.gross_minor::numeric + bill.gst_input_minor), 0) FROM vendor_bill bill
+    WHERE bill.tenant_id = p_tenant AND bill.po_id = p_order AND bill.status <> 'CANCELLED'
+$$;
+
 -- A new order: a request's order names its approved revision and that revision's selected quotation
 -- from the same vendor, and starts as a draft at revision 1.
 CREATE FUNCTION check_new_purchase_order() RETURNS trigger
@@ -226,10 +233,13 @@ CREATE FUNCTION guard_purchase_order() RETURNS trigger
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
 DECLARE
     issued_states CONSTANT TEXT[] := ARRAY['ISSUED', 'PART_RECEIVED', 'RECEIVED'];
+    new_total BIGINT;
 BEGIN
     IF TG_OP = 'DELETE' THEN
         RAISE EXCEPTION 'a purchase order is never deleted; cancel it' USING ERRCODE = '23514';
     END IF;
+    -- The generated total_minor is not computed yet in a BEFORE trigger.
+    new_total := NEW.amount_minor + NEW.gst_minor;
     IF (NEW.tenant_id, NEW.id, NEW.number, NEW.vendor_id, NEW.request_id, NEW.request_revision_id, NEW.quotation_id,
             NEW.created_by, NEW.created_at)
             IS DISTINCT FROM (OLD.tenant_id, OLD.id, OLD.number, OLD.vendor_id, OLD.request_id,
@@ -264,13 +274,20 @@ BEGIN
                   AND revision.revision = NEW.revision AND revision.outcome = 'APPROVED') THEN
             RAISE EXCEPTION 'an order is issued only by the approval of its current revision' USING ERRCODE = '23514';
         END IF;
+        -- This update holds the order's row lock, which check_vendor_bill_order also takes, so a bill
+        -- entered at the same moment is either counted here or checked against the new total.
+        IF purchase_order_billed(NEW.tenant_id, NEW.id) > new_total THEN
+            RAISE EXCEPTION 'an amendment cannot be issued below the order''s vendor bills that are not cancelled'
+                USING ERRCODE = '23514';
+        END IF;
     ELSIF NEW.issued_revision IS DISTINCT FROM OLD.issued_revision THEN
         RAISE EXCEPTION 'an order''s issued revision changes only when a revision is approved' USING ERRCODE = '23514';
     END IF;
     IF NEW.status = 'SUBMITTED' AND OLD.status = 'DRAFT' AND NOT EXISTS (
             SELECT 1 FROM purchase_order_revision revision
             WHERE revision.tenant_id = NEW.tenant_id AND revision.order_id = NEW.id
-              AND revision.revision = NEW.revision AND revision.outcome = 'PENDING') THEN
+              AND revision.revision = NEW.revision AND revision.outcome = 'PENDING'
+              AND revision.amount_minor = new_total) THEN
         RAISE EXCEPTION 'a submission needs its frozen revision' USING ERRCODE = '23514';
     END IF;
     IF NEW.status <> OLD.status AND NEW.status IN ('DRAFT', 'CLOSED', 'CANCELLED') AND EXISTS (
@@ -528,16 +545,33 @@ END $$;
 CREATE TRIGGER purchase_request_orders_guard BEFORE UPDATE OF status ON purchase_request
     FOR EACH ROW EXECUTE FUNCTION guard_purchase_request_orders();
 
--- A vendor bill names an order of its own vendor that has been issued and is not cancelled.
+-- A vendor bill names an order of its own vendor that has been issued and is not cancelled, and the
+-- order's bills stay within the total of the last issued revision: an amendment that is a draft or waits
+-- for approval does not count yet. A bill's order and amounts never change after it is recorded (V46).
 CREATE FUNCTION check_vendor_bill_order() RETURNS trigger
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+DECLARE
+    issued INTEGER;
+    issued_total BIGINT;
 BEGIN
-    IF NEW.po_id IS NOT NULL AND NOT EXISTS (
-            SELECT 1 FROM purchase_order
-            WHERE purchase_order.tenant_id = NEW.tenant_id AND purchase_order.id = NEW.po_id
-              AND purchase_order.vendor_id = NEW.vendor_id AND purchase_order.issued_revision IS NOT NULL
-              AND purchase_order.status <> 'CANCELLED') THEN
+    IF NEW.po_id IS NULL THEN
+        RETURN NEW;
+    END IF;
+    -- Lock the order before reading its terms and bills: the later statements then see what a
+    -- concurrent bill or the issue of an amendment committed.
+    SELECT purchase_order.issued_revision INTO issued FROM purchase_order
+    WHERE purchase_order.tenant_id = NEW.tenant_id AND purchase_order.id = NEW.po_id
+      AND purchase_order.status <> 'CANCELLED'
+    FOR UPDATE;
+    SELECT revision.amount_minor INTO issued_total FROM purchase_order_revision revision
+    WHERE revision.tenant_id = NEW.tenant_id AND revision.order_id = NEW.po_id AND revision.revision = issued
+      AND revision.outcome = 'APPROVED' AND (revision.terms->>'vendorId')::uuid = NEW.vendor_id;
+    IF issued_total IS NULL THEN
         RAISE EXCEPTION 'a vendor bill names an issued purchase order of the same vendor' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.status <> 'CANCELLED' AND purchase_order_billed(NEW.tenant_id, NEW.po_id)
+            + NEW.gross_minor + NEW.gst_input_minor > issued_total THEN
+        RAISE EXCEPTION 'an order''s vendor bills cannot come to more than its issued total' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
 END $$;
@@ -651,3 +685,4 @@ GRANT UPDATE (outcome, decided_by, decided_at, decision_reason) ON purchase_orde
 GRANT UPDATE (status, decided_by, decided_at, decision_reason, reversed_by, reversed_at, reverse_reason, version)
     ON goods_receipt TO "${app_runtime_role}";
 GRANT EXECUTE ON FUNCTION purchase_order_line_received(UUID, UUID) TO "${app_runtime_role}";
+GRANT EXECUTE ON FUNCTION purchase_order_billed(UUID, UUID) TO "${app_runtime_role}";

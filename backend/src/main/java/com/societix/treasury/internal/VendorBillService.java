@@ -281,23 +281,29 @@ public class VendorBillService {
 
     /**
      * A bill names an issued purchase order (SOC-115) of its own vendor, and the order's bills that are
-     * not cancelled, with this one, add up to no more than the order's total including GST. The order is
-     * locked so two bills cannot pass the check together.
+     * not cancelled, with this one, add up to no more than the order's total including GST. The vendor and
+     * the total are those of the last issued revision: an amendment that is a draft or waits for approval
+     * counts only once it is issued. The order is locked, as it is while an amendment is issued, so two
+     * bills, or a bill and a smaller amendment, cannot pass the check together. The database checks the
+     * same when the bill is stored.
      */
     private void checkOrder(BillDetails details) {
         var order = orders.findForUpdate(details.poId())
                 .orElseThrow(() -> VendorBillException.invalid("poId is not a purchase order of the society"));
-        if (!order.vendorId().equals(details.vendorId())) {
+        var issued = orders.issuedTerms(order.id());
+        if (!issued.map(PurchaseOrderRepository.IssuedTerms::vendorId).orElse(order.vendorId())
+                .equals(details.vendorId())) {
             throw VendorBillException.invalid("The purchase order is from another vendor");
         }
-        if (order.issuedRevision() == null || order.status() == com.societix.treasury.domain.PurchaseOrderStatus.CANCELLED) {
+        if (issued.isEmpty() || order.status() == com.societix.treasury.domain.PurchaseOrderStatus.CANCELLED) {
             throw VendorBillException.invalidTransition("Only an issued purchase order can be billed");
         }
         long billed = Math.addExact(orders.billedMinor(order.id()),
                 Math.addExact(details.grossMinor(), details.gstInputMinor()));
-        if (billed > order.totalMinor()) {
+        long total = issued.get().totalMinor();
+        if (billed > total) {
             throw VendorBillException.invalidTransition("The purchase order's bills would come to " + billed
-                    + " paise, more than its total of " + order.totalMinor());
+                    + " paise, more than its total of " + total + " in issued revision " + issued.get().revision());
         }
     }
 

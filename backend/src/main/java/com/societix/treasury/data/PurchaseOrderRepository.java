@@ -167,7 +167,29 @@ public class PurchaseOrderRepository {
                 Boolean.class, requestId));
     }
 
-    /** Gross plus input GST of the order's vendor bills that are not cancelled. */
+    /** The terms last approved: what the order's vendor bills are checked against. */
+    public record IssuedTerms(int revision, UUID vendorId, long totalMinor) {}
+
+    /**
+     * The vendor and total frozen in the order's issued revision; empty for an order never issued. While
+     * an amendment is in draft or waiting for approval the header already holds the amended terms, so
+     * nothing outside the amendment itself reads the header's amounts. Call it under the order's lock.
+     */
+    public Optional<IssuedTerms> issuedTerms(UUID orderId) {
+        return jdbc.query("""
+                SELECT revision.revision, (revision.terms->>'vendorId')::uuid AS vendor_id, revision.amount_minor
+                FROM purchase_order_revision revision
+                JOIN purchase_order ON purchase_order.tenant_id = revision.tenant_id
+                    AND purchase_order.id = revision.order_id AND purchase_order.issued_revision = revision.revision
+                WHERE revision.order_id = ? AND revision.outcome = 'APPROVED'
+                """, (row, index) -> new IssuedTerms(row.getInt("revision"), row.getObject("vendor_id", UUID.class),
+                row.getLong("amount_minor")), orderId).stream().findFirst();
+    }
+
+    /**
+     * Gross plus input GST of the order's vendor bills that count against it: every one that is not
+     * cancelled, a draft included.
+     */
     public long billedMinor(UUID orderId) {
         Long billed = jdbc.queryForObject("SELECT COALESCE(sum(gross_minor + gst_input_minor), 0) FROM vendor_bill "
                 + "WHERE po_id = ? AND status <> 'CANCELLED'", Long.class, orderId);
