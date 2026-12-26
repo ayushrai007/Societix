@@ -209,6 +209,27 @@ class TallyXmlReaderTest {
         assertThat(result.vouchers()).singleElement().satisfies(v -> assertThat(v.cancelled()).isTrue());
     }
 
+    @Test
+    void readsAStatedClosingBalanceAsDebitPositivePaiseAndRejectsAMalformedOne() {
+        String xml = "<ENVELOPE><BODY><IMPORTDATA><REQUESTDATA>"
+                + "<TALLYMESSAGE><LEDGER NAME=\"Bank\"><GUID>l-b</GUID><OPENINGBALANCE>-10.00</OPENINGBALANCE>"
+                + "<CLOSINGBALANCE>-25.50</CLOSINGBALANCE></LEDGER></TALLYMESSAGE>"
+                + "<TALLYMESSAGE><LEDGER NAME=\"Fund\"><GUID>l-f</GUID><OPENINGBALANCE>10.00</OPENINGBALANCE>"
+                + "</LEDGER></TALLYMESSAGE>"
+                + "<TALLYMESSAGE><LEDGER NAME=\"Bad\"><GUID>l-x</GUID><CLOSINGBALANCE>1.234</CLOSINGBALANCE>"
+                + "</LEDGER></TALLYMESSAGE>"
+                + "</REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>";
+
+        SourceReadResult result = reader.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(result.ledgers()).containsExactly(
+                new SourceLedger("Bank", null, 1_000, "l-b", 2_550L),
+                new SourceLedger("Fund", null, -1_000, "l-f"));
+        assertThat(result.ledgers().get(1).closingBalanceMinor()).isNull();
+        assertThat(result.errors()).singleElement()
+                .satisfies(error -> assertThat(error.message()).contains("CLOSINGBALANCE"));
+    }
+
     private static void assertNoNarrationInErrors(SourceReadResult result) {
         assertThat(result.errors().toString()).doesNotContain("PRIVATE-NARRATION-TEXT");
     }

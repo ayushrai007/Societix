@@ -14,9 +14,11 @@ import com.societix.treasury.domain.AccountingPeriodNotFoundException;
 import com.societix.treasury.domain.AccountingPeriodRequest;
 import com.societix.treasury.domain.FinancialYearStatus;
 import com.societix.treasury.domain.PeriodStatus;
+import com.societix.treasury.posting.PeriodCloseGuard;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
@@ -46,6 +48,7 @@ public class AccountingPeriodCloseService {
     private final AccountingPeriodRequestRepository requests;
     private final OutboxWriter outbox;
     private final JsonMapper jsonMapper;
+    private final List<PeriodCloseGuard> guards;
     private final Clock clock = Clock.systemUTC();
 
     public AccountingPeriodCloseService(
@@ -53,12 +56,14 @@ public class AccountingPeriodCloseService {
             AccountingPeriodRepository periods,
             AccountingPeriodRequestRepository requests,
             OutboxWriter outbox,
-            JsonMapper jsonMapper) {
+            JsonMapper jsonMapper,
+            List<PeriodCloseGuard> guards) {
         this.tenantSql = tenantSql;
         this.periods = periods;
         this.requests = requests;
         this.outbox = outbox;
         this.jsonMapper = jsonMapper;
+        this.guards = List.copyOf(guards);
     }
 
     @Transactional
@@ -76,6 +81,7 @@ public class AccountingPeriodCloseService {
                 throw new AccountingPeriodConflictException(
                         "Periods close in date order; close " + label(earlier) + " first");
             });
+            requireNoGuardKeepsOpen(tenantId, period);
             return period.closing(actorId, AccountingPeriodRules.now(clock));
         });
     }
@@ -93,6 +99,7 @@ public class AccountingPeriodCloseService {
                 throw new AccountingPeriodConflictException(
                         "The accounting period cannot close: its total debits and credits differ");
             }
+            requireNoGuardKeepsOpen(tenantId, period);
             return period.closed(actorId, AccountingPeriodRules.now(clock));
         });
     }
@@ -114,6 +121,15 @@ public class AccountingPeriodCloseService {
             }
             return period.opened();
         });
+    }
+
+    /** Another module's check, such as an import that is not yet verified (SOC-202), keeps the period open. */
+    private void requireNoGuardKeepsOpen(UUID tenantId, AccountingPeriod period) {
+        for (PeriodCloseGuard guard : guards) {
+            guard.reasonToKeepOpen(tenantId, period.startsOn(), period.endsOn()).ifPresent(reason -> {
+                throw new AccountingPeriodConflictException(reason);
+            });
+        }
     }
 
     private AccountingPeriod perform(

@@ -29,7 +29,8 @@ import javax.xml.stream.XMLStreamReader;
  * <p>Only one record is held in memory at a time. DTDs and external entities are disabled, so an
  * export cannot make the reader open a file or URL. Problems become {@link ReadError} rows.
  *
- * <p>Tally's sign convention: a negative {@code AMOUNT} or {@code OPENINGBALANCE} is a debit.
+ * <p>Tally's sign convention: a negative {@code AMOUNT}, {@code OPENINGBALANCE} or {@code CLOSINGBALANCE}
+ * is a debit. A ledger's optional {@code CLOSINGBALANCE} is read for verification (SOC-202).
  */
 public final class TallyXmlReader {
 
@@ -255,11 +256,25 @@ public final class TallyXmlReader {
                 }
                 openingMinor = Math.negateExact(tally.get());
             }
+            String closing = node.childText("CLOSINGBALANCE");
+            Long closingMinor = null;
+            if (closing != null) {
+                Optional<Long> tally = MinorUnits.parse(closing);
+                if (tally.isEmpty()) {
+                    errors.add(location, "CLOSINGBALANCE is not a number with at most 2 decimals");
+                    return;
+                }
+                if (tally.get() == Long.MIN_VALUE) {
+                    errors.add(location, "CLOSINGBALANCE is too large to convert to a debit-positive amount");
+                    return;
+                }
+                closingMinor = Math.negateExact(tally.get());
+            }
             if (!keys.add(key)) {
                 errors.add(location, "the source key " + key + " appears more than once in the file");
                 return;
             }
-            ledgers.add(new SourceLedger(name, node.childText("PARENT"), openingMinor, key));
+            ledgers.add(new SourceLedger(name, node.childText("PARENT"), openingMinor, key, closingMinor));
         }
 
         private void voucher(Node node, int line) {

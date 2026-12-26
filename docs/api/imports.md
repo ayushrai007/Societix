@@ -18,6 +18,8 @@ Another society's job returns `404`. Errors are `application/problem+json`
 |---|---|
 | `POST /api/v1/imports`, `PUT /api/v1/imports/{id}/mappings`, `POST /api/v1/imports/{id}/commit` | `TREASURER` or `SECRETARY` |
 | `GET /api/v1/imports/{id}`, `GET .../ledgers`, `GET .../errors` | `TREASURER`, `SECRETARY` or `AUDITOR` |
+| `POST /api/v1/imports/{id}/verifications`, `POST .../verifications/{runId}/accept` (SOC-202) | `TREASURER` |
+| `GET /api/v1/imports/{id}/verifications`, `GET .../verifications/{runId}`, `GET .../{runId}/lines` (SOC-202) | `TREASURER`, `SECRETARY`, `AUDITOR` or `ACCOUNTANT`, the readers of the ledger reports |
 
 ## Upload and preview: `POST /api/v1/imports`
 
@@ -153,7 +155,92 @@ balances and mappings, and the error locations and messages. The original file a
 source data are kept once the private file service exists (SOC-52, #69), for 1 year after verification
 as a setting (decided 2026-12-25).
 
+## Verification (SOC-202): `POST /api/v1/imports/{id}/verifications`
+
+Built on `fm/soc-202-balance-verification`, stacked on this branch. After the commit, the treasurer
+checks the imported history against the source. A run compares, **per mapped account**, the source's
+totals with the ledger's, and stores one line per account and checkpoint. Every line is kept, whatever
+its status: a discrepancy is never dropped or hidden.
+
+`multipart/form-data` with the **same `file` again** (refused with `409 SOC-409-CONFLICT-IMPORT` unless
+its SHA-256 is the job's) and an `Idempotency-Key` header. The same key and file replay the first answer
+with `Idempotent-Replayed: true`; the same key with another file is `409 SOC-409-IDEMPOTENCY-CONFLICT`.
+Only a `COMMITTED` job is verified (`409 SOC-409-INVALID-TRANSITION-IMPORT` otherwise). Runs can be
+repeated at any time; each one is a new, numbered run, and the **latest run** decides whether the import
+counts as verified.
+
+`201 Created` with a `Location` header and the run:
+
+```json
+{
+  "id": "…", "importId": "…", "runNumber": 1, "status": "MISMATCHED", "version": 0, "latest": true,
+  "fileSha256": "…", "openingDate": "2026-12-01", "lastDate": "2026-12-02", "runOn": "2026-12-26",
+  "counts": {"lines": 12, "matched": 11, "mismatched": 1, "unverifiable": 0},
+  "createdBy": "…", "createdAt": "…", "acceptance": null
+}
+```
+
+**What is compared.** Source ledgers are summed per account through the job's mapping (several ledgers
+may map to one account). Amounts are paise, **debit positive**.
+
+| Checkpoint | Date | Source | Ledger |
+|---|---|---|---|
+| `OPENING` | the opening journal's date, else the first voucher's | the opening balances | every entry before that date plus the import's opening journal |
+| `PERIOD_END` | every accounting period end between the opening and last dates | opening plus vouchers to that date; debits and credits since the previous checkpoint | every entry to that date; debits and credits since the previous checkpoint, without the opening journal |
+| `LAST_DATE` | the last imported date, when no period ends on it | as above | as above |
+| `STATED_CLOSING` | the last imported date, when the file states closing balances | Tally's own `CLOSINGBALANCE` per ledger (a ledger record without one states zero) | the balance on that date |
+
+A line is `MATCHED` only when debits, credits and balance all agree (`STATED_CLOSING` compares the
+balance), so entries that cancel each other out inside a period still show. Otherwise it is
+`MISMATCHED` with `differenceMinor` (ledger balance less source balance) and a `reason`, or
+`UNVERIFIABLE` when one side cannot be read:
+
+| Reason | Status | Meaning |
+|---|---|---|
+| `AMOUNTS_DIFFER` | `MISMATCHED` | The totals differ |
+| `OTHER_LEDGER_ENTRIES` | `MISMATCHED` | Entries the import did not post (pre-existing, or later Societix work on that account) explain the difference; `otherBalanceMinor` is their balance |
+| `NOT_IN_SOURCE` | `MISMATCHED` | A journal of this import posts to an account that no mapped source ledger names |
+| `ACCOUNT_NOT_IN_LEDGER` | `UNVERIFIABLE` | A mapped account code is not a ledger account of the society |
+| `UNMAPPED_SOURCE_LEDGER` | `UNVERIFIABLE` | A source ledger with amounts (or a non-zero stated closing balance) has no mapping |
+| `STATED_CLOSING_INCOMPLETE` | `UNVERIFIABLE` | A ledger mapped to the account is used by vouchers but has no master record, so the file states no closing balance for it |
+
+The run is `VERIFIED` when every line matched, else `MISMATCHED`. The database refuses a run whose
+counts differ from its lines, a `VERIFIED` run with any other line, and any change to a line.
+
+**Reading.** `GET /api/v1/imports/{id}/verifications?cursor=&limit=` lists runs, newest first, as
+`{items, nextCursor}`; `GET …/verifications/{runId}` reads one; `GET …/{runId}/lines?status=&cursor=&limit=`
+pages its lines in order (`status` filters, for example `MISMATCHED`). A line:
+
+```json
+{"position": 11, "checkpoint": "STATED_CLOSING", "fromDate": null, "asOfDate": "2026-12-02",
+ "accountCode": "1200", "sourceLedger": null,
+ "source": {"debitMinor": null, "creditMinor": null, "balanceMinor": -10000},
+ "ledger": {"debitMinor": null, "creditMinor": null, "balanceMinor": -20000},
+ "otherBalanceMinor": 0, "differenceMinor": -10000, "status": "MISMATCHED", "reason": "AMOUNTS_DIFFER"}
+```
+
+### Accepting differences: `POST /api/v1/imports/{id}/verifications/{runId}/accept`
+
+`{"expectedVersion": 0, "reason": "…"}` (1 to 1000 characters) with an `Idempotency-Key`. A treasurer
+records why the latest run's differences are accepted; the run becomes `ACCEPTED` with `acceptance`
+(who, when, why) and `version` goes up by one. The lines do not change: acceptance explains a
+discrepancy, it never removes one. The run and every acceptance are in the audit chain
+(`IMPORT_VERIFICATION_RECORDED`, `IMPORT_MISMATCH_ACCEPTED`).
+
+| Status and code | When |
+|---|---|
+| `409 SOC-409-STALE-VERSION` | `expectedVersion` is not the run's version |
+| `409 SOC-409-CONFLICT-IMPORT` | A later run exists |
+| `409 SOC-409-INVALID-TRANSITION-IMPORT` | The run is `VERIFIED` (nothing to accept) or already `ACCEPTED` |
+
+### Closing the imported periods
+
+An import counts as verified when its latest run is `VERIFIED` or `ACCEPTED`. Until then, an accounting
+period that overlaps its dates (opening date to last imported date) **cannot start closing or be
+confirmed closed**: `409 SOC-409-CONFLICT-ACCOUNTING-PERIOD` naming the import. The treasury close asks a
+`PeriodCloseGuard` that the migration module implements, so treasury does not depend on migration.
+
 ## Not built yet
 
 Creating earlier financial years' periods through the import, comparing a later file's opening
-balances, cancelling a job, verification (SOC-202), units and members kinds, and retained source data.
+balances, cancelling a job, units and members kinds, and retained source data.

@@ -305,7 +305,8 @@ public class HistoryImportService {
         return text.length() > 200 ? text.substring(0, 200) : text;
     }
 
-    private SourceReadResult read(ImportKind kind, byte[] file) {
+    /** Reads the file with the import limits; verification (SOC-202) reads the same file again. */
+    SourceReadResult read(ImportKind kind, byte[] file) {
         return switch (kind) {
             case TALLY_XML -> new com.societix.migration.source.TallyXmlReader(limits)
                     .read(new ByteArrayInputStream(file));

@@ -2,7 +2,8 @@
 
 **Status:** Part 1 built the file readers; part 2 built import jobs with a preview, ledger mapping
 and a second reviewer's commit into existing open periods (see [Built in this part](#built-in-this-part)).
-Earlier years' periods, file storage, retained source data and verification are still to come.
+Verification is built by SOC-202 on a stacked branch ([SOC-202-balance-verification.md](SOC-202-balance-verification.md)).
+Earlier years' periods, file storage and retained source data are still to come.
 **Who should read it:** whoever builds SOC-200, SOC-201, SOC-202 or SOC-203, or reviews their privacy
 impact.
 
@@ -68,8 +69,9 @@ Branch `fm/soc-200-import-jobs`, stacked on #84. API: [imports.md](../../api/imp
   `CLOSED` period. Dates outside an open period are refused for now.
 - Storage of the file and retained source data (SOC-52), the retention job, and the download before
   deletion.
-- A cancel command, an asynchronous commit, later files' opening balances compared with computed
-  balances, verification (SOC-202) and closing the imported periods.
+- A cancel command, an asynchronous commit and later files' opening balances compared with computed
+  balances. Verification, and the rule that a period holding an unverified import cannot close, are
+  built by SOC-202 (stacked branch `fm/soc-202-balance-verification`).
 - Posting member dues per unit: a `UNIT` or `BILL_HEAD` mapping is recorded, but posts to its account.
 
 ### Part 1: file readers
@@ -205,10 +207,13 @@ Branch `fm/soc-200-source-readers`. Plain Java in the `migration` module, packag
 ### Verifying and closing
 
 - SOC-202 compares each mapped account with the source at the starting date, at every period end the
-  source can report, and at the last imported date.
+  source can report, and at the last imported date. **Built** on `fm/soc-202-balance-verification`
+  ([API](../../api/imports.md#verification-soc-202-post-apiv1importsidverifications)).
 - **[Decided]** The earlier years' periods are then closed with the normal maker-checker steps, in date
   order.
-- **[Proposed]** Closing is refused until SOC-202 marks the import verified.
+- **[Proposed, built by SOC-202]** Closing is refused until SOC-202 marks the import verified: a period
+  that overlaps a committed import's dates cannot start closing or be confirmed closed until the
+  import's latest verification run is `VERIFIED` or `ACCEPTED`.
 - **[Proposed]** The last imported date is the cut-over date. After it, the parallel run (SOC-203) only
   compares the old system's entries. It does not import them, so nothing is counted twice.
 

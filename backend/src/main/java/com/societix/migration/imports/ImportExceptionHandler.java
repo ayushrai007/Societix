@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /** Import failures as catalogue codes with the {@code IMPORT} suffix where the code allows one. */
 @Order(0)
-@RestControllerAdvice(assignableTypes = ImportJobController.class)
+@RestControllerAdvice(assignableTypes = {ImportJobController.class, ImportVerificationController.class})
 public class ImportExceptionHandler {
 
     @ExceptionHandler(ImportNotFoundException.class)
