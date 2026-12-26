@@ -1,6 +1,6 @@
 # Societix — Jira Backlog (readable mirror)
 **What this is:** every epic and task for the whole project, mirroring `societix-backlog.csv` exactly (same IDs). Import the CSV into Jira, or read here to plan.
-**Totals:** 16 epics · 101 tasks · 319 story points (~1 point ≈ 1 developer-day). The scheduled v1 plan is the original 11 epics · 46 tasks · 135 points; the NoBrokerHood comparison review added 52 unscheduled tasks (176 points, Sprint `Backlog`, label `nbh-review`), and SOC-52 added 3 follow-up tasks (SOC-56 to SOC-58, 8 points). Reasons for every review change: [`../reviews/nobrokerhood-comparison-changes.md`](../reviews/nobrokerhood-comparison-changes.md).
+**Totals:** 16 epics · 102 tasks · 322 story points (~1 point ≈ 1 developer-day). The scheduled v1 plan is the original 11 epics · 46 tasks · 135 points; the NoBrokerHood comparison review added 52 unscheduled tasks (176 points, Sprint `Backlog`, label `nbh-review`), SOC-52 added 3 follow-up tasks (SOC-56 to SOC-58, 8 points), and SOC-125 added 1 (SOC-128, 3 points). Reasons for every review change: [`../reviews/nobrokerhood-comparison-changes.md`](../reviews/nobrokerhood-comparison-changes.md).
 > Task size target: 1–3 days. A few genuinely bigger items are 5 points and marked **PAIR TASK** where two of us should build together.
 > Sprints W1–W8 are 1-week calendar sprints (Mon 9 Nov 2026 – Fri 1 Jan 2027) from the backend time plan in [05-building-it.md](../05-building-it.md); mobile tasks are scheduled for Post-1-Jan.
 
@@ -890,9 +890,9 @@ to a real society.
 
 ### SOC-125 — Workers: society staff and household help
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Gate  |  **Labels:** `phase-2,m4,gate,nbh-review`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Gate  |  **Labels:** `phase-2,m4,gate,nbh-review`
 
-**Description:** Daily help is the highest-frequency gate traffic in Indian societies (inferred), but the only notion of staff is a SECURITY_GUARD membership. Add worker (society staff, daily help, vendor staff), dated worker_assignment to units or employers, and worker_credential (passcode hash and validity). Check-in by staff passcode creates a DAILY_HELP visit for each assigned unit and an arrival notification, not an approval prompt. A worker serving homes in two societies keeps cross-society phone numbers private. (Review items: GATE-05.)
+**Description:** Daily help is the highest-frequency gate traffic in Indian societies (inferred), but the only notion of staff is a SECURITY_GUARD membership. Add worker (society staff, daily help, vendor staff), dated worker_assignment to units or employers, and worker_credential (passcode hash and validity). Check-in by staff passcode creates a DAILY_HELP visit for each assigned unit and an arrival notification, not an approval prompt. A worker serving homes in two societies keeps cross-society phone numbers private. Delivered as a backend only; the tablet screen, sync and offline acceptance are SOC-128. (Review items: GATE-05.)
 
 **Acceptance criteria:**
 - a resident adds their own help (pending approval); the committee adds society staff
@@ -925,6 +925,18 @@ to a real society.
 - POST /api/v1/parking-areas/{id}/slots:bulk creates slots from a prefix and number range
 - retiring an area or slot with an active allotment returns 409
 - docs/api/parking.md holds the ACTIVE -> RELEASED diagram and the area -> slot -> allotment -> unit/vehicle fragment
+
+### SOC-128 — Worker passcode entry on the gate tablet, with sync and offline acceptance
+
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Gate  |  **Labels:** `phase-2,m4,gate,mobile`
+
+**Description:** SOC-125 delivered worker passcode entry as a backend only: the passcode is checked by the server, the visits it creates are written without check-in operations so they never reach the tablet sync feed, and the gate app has no passcode screen. The gate design (docs/delivery/tasks/M4-gate-design.md, GATE-05) has a tablet decide a staff passcode locally, including offline. Add the passcode screen to the gate app, write worker visits through gate operations so they sync, and let a tablet accept a passcode offline from a synced, revocable credential list that never holds a passcode in the clear. GATE-05 is complete only when this is done. (Follow-up of SOC-125.)
+
+**Acceptance criteria:**
+- a guard enters a worker passcode on the tablet and sees the worker's name and kind, online and offline
+- an offline entry syncs later as one arrival per worker, with the same visits and arrival notices as an online entry
+- a deactivated worker or a replaced passcode stops being accepted offline after the tablet's next sync, and the limit on wrong passcodes holds offline
+- worker visits and their expiry appear in the tablet sync feed, and docs/api/workers.md no longer lists the tablet limits
 
 ## Epic: M5 Privacy Shield
 
@@ -1359,7 +1371,7 @@ _Asset register and planned preventive maintenance with one task per occurrence.
 
 ### SOC-260 — Asset register
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Assets  |  **Labels:** `phase-3,assets,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Assets  |  **Labels:** `phase-3,assets,nbh-review`
 
 **Description:** Decision recorded in docs/04-the-6-modules.md: build the asset register and service schedules first; store inventory later. Add asset categories and assets (parent asset, make, model, serial, location, vendor, AMC contract, purchase date and cost, warranty, depreciation rate, status) and retire rather than delete, so service history survives. The handover pack can then include assets and warranties. (Review items: INV-01, INV-02.)
 
