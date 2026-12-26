@@ -27,18 +27,32 @@ class CopilotQueryRunner {
 
     private final JdbcTemplate jdbc;
     private final TenantSql tenantSql;
+    private final StatementTimeout statementTimeout;
 
-    CopilotQueryRunner(JdbcTemplate jdbc, TenantSql tenantSql) {
+    CopilotQueryRunner(JdbcTemplate jdbc, TenantSql tenantSql, StatementTimeout statementTimeout) {
         this.jdbc = jdbc;
         this.tenantSql = tenantSql;
+        this.statementTimeout = statementTimeout;
     }
 
     record Result(List<Map<String, Object>> rows, boolean truncated) {}
 
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
     public Result run(UUID tenant, QueryTemplate template, List<Object> arguments) {
+        return run(tenant, template, arguments, null);
+    }
+
+    /**
+     * Runs the template; with a {@code deadline}, the template's statement runs with
+     * {@code statement_timeout} set to what is left of it, so the server cancels it when it passes.
+     */
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
+    public Result run(UUID tenant, QueryTemplate template, List<Object> arguments, Deadline deadline) {
         requireReadOnly();
         tenantSql.setTenant(tenant);
+        if (deadline != null) {
+            statementTimeout.limit(deadline);
+        }
         List<Object> bound = new ArrayList<>();
         bound.add(tenant);
         bound.addAll(arguments);

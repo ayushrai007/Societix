@@ -10,6 +10,8 @@ import com.societix.copilot.domain.GenerationFailure;
 import com.societix.copilot.domain.GenerationOutcome;
 import com.societix.copilot.domain.GenerationRequest;
 import com.societix.copilot.domain.GenerationResult;
+import com.societix.copilot.domain.HashingKnowledgeEmbedder;
+import com.societix.copilot.domain.KnowledgeEmbedder;
 import com.societix.copilot.domain.KnowledgeSourceKind;
 import com.societix.copilot.domain.ModelContextKind;
 import com.societix.copilot.domain.TextGenerator;
@@ -20,15 +22,21 @@ import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
+import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
@@ -62,7 +70,11 @@ import tools.jackson.databind.json.JsonMapper;
  *       {@link #ledgerContextIsKeptFromTheModelWhileTheGuardAllowsOnlyHelp()}</li>
  *   <li>who may ask — {@link #onlyMembersWhoMaySearchTheKnowledgeIndexMayAsk()}</li>
  *   <li>within the deadline, with a fallback — {@link #aModelThatNeverAnswersFallsBackWithinTheDeadline()},
- *       {@link #aFailedOrUnusableModelAnswerFallsBackToThePassages()}</li>
+ *       {@link #aFailedOrUnusableModelAnswerFallsBackToThePassages()}; a held-up stage before the model is
+ *       cut off at the deadline too, with no model call —
+ *       {@link #retrievalHeldUpInTheDatabaseIsCancelledAtTheDeadlineAndFallsBackWithoutTheModel()},
+ *       {@link #aStuckEmbeddingIsCutOffAtTheDeadlineAndFallsBackWithoutTheModel()},
+ *       {@link #aSafeQueryHeldUpInTheDatabaseIsCancelledAtTheDeadlineAndFallsBackWithThePassages()}</li>
  *   <li>figures come only from the safe query — {@link #figuresComeOnlyFromTheSafeQueryNeverFromModelText()}</li>
  *   <li>no prompt text in logs or metrics — {@link #noQuestionOrModelTextReachesLogsMetricsOrTheAccessLog(CapturedOutput)}</li>
  *   <li>a role downgrade narrows the next answer — {@link #aRoleDowngradeNarrowsTheNextAnswer()}</li>
@@ -90,16 +102,21 @@ class CopilotAnswerIT {
     private final JsonMapper jsonMapper;
     private final FakeModel model;
     private final MeterRegistry meters;
+    private final DataSource ownerDataSource;
+    private final StickyEmbedder embedder;
 
     @Autowired
     CopilotAnswerIT(MockMvc mockMvc, SocietyOnboardingService onboarding, JdbcTemplate jdbcTemplate,
                     JsonMapper jsonMapper, PlatformTransactionManager transactionManager, Flyway flyway,
-                    KnowledgeIndexService knowledge, FakeModel model, MeterRegistry meters) {
+                    KnowledgeIndexService knowledge, FakeModel model, MeterRegistry meters,
+                    StickyEmbedder embedder) {
         this.mockMvc = mockMvc;
         this.onboarding = onboarding;
         this.jdbcTemplate = jdbcTemplate;
         this.fixtures = new SocietyFixtures(onboarding, jdbcTemplate, jsonMapper, transactionManager);
-        this.owner = new JdbcTemplate(flyway.getConfiguration().getDataSource());
+        this.ownerDataSource = flyway.getConfiguration().getDataSource();
+        this.owner = new JdbcTemplate(ownerDataSource);
+        this.embedder = embedder;
         this.knowledge = knowledge;
         this.jsonMapper = jsonMapper;
         this.model = model;
@@ -109,6 +126,7 @@ class CopilotAnswerIT {
     @BeforeEach
     void resetModel() {
         model.reset();
+        embedder.release();
     }
 
     @Test
@@ -283,6 +301,91 @@ class CopilotAnswerIT {
     }
 
     @Test
+    void retrievalHeldUpInTheDatabaseIsCancelledAtTheDeadlineAndFallsBackWithoutTheModel() throws Exception {
+        Member member = fixtures.member(fixtures.society(), "OWNER");
+        model.answers("never used [1].");
+
+        long started = System.nanoTime();
+        JsonNode answer = whileLocked("knowledge_chunk", () -> {
+            JsonNode body = read(ask(member, HOW_TO)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("FALLBACK"))
+                    .andExpect(jsonPath("$.reason").value("DEADLINE"))
+                    .andExpect(jsonPath("$.answer").doesNotExist())
+                    .andExpect(jsonPath("$.message").value(Matchers.containsString("unavailable")))
+                    .andExpect(jsonPath("$.citations").isEmpty()));
+            // The server cancelled the search: nothing is left waiting for the lock once the answer is back.
+            assertThat(waitingFor("knowledge_chunk")).isZero();
+            return body;
+        });
+        Duration wall = Duration.ofNanos(System.nanoTime() - started);
+
+        assertWithinDeadline(answer, wall);
+        assertThat(model.requests).isEmpty();
+        // The limit was local to the cancelled transaction: pooled connections keep the server default,
+        // and the next question is answered as usual.
+        for (int check = 0; check < 3; check++) {
+            assertThat(jdbcTemplate.queryForObject("SHOW statement_timeout", String.class)).isEqualTo("0");
+        }
+        model.answers("Open Members, then Pending requests [1].");
+        ask(fixtures.member(member.tenant(), "OWNER"), HOW_TO)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ANSWERED"));
+    }
+
+    @Test
+    void aStuckEmbeddingIsCutOffAtTheDeadlineAndFallsBackWithoutTheModel() throws Exception {
+        Member member = fixtures.member(fixtures.society(), "OWNER");
+        model.answers("never used [1].");
+        embedder.stick();
+        try {
+            long started = System.nanoTime();
+            JsonNode answer = read(ask(member, HOW_TO)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("FALLBACK"))
+                    .andExpect(jsonPath("$.reason").value("DEADLINE"))
+                    .andExpect(jsonPath("$.citations").isEmpty()));
+            Duration wall = Duration.ofNanos(System.nanoTime() - started);
+
+            assertWithinDeadline(answer, wall);
+            assertThat(model.requests).isEmpty();
+        } finally {
+            embedder.release();
+        }
+    }
+
+    @Test
+    void aSafeQueryHeldUpInTheDatabaseIsCancelledAtTheDeadlineAndFallsBackWithThePassages() throws Exception {
+        UUID society = societyWithLedger();
+        Member treasurer = fixtures.member(society, "TREASURER");
+        model.answers("never used [1].");
+
+        long started = System.nanoTime();
+        JsonNode answer = whileLocked("ledger_entry", () -> {
+            JsonNode body = read(ask(treasurer, TOTALS)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("FALLBACK"))
+                    .andExpect(jsonPath("$.reason").value("DEADLINE"))
+                    .andExpect(jsonPath("$.answer").doesNotExist())
+                    .andExpect(jsonPath("$.figures").doesNotExist())
+                    .andExpect(jsonPath("$.citations[0].sourceRef").value("help/read-the-trial-balance")));
+            assertThat(waitingFor("ledger_entry")).isZero();
+            return body;
+        });
+        Duration wall = Duration.ofNanos(System.nanoTime() - started);
+
+        assertWithinDeadline(answer, wall);
+        assertThat(model.requests).isEmpty();
+        assertThat(answer.get("citations")).allSatisfy(citation ->
+                assertThat(citation.get("sourceKind").stringValue()).isNotEqualTo("QUERY"));
+        // Cut off, not answered: the access-log row stands, and no query is logged as answered.
+        assertThat(owner.queryForObject("SELECT count(*) FROM copilot_query_log WHERE tenant_id = ?", Integer.class,
+                society)).isZero();
+        assertThat(owner.queryForObject("SELECT count(*) FROM access_log WHERE tenant_id = ? AND kind = 'COPILOT_QUERY'",
+                Integer.class, society)).isEqualTo(1);
+    }
+
+    @Test
     void aFailedOrUnusableModelAnswerFallsBackToThePassages() throws Exception {
         Member member = fixtures.member(fixtures.society(), "OWNER");
         Map<Function<GenerationRequest, GenerationOutcome>, String> cases = new java.util.LinkedHashMap<>();
@@ -403,6 +506,48 @@ class CopilotAnswerIT {
                 .hasSize(2).allSatisfy(purpose -> assertThat(purpose).isEqualTo("Copilot answer"));
     }
 
+    /**
+     * A stage that the deadline cut off: the answer took most of the 2.5 s (so the stage really was held up)
+     * and was built by the deadline, with a small margin for scheduling; the whole request, filters and
+     * JSON included, adds little to it.
+     */
+    private static void assertWithinDeadline(JsonNode answer, Duration wall) {
+        long elapsed = answer.get("timing").get("elapsedMillis").asLong();
+        assertThat(answer.get("timing").get("deadlineMillis").asLong()).isEqualTo(2500);
+        assertThat(elapsed).isBetween(2000L, 2550L);
+        assertThat(wall).isLessThan(Duration.ofMillis(3000));
+    }
+
+    /**
+     * Runs {@code work} while another transaction holds {@code table} in ACCESS EXCLUSIVE mode. The server
+     * ends the holder after 6 s idle, so a stage that ignored its deadline fails the test instead of
+     * waiting for ever on a lock this thread would release only afterwards.
+     */
+    private <T> T whileLocked(String table, Callable<T> work) throws Exception {
+        try (Connection lock = ownerDataSource.getConnection()) {
+            lock.setAutoCommit(false);
+            try (Statement statement = lock.createStatement()) {
+                statement.execute("SET LOCAL idle_in_transaction_session_timeout = '6s'");
+                statement.execute("LOCK TABLE " + table + " IN ACCESS EXCLUSIVE MODE");
+            }
+            try {
+                return work.call();
+            } finally {
+                try {
+                    lock.rollback();
+                } catch (SQLException ended) {
+                    // The server already ended the holder; the work's own failure says why.
+                }
+            }
+        }
+    }
+
+    /** Lock requests on {@code table} still waiting, from any session. */
+    private int waitingFor(String table) {
+        return owner.queryForObject("SELECT count(*) FROM pg_locks WHERE NOT granted AND relation = ?::regclass",
+                Integer.class, table);
+    }
+
     private ResultActions ask(Member member, String question) throws Exception {
         return mockMvc.perform(post("/api/v1/copilot/answers").with(fixtures.as(member))
                 .contentType("application/json")
@@ -503,6 +648,43 @@ class CopilotAnswerIT {
         }
     }
 
+    /** The local hashing embedder, which a test can make hang until released, ignoring interrupts. */
+    static final class StickyEmbedder implements KnowledgeEmbedder {
+
+        private final HashingKnowledgeEmbedder delegate = new HashingKnowledgeEmbedder();
+        private volatile CountDownLatch stuck;
+
+        @Override
+        public String model() {
+            return delegate.model();
+        }
+
+        @Override
+        public float[] embed(String text) {
+            CountDownLatch latch = stuck;
+            while (latch != null && latch.getCount() > 0) {
+                try {
+                    latch.await();
+                } catch (InterruptedException ignored) {
+                    // A stuck provider call does not stop when interrupted either.
+                }
+            }
+            return delegate.embed(text);
+        }
+
+        void stick() {
+            stuck = new CountDownLatch(1);
+        }
+
+        void release() {
+            CountDownLatch latch = stuck;
+            stuck = null;
+            if (latch != null) {
+                latch.countDown();
+            }
+        }
+    }
+
     @TestConfiguration(proxyBeanMethods = false)
     static class FakeModelConfiguration {
 
@@ -510,6 +692,12 @@ class CopilotAnswerIT {
         @Primary
         FakeModel fakeTextGenerator() {
             return new FakeModel();
+        }
+
+        @Bean
+        @Primary
+        StickyEmbedder stickyKnowledgeEmbedder() {
+            return new StickyEmbedder();
         }
     }
 }

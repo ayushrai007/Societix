@@ -46,6 +46,15 @@ public class CopilotQueryService {
     }
 
     public Answer run(UUID tenant, UUID identity, Set<Role> roles, String body) {
+        return run(tenant, identity, roles, body, null);
+    }
+
+    /**
+     * {@link #run(UUID, UUID, Set, String)}, with the template's statement cut off by the server at
+     * {@code deadline} when one is given. A query cut off that way is not logged as answered: it throws a
+     * {@code DataAccessException} for which {@link StatementTimeout#isTimeout} is true.
+     */
+    public Answer run(UUID tenant, UUID identity, Set<Role> roles, String body, Deadline deadline) {
         JsonNode request = parse(tenant, identity, body);
         for (String field : request.propertyNames()) {
             if (!FIELDS.contains(field)) {
@@ -63,7 +72,7 @@ public class CopilotQueryService {
             throw new ForbiddenException();
         }
         List<Object> arguments = arguments(tenant, identity, template, request.get("parameters"), body);
-        CopilotQueryRunner.Result result = runner.run(tenant, template, arguments);
+        CopilotQueryRunner.Result result = runner.run(tenant, template, arguments, deadline);
         log.answered(tenant, identity, template, body, result.rows().size());
         return new Answer(template, result.rows(), result.truncated());
     }

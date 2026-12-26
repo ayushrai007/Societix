@@ -69,9 +69,9 @@ endpoint answers `503` rather than skip the limit.
 
 `reason` (fixed names, also the metric tag) is `null` for `ANSWERED`, otherwise one of: `NO_SOURCES`,
 `NOT_IN_SOURCES` (the model replied that the sources do not answer), `NO_ALLOWED_CONTEXT` (passages
-matched, but none of a kind the guard lets reach the model), `DEADLINE` (too little time left to call
-the model), `MODEL_TIMEOUT`, `MODEL_BUSY`, `MODEL_UNAVAILABLE`, `MODEL_DISABLED`,
-`MODEL_BAD_RESPONSE` (including a `[n]` marker that names no source), `CONTEXT_REFUSED`, and
+matched, but none of a kind the guard lets reach the model), `DEADLINE` (retrieval or the safe query
+was cut off by the deadline, or too little time was left to call the model), `MODEL_TIMEOUT`,
+`MODEL_BUSY`, `MODEL_UNAVAILABLE`, `MODEL_DISABLED`, `MODEL_BAD_RESPONSE` (including a `[n]` marker that names no source), `CONTEXT_REFUSED`, and
 `UNGROUNDED_NUMBERS`.
 
 A citation is either a knowledge chunk (`sourceKind` `HELP` or `LEDGER`, with source id, reference,
@@ -126,6 +126,26 @@ client, TLS, the security filters or JSON writing. `timing.elapsedMillis` in eac
 `societix.copilot.answer` timer, report this measured time. When the model is late, the answer falls
 back with the passages before the deadline instead of waiting (`CopilotAnswerIT` checks a model that
 never answers).
+
+The stages before the model are held to the same deadline, minus the 100 ms response reserve, and are
+cut off when it passes rather than merely followed by a skipped model call:
+
+- **The embedding** of the question runs on its own virtual thread and is waited for only until then (at
+  most 32 embeddings at once, counting any still running after their caller stopped waiting).
+- **The database reads** of retrieval and the safe query (the knowledge search, the society's date for
+  the period words, the template itself) each run in a transaction that sets PostgreSQL's
+  `statement_timeout` to what is left, in whole milliseconds, before it reads, with
+  `set_config(..., true)`: it lasts only for that transaction, so pooled connections keep the server
+  default, and it changes no other setting, so `app.tenant_id` and RLS work as before. The server cancels a statement still running, or still
+  waiting for a lock, at that moment. A stage with less than 10 ms left is not started.
+
+A stage cut off this way ends the answer at once: `FALLBACK` with reason `DEADLINE`, the passages
+already found (none, if retrieval itself was cut off), no figures and no model call. A safe query cut
+off is not logged in `copilot_query_log` (it neither answered nor was refused); the access-log row
+stands. `CopilotAnswerIT` holds the knowledge or ledger table locked, and makes the embedder hang, and
+checks each answer comes back with `DEADLINE` within the deadline with nothing left waiting in the
+database. The rate-limit check (Redis) and the access-log write, which must succeed before anything is
+read, count towards the deadline but are not cut off by it; when they are slow, the stages get less time.
 
 The model use case's own deadline (`societix.copilot.models.use-cases.answers.deadline`, `PT8S`) still
 caps a single call; the answer endpoint always asks for less. Answers are not cached: each question is

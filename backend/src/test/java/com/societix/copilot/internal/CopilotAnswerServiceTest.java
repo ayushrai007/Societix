@@ -11,9 +11,11 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.societix.copilot.data.KnowledgeRepository;
 import com.societix.copilot.domain.GenerationOutcome;
 import com.societix.copilot.domain.GenerationRequest;
 import com.societix.copilot.domain.GenerationResult;
+import com.societix.copilot.domain.KnowledgeEmbedder;
 import com.societix.copilot.domain.KnowledgeHit;
 import com.societix.copilot.domain.KnowledgeSourceKind;
 import com.societix.copilot.domain.ModelContextKind;
@@ -24,6 +26,7 @@ import com.societix.platform.identity.domain.Role;
 import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.jobs.BusinessCalendar;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
@@ -32,9 +35,12 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.function.Function;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -58,6 +64,7 @@ class CopilotAnswerServiceTest {
     private final AnswerRateLimiter limiter = mock(AnswerRateLimiter.class);
     private final AccessLog accessLog = mock(AccessLog.class);
     private final BusinessCalendar calendar = mock(BusinessCalendar.class);
+    private final StatementTimeout statementTimeout = mock(StatementTimeout.class);
     private final FakeModel model = new FakeModel();
 
     @BeforeEach
@@ -65,7 +72,7 @@ class CopilotAnswerServiceTest {
         when(limiter.allow(any(), anyInt())).thenReturn(true);
         when(calendar.today(TENANT)).thenReturn(LocalDate.of(2026, 12, 26));
         when(queries.templates(any())).thenReturn(List.of(QueryTemplate.values()));
-        when(queries.run(eq(TENANT), eq(IDENTITY), any(), anyString())).thenReturn(new CopilotQueryService.Answer(
+        when(queries.run(eq(TENANT), eq(IDENTITY), any(), anyString(), any())).thenReturn(new CopilotQueryService.Answer(
                 QueryTemplate.ACCOUNT_TOTALS,
                 List.of(Map.of("accountCode", "1000", "accountName", "Bank", "accountType", "ASSET",
                         "debitMinor", 10_000, "creditMinor", 2_500)),
@@ -74,7 +81,7 @@ class CopilotAnswerServiceTest {
 
     @Test
     void withLedgerAllowedTheFiguresReachTheModelAsLedgerContextAndOneOfThemMayBeQuoted() {
-        when(knowledge.search(eq(TENANT), any(), eq(TOTALS), anyInt())).thenReturn(List.of(
+        when(knowledge.search(eq(TENANT), any(), eq(TOTALS), anyInt(), any())).thenReturn(List.of(
                 hit(KnowledgeSourceKind.LEDGER, "Quarter summary: bank reconciled.", 0.4)));
         model.behaviour = request -> answered("The bank account had debits of 10000 paise [2].");
 
@@ -99,7 +106,7 @@ class CopilotAnswerServiceTest {
 
     @Test
     void withHelpOnlyTheSameQuestionShowsTheFiguresWithoutAnyModelCall() {
-        when(knowledge.search(eq(TENANT), any(), eq(TOTALS), anyInt())).thenReturn(List.of(
+        when(knowledge.search(eq(TENANT), any(), eq(TOTALS), anyInt(), any())).thenReturn(List.of(
                 hit(KnowledgeSourceKind.LEDGER, "Quarter summary: bank reconciled.", 0.4)));
         model.behaviour = request -> answered("never used");
 
@@ -114,7 +121,7 @@ class CopilotAnswerServiceTest {
 
     @Test
     void aChunkBelowTheMinimumScoreIsNeverUsed() {
-        when(knowledge.search(eq(TENANT), any(), anyString(), anyInt())).thenReturn(List.of(
+        when(knowledge.search(eq(TENANT), any(), anyString(), anyInt(), any())).thenReturn(List.of(
                 hit(KnowledgeSourceKind.HELP, "Open Members to approve.", 0.05)));
         model.behaviour = request -> answered("never used");
 
@@ -125,12 +132,12 @@ class CopilotAnswerServiceTest {
         assertThat(answer.reason()).isEqualTo(CopilotAnswerService.Reason.NO_SOURCES);
         assertThat(answer.citations()).isEmpty();
         assertThat(model.requests).isEmpty();
-        verify(queries, never()).run(any(), any(), any(), anyString());
+        verify(queries, never()).run(any(), any(), any(), anyString(), any());
     }
 
     @Test
-    void whenRetrievalUsesUpTheDeadlineTheModelIsNotCalled() {
-        when(knowledge.search(eq(TENANT), any(), anyString(), anyInt())).thenAnswer(invocation -> {
+    void whenRetrievalReturnsTooLateForTheModelTheModelIsNotCalled() {
+        when(knowledge.search(eq(TENANT), any(), anyString(), anyInt(), any())).thenAnswer(invocation -> {
             Thread.sleep(250);
             return List.of(hit(KnowledgeSourceKind.HELP, "Open Members to approve.", 0.5));
         });
@@ -147,6 +154,100 @@ class CopilotAnswerServiceTest {
     }
 
     @Test
+    void aSlowEmbeddingIsCutOffAtTheDeadlineAndAnswersWithoutTheModelOrTheSafeQuery() {
+        KnowledgeRepository repository = mock(KnowledgeRepository.class);
+        CountDownLatch release = new CountDownLatch(1);
+        KnowledgeEmbedder stuck = new KnowledgeEmbedder() {
+            @Override
+            public String model() {
+                return "stuck";
+            }
+
+            @Override
+            public float[] embed(String text) {
+                try {
+                    release.await(); // ignores the deadline; only the caller's wait can end it
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+                return new float[KnowledgeEmbedder.DIMENSION];
+            }
+        };
+        KnowledgeIndexService realKnowledge = new KnowledgeIndexService(mock(TenantSql.class), repository, stuck,
+                statementTimeout, new NoTransactions());
+        model.behaviour = request -> answered("never used");
+        try {
+            long begun = System.nanoTime();
+            CopilotAnswerService.Answer answer = service(realKnowledge, Set.of(ModelContextKind.HELP),
+                    Duration.ofMillis(300)).answer(TENANT, IDENTITY, Set.of(Role.TREASURER), TOTALS);
+            Duration wall = Duration.ofNanos(System.nanoTime() - begun);
+
+            assertThat(answer.status()).isEqualTo(CopilotAnswerService.Status.FALLBACK);
+            assertThat(answer.reason()).isEqualTo(CopilotAnswerService.Reason.DEADLINE);
+            assertThat(answer.citations()).isEmpty();
+            assertThat(answer.figures()).isNull();
+            // Cut off at the deadline minus the 50 ms reserve, not when the embedder returns.
+            assertThat(answer.elapsed()).isBetween(Duration.ofMillis(200), Duration.ofMillis(300));
+            assertThat(wall).isLessThan(Duration.ofMillis(400));
+            assertThat(model.requests).isEmpty();
+            verify(queries, never()).run(any(), any(), any(), anyString(), any());
+            verify(repository, never()).search(any(), any(), anyInt());
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
+    void aSafeQueryCancelledByTheServerAtTheDeadlineAnswersWithThePassagesAndWithoutTheModel() {
+        when(knowledge.search(eq(TENANT), any(), eq(TOTALS), anyInt(), any())).thenReturn(List.of(
+                hit(KnowledgeSourceKind.HELP, "Open Accounts, then Reports.", 0.4)));
+        when(queries.run(eq(TENANT), eq(IDENTITY), any(), anyString(), any())).thenAnswer(invocation -> {
+            // What PostgreSQL does when statement_timeout expires: the statement fails as cancelled.
+            Deadline deadline = invocation.getArgument(4);
+            Thread.sleep(deadline.remaining().toMillis());
+            throw new DataAccessResourceFailureException("cancelled",
+                    new SQLException("canceling statement due to statement timeout", "57014"));
+        });
+        model.behaviour = request -> answered("never used");
+
+        long begun = System.nanoTime();
+        CopilotAnswerService.Answer answer = service(Set.of(ModelContextKind.HELP), Duration.ofMillis(300))
+                .answer(TENANT, IDENTITY, Set.of(Role.TREASURER), TOTALS);
+        Duration wall = Duration.ofNanos(System.nanoTime() - begun);
+
+        assertThat(answer.status()).isEqualTo(CopilotAnswerService.Status.FALLBACK);
+        assertThat(answer.reason()).isEqualTo(CopilotAnswerService.Reason.DEADLINE);
+        assertThat(answer.citations()).extracting(CopilotAnswerService.Citation::excerpt)
+                .containsExactly("Open Accounts, then Reports.");
+        assertThat(answer.figures()).isNull();
+        assertThat(answer.elapsed()).isBetween(Duration.ofMillis(200), Duration.ofMillis(300));
+        assertThat(wall).isLessThan(Duration.ofMillis(400));
+        assertThat(model.requests).isEmpty();
+    }
+
+    @Test
+    void eachDatabaseStageGetsTheDeadlineMinusTheReserveAndAnyOtherFailureIsNotHidden() {
+        when(knowledge.search(eq(TENANT), any(), eq(TOTALS), anyInt(), any())).thenReturn(List.of());
+        when(queries.run(eq(TENANT), eq(IDENTITY), any(), anyString(), any()))
+                .thenThrow(new DataAccessResourceFailureException("database down"));
+        CopilotAnswerService service = service(Set.of(ModelContextKind.HELP), Duration.ofSeconds(2));
+
+        long before = System.nanoTime();
+        assertThatThrownBy(() -> service.answer(TENANT, IDENTITY, Set.of(Role.TREASURER), TOTALS))
+                .isInstanceOf(DataAccessResourceFailureException.class);
+
+        ArgumentCaptor<Deadline> searched = ArgumentCaptor.forClass(Deadline.class);
+        ArgumentCaptor<Deadline> queried = ArgumentCaptor.forClass(Deadline.class);
+        verify(knowledge).search(eq(TENANT), any(), eq(TOTALS), anyInt(), searched.capture());
+        verify(queries).run(eq(TENANT), eq(IDENTITY), any(), anyString(), queried.capture());
+        verify(statementTimeout).limit(queried.getValue());
+        assertThat(searched.getValue()).isEqualTo(queried.getValue());
+        // 2 s deadline minus the 50 ms reserve, counted from when the answer started.
+        assertThat(searched.getValue().nanoTime() - before)
+                .isBetween(Duration.ofMillis(1950).toNanos(), Duration.ofMillis(1950).toNanos() + Duration.ofMillis(200).toNanos());
+    }
+
+    @Test
     void theRateLimitFailsClosedAndIsCheckedBeforeAnythingIsRead() {
         CopilotAnswerService service = service(Set.of(ModelContextKind.HELP), Duration.ofSeconds(2));
         when(limiter.allow(any(), anyInt())).thenReturn(false);
@@ -158,15 +259,20 @@ class CopilotAnswerServiceTest {
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         refused -> assertThat(refused.getStatusCode().value()).isEqualTo(503));
         verify(accessLog, never()).record(any(), any(), any(), any(), any(), any());
-        verify(knowledge, never()).search(any(), any(), any(), anyInt());
+        verify(knowledge, never()).search(any(), any(), any(), anyInt(), any());
     }
 
     private CopilotAnswerService service(Set<ModelContextKind> allowed, Duration deadline) {
+        return service(knowledge, allowed, deadline);
+    }
+
+    private CopilotAnswerService service(KnowledgeIndexService knowledge, Set<ModelContextKind> allowed,
+                                         Duration deadline) {
         ModelProperties models = new ModelProperties(allowed, false, false, 8, Duration.ofSeconds(2), Map.of());
         AnswerProperties settings = new AnswerProperties(deadline, Duration.ofMillis(50), Duration.ofMillis(100), 4,
                 0.1, 20);
         return new CopilotAnswerService(knowledge, queries, model, models, settings, limiter, accessLog,
-                mock(TenantSql.class), new NoTransactions(), calendar, JsonMapper.builder().build(),
+                mock(TenantSql.class), new NoTransactions(), statementTimeout, calendar, JsonMapper.builder().build(),
                 new SimpleMeterRegistry());
     }
 

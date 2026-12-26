@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -59,6 +60,13 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>an answer with citations, or a fallback made of the retrieved passages when the model fails, runs
  *       out of time or writes a number that is in none of its sources.
  * </ol>
+ *
+ * <p>Every stage after the access-log row is bounded by the deadline, minus the response reserve, and
+ * cut off when it passes: retrieval's embedding is waited for no longer, and each database read (the
+ * search, the society's date for the safe query's periods, the safe query) runs with PostgreSQL's
+ * {@code statement_timeout} set to what is left ({@link StatementTimeout}), so the server cancels it. A
+ * stage cut off this way ends the answer at once as {@link Status#FALLBACK} with {@link Reason#DEADLINE}
+ * and no model call.
  *
  * <p>Figures are only ever the safe query's rows, returned as data; no number a model wrote is shown.
  * Neither the question nor any prompt, context or model text is logged, stored or put in a metric.
@@ -93,6 +101,8 @@ public class CopilotAnswerService {
     private final AccessLog accessLog;
     private final TenantSql tenantSql;
     private final TransactionTemplate writes;
+    private final TransactionTemplate reads;
+    private final StatementTimeout statementTimeout;
     private final BusinessCalendar calendar;
     private final JsonMapper json;
     private final MeterRegistry meters;
@@ -100,7 +110,8 @@ public class CopilotAnswerService {
     CopilotAnswerService(KnowledgeIndexService knowledge, CopilotQueryService queries, TextGenerator generator,
                          ModelProperties models, AnswerProperties settings, AnswerRateLimiter limiter,
                          AccessLog accessLog, TenantSql tenantSql, PlatformTransactionManager transactions,
-                         BusinessCalendar calendar, JsonMapper json, MeterRegistry meters) {
+                         StatementTimeout statementTimeout, BusinessCalendar calendar, JsonMapper json,
+                         MeterRegistry meters) {
         this.knowledge = knowledge;
         this.queries = queries;
         this.generator = generator;
@@ -110,6 +121,9 @@ public class CopilotAnswerService {
         this.accessLog = accessLog;
         this.tenantSql = tenantSql;
         this.writes = new TransactionTemplate(transactions);
+        this.reads = new TransactionTemplate(transactions);
+        this.reads.setReadOnly(true);
+        this.statementTimeout = statementTimeout;
         this.calendar = calendar;
         this.json = json;
         this.meters = meters;
@@ -179,10 +193,22 @@ public class CopilotAnswerService {
             accessLog.record(tenant, identity, AccessLog.Kind.COPILOT_QUERY, "copilot_answer", id, "Copilot answer");
         });
 
-        List<KnowledgeHit> hits = knowledge.search(tenant, roles, text, settings.retrievalLimit()).stream()
-                .filter(hit -> hit.score() >= settings.minScore())
-                .toList();
-        Figures figures = figures(tenant, identity, roles, text).orElse(null);
+        // Retrieval and the safe query must end by here, leaving the reserve to build the response.
+        Deadline stages = new Deadline(deadline - settings.responseReserve().toNanos());
+        List<KnowledgeHit> hits;
+        try {
+            hits = knowledge.search(tenant, roles, text, settings.retrievalLimit(), stages).stream()
+                    .filter(hit -> hit.score() >= settings.minScore())
+                    .toList();
+        } catch (DataAccessException failed) {
+            return cutOff(failed, id, started, List.of());
+        }
+        Figures figures;
+        try {
+            figures = figures(tenant, identity, roles, text, stages).orElse(null);
+        } catch (DataAccessException failed) {
+            return cutOff(failed, id, started, hits);
+        }
 
         List<Source> sources = new ArrayList<>();
         for (KnowledgeHit hit : hits) {
@@ -212,6 +238,27 @@ public class CopilotAnswerService {
         return answer;
     }
 
+    /**
+     * The answer when a stage ran out of time: the passages found so far, no figures and no model call. Any
+     * other database failure is not the deadline's doing and is rethrown.
+     */
+    private Answer cutOff(DataAccessException failed, UUID id, long started, List<KnowledgeHit> hits) {
+        if (!StatementTimeout.isTimeout(failed)) {
+            throw failed;
+        }
+        Answer answer = fallback(id, started, Reason.DEADLINE, hits, null);
+        record(answer);
+        return answer;
+    }
+
+    /** {@code read} in a read-only transaction whose statements the server cuts off at {@code deadline}. */
+    private <T> T readWithin(Deadline deadline, Supplier<T> read) {
+        return reads.execute(status -> {
+            statementTimeout.limit(deadline);
+            return read.get();
+        });
+    }
+
     private void withinRateLimit(UUID identity) {
         boolean allowed;
         try {
@@ -226,11 +273,12 @@ public class CopilotAnswerService {
     }
 
     /** The safe query the question asks for, when the caller's roles may run it. */
-    private Optional<Figures> figures(UUID tenant, UUID identity, Set<Role> roles, String question) {
+    private Optional<Figures> figures(UUID tenant, UUID identity, Set<Role> roles, String question,
+                                      Deadline deadline) {
         if (queries.templates(roles).isEmpty()) {
             return Optional.empty();
         }
-        LocalDate today = calendar.today(tenant);
+        LocalDate today = readWithin(deadline, () -> calendar.today(tenant));
         Optional<QuestionTemplateSelector.Choice> choice = QuestionTemplateSelector.select(question, today);
         if (choice.isEmpty() || !choice.get().template().allows(roles)) {
             return Optional.empty();
@@ -238,8 +286,12 @@ public class CopilotAnswerService {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("template", choice.get().template().name());
         body.put("parameters", choice.get().parameters());
+        if (deadline.leavesLessThan(StatementTimeout.MIN_STAGE_TIME)) {
+            throw StatementTimeout.expired();
+        }
         try {
-            CopilotQueryService.Answer result = queries.run(tenant, identity, roles, json.writeValueAsString(body));
+            CopilotQueryService.Answer result =
+                    queries.run(tenant, identity, roles, json.writeValueAsString(body), deadline);
             return Optional.of(new Figures(result.template().name(), choice.get().parameters(),
                     result.template().columns(), result.rows(), result.truncated()));
         } catch (BadRequestException refused) {
