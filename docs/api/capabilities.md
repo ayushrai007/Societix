@@ -26,6 +26,11 @@ will use do not exist yet.
 | `POST /api/v1/accounting-periods/{periodId}/confirm-close` | | yes | | | | | | yes | | |
 | `POST /api/v1/accounting-periods/{periodId}/reject-close` | | yes | yes | | | | | yes | | |
 | `POST /api/v1/accounting-periods/{periodId}/start-close` | | | yes | | | | | | | |
+| `GET /api/v1/approvals/inbox` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/approvals/policies/{subjectType}` | | yes | yes | yes | | | | yes | | |
+| `PUT /api/v1/approvals/policies/{subjectType}` | | yes | | | | | | | | |
+| `GET /api/v1/approvals/{roundId}` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/approvals/{roundId}/decisions` | | yes | yes | yes | | | | | | |
 | `GET /api/v1/audit-log` | | | | | | | | yes | | |
 | `GET /api/v1/audit-log/checkpoint` | | | | | | | | yes | | |
 | `POST /api/v1/audit-log/verification` | | | | | | | | yes | | |
@@ -82,6 +87,12 @@ will use do not exist yet.
 | `PUT /api/v1/governance/notice-policy` | | yes | | | | | | | | |
 | `GET /api/v1/governance/voting-policy` | | yes | yes | yes | | | | yes | | |
 | `PUT /api/v1/governance/voting-policy` | | yes | | | | | | | | |
+| `POST /api/v1/imports` | | yes | yes | | | | | | | |
+| `GET /api/v1/imports/{id}` | | yes | yes | | | | | yes | | |
+| `POST /api/v1/imports/{id}/commit` | | yes | yes | | | | | | | |
+| `GET /api/v1/imports/{id}/errors` | | yes | yes | | | | | yes | | |
+| `GET /api/v1/imports/{id}/ledgers` | | yes | yes | | | | | yes | | |
+| `PUT /api/v1/imports/{id}/mappings` | | yes | yes | | | | | | | |
 | `POST /api/v1/ledger/adjustments` | | | yes | | | | | | | |
 | `GET /api/v1/ledger/adjustments/{adjustmentId}` | | yes | yes | | | | | yes | | |
 | `GET /api/v1/ledger/reports/balance-sheet` | | yes | yes | | | | | yes | | yes |
