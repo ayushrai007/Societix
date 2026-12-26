@@ -56,7 +56,10 @@ backend/src/main/resources/db/migration/
 ├── V50__create_knowledge_index.sql # SOC-180 pgvector knowledge index of help articles
 ├── V51__create_approval_chains.sql    # SOC-114 versioned approval policies, levels, rounds and decisions
 ├── V52__create_history_imports.sql   # SOC-200 part 2 import jobs, ledger mappings, read errors
-└── V53__create_society_documents.sql # SOC-165 document folders, documents and versions
+├── V53__create_society_documents.sql # SOC-165 document folders, documents and versions
+├── V54__create_asset_register.sql    # SOC-260 asset categories, assets, history and retirement
+├── V55__create_workers.sql           # SOC-125 workers, unit assignments and passcode entries
+└── V58__create_import_verification.sql # SOC-202 verification runs and lines, audited acceptance
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -113,13 +116,14 @@ Recent and reserved versions:
 | V53 | SOC-165 ([#89](https://github.com/ayushrai007/Societix/pull/89)) | `V53__create_society_documents.sql`: document folders with a visibility, documents and their append-only versions with `effective_from` and `superseded_by`, under forced tenant RLS; triggers keep version numbers contiguous, effective dates in order, a version's only change its one-time `superseded_by`, and nothing removable. Uses the existing `DOCUMENT` file purpose, so V37 is unchanged. Runs after V41 to V52 |
 | V54 | SOC-260 ([#90](https://github.com/ayushrai007/Societix/pull/90)) | `V54__create_asset_register.sql`: asset categories, assets and an append-only asset history under forced tenant RLS |
 | V55 | SOC-125 ([#88](https://github.com/ayushrai007/Societix/pull/88)) | `V55__create_workers.sql`: workers, assignments, credentials, entries and request outcomes |
+| V58 | SOC-202 ([#94](https://github.com/ayushrai007/Societix/pull/94)) | `V58__create_import_verification.sql`: `import_verification_run` (numbered per job; `VERIFIED` only when every line matched, else `MISMATCHED`; `ACCEPTED` only by updating the latest run once with who, when and why) and `import_verification_line` (one per account and checkpoint, source against ledger, insert-only and written only in its run's transaction). A deferred check makes a run's counts equal its lines. Forced RLS, no `DELETE` grant, guard triggers, and the `IMPORT_VERIFICATION_RECORDED` and `IMPORT_MISMATCH_ACCEPTED` audit actions added to the allowlist without dropping earlier ones. Needs V52. V53 to V56 are held by #89, #90, #88 and #91, and V57 by SOC-168, so it merges after V57. |
 
 ### Order of the reserved versions
 
-V1 through V53 have landed. The open PRs hold the next numbers, and they merge in this order on
+V1 through V55 have landed. The open PRs hold the next numbers, and they merge in this order on
 every shared database:
 
-**V53 (#89) → V54 (#90) → V55 (#88) → V56 (#91) → V57 (#93) → V58 (#94) → V59 (#96) → V60 (#97)**
+**V56 (#91) → V57 (#93) → V58 (#94) → V59 (#96) → V60 (#97)**
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then

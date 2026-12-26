@@ -14,9 +14,11 @@ import com.societix.treasury.domain.AccountingPeriodNotFoundException;
 import com.societix.treasury.domain.AccountingPeriodRequest;
 import com.societix.treasury.domain.FinancialYearStatus;
 import com.societix.treasury.domain.PeriodStatus;
+import com.societix.treasury.posting.PeriodCloseGuard;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
@@ -32,6 +34,11 @@ import tools.jackson.databind.node.ObjectNode;
  * <p>Every step holds the society's period lock, so it never runs alongside another step, an approval or
  * the daily job. It then locks the period row itself, which waits for postings already in progress and
  * makes later ones see the new status. V17 and V22 check each transition again in the database.
+ *
+ * <p>Lock order: the society's period lock, then the period row, then the {@link PeriodCloseGuard}s, which
+ * only read. A module whose writes change a guard's answer takes the same society lock through
+ * {@link com.societix.treasury.posting.PeriodCloseLock} before it writes, after its own row locks, so a
+ * guard reads either the write or a state the write waits behind (SOC-202).
  */
 @Service
 public class AccountingPeriodCloseService {
@@ -46,6 +53,7 @@ public class AccountingPeriodCloseService {
     private final AccountingPeriodRequestRepository requests;
     private final OutboxWriter outbox;
     private final JsonMapper jsonMapper;
+    private final List<PeriodCloseGuard> guards;
     private final Clock clock = Clock.systemUTC();
 
     public AccountingPeriodCloseService(
@@ -53,12 +61,14 @@ public class AccountingPeriodCloseService {
             AccountingPeriodRepository periods,
             AccountingPeriodRequestRepository requests,
             OutboxWriter outbox,
-            JsonMapper jsonMapper) {
+            JsonMapper jsonMapper,
+            List<PeriodCloseGuard> guards) {
         this.tenantSql = tenantSql;
         this.periods = periods;
         this.requests = requests;
         this.outbox = outbox;
         this.jsonMapper = jsonMapper;
+        this.guards = List.copyOf(guards);
     }
 
     @Transactional
@@ -76,6 +86,7 @@ public class AccountingPeriodCloseService {
                 throw new AccountingPeriodConflictException(
                         "Periods close in date order; close " + label(earlier) + " first");
             });
+            requireNoGuardKeepsOpen(tenantId, period);
             return period.closing(actorId, AccountingPeriodRules.now(clock));
         });
     }
@@ -93,6 +104,7 @@ public class AccountingPeriodCloseService {
                 throw new AccountingPeriodConflictException(
                         "The accounting period cannot close: its total debits and credits differ");
             }
+            requireNoGuardKeepsOpen(tenantId, period);
             return period.closed(actorId, AccountingPeriodRules.now(clock));
         });
     }
@@ -114,6 +126,19 @@ public class AccountingPeriodCloseService {
             }
             return period.opened();
         });
+    }
+
+    /**
+     * Another module's check, such as an import that is not yet verified (SOC-202), keeps the period open.
+     * Runs under the society's period lock, so a verification run or acceptance is published either before
+     * this read or after this step commits.
+     */
+    private void requireNoGuardKeepsOpen(UUID tenantId, AccountingPeriod period) {
+        for (PeriodCloseGuard guard : guards) {
+            guard.reasonToKeepOpen(tenantId, period.startsOn(), period.endsOn()).ifPresent(reason -> {
+                throw new AccountingPeriodConflictException(reason);
+            });
+        }
     }
 
     private AccountingPeriod perform(

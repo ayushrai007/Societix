@@ -112,6 +112,11 @@ can change purchase cost, depreciation and ledger account. Auditors can read the
 | `GET /api/v1/imports/{id}/errors` | | yes | yes | | | | | yes | | |
 | `GET /api/v1/imports/{id}/ledgers` | | yes | yes | | | | | yes | | |
 | `PUT /api/v1/imports/{id}/mappings` | | yes | yes | | | | | | | |
+| `GET /api/v1/imports/{id}/verifications` | | yes | yes | | | | | yes | | yes |
+| `POST /api/v1/imports/{id}/verifications` | | | yes | | | | | | | |
+| `GET /api/v1/imports/{id}/verifications/{runId}` | | yes | yes | | | | | yes | | yes |
+| `POST /api/v1/imports/{id}/verifications/{runId}/accept` | | | yes | | | | | | | |
+| `GET /api/v1/imports/{id}/verifications/{runId}/lines` | | yes | yes | | | | | yes | | yes |
 | `POST /api/v1/ledger/adjustments` | | | yes | | | | | | | |
 | `GET /api/v1/ledger/adjustments/{adjustmentId}` | | yes | yes | | | | | yes | | |
 | `GET /api/v1/ledger/reports/balance-sheet` | | yes | yes | | | | | yes | | yes |
