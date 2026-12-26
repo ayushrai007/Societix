@@ -48,7 +48,8 @@ migrations. Diagrams under `archive/` are historical.
   idempotency and dates. Each shipped area has its own page under [`api/`](api/), including the
   [audit log](api/audit-log.md), the [access log](api/access-log.md), the [capability matrix](api/capabilities.md), the [directory and privacy choices](api/directory-and-privacy.md), the [notification inbox](api/notifications.md), the [asset register](api/assets.md), the [report catalogue](api/reports.md), the [copilot model settings](api/copilot-models.md), [copilot answers](api/copilot-answers.md) and the planned
   [billing contract](api/billing.md) with its [worked journals](api/billing-journals.md).
-  See also [private files](api/files.md) and [society documents](api/documents.md).
+  See also [private files](api/files.md), [society documents](api/documents.md) and
+  [meeting minutes](api/minutes.md).
 - **[Non-functional requirements](standards/nfr.md)** — accessibility, languages and the measured
   (or still hypothetical) performance and availability targets.
 - **[Web-app rules](standards/web-app.md)** — success only from a server response, labelled

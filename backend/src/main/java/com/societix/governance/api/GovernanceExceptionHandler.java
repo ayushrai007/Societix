@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice(assignableTypes = {
         MeetingController.class, NoticePolicyController.class, ReceivedNoticeController.class, LiveQuorumController.class,
         CommitteeTermController.class, CommitteeHandoverController.class, CommitteeController.class,
-        NoticeController.class, MyNoticeController.class})
+        NoticeController.class, MyNoticeController.class, MinutesController.class})
 public class GovernanceExceptionHandler {
 
     @ExceptionHandler(GovernanceException.class)

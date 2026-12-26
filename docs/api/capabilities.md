@@ -143,6 +143,12 @@ can change purchase cost, depreciation and ledger account. Auditors can read the
 | `GET /api/v1/meetings/{meetingId}` | | yes | yes | yes | | | | yes | | |
 | `DELETE /api/v1/meetings/{meetingId}/attendance/{membershipId}` | | yes | yes | yes | | | | | | |
 | `PUT /api/v1/meetings/{meetingId}/attendance/{membershipId}` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/meetings/{meetingId}/minutes` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/meetings/{meetingId}/minutes/circulate` | | yes | | | | | | | | |
+| `POST /api/v1/meetings/{meetingId}/minutes/confirm` | | yes | | | | | | | | |
+| `GET /api/v1/meetings/{meetingId}/minutes/revisions` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/meetings/{meetingId}/minutes/revisions` | | yes | | | | | | | | |
+| `GET /api/v1/meetings/{meetingId}/minutes/revisions/{revision}` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/meetings/{meetingId}/notices` | | yes | | | | | | | | |
 | `GET /api/v1/meetings/{meetingId}/notices/proof` | | yes | yes | yes | | | | yes | | |
 | `GET /api/v1/meetings/{meetingId}/quorum` | | yes | yes | yes | | | | yes | | |

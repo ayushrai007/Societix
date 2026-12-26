@@ -21,6 +21,18 @@ public interface StoredFiles {
     void attach(UUID tenantId, UUID fileId, FilePurpose purpose, OwnerRecord owner, UUID uploadedBy);
 
     /**
+     * Stores a file that Societix produced itself, such as the PDF of confirmed minutes (SOC-168), in
+     * the caller's transaction. The bytes must be the declared allow-listed type of {@code purpose}. The
+     * file is available at once, owned by no record yet and created by {@code createdBy}, who attaches
+     * it with {@link #attach} as if they had uploaded it. If the transaction does not commit, the bytes
+     * are removed again.
+     *
+     * @param createdBy the membership on whose behalf the file is produced
+     * @throws IllegalArgumentException if the content is empty, too large, or not that type
+     */
+    Stored store(UUID tenantId, FilePurpose purpose, String contentType, byte[] content, UUID createdBy);
+
+    /**
      * A download link for a file that {@code owner} owns. The caller must already have checked that
      * the requester may read the owning record. A verified identity and a writable transaction are
      * needed to log the grant for the requesting member. A failed log write prevents issuance.
@@ -38,6 +50,9 @@ public interface StoredFiles {
             }
         }
     }
+
+    /** A file stored by {@link #store}: its id, the SHA-256 of its bytes in lower-case hex, and its length. */
+    record Stored(UUID fileId, String sha256, long sizeBytes) {}
 
     /** A link that stops working at {@code expiresAt}, five minutes after it is issued. */
     record DownloadGrant(URI url, Instant expiresAt) {}

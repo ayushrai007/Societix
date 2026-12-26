@@ -190,8 +190,11 @@ without changing any caller. Settings are in the
   `("society_document_version", versionId)`, and `GET /api/v1/documents/{id}/download` issues its
   grants ([society documents](documents.md)). Ticket attachments (SOC-221) and bill documents
   (SOC-101) add the next owning endpoints.
-- Societix-generated files (`BILL_PDF`, `REPORT_EXPORT`) need a server-side writer, which arrives
-  with SOC-101 and SOC-25.
+- `StoredFiles.store` (SOC-168) writes a file Societix produced itself, in the caller's
+  transaction: the bytes must pass the same type check as an upload, the file is `AVAILABLE` at once
+  and unowned, and the producing membership attaches it like an upload. If the transaction rolls
+  back, the bytes are removed. Confirmed minutes use it for their PDF, as a `DOCUMENT` file. Bill
+  PDFs (`BILL_PDF`, SOC-101) and report exports (`REPORT_EXPORT`, SOC-25) can use it when they land.
 - No antivirus engine (SOC-57) and no cloud storage adapter (SOC-56).
 - Backups of the storage folder are not covered: a file deleted by retention may survive in a backup
   until that backup expires.

@@ -465,6 +465,51 @@ class StoredFileIT {
                 .rootCause().extracting(cause -> ((SQLException) cause).getSQLState()).isEqualTo("42501");
     }
 
+    // SOC-168: a file Societix renders itself is stored available, attached like an upload, and its bytes
+    // are removed again when the transaction that stored it rolls back.
+    @Test
+    void aFileSocietixProducesIsStoredAvailableAndRemovedWhenItsTransactionRollsBack() throws Exception {
+        Member member = fixtures.member(fixtures.society(), "OWNER", "SECRETARY");
+        UUID tenant = member.tenant();
+        StoredFiles.Stored stored = fixtures.inTenant(tenant, () -> storedFiles.store(
+                tenant, FilePurpose.DOCUMENT, FilePurpose.ContentTypes.PDF, PDF, member.membershipId()));
+        assertThat(stored.sha256()).isEqualTo(sha256(PDF));
+        assertThat(stored.sizeBytes()).isEqualTo(PDF.length);
+        assertThat(row(tenant, stored.fileId()))
+                .containsEntry("status", "AVAILABLE")
+                .containsEntry("sniffed_type", "application/pdf")
+                .containsEntry("created_by", member.membershipId());
+        assertThat(Files.readAllBytes(objectPath(tenant, stored.fileId()))).isEqualTo(PDF);
+        OwnerRecord record = new OwnerRecord("society_document_version", UUID.randomUUID());
+        attach(member, stored.fileId(), FilePurpose.DOCUMENT, record);
+        assertThat(row(tenant, stored.fileId())).containsEntry("delete_after", null);
+
+        // Bytes that are not the declared type, or a type the purpose does not allow, are refused.
+        assertThatThrownBy(() -> fixtures.inTenant(tenant, () -> storedFiles.store(
+                        tenant, FilePurpose.DOCUMENT, FilePurpose.ContentTypes.PDF, SCRIPT, member.membershipId())))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> fixtures.inTenant(tenant, () -> storedFiles.store(
+                        tenant, FilePurpose.TICKET_PHOTO, FilePurpose.ContentTypes.PDF, PDF, member.membershipId())))
+                .isInstanceOf(IllegalArgumentException.class);
+        // Outside a transaction there is nothing to store into.
+        assertThatThrownBy(() -> storedFiles.store(
+                        tenant, FilePurpose.DOCUMENT, FilePurpose.ContentTypes.PDF, PDF, member.membershipId()))
+                .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
+
+        Path[] rolledBack = new Path[1];
+        assertThatThrownBy(() -> fixtures.inTenant(tenant, () -> {
+            StoredFiles.Stored lost = storedFiles.store(
+                    tenant, FilePurpose.DOCUMENT, FilePurpose.ContentTypes.PDF, PDF, member.membershipId());
+            String key = jdbcTemplate.queryForObject(
+                    "select object_key::text from stored_file where id = ?", String.class, lost.fileId());
+            rolledBack[0] = storageRoot.resolve(key.substring(0, 2)).resolve(key);
+            assertThat(rolledBack[0]).exists();
+            throw new IllegalStateException("roll back");
+        })).hasMessage("roll back");
+        assertThat(rolledBack[0]).doesNotExist();
+        assertThat(fixtures.count(tenant, "stored_file", "true")).isOne();
+    }
+
     private Member owner(UUID tenant) {
         return fixtures.member(tenant, "OWNER");
     }
