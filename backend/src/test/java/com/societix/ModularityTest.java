@@ -12,7 +12,7 @@ import org.springframework.modulith.core.ApplicationModules;
 class ModularityTest {
 
     private static final Set<String> MODULES = Set.of(
-            "treasury", "governance", "copilot", "gate", "privacy", "migration", "platform", "amenities");
+            "treasury", "governance", "copilot", "gate", "privacy", "migration", "platform", "assets", "amenities");
 
     @Test
     void eachModuleHasAnApplicationModulePackageMarker() throws Exception {

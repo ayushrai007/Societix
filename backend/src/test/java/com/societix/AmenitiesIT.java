@@ -233,6 +233,49 @@ class AmenitiesIT {
         perform(get(AVAILABILITY, court, DAY), owner).andExpect(jsonPath(SLOT_COUNT).value(0));
     }
 
+    @Test
+    void springForwardOmitsMissingAndCrossingSlotsWithoutOverlappingTheRest() throws Exception {
+        UUID tenant = fixtures.society("America/New_York");
+        Member secretary = fixtures.member(tenant, SECRETARY);
+        UUID court = id(create(secretary, newKey(), "Early court", EXCLUSIVE));
+        UUID before = sundaySlot(secretary, court, "00:30", 60);
+        sundaySlot(secretary, court, "01:30", 60);
+        sundaySlot(secretary, court, "02:30", 30);
+        UUID after = sundaySlot(secretary, court, "03:00", 60);
+
+        perform(get(AVAILABILITY, court, "2027-03-14"), secretary)
+                .andExpect(jsonPath(SLOT_COUNT).value(2))
+                .andExpect(jsonPath("$.slots[0].slotTemplateId").value(before.toString()))
+                .andExpect(jsonPath("$.slots[0].endsAt").value("2027-03-14T06:30:00Z"))
+                .andExpect(jsonPath("$.slots[1].slotTemplateId").value(after.toString()))
+                .andExpect(jsonPath("$.slots[1].startsAt").value("2027-03-14T07:00:00Z"))
+                .andExpect(jsonPath("$.slots[1].endsAt").value("2027-03-14T08:00:00Z"));
+        perform(get(AVAILABILITY, court, "2027-03-21"), secretary).andExpect(jsonPath(SLOT_COUNT).value(4));
+    }
+
+    @Test
+    void fallBackOffersTheFirstOccurrenceAndOmitsSlotsCrossingTheClockChange() throws Exception {
+        UUID tenant = fixtures.society("America/New_York");
+        Member secretary = fixtures.member(tenant, SECRETARY);
+        UUID court = id(create(secretary, newKey(), "Late court", EXCLUSIVE));
+        UUID first = sundaySlot(secretary, court, "01:00", 30);
+        sundaySlot(secretary, court, "01:30", 60);
+        UUID after = sundaySlot(secretary, court, "02:30", 30);
+
+        perform(get(AVAILABILITY, court, "2027-11-07"), secretary)
+                .andExpect(jsonPath(SLOT_COUNT).value(2))
+                .andExpect(jsonPath("$.slots[0].slotTemplateId").value(first.toString()))
+                .andExpect(jsonPath("$.slots[0].startsAt").value("2027-11-07T05:00:00Z"))
+                .andExpect(jsonPath("$.slots[0].endsAt").value("2027-11-07T05:30:00Z"))
+                .andExpect(jsonPath("$.slots[1].slotTemplateId").value(after.toString()))
+                .andExpect(jsonPath("$.slots[1].startsAt").value("2027-11-07T07:30:00Z"));
+    }
+
+    private UUID sundaySlot(Member secretary, UUID amenity, String start, int minutes) throws Exception {
+        return id(send(post(SLOTS, amenity), secretary, newKey(), slot("SUNDAY", start, minutes, 1))
+                .andExpect(status().isCreated()));
+    }
+
     // Acceptance: the policy has at most about ten fields (the ten are checked one by one here).
     @Test
     void theTenRulesAndTheSlotsAreChecked() throws Exception {

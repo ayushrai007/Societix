@@ -103,6 +103,9 @@ class CapabilityRolesIT {
                 .andExpect(jsonPath("$.actions").value(Matchers.not(Matchers.hasItem("POST /api/v1/payouts/{payoutId}/approve"))))
                 .andExpect(jsonPath("$.actions").value(Matchers.not(Matchers.hasItem("POST /api/v1/payouts/{payoutId}/execute"))));
         mvc.perform(get("/api/v1/me/capabilities").with(actor(society, member(society), "FACILITY_MANAGER")))
+                .andExpect(jsonPath("$.actions").value(Matchers.hasItems(
+                        "GET /api/v1/asset-categories", "POST /api/v1/asset-categories", "GET /api/v1/assets",
+                        "POST /api/v1/assets", "PATCH /api/v1/assets/{assetId}", "POST /api/v1/assets/{assetId}/retire")))
                 .andExpect(jsonPath("$.actions").value(Matchers.everyItem(Matchers.not(Matchers.anyOf(
                         Matchers.containsString("/payouts"), Matchers.containsString("/vendors"),
                         Matchers.containsString("/ledger"))))));

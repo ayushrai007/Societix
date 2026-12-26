@@ -14,6 +14,18 @@ public interface MembershipAccess {
     Optional<UUID> approvedMembershipOf(UUID societyId, UUID userId);
 
     /**
+     * The caller's approved membership in the society, read under a share lock that holds until the
+     * caller's transaction ends, so its status cannot change before the caller commits (SOC-162: a ballot
+     * is admitted only for a membership still approved at the moment it is written).
+     *
+     * <p>The society row is locked {@code FOR KEY SHARE} first and the membership {@code FOR SHARE} after
+     * it, the order a suspension takes them in. A suspension already in flight therefore commits first and
+     * the answer is empty; one that starts later waits until the caller's transaction ends. Must run
+     * inside the caller's transaction.
+     */
+    Optional<UUID> lockApprovedMembershipOf(UUID societyId, UUID userId);
+
+    /**
      * Confirms every id is an approved resident membership of the society.
      *
      * @throws MembershipAccessException if any id is unknown in this society, not approved, or not a

@@ -17,3 +17,5 @@ societix:
   # Quiet hours depend on the wall clock; tests that cover them turn them on (SOC-33).
   notifications:
     quiet-hours-enabled: false
+  gate:
+    passcode-key: AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=

@@ -13,7 +13,9 @@ import com.societix.platform.idempotency.IdempotentCommands;
 import com.societix.platform.tenancy.RequestTenantContext;
 import com.societix.platform.web.ExpectedVersion;
 import com.societix.treasury.domain.PayoutAuthorizationException;
+import com.societix.treasury.data.VendorBillRepository;
 import com.societix.treasury.internal.PayoutService;
+import com.societix.treasury.internal.VendorBillService;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
@@ -48,9 +50,13 @@ public class PayoutController {
     private final IdempotentCommands idempotent;
 
     private final PayoutLifecycleService lifecycle;
+    private final VendorBillService bills;
 
     @org.springframework.beans.factory.annotation.Autowired
-    public PayoutController(PayoutService payouts, IdempotentCommands idempotent, PayoutLifecycleService lifecycle) {
+    public PayoutController(
+            PayoutService payouts, IdempotentCommands idempotent, PayoutLifecycleService lifecycle,
+            VendorBillService bills) {
+        this.bills = bills;
         this.lifecycle = lifecycle;
         this.payouts = payouts;
         this.idempotent = idempotent;
@@ -74,7 +80,10 @@ public class PayoutController {
                             request.baseAmountMinor(),
                             request.gstInputTaxMinor(),
                             request.tdsWithheldMinor(),
-                            idempotencyKey));
+                            idempotencyKey,
+                            request.bills() == null ? List.of() : request.bills().stream()
+                                    .map(bill -> new VendorBillRepository.Allocation(bill.billId(), bill.amountMinor()))
+                                    .toList()));
                     return ResponseEntity.created(URI.create("/api/v1/payouts/" + response.id())).body(response);
                 });
     }
@@ -93,7 +102,7 @@ public class PayoutController {
                 List.of(checker, payoutId, expectedVersion), PayoutResponse.class,
                 // A stored approval is replayed only while it stands: a key whose approval a bank
                 // account change revoked gets 409, as a fresh call with it would.
-                () -> payouts.refuseRevokedApprovalKey(tenant, payoutId, idempotencyKey),
+                () -> payouts.refuseRevokedApprovalKey(tenant, checker, payoutId, idempotencyKey),
                 () -> ResponseEntity.ok(PayoutResponse.from(
                         payouts.approve(tenant, checker, payoutId, expectedVersion, idempotencyKey))));
     }
@@ -157,7 +166,8 @@ public class PayoutController {
     @GetMapping("/{payoutId}")
     @PreAuthorize(READERS)
     public PayoutDetailResponse get(@PathVariable UUID payoutId) {
-        return PayoutDetailResponse.from(lifecycle.get(RequestTenantContext.require(), payoutId));
+        UUID tenant = RequestTenantContext.require();
+        return PayoutDetailResponse.from(lifecycle.get(tenant, payoutId), bills.allocations(tenant, payoutId));
     }
 
     @PostMapping("/{payoutId}/reject")

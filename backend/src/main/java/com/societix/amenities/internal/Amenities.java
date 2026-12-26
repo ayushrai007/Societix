@@ -15,11 +15,15 @@ import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
-import java.time.ZonedDateTime;
+import java.time.ZoneOffset;
+import java.time.zone.ZoneOffsetTransition;
+import java.time.zone.ZoneRules;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -347,7 +351,8 @@ public class Amenities {
 
     /**
      * The slots of one society-local day that no closure covers. A slot that a closure touches at all
-     * is left out. An amenity that is switched off has no slots. Bookings do not exist yet (SOC-241),
+     * is left out, as is a slot that starts in a gap or spans a time-zone transition. An amenity
+     * that is switched off has no slots. Bookings do not exist yet (SOC-241),
      * so nothing else takes a slot away.
      */
     @Transactional(readOnly = true)
@@ -366,17 +371,28 @@ public class Amenities {
                 + " AND active ORDER BY lower(btrim(label)), id", UUID.class, tenant, amenity);
         List<Slot> slots = slotTemplates(tenant, amenity).stream()
                 .filter(template -> template.active() && template.weekday().equals(date.getDayOfWeek()))
-                .map(template -> slot(template, date, zone, units))
+                .flatMap(template -> slot(template, date, zone.getRules(), units).stream())
                 .filter(slot -> closed.stream().noneMatch(closure ->
                         closure.from().isBefore(slot.endsAt()) && closure.to().isAfter(slot.startsAt())))
                 .toList();
         return new Availability(date, zone.getId(), slots, closed);
     }
 
-    private static Slot slot(SlotTemplate template, LocalDate date, ZoneId zone, List<UUID> units) {
-        ZonedDateTime start = ZonedDateTime.of(date, template.localStart(), zone);
-        return new Slot(template.id(), template.localStart(), start.toInstant(),
-                start.plusMinutes(template.durationMinutes()).toInstant(), template.capacity(), units);
+    private static Optional<Slot> slot(SlotTemplate template, LocalDate date, ZoneRules rules, List<UUID> units) {
+        LocalDateTime localStart = date.atTime(template.localStart());
+        List<ZoneOffset> offsets = rules.getValidOffsets(localStart);
+        if (offsets.isEmpty()) {
+            return Optional.empty();
+        }
+        // Use the first occurrence when the local clock repeats. Keep the scheduled duration only
+        // when the slot fits entirely on one side of the transition.
+        Instant start = localStart.toInstant(offsets.getFirst());
+        Instant end = start.plus(Duration.ofMinutes(template.durationMinutes()));
+        ZoneOffsetTransition change = rules.nextTransition(start);
+        if (change != null && change.getInstant().isBefore(end)) {
+            return Optional.empty();
+        }
+        return Optional.of(new Slot(template.id(), template.localStart(), start, end, template.capacity(), units));
     }
 
     private Amenity detailed(UUID tenant, Amenity amenity) {

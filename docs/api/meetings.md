@@ -67,7 +67,7 @@ earliest allowed meeting date. Nothing is stored or sent.
 }
 ```
 
-`type` is `AGM` or `EGM`. `scheduledAt` is an ISO-8601 instant. If you replay the same key with the
+`type` is `AGM`, `EGM` or `COMMITTEE_ELECTION` (SOC-161). The meeting's voter pool and the live quorum are in [live quorum](live-quorum.md); secret ballots on its resolutions, and who they are secret from, are in [e-voting](e-voting.md). `scheduledAt` is an ISO-8601 instant. If you replay the same key with the
 same body, you get the original meeting back with `200`. If you reuse the key with a different body,
 you get `409`. The response includes `requiredNoticeDays` and `latestNoticeDate`, the last IST date
 the notice can be issued on.

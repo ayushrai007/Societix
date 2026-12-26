@@ -127,6 +127,9 @@ GET /api/v1/amenities/{id}/availability?date=2027-03-01
 ```
 
 - `date` is a day in the society's time zone.
+- A slot is omitted if its start falls in a clock gap, or if the clock changes before the slot ends.
+  A slot may end exactly at the change. When a start time occurs twice, only its first occurrence
+  can be offered. Offered slots keep their full duration and do not overlap.
 - A slot that a closure touches at all is left out. `closures` lists the closures that touch the day.
 - `unitIds` lists the amenity's active units; it is empty for an amenity without units.
 - An amenity that is switched off has no slots.
