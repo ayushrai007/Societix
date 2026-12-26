@@ -240,6 +240,21 @@ period that overlaps its dates (opening date to last imported date) **cannot sta
 confirmed closed**: `409 SOC-409-CONFLICT-ACCOUNTING-PERIOD` naming the import. The treasury close asks a
 `PeriodCloseGuard` that the migration module implements, so treasury does not depend on migration.
 
+A run and an acceptance are published in the same order as close steps. Every close step (start,
+confirm, reject) takes the society's period lock, then the period row, and then reads the latest run.
+Publishing a run or an acceptance locks the import job, compares the file with the ledger, and then
+takes the same society lock (treasury's `PeriodCloseLock`) before it writes. Lock order:
+**import job → society period lock → accounting period row / verification run row**. The close's guard
+only reads, so nothing waits for an import job while holding the period lock, and the two cannot deadlock.
+When both happen at once:
+
+- **The run is published first.** The close waits for it, then reads it as the latest run: a
+  `MISMATCHED` run keeps the period `CLOSING` (`409 SOC-409-CONFLICT-ACCOUNTING-PERIOD`).
+- **The close step runs first.** The run waits for the close to commit and is then recorded as the
+  latest run. The period stays `CLOSED`, because it closed against the run that was latest until then;
+  the new `MISMATCHED` run holds every later close of those periods (such as closing again after a
+  reopen) until it is accepted or a newer run is `VERIFIED`.
+
 ## Not built yet
 
 Creating earlier financial years' periods through the import, comparing a later file's opening
