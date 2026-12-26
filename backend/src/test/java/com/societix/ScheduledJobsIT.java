@@ -102,7 +102,7 @@ class ScheduledJobsIT {
                 .containsExactlyInAnyOrder("treasury", "privacy", "treasury.accounting-periods", "gate.visit-maintenance",
                         "platform.file-retention", "treasury.contract-renewal-reminders", "governance.committee-delegations",
                         "treasury.payout-hand-off-replay",
-                        "platform.access-log-checkpoint");
+                        "platform.access-log-checkpoint", "copilot.conversation-retention");
         assertThat(duePendingCount()).isEqualTo(4);
 
         scheduler.runDailyDueWork();

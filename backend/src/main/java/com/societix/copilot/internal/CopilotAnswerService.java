@@ -223,20 +223,57 @@ public class CopilotAnswerService {
      * @throws AuditUnavailableException when the access-log row cannot be written in time
      */
     public Answer answer(UUID tenant, UUID identity, Set<Role> roles, String question) {
+        return answer(tenant, identity, roles, question, "copilot_answer", UUID.randomUUID(), true);
+    }
+
+    /**
+     * Answers one turn of a conversation (AI-02) exactly as {@link #answer} does, with the masking, the
+     * checks and the deadline, but without the rate limit, which {@link #checkRateLimit} applied when the
+     * turn was sent. The access-log row names the turn ({@code copilot_message} and its id), and the
+     * answer carries the turn's id.
+     *
+     * @throws AuditUnavailableException when the access-log row cannot be written in time
+     */
+    public Answer answerTurn(UUID tenant, UUID identity, Set<Role> roles, String question, UUID turnId) {
+        return answer(tenant, identity, roles, question, "copilot_message", turnId, false);
+    }
+
+    /**
+     * Counts one question against the person's limit, shared by {@code /answers} and conversation turns.
+     *
+     * @throws ResponseStatusException {@code 429} past the limit, {@code 503} if the counter cannot be reached
+     */
+    public void checkRateLimit(UUID identity) {
+        withinRateLimit(identity);
+    }
+
+    /**
+     * Checks a question's length, as {@link #answer} does.
+     *
+     * @throws BadRequestException with the given problem-code suffix when it is too short or too long
+     */
+    public static String validQuestion(String question, String suffix) {
+        String text = question == null ? "" : question.strip();
+        if (text.length() < MIN_QUESTION_LENGTH || text.length() > MAX_QUESTION_LENGTH) {
+            throw new BadRequestException("Invalid copilot question",
+                    "question must be between " + MIN_QUESTION_LENGTH + " and " + MAX_QUESTION_LENGTH + " characters",
+                    suffix);
+        }
+        return text;
+    }
+
+    private Answer answer(UUID tenant, UUID identity, Set<Role> roles, String question, String subject, UUID id,
+                          boolean rateLimited) {
         long started = System.nanoTime();
         long deadline = started + settings.deadline().toNanos();
         // Every synchronous stage, the access-log row included, must end by here, leaving the reserve to
         // build the response.
         Deadline stages = new Deadline(deadline - settings.responseReserve().toNanos());
-        String text = question == null ? "" : question.strip();
-        if (text.length() < MIN_QUESTION_LENGTH || text.length() > MAX_QUESTION_LENGTH) {
-            throw new BadRequestException("Invalid copilot question",
-                    "question must be between " + MIN_QUESTION_LENGTH + " and " + MAX_QUESTION_LENGTH + " characters",
-                    "COPILOT-ANSWER");
+        String text = validQuestion(question, "COPILOT-ANSWER");
+        if (rateLimited) {
+            withinRateLimit(identity);
         }
-        withinRateLimit(identity);
-        UUID id = UUID.randomUUID();
-        audit(tenant, identity, id, started, stages);
+        audit(tenant, identity, subject, id, started, stages);
 
         List<KnowledgeHit> hits;
         try {
@@ -287,12 +324,12 @@ public class CopilotAnswerService {
      * off at {@code deadline}. A row that cannot be written in time fails the request before anything is
      * read; any other failure to write it is rethrown as it is.
      */
-    private void audit(UUID tenant, UUID identity, UUID id, long started, Deadline deadline) {
+    private void audit(UUID tenant, UUID identity, String subject, UUID id, long started, Deadline deadline) {
         try {
             writes.executeWithoutResult(status -> {
                 statementTimeout.limit(deadline);
                 tenantSql.setTenant(tenant);
-                accessLog.record(tenant, identity, AccessLog.Kind.COPILOT_QUERY, "copilot_answer", id, "Copilot answer");
+                accessLog.record(tenant, identity, AccessLog.Kind.COPILOT_QUERY, subject, id, "Copilot answer");
             });
         } catch (DataAccessException failed) {
             if (!StatementTimeout.isTimeout(failed)) {

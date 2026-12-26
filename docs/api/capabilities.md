@@ -68,9 +68,17 @@ can change purchase cost, depreciation and ledger account. Auditors can read the
 | `GET /api/v1/committee/delegations/{delegationId}` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/committee/delegations/{delegationId}/revoke` | | yes | | | | | | | | |
 | `POST /api/v1/copilot/answers` | | yes | yes | yes | yes | yes | yes | yes | | |
+| `POST /api/v1/copilot/conversations` | | yes | yes | yes | yes | yes | yes | yes | | |
+| `GET /api/v1/copilot/conversations/{conversationId}` | | yes | yes | yes | yes | yes | yes | yes | | |
+| `GET /api/v1/copilot/conversations/{conversationId}/messages` | | yes | yes | yes | yes | yes | yes | yes | | |
+| `POST /api/v1/copilot/conversations/{conversationId}/messages` | | yes | yes | yes | yes | yes | yes | yes | | |
+| `POST /api/v1/copilot/conversations/{conversationId}/ticket-drafts` | | yes | yes | yes | yes | yes | yes | | | |
 | `GET /api/v1/copilot/knowledge/search` | | yes | yes | yes | yes | yes | yes | yes | | |
 | `POST /api/v1/copilot/queries` | | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `GET /api/v1/copilot/query-templates` | | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `DELETE /api/v1/copilot/ticket-drafts/{draftId}` | | yes | yes | yes | yes | yes | yes | | | |
+| `GET /api/v1/copilot/ticket-drafts/{draftId}` | | yes | yes | yes | yes | yes | yes | | | |
+| `POST /api/v1/copilot/ticket-drafts/{draftId}/confirm` | | yes | yes | yes | yes | yes | yes | | | |
 | `GET /api/v1/document-folders` | | yes | yes | yes | yes | yes | | yes | | |
 | `POST /api/v1/document-folders` | | yes | | | | | | | | |
 | `GET /api/v1/document-folders/{folderId}` | | yes | yes | yes | yes | yes | | yes | | |

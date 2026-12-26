@@ -148,6 +148,23 @@ settings above. Which context kinds may reach the model is `SOCIETIX_COPILOT_MOD
 | `SOCIETIX_COPILOT_QA_MIN_SCORE` | `societix.copilot.qa.min-score` | `0.1` | Least similarity a chunk needs to be used; tuned to the local hashing embedder |
 | `SOCIETIX_COPILOT_QA_REQUESTS_PER_USER_PER_MINUTE` | `societix.copilot.qa.requests-per-user-per-minute` | `20` | Questions per person per minute (Redis); more get `429` |
 
+## Copilot conversations
+
+`/api/v1/copilot/conversations` (SOC-181 part 3, [`../api/copilot-conversations.md`](../api/copilot-conversations.md)).
+Each turn is answered by the `/answers` engine above, with its settings, and counts against the same
+per-person limit.
+
+| Environment variable | Property | Default | Effect |
+|---|---|---|---|
+| `SOCIETIX_COPILOT_ENCRYPTION_KEY` | `societix.security.copilot-encryption-key` | the phone key | Base64 32-byte AES key for what members type and the replies they see; without any key the routes answer `503` |
+| `SOCIETIX_COPILOT_CONVERSATIONS_RETENTION` | `societix.copilot.conversations.retention` | `P30D` | A conversation, its messages and drafts are deleted this long after its last message (at most 90 days) |
+| `SOCIETIX_COPILOT_CONVERSATIONS_PENDING_GRACE` | `societix.copilot.conversations.pending-grace` | `PT10S` | A turn not picked up by then is picked up by the sweep |
+| `SOCIETIX_COPILOT_CONVERSATIONS_PROCESSING_LEASE` | `societix.copilot.conversations.processing-lease` | `PT30S` | How long a worker holds a turn before another may take it |
+| `SOCIETIX_COPILOT_CONVERSATIONS_MAX_ATTEMPTS` | `societix.copilot.conversations.max-attempts` | `3` | Tries per turn before it is answered as unavailable |
+| `SOCIETIX_COPILOT_CONVERSATIONS_MAX_CONCURRENT_TURNS` | `societix.copilot.conversations.max-concurrent-turns` | `32` | Turns answered at once on one instance; more wait for the sweep |
+| `SOCIETIX_COPILOT_CONVERSATIONS_SWEEP_ENABLED` | `societix.copilot.conversations.sweep.enabled` | `true` | Runs the sweep that picks up turns whose hand-off was lost |
+| `SOCIETIX_COPILOT_CONVERSATIONS_SWEEP_DELAY_MS` | `societix.copilot.conversations.sweep.delay-ms` | `5000` | Milliseconds between sweeps |
+
 ## Local services (docker compose only)
 
 | Environment variable | Default | Effect |

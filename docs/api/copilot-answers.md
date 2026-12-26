@@ -318,10 +318,9 @@ Environment variables are in [configuration.md](../standards/configuration.md#co
 
 ## Not yet covered
 
-- Conversations (AI-02): `copilot_conversation` and `copilot_message`, asynchronous turns with `202`,
-  deduplication by `clientMessageId`, retention. This endpoint answers one question synchronously and
-  stores nothing; the conversation routes can call the same service per turn.
-- Ticket drafts and their confirmation (AI-03).
+- This endpoint answers one question synchronously and stores nothing. Conversations, asynchronous
+  turns deduplicated by `clientMessageId`, and ticket drafts are in
+  [copilot-conversations.md](copilot-conversations.md) (part 3); each turn is answered by this engine.
 - Unit scope and redaction of other members' names and phones in answers (AI-04 items 1 and 3): today's
   sources are HELP articles and society-level ledger summaries, and the three templates return society
   totals with no personal data. A unit-level template or source must add the caller's unit scope first.

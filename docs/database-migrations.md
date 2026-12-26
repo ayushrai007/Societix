@@ -113,6 +113,7 @@ Recent and reserved versions:
 | V53 | SOC-165 ([#89](https://github.com/ayushrai007/Societix/pull/89)) | `V53__create_society_documents.sql`: document folders with a visibility, documents and their append-only versions with `effective_from` and `superseded_by`, under forced tenant RLS; triggers keep version numbers contiguous, effective dates in order, a version's only change its one-time `superseded_by`, and nothing removable. Uses the existing `DOCUMENT` file purpose, so V37 is unchanged. Runs after V41 to V52 |
 | V54 | SOC-260 ([#90](https://github.com/ayushrai007/Societix/pull/90)) | `V54__create_asset_register.sql`: asset categories, assets and an append-only asset history under forced tenant RLS |
 | V55 | SOC-125 ([#88](https://github.com/ayushrai007/Societix/pull/88)) | `V55__create_workers.sql`: workers, assignments, credentials, entries and request outcomes |
+| V69 | SOC-181 part 3 (stacked on [#101](https://github.com/ayushrai007/Societix/pull/101); merges after V68) | `V69__create_copilot_conversations.sql`: `copilot_conversation`, `copilot_message` (encrypted text, `clientMessageId` unique per conversation, turn status and lease, one reply per turn) and `copilot_ticket_draft` (one open or confirmed draft per question, linked to `ticket`), all under forced RLS with column-level update grants and `DELETE` for the retention job; a trigger keeping a decided draft decided; `copilot_turns_due` and `copilot_conversation_retention_tenants`, `SECURITY DEFINER` lists of ids only. V61 to V68 are held by open PRs |
 
 ### Order of the reserved versions
 
@@ -144,6 +145,9 @@ V21, every one of those still waiting takes a new number.
 
 **CI does not catch this.** Its tests migrate an empty database, where all the files run in order
 whatever order they merged in. Whoever merges a migration must check this table first.
+
+V69 (SOC-181 part 3) merges after every one of V61 to V68, which open PRs hold; if any of those is
+renumbered above 69, V69 moves above it too.
 
 **New work takes V61 or later.** Once a migration is merged, a change to its schema is always a new migration.
 **Other merge constraints:**

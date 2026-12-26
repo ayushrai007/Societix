@@ -95,6 +95,9 @@ societix:
     phone-encryption-key: ${SOCIETIX_PHONE_ENCRYPTION_KEY:}
     # SOC-112: vendor PANs and bank account numbers. Falls back to the phone key when unset.
     vendor-encryption-key: ${SOCIETIX_VENDOR_ENCRYPTION_KEY:}
+    # SOC-181 part 3: what members type into the copilot and the replies they see. Falls back to the phone
+    # key when unset.
+    copilot-encryption-key: ${SOCIETIX_COPILOT_ENCRYPTION_KEY:}
     platform-admin:
       bootstrap:
         firebase-uid: ${SOCIETIX_PLATFORM_ADMIN_BOOTSTRAP_FIREBASE_UID:}
@@ -182,6 +185,22 @@ societix:
       min-score: ${SOCIETIX_COPILOT_QA_MIN_SCORE:0.1}
       # Questions one person may ask per minute (Redis counter); more get 429.
       requests-per-user-per-minute: ${SOCIETIX_COPILOT_QA_REQUESTS_PER_USER_PER_MINUTE:20}
+    # Conversations (SOC-181 part 3, docs/api/copilot-conversations.md): each turn is answered
+    # asynchronously by the /answers engine above, with the same masking, checks and deadline.
+    conversations:
+      # A conversation, its messages and its ticket drafts are deleted this long after its last message.
+      retention: ${SOCIETIX_COPILOT_CONVERSATIONS_RETENTION:P30D}
+      # A turn not picked up by then (a full worker pool, a restart) is picked up by the sweep.
+      pending-grace: ${SOCIETIX_COPILOT_CONVERSATIONS_PENDING_GRACE:PT10S}
+      # How long a worker holds a turn before the sweep may give it to another.
+      processing-lease: ${SOCIETIX_COPILOT_CONVERSATIONS_PROCESSING_LEASE:PT30S}
+      # Tries per turn before it is answered as unavailable.
+      max-attempts: ${SOCIETIX_COPILOT_CONVERSATIONS_MAX_ATTEMPTS:3}
+      # Turns answered at once on this instance; more wait for the sweep.
+      max-concurrent-turns: ${SOCIETIX_COPILOT_CONVERSATIONS_MAX_CONCURRENT_TURNS:32}
+      sweep:
+        enabled: ${SOCIETIX_COPILOT_CONVERSATIONS_SWEEP_ENABLED:true}
+        delay-ms: ${SOCIETIX_COPILOT_CONVERSATIONS_SWEEP_DELAY_MS:5000}
     models:
       # Amazon Bedrock in India (SOC-181, docs/api/copilot-models.md). AWS credentials come only from the
       # AWS default provider chain (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, or an IAM role or instance
