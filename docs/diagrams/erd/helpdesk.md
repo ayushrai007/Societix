@@ -11,6 +11,7 @@ erDiagram
         uuid tenant_id FK, UK
         text title
         text description
+        text category
         text status
         uuid raised_by_membership_id FK
         uuid assignee_membership_id FK
@@ -18,6 +19,7 @@ erDiagram
         timestamptz updated_at
         timestamptz resolved_at
         timestamptz closed_at
+        text workflow_status
         text reference UK
         uuid unit_id FK
         text location_label
@@ -45,6 +47,7 @@ erDiagram
         uuid parent_id FK, UK
         text name UK
         bool active
+        text legacy_code UK
         timestamptz created_at
     }
     ticket_comment {
@@ -66,6 +69,9 @@ erDiagram
         uuid assignee_membership_id FK
         text note
         timestamptz acted_at
+        text workflow_action
+        text workflow_from_status
+        text workflow_to_status
     }
     ticket_sequence {
         uuid tenant_id PK, FK

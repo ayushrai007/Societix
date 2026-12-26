@@ -28,7 +28,7 @@ public class TicketRepository {
     private static final String SELECT = """
             SELECT ticket.id, ticket.reference, ticket.title, ticket.description, ticket.category_id,
                    category.name AS category_name, ticket.subcategory_id, subcategory.name AS subcategory_name,
-                   ticket.unit_id, ticket.location_label, ticket.priority, ticket.visibility, ticket.status,
+                   ticket.unit_id, ticket.location_label, ticket.priority, ticket.visibility, ticket.workflow_status AS status,
                    ticket.version, ticket.raised_by_membership_id, ticket.assignee_membership_id,
                    ticket.created_at, ticket.updated_at, ticket.first_response_due_at, ticket.resolution_due_at,
                    ticket.first_responded_at, ticket.sla_rule_version, ticket.resolved_at, ticket.closed_at
@@ -43,17 +43,9 @@ public class TicketRepository {
     private static final String SELECT_CATEGORY = "SELECT id, parent_id, name, active FROM ticket_category";
     private static final String INSERT_TICKET = """
             INSERT INTO ticket(id, tenant_id, reference, title, description, category_id, subcategory_id, unit_id,
-                               location_label, priority, visibility, status, raised_by_membership_id, created_at,
+                               location_label, priority, visibility, workflow_status, raised_by_membership_id, created_at,
                                updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """;
-    /** Adds the defaults only to a society that has no category at all. */
-    private static final String SEED_CATEGORIES = """
-            INSERT INTO ticket_category (tenant_id, id, name)
-            SELECT ?, gen_random_uuid(), name
-            FROM unnest(ARRAY['Maintenance', 'Security', 'Billing', 'Amenities', 'Governance', 'Other']) AS name
-            WHERE NOT EXISTS (SELECT 1 FROM ticket_category)
-            ON CONFLICT (tenant_id, parent_id, name) DO NOTHING
             """;
     private static final String NEXT_NUMBER = """
             INSERT INTO ticket_sequence (tenant_id, year, last_value) VALUES (?, ?, 1)
@@ -63,7 +55,7 @@ public class TicketRepository {
     /** A resolution keeps its time when the ticket moves on; a closing time is cleared by a reopen. */
     private static final String CHANGE_STATUS = """
             UPDATE ticket
-            SET status = ?, updated_at = ?, resolved_at = coalesce(?, resolved_at), closed_at = ?,
+            SET workflow_status = ?, updated_at = ?, resolved_at = coalesce(?, resolved_at), closed_at = ?,
                 first_responded_at = coalesce(first_responded_at, ?), version = version + 1
             WHERE id = ?
             """;
@@ -77,7 +69,7 @@ public class TicketRepository {
     }
 
     public void seedDefaultCategories(UUID tenantId) {
-        jdbcTemplate.update(SEED_CATEGORIES, tenantId);
+        jdbcTemplate.query("SELECT seed_ticket_categories(?)", row -> {}, tenantId);
     }
 
     public List<Category> categories() {
@@ -140,7 +132,7 @@ public class TicketRepository {
         arguments[index++] = size + 1;
         arguments[index] = (long) page * size;
         return jdbcTemplate.query(
-                SELECT + " WHERE ticket.status IN (" + placeholders + ") ORDER BY ticket.created_at, ticket.id" + PAGE,
+                SELECT + " WHERE ticket.workflow_status IN (" + placeholders + ") ORDER BY ticket.created_at, ticket.id" + PAGE,
                 this::map,
                 arguments);
     }
@@ -161,14 +153,14 @@ public class TicketRepository {
 
     /** Every open ticket, oldest first, for the committee handover pack. */
     public List<Ticket> allOpen() {
-        return jdbcTemplate.query(SELECT + " WHERE ticket.status IN ('OPEN', 'ASSIGNED', 'IN_PROGRESS', 'PAUSED',"
+        return jdbcTemplate.query(SELECT + " WHERE ticket.workflow_status IN ('OPEN', 'ASSIGNED', 'IN_PROGRESS', 'PAUSED',"
                 + " 'REOPENED') ORDER BY ticket.created_at, ticket.id", this::map);
     }
 
     /** Sets the assignee and the status that follows from it. */
     public void assign(UUID ticketId, UUID assigneeMembershipId, TicketStatus status, Instant at) {
         jdbcTemplate.update("""
-                UPDATE ticket SET assignee_membership_id = ?, status = ?, updated_at = ?,
+                UPDATE ticket SET assignee_membership_id = ?, workflow_status = ?, updated_at = ?,
                     first_responded_at = coalesce(first_responded_at, ?), version = version + 1
                 WHERE id = ?
                 """, assigneeMembershipId, status.name(), Timestamp.from(at), Timestamp.from(at), ticketId);
@@ -192,7 +184,8 @@ public class TicketRepository {
     public void appendEvent(UUID tenantId, UUID ticketId, Ticket.Event event) {
         jdbcTemplate.update(
                 """
-                INSERT INTO ticket_event(tenant_id, ticket_id, action, actor_membership_id, from_status, to_status,
+                INSERT INTO ticket_event(tenant_id, ticket_id, workflow_action, actor_membership_id,
+                                         workflow_from_status, workflow_to_status,
                                          assignee_membership_id, note, acted_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
@@ -232,7 +225,9 @@ public class TicketRepository {
     private List<Ticket.Event> history(UUID ticketId) {
         return jdbcTemplate.query(
                 """
-                SELECT action, actor_membership_id, from_status, to_status, assignee_membership_id, note, acted_at
+                SELECT coalesce(workflow_action, action) AS action, actor_membership_id,
+                       coalesce(workflow_from_status, from_status) AS from_status,
+                       coalesce(workflow_to_status, to_status) AS to_status, assignee_membership_id, note, acted_at
                 FROM ticket_event WHERE ticket_id = ? ORDER BY id
                 """,
                 (rs, rowNumber) -> new Ticket.Event(

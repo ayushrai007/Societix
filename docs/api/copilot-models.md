@@ -1,8 +1,9 @@
 # Copilot models
 
 **What this is:** how the copilot calls a language model (SOC-181, part 1): the port, the configuration,
-the data-residency guards and the metrics. There is no HTTP endpoint yet; conversations and retrieval
-build on this layer after the knowledge index (#82, SOC-180).
+the data-residency guards and the metrics. The first endpoint on it is
+[`POST /api/v1/copilot/answers`](copilot-answers.md) (SOC-181 part 2), which adds retrieval from the
+knowledge index (SOC-180) and citations.
 
 **Provider:** **Amazon Bedrock in India**, through the Converse API, called in Asia Pacific (Mumbai,
 `ap-south-1`) with India geographic inference profiles (`in.` ids), which route requests only between
@@ -30,7 +31,7 @@ SDK and the model ids appear only in the adapter and its configuration in `com.s
 ```java
 CompletableFuture<GenerationOutcome> generate(GenerationRequest request);
 
-GenerationRequest(useCase, systemPrompt, contextChunks, userText, maxOutputTokens)
+GenerationRequest(useCase, systemPrompt, contextChunks, userText, maxOutputTokens, deadline)
 GenerationContextChunk(kind, sourceId, text)          // kind: HELP, LEDGER, BYLAW, NOTICE, MOM, QUOTE
 GenerationResult(text, tokensIn, tokensOut, latency, provider, model)
 GenerationFailure(reason, detail)                     // detail never holds prompt or response text
@@ -38,7 +39,9 @@ GenerationFailure(reason, detail)                     // detail never holds prom
 
 The future always completes normally, by the use case's deadline at the latest. It never hangs and never
 completes exceptionally. An unknown use case throws `IllegalArgumentException` at once; that is a
-programming error. `maxOutputTokens` in a request can lower the configured cap, never raise it.
+programming error. `maxOutputTokens` in a request can lower the configured cap, never raise it, and
+`deadline` (optional) can shorten the use case's deadline for that request, never lengthen it; the answer
+endpoint passes what is left of its own 2.5-second budget.
 `tokensIn` and `tokensOut` are Converse's `usage.inputTokens` and `usage.outputTokens`. `latency` counts
 from the call, so it includes retries and fallbacks.
 

@@ -175,9 +175,17 @@ class HelpdeskComplaintsIT {
         assertSqlState("42501", () -> fixtures.inTenant(tenant, () -> jdbcTemplate.update(
                 "delete from ticket_category where id = ?", pets)));
 
-        // The fixed list is gone from the schema, and every foreign key of the ticket tables carries tenant_id.
-        assertThat(jdbcTemplate.queryForList("select column_name from information_schema.columns"
-                + " where table_name = 'ticket' and column_name = 'category'", String.class)).isEmpty();
+        // A custom category stays authoritative while old readers see a supported enum value.
+        UUID custom = id(perform(post("/api/v1/ticket-categories").header(KEY, UUID.randomUUID().toString()),
+                secretary, Map.of("name", "Waste collection")).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString());
+        UUID complaint = id(perform(post("/api/v1/tickets"), owner,
+                ticket("Missed collection", custom, "unitId", flat)).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.category").value("Waste collection"))
+                .andReturn().getResponse().getContentAsString());
+        assertThat(fixtures.count(tenant, "ticket", "id = ? and category_id = ? and category = 'OTHER'", complaint, custom))
+                .isEqualTo(1);
+        // Every foreign key of the ticket tables carries tenant_id.
         assertThat(jdbcTemplate.queryForList("""
                 select conrelid::regclass || '.' || conname from pg_constraint
                 where contype = 'f' and conrelid::regclass::text like 'ticket%' and confrelid::regclass::text <> 'society'
@@ -255,6 +263,12 @@ class HelpdeskComplaintsIT {
                     .andExpect(jsonPath("$.comments.length()").value(2));
         }
         assertThat(fixtures.count(tenant, "ticket_event", "ticket_id = ?", id)).isEqualTo(before + 1);
+        // Old readers can still deserialize the row and every history entry written by the new API.
+        assertThat(fixtures.count(tenant, "ticket", "id = ? and status = 'OPEN' and workflow_status = 'REOPENED'", id))
+                .isEqualTo(1);
+        assertThat(fixtures.count(tenant, "ticket_event", "ticket_id = ? and (action not in ('RAISED', 'ASSIGNED',"
+                + " 'STATUS_CHANGED') or from_status not in ('OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED')"
+                + " or to_status not in ('OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'))", id)).isZero();
         assertThat(fixtures.count(tenant, "outbox", "event_type = 'helpdesk.ticket.reopened'")).isEqualTo(1);
         assertThat(fixtures.count(tenant, "outbox", "event_type like 'helpdesk.ticket.%' and payload::text like '%light%'"))
                 .isZero();
