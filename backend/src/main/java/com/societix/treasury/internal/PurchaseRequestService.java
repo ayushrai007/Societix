@@ -11,6 +11,7 @@ import com.societix.platform.outbox.OutboxEvent;
 import com.societix.platform.outbox.OutboxWriter;
 import com.societix.platform.settings.SettingKey;
 import com.societix.platform.settings.SocietySettings;
+import com.societix.treasury.data.PurchaseOrderRepository;
 import com.societix.treasury.data.PurchaseRequestRepository;
 import com.societix.treasury.data.QuotationRepository;
 import com.societix.treasury.data.VendorRepository;
@@ -60,6 +61,7 @@ public class PurchaseRequestService {
     private final BusinessCalendar calendar;
     private final OutboxWriter outbox;
     private final JsonMapper jsonMapper;
+    private final PurchaseOrderRepository orders;
 
     public PurchaseRequestService(
             TenantSql tenantSql,
@@ -70,7 +72,8 @@ public class PurchaseRequestService {
             SocietySettings settings,
             BusinessCalendar calendar,
             OutboxWriter outbox,
-            JsonMapper jsonMapper) {
+            JsonMapper jsonMapper,
+            PurchaseOrderRepository orders) {
         this.tenantSql = tenantSql;
         this.requests = requests;
         this.quotations = quotations;
@@ -80,6 +83,7 @@ public class PurchaseRequestService {
         this.calendar = calendar;
         this.outbox = outbox;
         this.jsonMapper = jsonMapper;
+        this.orders = orders;
     }
 
     /** A line as the maker sends it; {@code id} names a current line to keep, empty for a new line. */
@@ -213,8 +217,8 @@ public class PurchaseRequestService {
     }
 
     /**
-     * Cancels a request that is a draft, waiting for approval (its round is closed) or approved. Part 2
-     * refuses an approved request with a live purchase order.
+     * Cancels a request that is a draft, waiting for approval (its round is closed) or approved. An
+     * approved request with a purchase order that is not cancelled cannot be cancelled.
      */
     @Transactional
     public PurchaseRequest cancel(UUID tenantId, UUID actorId, UUID requestId, long expectedVersion, String reason) {
@@ -227,6 +231,10 @@ public class PurchaseRequestService {
             throw ProcurementException.invalidTransition("The purchase request is already cancelled");
         }
         requireVersion(request, expectedVersion);
+        if (request.status() == PurchaseRequestStatus.APPROVED && orders.liveForRequest(requestId)) {
+            throw ProcurementException.invalidTransition(
+                    "The purchase request has a purchase order that is not cancelled; cancel the order first");
+        }
         Instant now = now();
         if (request.status() == PurchaseRequestStatus.SUBMITTED) {
             PurchaseRequestRevision pending = requests.pendingRevision(requestId).orElseThrow();

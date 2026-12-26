@@ -57,7 +57,8 @@ backend/src/main/resources/db/migration/
 ├── V51__create_approval_chains.sql    # SOC-114 versioned approval policies, levels, rounds and decisions
 ├── V52__create_history_imports.sql   # SOC-200 part 2 import jobs, ledger mappings, read errors
 ├── V53__create_society_documents.sql # SOC-165 document folders, documents and versions
-└── V62__create_purchase_requests_and_quotations.sql # SOC-115 part 1 purchase requests, quotations, revisions
+├── V62__create_purchase_requests_and_quotations.sql # SOC-115 part 1 purchase requests, quotations, revisions
+└── V67__create_purchase_orders_and_goods_receipts.sql # SOC-115 part 2 purchase orders, revisions, goods receipts
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -115,13 +116,14 @@ Recent and reserved versions:
 | V54 | SOC-260 ([#90](https://github.com/ayushrai007/Societix/pull/90)) | `V54__create_asset_register.sql`: asset categories, assets and an append-only asset history under forced tenant RLS |
 | V55 | SOC-125 ([#88](https://github.com/ayushrai007/Societix/pull/88)) | `V55__create_workers.sql`: workers, assignments, credentials, entries and request outcomes |
 | V62 | SOC-115 part 1 ([#98](https://github.com/ayushrai007/Societix/pull/98); merges after V61, which #92 takes) | `V62__create_purchase_requests_and_quotations.sql`: `purchase_request` (running number per society, `revision`, `version` that every quotation change also moves), `purchase_request_line`, `quotation` (one per vendor per request, at most one `SELECTED`, a `CONTRACT` file as its document), `quotation_line` (HSN/SAC, quantity, rate, discount, generated taxable amount, CGST/SGST or IGST) and `purchase_request_revision` (the terms frozen at each submission with their SHA-256, the SOC-114 round and pinned policy version, an outcome set once); forced RLS and tenant-qualified keys; triggers that allow changes to lines and quotations only while the request is a draft, keep the documented status edges (a rejection back to draft raises the revision by one), check header totals against lines at commit, and forbid deletes; the four `PURCHASE_REQUEST_*` audit actions added to the existing allowlist |
+| V67 | SOC-115 part 2 (PR_PLACEHOLDER, stacked on #98; merges after V66, the last of V63–V66 that open PRs hold) | `V67__create_purchase_orders_and_goods_receipts.sql`: `purchase_order` (running number per society, vendor, the approved request revision and selected quotation it copies or none, `revision` and `issued_revision`, at most one order per request that is not cancelled), `purchase_order_line` (stable ids, HSN/SAC, rate, discount, CGST/SGST or IGST, removed rather than deleted, never below the quantity received), `purchase_order_revision` (frozen terms with their SHA-256, the SOC-114 round and pinned policy version, an outcome set once), `goods_receipt` (`RECORDED`, `PENDING_APPROVAL` with its over-receipt round, `REJECTED`, `REVERSED`; at most one waiting per order) and `goods_receipt_line` (the remaining quantity set by the database and the excess); forced RLS and tenant-qualified keys; triggers for the documented status edges, draft-only terms, totals at commit, receipts within the remaining quantity unless their round approved them, no cancellation of a request with a live order, and no deletes; `vendor_bill.po_id` becomes a foreign key to an issued order of the bill's vendor; the ten `PURCHASE_ORDER_*` and `GOODS_RECEIPT_*` audit actions added to the existing allowlist |
 
 ### Order of the reserved versions
 
 V1 through V53 have landed. The open PRs hold the next numbers, and they merge in this order on
 every shared database:
 
-**V53 (#89) → V54 (#90) → V55 (#88) → V56 (#91) → V57 (#93) → V58 (#94) → V59 (#96) → V60 (#97) → V61 (#92) → V62 (#98)**
+**V53 (#89) → V54 (#90) → V55 (#88) → V56 (#91) → V57 (#93) → V58 (#94) → V59 (#96) → V60 (#97) → V61 (#92) → V62 (#98) → V63 to V66 (open PRs) → V67 (SOC-115 part 2)**
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then

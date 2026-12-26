@@ -50,6 +50,10 @@ collects them, and:
 | `treasury.contract.renewal-due` | 1 | `treasury` | `VendorContractRenewalReminderJob` | The notification consumer (not built yet) | `AWAITING_CONSUMER` |
 | `treasury.contract.terminated` | 1 | `treasury` | `VendorContractService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
 | `treasury.financial-year.closed` | 1 | `treasury` | `AccountingPeriodCloseService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
+| `treasury.goods-receipt.held` | 1 | `treasury` | `GoodsReceiptService` | None; the receipt and its lines are the record | `AUDIT_ONLY` |
+| `treasury.goods-receipt.recorded` | 1 | `treasury` | `GoodsReceiptService` | None; the receipt and its lines are the record | `AUDIT_ONLY` |
+| `treasury.goods-receipt.rejected` | 1 | `treasury` | `GoodsReceiptService` | None; the receipt and its lines are the record | `AUDIT_ONLY` |
+| `treasury.goods-receipt.reversed` | 1 | `treasury` | `GoodsReceiptService` | None; the receipt and its lines are the record | `AUDIT_ONLY` |
 | `treasury.period.close-rejected` | 1 | `treasury` | `AccountingPeriodCloseService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
 | `treasury.period.closed` | 1 | `treasury` | `AccountingPeriodCloseService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
 | `treasury.period.closing-started` | 1 | `treasury` | `AccountingPeriodCloseService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
@@ -67,6 +71,12 @@ collects them, and:
 | `treasury.payout.requested` | 1 | `treasury` | `PayoutService` | None | `AUDIT_ONLY` |
 | `treasury.payout.returned` | 1 | `treasury` | `PayoutLifecycleService` | None | `AUDIT_ONLY` |
 | `treasury.payout.submitted` | 1 | `treasury` | `PayoutService` | The hand-off to the payment aggregator, SOC-111 (`treasury-payout-provider-v1`) | `CONSUMED` |
+| `treasury.purchase-order.amendment-started` | 1 | `treasury` | `PurchaseOrderService` | None; the order and its revisions are the record | `AUDIT_ONLY` |
+| `treasury.purchase-order.cancelled` | 1 | `treasury` | `PurchaseOrderService` | None; the order and its revisions are the record | `AUDIT_ONLY` |
+| `treasury.purchase-order.closed` | 1 | `treasury` | `PurchaseOrderService` | None; the order and its revisions are the record | `AUDIT_ONLY` |
+| `treasury.purchase-order.issued` | 1 | `treasury` | `PurchaseOrderService` | None; the order and its revisions are the record | `AUDIT_ONLY` |
+| `treasury.purchase-order.returned` | 1 | `treasury` | `PurchaseOrderService` | None; the order and its revisions are the record | `AUDIT_ONLY` |
+| `treasury.purchase-order.submitted` | 1 | `treasury` | `PurchaseOrderService` | None; the order and its revisions are the record | `AUDIT_ONLY` |
 | `treasury.purchase-request.approved` | 1 | `treasury` | `PurchaseRequestService` | None; the request and its revisions are the record | `AUDIT_ONLY` |
 | `treasury.purchase-request.cancelled` | 1 | `treasury` | `PurchaseRequestService` | None; the request and its revisions are the record | `AUDIT_ONLY` |
 | `treasury.purchase-request.returned` | 1 | `treasury` | `PurchaseRequestService` | None; the request and its revisions are the record | `AUDIT_ONLY` |
@@ -319,6 +329,15 @@ Purchase requests (SOC-115) write `treasury.purchase-request.submitted` (an appr
 `.approved`, `.returned` (rejected back to draft as the next revision) and `.cancelled`. The payload
 has `requestId`, `number`, `status`, `revision` and `estimatedMinor`, and, except on a cancellation,
 `selectedQuotationId`, `amountMinor` and `approvalRoundId`. See [procurement](procurement.md).
+
+Purchase orders (SOC-115 part 2) write `treasury.purchase-order.submitted` (an approval round opened),
+`.issued` (the last approval), `.returned` (rejected back to draft as the next revision),
+`.amendment-started` (an issued order back to draft as the next revision), `.cancelled` and `.closed`.
+The payload has `orderId`, `number`, `status`, `revision`, `vendorId`, `requestId` (or `null`) and
+`totalMinor`, and `approvalRoundId` on a submission, issue or return. Goods receipts write
+`treasury.goods-receipt.recorded` (counted, at once or after an over-receipt approval), `.held` (beyond
+what remains, waiting for approval), `.rejected` and `.reversed`, with `receiptId`, `number`, `orderId`,
+`status`, `excessMinor` and, for an over-receipt, `approvalRoundId`.
 
 A parked `treasury.payout.submitted` is not redelivered; the replay job works from payouts in status
 `SUBMITTED` without a hand-off instead. The closing events also carry `reversalTransactionId` (or

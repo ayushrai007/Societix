@@ -10,9 +10,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-/** Procurement failures as catalogue codes with the {@code PURCHASE-REQUEST} or {@code QUOTATION} suffix. */
+/**
+ * Procurement failures as catalogue codes with the {@code PURCHASE-REQUEST}, {@code QUOTATION},
+ * {@code PURCHASE-ORDER} or {@code GOODS-RECEIPT} suffix.
+ */
 @Order(0)
-@RestControllerAdvice(assignableTypes = PurchaseRequestController.class)
+@RestControllerAdvice(assignableTypes = {PurchaseRequestController.class, PurchaseOrderController.class})
 public class ProcurementExceptionHandler {
 
     @ExceptionHandler(ProcurementException.class)

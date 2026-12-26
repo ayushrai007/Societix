@@ -83,7 +83,8 @@ class ErdDiagramIT {
                 "ledger_voucher_series", "payout_provider_event", "payout_reconciliation_case", "payout_provider_submission",
                 "vendor_bill", "payout_allocation",
                 "bank_signatory", "purchase_request", "purchase_request_line", "purchase_request_revision",
-                "quotation", "quotation_line"));
+                "quotation", "quotation_line", "purchase_order", "purchase_order_line", "purchase_order_revision",
+                "goods_receipt", "goods_receipt_line"));
         modules.put("gate", List.of("gate_entry_point", "gate_device", "gate_guard_shift", "gate_policy",
                 "gate_visit", "gate_operation", "gate_visit_recipient", "gate_delivery_preference", "gate_parcel",
                 "gate_visit_hold", "vehicle", "vehicle_tag", "parking_area", "parking_slot", "parking_allotment",

@@ -60,6 +60,41 @@ public class ProcurementException extends RuntimeException {
                 "This vendor already has a quotation for the purchase request");
     }
 
+    // ---- purchase orders and goods receipts (part 2) ---------------------------------------------------
+
+    public static ProcurementException invalidOrder(String detail) {
+        return new ProcurementException(ProblemCode.VALIDATION, "PURCHASE-ORDER", "Invalid purchase order", detail);
+    }
+
+    public static ProcurementException orderNotFound() {
+        return new ProcurementException(ProblemCode.NOT_FOUND, "PURCHASE-ORDER", "Purchase order not found",
+                "Purchase order was not found");
+    }
+
+    public static ProcurementException orderRevisionNotFound() {
+        return new ProcurementException(ProblemCode.NOT_FOUND, "PURCHASE-ORDER", "Revision not found",
+                "The purchase order has no such submitted revision");
+    }
+
+    public static ProcurementException orderTransition(String detail) {
+        return new ProcurementException(ProblemCode.INVALID_TRANSITION, "PURCHASE-ORDER", "Purchase order conflict",
+                detail);
+    }
+
+    public static ProcurementException invalidReceipt(String detail) {
+        return new ProcurementException(ProblemCode.VALIDATION, "GOODS-RECEIPT", "Invalid goods receipt", detail);
+    }
+
+    public static ProcurementException receiptNotFound() {
+        return new ProcurementException(ProblemCode.NOT_FOUND, "GOODS-RECEIPT", "Goods receipt not found",
+                "Goods receipt was not found");
+    }
+
+    public static ProcurementException receiptTransition(String detail) {
+        return new ProcurementException(ProblemCode.INVALID_TRANSITION, "GOODS-RECEIPT", "Goods receipt conflict",
+                detail);
+    }
+
     public ProblemCode problem() {
         return problem;
     }

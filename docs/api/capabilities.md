@@ -188,6 +188,19 @@ can change purchase cost, depreciation and ledger account. Auditors can read the
 | `POST /api/v1/polls/{pollId}/responses` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/polls/{pollId}/responses/mine` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/polls/{pollId}/results` | | yes | yes | yes | yes | yes | | yes | | |
+| `GET /api/v1/purchase-orders` | | yes | yes | yes | | | | yes | | yes |
+| `POST /api/v1/purchase-orders` | | yes | yes | | | | | | | yes |
+| `GET /api/v1/purchase-orders/{orderId}` | | yes | yes | yes | | | | yes | | yes |
+| `PUT /api/v1/purchase-orders/{orderId}` | | yes | yes | | | | | | | yes |
+| `POST /api/v1/purchase-orders/{orderId}/amend` | | yes | yes | | | | | | | yes |
+| `POST /api/v1/purchase-orders/{orderId}/cancel` | | yes | yes | | | | | | | yes |
+| `POST /api/v1/purchase-orders/{orderId}/close` | | yes | yes | | | | | | | yes |
+| `GET /api/v1/purchase-orders/{orderId}/receipts` | | yes | yes | yes | | | | yes | | yes |
+| `POST /api/v1/purchase-orders/{orderId}/receipts` | | yes | yes | | | | | | | yes |
+| `GET /api/v1/purchase-orders/{orderId}/receipts/{receiptId}` | | yes | yes | yes | | | | yes | | yes |
+| `POST /api/v1/purchase-orders/{orderId}/receipts/{receiptId}/reverse` | | yes | yes | | | | | | | yes |
+| `GET /api/v1/purchase-orders/{orderId}/revisions/{revision}` | | yes | yes | yes | | | | yes | | yes |
+| `POST /api/v1/purchase-orders/{orderId}/submit` | | yes | yes | | | | | | | yes |
 | `GET /api/v1/purchase-requests` | | yes | yes | yes | | | | yes | | yes |
 | `POST /api/v1/purchase-requests` | | yes | yes | | | | | | | yes |
 | `GET /api/v1/purchase-requests/{requestId}` | | yes | yes | yes | | | | yes | | yes |
