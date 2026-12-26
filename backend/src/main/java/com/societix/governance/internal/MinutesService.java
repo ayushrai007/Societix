@@ -28,9 +28,12 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -55,6 +58,8 @@ public class MinutesService {
     static final String FOLDER = "Minutes";
     static final int MAX_BODY = 20_000;
     private static final int MAX_NOTE = 500;
+    /** Kinds of unrenderable text named per field in a refused confirmation. */
+    private static final int MAX_UNSUPPORTED = 5;
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH);
     private static final DateTimeFormatter DATE_TIME =
             DateTimeFormatter.ofPattern("d MMMM uuuu 'at' h:mm a", Locale.ENGLISH);
@@ -216,6 +221,7 @@ public class MinutesService {
             throw GovernanceException.conflict("The confirming meeting has not been held yet");
         }
         MinutesRevision revision = minutes.revision(tenantId, current.id(), current.currentRevision()).orElseThrow();
+        requireRenderable(revision, meeting, confirming);
         String textSha256 = sha256(revision.bodyMarkdown());
         ZoneId zone = calendar.zone(tenantId);
         String heading = "Minutes of the " + meeting.type().displayName() + ": " + meeting.title();
@@ -330,6 +336,40 @@ public class MinutesService {
 
     private static Instant now() {
         return Instant.now().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    /**
+     * Refuses confirmation, before anything is frozen or stored, when the PDF cannot show the revision's
+     * text or the meetings' titles and venue exactly, naming each kind of text and where it first occurs.
+     */
+    private static void requireRenderable(MinutesRevision revision, Meeting meeting, Meeting confirming) {
+        Map<String, String> texts = new LinkedHashMap<>();
+        texts.put("revision " + revision.number(), revision.bodyMarkdown());
+        texts.put("the meeting title", meeting.title());
+        texts.put("the meeting venue", meeting.venue());
+        texts.put("the confirming meeting's title", confirming.title());
+        List<String> problems = new ArrayList<>();
+        texts.forEach((where, text) -> {
+            List<MinutesPdf.Unsupported> unsupported = MinutesPdf.unsupported(text == null ? "" : text);
+            if (!unsupported.isEmpty()) {
+                List<String> described = unsupported.stream().limit(MAX_UNSUPPORTED)
+                        .map(MinutesPdf.Unsupported::describe).toList();
+                problems.add("in " + where + ": " + String.join("; ", described)
+                        + (unsupported.size() > MAX_UNSUPPORTED
+                                ? "; and " + (unsupported.size() - MAX_UNSUPPORTED) + " more kinds" : ""));
+            }
+        });
+        if (!problems.isEmpty()) {
+            throw GovernanceException.invalid("The minutes PDF cannot show this text exactly, so the minutes were "
+                    + "not confirmed. " + capitalise(String.join(". In ", problems)) + ". The PDF shows Latin, "
+                    + "Greek and Cyrillic text with common punctuation and symbols such as the rupee sign; "
+                    + "other scripts, Indian scripts among them, are not supported in the PDF yet. Save and circulate a revision without "
+                    + "that text, or correct the meeting, then confirm again.");
+        }
+    }
+
+    private static String capitalise(String text) {
+        return Character.toUpperCase(text.charAt(0)) + text.substring(1);
     }
 
     private static GovernanceException notFound() {

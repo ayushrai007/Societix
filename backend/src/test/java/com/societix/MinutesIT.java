@@ -2,6 +2,7 @@ package com.societix;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -222,6 +223,66 @@ class MinutesIT {
                 "action = 'MINUTES_CONFIRMED' and resource_id = ?::uuid", confirmed.get("id").asString())).isOne();
     }
 
+    // Review of #93: the confirmed PDF never differs from the approved text. Text the PDF cannot show is
+    // refused at confirmation, naming where it is, and nothing is frozen or stored; text it can show comes
+    // back out of the stored PDF unchanged.
+    @Test
+    void confirmationRefusesTextThePdfCannotShowAndTheStoredPdfKeepsTheApprovedTextExactly() throws Exception {
+        UUID tenant = fixtures.society();
+        Member secretary = fixtures.member(tenant, "OWNER", "SECRETARY");
+        Member resident = fixtures.member(tenant, "OWNER");
+        UUID agm = meeting(tenant, secretary, "AGM", "AGM 2026", Duration.ofDays(-10));
+        UUID egm = meeting(tenant, secretary, "EGM", "Lift repairs", Duration.ofDays(-1));
+
+        // Marathi: "The meeting approved the annual report. Shri Kshitij Deshmukh was appointed treasurer."
+        String marathi = "1. The accounts were adopted.\n\n"
+                + "सभेने वार्षिक अहवाल मंजूर केला. श्री. क्षितिज देशमुख यांची खजिनदार म्हणून नियुक्ती झाली.";
+        revise(secretary, agm, 0, marathi, key()).andExpect(status().isCreated());
+        circulate(secretary, agm, 1, key()).andExpect(status().isOk());
+        String detail = read(confirm(secretary, agm, 2, egm, key())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("SOC-400-GOVERNANCE"))).get("detail").asString();
+        assertThat(detail).contains("not confirmed", "In revision 1: Devanagari script at line 3, column 1 (स U+0938",
+                "Indian scripts among them, are not supported in the PDF yet");
+        perform(get("/api/v1/meetings/{id}/minutes", agm), secretary)
+                .andExpect(jsonPath("$.status").value("CIRCULATED"))
+                .andExpect(jsonPath("$.version").value(2))
+                .andExpect(jsonPath("$.confirmation").isEmpty());
+        assertThat(fixtures.count(tenant, "society_document", "kind = 'MINUTES'")).isZero();
+        assertThat(fixtures.count(tenant, "stored_file", "purpose = 'DOCUMENT'")).isZero();
+        assertThat(fixtures.count(tenant, "audit_log", "action = 'MINUTES_CONFIRMED'")).isZero();
+        assertThat(fixtures.count(tenant, "outbox", "event_type = 'governance.document.published'")).isZero();
+
+        // A meeting's own title is printed too, so it is checked the same way.
+        UUID named = meeting(tenant, secretary, "EGM", "वार्षिक सभा", Duration.ofDays(-5));
+        revise(secretary, named, 0, "The minutes.", key()).andExpect(status().isCreated());
+        circulate(secretary, named, 1, key()).andExpect(status().isOk());
+        confirm(secretary, named, 2, egm, key()).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString(
+                        "In the meeting title: Devanagari script at line 1, column 1")));
+
+        // A revision in English with the rupee sign and accented names is confirmed and kept exactly.
+        String english = """
+                1. The members adopted the audited accounts for 2025–26 and fixed the maintenance charge at \
+                ₹ 3,250 a month, with a sinking-fund levy of ₹12,000 per flat.
+                2. Zoë D’Souza, Renée Fernandes, José Álvarez, Śrī Āśā Ṭhākur and Łukasz Nowak were elected \
+                to the committee — “unopposed”.""";
+        revise(secretary, agm, 2, english, key()).andExpect(status().isCreated());
+        circulate(secretary, agm, 3, key()).andExpect(status().isOk());
+        JsonNode confirmation = read(confirm(secretary, agm, 4, egm, key()).andExpect(status().isOk()))
+                .get("confirmation");
+        JsonNode grant = read(perform(get("/api/v1/documents/{id}/download", confirmation.get("documentId").asString()),
+                resident).andExpect(status().isOk()));
+        byte[] pdf = mockMvc.perform(get(URI.create(grant.get("url").asString())))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        assertThat(sha256(pdf)).isEqualTo(confirmation.get("pdfSha256").asString());
+        try (PDDocument parsed = Loader.loadPDF(pdf)) {
+            String text = new PDFTextStripper().getText(parsed).replaceAll("\\s+", " ");
+            assertThat(text).contains(english.replaceAll("\\s+", " "));
+            assertThat(text).doesNotContain("?");
+        }
+    }
+
     // Acceptance: an AI draft from SOC-183 lands as a DRAFT revision that a person edits and approves.
     @Test
     void anAiDraftLandsOnlyAsADraftAndAPersonSavesItBeforeCirculation() throws Exception {
@@ -240,7 +301,7 @@ class MinutesIT {
 
         // The AI text cannot be circulated as it is.
         circulate(secretary, meeting, 1, key()).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("AI draft")));
+                .andExpect(jsonPath("$.detail").value(containsString("AI draft")));
         // A second AI draft is another draft revision; a person then saves the text as their own.
         minutesService.draftFromAi(tenant, secretary.userId(), meeting, "Draft two", null);
         revise(secretary, meeting, 2, "The parking rules were approved, with visitor slots.", key())

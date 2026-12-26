@@ -100,7 +100,21 @@ is an AI draft, or when no approved resident is in the audience.
 
 Refused with `409` unless the minutes are circulated, and when the confirming meeting has not
 started yet; with `400` when the confirming meeting is not a meeting of this society or is not later
-than the minuted meeting.
+than the minuted meeting. Also refused with `400 SOC-400-GOVERNANCE` when [the PDF](#the-pdf) cannot
+show the circulated revision's text, the meeting's title or venue, or the confirming meeting's title
+exactly. The `detail` names each kind of text, where it first occurs (line and column, counted in
+characters from 1, in the revision's Markdown) and up to three of its characters, for example:
+
+```text
+The minutes PDF cannot show this text exactly, so the minutes were not confirmed. In revision 2:
+Devanagari script at line 3, column 1 (स U+0938, भ U+092D, U+0947). The PDF shows Latin, Greek and
+Cyrillic text with common punctuation and symbols such as the rupee sign; other scripts, Indian scripts
+among them, are not supported in the PDF yet. Save and circulate a revision without that text, or
+correct the meeting, then confirm again.
+```
+
+Nothing is frozen, stored, published or audited, and the minutes stay `CIRCULATED`
+at the same version. Circulation itself is not checked, because notices carry any text.
 
 ### The minutes
 
@@ -148,17 +162,44 @@ waits. `confirmation` is null until the minutes are confirmed.
 
 ## The PDF
 
-Societix renders the PDF itself, with Apache PDFBox (Apache License 2.0): A4, Helvetica, the heading
+Societix renders the PDF itself, with Apache PDFBox (Apache License 2.0): A4, the heading
 `Minutes of the <meeting type>: <meeting title>`, when and where the meeting was held, the meeting that
 confirmed it, the revision number and confirmation date, then the revision's text as plain text. Every
-page ends with the text's SHA-256 and a page number. The output depends only on these inputs, so the
-same minutes render the same bytes.
+page ends with the text's SHA-256 and a page number. The output depends only on these inputs (the
+font is fixed; the PDF's dates and document id come from the confirmation), so the same minutes render
+the same bytes.
+
+The text is set in Noto Sans Regular 2.015, embedded as a subset, so the PDF shows and carries exactly
+the approved characters: copying or extracting its text gives the printed text back, with only the
+line wrapping changed. The printed text is the revision's Markdown as plain text: link targets are
+written out after their text, and `#` heading marks, `**` and backticks are left out. Spaces and tabs are layout: a run of them between words becomes one space or a
+line break.
+
+No character is ever replaced. The PDF shows only text that needs no OpenType shaping, because PDFBox
+lays text out glyph by glyph: Latin (accented letters and Indian transliteration such as `Ś`, `ā` and
+`ṭ` included), Greek and Cyrillic letters, and the punctuation, digits and symbols that Noto Sans covers,
+such as `₹`, `€`, curly quotes and dashes. Confirmation is refused (see above) for anything else:
+
+| Refused | Why |
+|---|---|
+| Devanagari and every other script outside Latin, Greek and Cyrillic | They need shaping (conjuncts, reordered vowel signs, mark positioning) that PDFBox does not do fully; PDFBox 3.0.8 draws some Devanagari clusters wrongly and its text layer drops the letters of conjuncts |
+| Combining marks, such as `e` followed by U+0301 | Their position needs shaping; type the accented letter as one character |
+| Ligature characters U+FB00 to U+FB06, such as `ﬁ` | Text extraction spells them as their letters, so the PDF would not give them back |
+| Control and invisible formatting characters, such as U+200B | They have no visible form |
+| Characters Noto Sans lacks, such as emoji | Nothing to draw |
+
+The font file is `backend/src/main/resources/fonts/NotoSans-Regular.ttf` (621,572 bytes, SHA-256
+`478c558ea716033cd60c03438f628dfa75694dcf6b5f6d505a2f05fd2b4f3823`), the hinted build of Noto Sans
+2.015 from the Noto project's distribution (`notofonts/notofonts.github.io`,
+`fonts/NotoSans/hinted/ttf/`), released by `notofonts/latin-greek-cyrillic`. It is licensed under the
+SIL Open Font License 1.1, whose text is next to it in `fonts/OFL.txt` (SHA-256
+`cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a`). The OFL allows embedding the font
+in documents and shipping it with the application. A subset of about 8 KB goes into each PDF.
 
 The PDF is stored through `StoredFiles.store` as a `DOCUMENT` file created by the Secretary's
 membership, then published through the document repository like an upload, which writes
 `governance.document.published`. `pdfSha256` is the SHA-256 of the stored bytes, the same value as the
-file's `sha256`. Helvetica covers Windows-1252 only: other characters, such as Devanagari or the rupee
-sign, print as `?`; the revision keeps the exact text.
+file's `sha256`.
 
 ## Audit
 
@@ -191,5 +232,9 @@ SQL write:
   resolution record yet.
 - Minutes of committee meetings: meetings are general meetings only (`AGM`, `EGM`,
   `COMMITTEE_ELECTION`), so minutes always go to every approved resident.
-- A font for Indian scripts in the PDF.
+- PDFs in Indian scripts (a follow-up): today minutes with Devanagari or another Indian script cannot
+  be confirmed. It needs a renderer with full OpenType shaping (for example HarfBuzz) before the PDF
+  is drawn, and Noto Sans Devanagari or the script's Noto font embedded. Until then such minutes must
+  be confirmed in a Latin-script revision, for example a transliteration or an English translation.
+- A warning at circulation that the text cannot be confirmed as it stands.
 - SOC-183's copilot call into `draftFromAi`.
