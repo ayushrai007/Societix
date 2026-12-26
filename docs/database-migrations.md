@@ -114,14 +114,14 @@ Recent and reserved versions:
 | V53 | SOC-165 ([#89](https://github.com/ayushrai007/Societix/pull/89)) | `V53__create_society_documents.sql`: document folders with a visibility, documents and their append-only versions with `effective_from` and `superseded_by`, under forced tenant RLS; triggers keep version numbers contiguous, effective dates in order, a version's only change its one-time `superseded_by`, and nothing removable. Uses the existing `DOCUMENT` file purpose, so V37 is unchanged. Runs after V41 to V52 |
 | V54 | SOC-260 ([#90](https://github.com/ayushrai007/Societix/pull/90)) | `V54__create_asset_register.sql`: asset categories, assets and an append-only asset history under forced tenant RLS |
 | V55 | SOC-125 ([#88](https://github.com/ayushrai007/Societix/pull/88)) | `V55__create_workers.sql`: workers, assignments, credentials, entries and request outcomes |
-| V62 | SOC-115 part 1 ([#98](https://github.com/ayushrai007/Societix/pull/98); merges after V61, which #92 takes) | `V62__create_purchase_requests_and_quotations.sql`: `purchase_request` (running number per society, `revision`, `version` that every quotation change also moves), `purchase_request_line`, `quotation` (one per vendor per request, at most one `SELECTED`, a `CONTRACT` file as its document), `quotation_line` (HSN/SAC, quantity, rate, discount, generated taxable amount, CGST/SGST or IGST) and `purchase_request_revision` (the terms frozen at each submission with their SHA-256, the SOC-114 round and pinned policy version, an outcome set once); forced RLS and tenant-qualified keys; triggers that allow changes to lines and quotations only while the request is a draft, keep the documented status edges (a rejection back to draft raises the revision by one), check header totals against lines at commit, and forbid deletes; the four `PURCHASE_REQUEST_*` audit actions added to the existing allowlist |
+| V62 | SOC-115 part 1 ([#98](https://github.com/ayushrai007/Societix/pull/98), merges after V60; #92 now takes V69) | `V62__create_purchase_requests_and_quotations.sql`: `purchase_request` (running number per society, `revision`, `version` that every quotation change also moves), `purchase_request_line`, `quotation` (one per vendor per request, at most one `SELECTED`, a `CONTRACT` file as its document), `quotation_line` (HSN/SAC, quantity, rate, discount, generated taxable amount, CGST/SGST or IGST) and `purchase_request_revision` (the terms frozen at each submission with their SHA-256, the SOC-114 round and pinned policy version, an outcome set once); forced RLS and tenant-qualified keys; triggers that allow changes to lines and quotations only while the request is a draft, keep the documented status edges (a rejection back to draft raises the revision by one), check header totals against lines at commit, and forbid deletes; the four `PURCHASE_REQUEST_*` audit actions added to the existing allowlist |
 
 ### Order of the reserved versions
 
 V1 through V53 have landed. The open PRs hold the next numbers, and they merge in this order on
 every shared database:
 
-**V53 (#89) → V54 (#90) → V55 (#88) → V56 (#91) → V57 (#93) → V58 (#94) → V59 (#96) → V60 (#97) → V61 (#92) → V62 (#98)**
+**V53 (#89) → V54 (#90) → V55 (#88) → V56 (#91) → V57 (#93) → V58 (#94) → V59 (#96) → V60 (#97) → V62 (#98)**
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then
@@ -147,7 +147,7 @@ V21, every one of those still waiting takes a new number.
 **CI does not catch this.** Its tests migrate an empty database, where all the files run in order
 whatever order they merged in. Whoever merges a migration must check this table first.
 
-**New work takes V61 or later.** Once a migration is merged, a change to its schema is always a new migration.
+**New work takes V71 or later.** Once a migration is merged, a change to its schema is always a new migration.
 **Other merge constraints:**
 - #93 (V57) is stacked on #89 (V53), #96 (V59) and #97
   (V60) are stacked on #94, which now targets `master`. Each is retargeted to `master` once the PR below it merges.
