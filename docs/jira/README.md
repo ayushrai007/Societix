@@ -11,12 +11,13 @@
 | **`backlog.md`** | Read/plan without Jira — same tasks, same IDs, nicely formatted. |
 | this `README.md` | Understand the format and import steps. |
 
-**101 tasks across 16 epics, ~319 story points** (1 point ≈ 1 developer-day). The scheduled v1
+**102 tasks across 16 epics, ~322 story points** (1 point ≈ 1 developer-day). The scheduled v1
 plan is the original 46 tasks across 11 epics (135 points). The NoBrokerHood comparison review added
 52 unscheduled follow-up tasks (176 points) with Sprint `Backlog` and the label `nbh-review`; the
 reason for each is in [`../reviews/nobrokerhood-comparison-changes.md`](../reviews/nobrokerhood-comparison-changes.md).
 SOC-52 added 3 more unscheduled follow-ups (SOC-56 to SOC-58, 8 points); the reasons are in
-[ADR-0010](../adr/0010-private-file-storage-scan-and-retention.md).
+[ADR-0010](../adr/0010-private-file-storage-scan-and-retention.md). SOC-125 added 1 (SOC-128, 3 points) for
+the gate tablet work it left out; see [SOC-125](../tasks/SOC-125.md).
 Tasks are small (1–3 days); a few genuinely harder ones are 5 points and marked **PAIR TASK**, and
 SOC-115 (8 points) must be split before it starts.
 
@@ -39,7 +40,7 @@ SOC-115 (8 points) must be split before it starts.
    - `Labels` → Labels
    - `Component` → Component/s
    - `Sprint` → Sprint (or import as a label if your board isn't set up yet)
-5. Run the import. Jira creates the 16 epics first, then links the 101 tasks to them.
+5. Run the import. Jira creates the 16 epics first, then links the 102 tasks to them.
 
 > **Tip:** if a mapping (e.g. Sprint or Acceptance Criteria) gives trouble on your Jira plan, import
 > those columns as **Labels** or fold them into **Description** — the task content is what matters.
