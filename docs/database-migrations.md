@@ -95,12 +95,7 @@ Recent and reserved versions:
 | V43 | SOC-109 ([#73](https://github.com/ayushrai007/Societix/pull/73)) | `V43__create_ledger_vouchers.sql`: `ledger_voucher`, `ledger_voucher_line` and `ledger_voucher_series`; `voucher_type`, `voucher_financial_year` and `voucher_number` on `ledger_transaction`, unique per society, type and financial year |
 | V44 | SOC-110 ([#74](https://github.com/ayushrai007/Societix/pull/74)) | `V44__add_ledger_account_book.sql`: `ledger_account.book` (`CASH` or `BANK`, assets only; account `1000` is `BANK`), and indexes for the ledger reports |
 | V45 | SOC-111 ([#75](https://github.com/ayushrai007/Societix/pull/75)) | `V45__finish_payout_lifecycle.sql`: payout statuses `REJECTED`, `CANCELLED`, `FAILED`, `RETURNED` with closing details and a reversal journal; `payout_provider_event` (unique per provider, merchant reference and event id), `payout_reconciliation_case`, `payout_provider_submission`; two cross-society lookup functions for the webhook and the replay job |
-| V46–V53 | Open pull requests | Reserved, as counted at the review of #90 on 25 Dec 2026. Check each pull request before taking a number |
-| V54 | SOC-260 ([#90](https://github.com/ayushrai007/Societix/pull/90)) | Reserved: `V54__create_asset_register.sql` |
-| V55 | SOC-125 ([#88](https://github.com/ayushrai007/Societix/pull/88)) | Reserved: `V55__create_workers.sql` |
-| V56 | SOC-221 ([#92](https://github.com/ayushrai007/Societix/pull/92)) | Reserved: `V56__extend_tickets_for_complaints.sql` |
-| V57 | SOC-25 | Reserved: `V57__create_report_run.sql` |
-| V58 | SOC-240 | `V58__create_amenities.sql`: `amenity`, `amenity_unit`, `amenity_slot_template`, `amenity_policy` and `amenity_closure` under forced tenant RLS. Slot templates of one amenity cannot overlap on a weekday, one policy version applies at a time, and a policy version can only be ended. Uses `btree_gist` (V17); it does not depend on V46 to V57 |
+| V72 | SOC-240 | `V72__create_amenities.sql`: `amenity`, `amenity_unit`, `amenity_slot_template`, `amenity_policy` and `amenity_closure` under forced tenant RLS. Slot templates of one amenity cannot overlap on a weekday, one policy version applies at a time, and a policy version can only be ended. Uses `btree_gist` (V17); it depends on no migration after V25. Renumbered from V58, which #94 holds; V72 is above every number reserved on 27 Dec 2026 (up to V71) |
 
 ### Order of the reserved versions
 
@@ -133,7 +128,7 @@ V21, every one of those still waiting takes a new number.
 **CI does not catch this.** Its tests migrate an empty database, where all the files run in order
 whatever order they merged in. Whoever merges a migration must check this table first.
 
-**New work takes V59 or later.** Once a migration is merged, a change to its schema is always a new migration.
+**New work takes V41 or later.** Once a migration is merged, a change to its schema is always a new migration.
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were
