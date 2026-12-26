@@ -125,11 +125,12 @@ every shared database:
 
 **V57 (#93) → V58 (#94) → V59 (#96) → V60 (#97)**
 
-Later open reservations include V62 (#98), V64 (#100), V65 (#102), V66 (#99), V68 (#103),
-and V69 (currently used by both #92 and #104, which need distinct versions before merging).
-V70 is reserved for #105, `V70__create_report_run.sql`. It adds `report_run` under forced tenant
-RLS and references `stored_file` (V37). Merge the lower reserved migrations first, or renumber
-any still-open lower migrations before they land.
+#107 also proposes V58, which is reserved by #94. Those two bids need distinct versions.
+Later open reservations include V62 (#98), V64 (#100), V65 (#102), V66 (#99), V67 (#106),
+V68 (#103), V69 (#92), V70 (#105) and V71 (#104).
+`V70__create_report_run.sql` adds `report_run` under forced tenant RLS and references
+`stored_file` (V37). Merge the lower reserved migrations first, or renumber any still-open
+lower migrations before they land.
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then
