@@ -82,8 +82,11 @@ person apart from himself as well for who can confirm the minutes of the meeting
   changed or removed, and each one writes `MINUTES_CONFIRMERS_NAMED` to the audit log.
 - **Concurrency.** A change of the default and a confirmation never interleave: the confirmation holds
   a shared lock on the society's confirmers until it commits, and a change of the default waits for it
-  (or the confirmation waits for the change and then reads it). A record's own list and its
-  confirmation both lock the minutes row.
+  (or the confirmation waits for the change and then reads it). This holds for a confirmation written
+  straight to the database too: V64's confirmer trigger takes the same lock, shared, before it reads the
+  default. A record's own list and its confirmation both lock the minutes row. Every path takes the minutes
+  row first and then the confirmers lock, as a direct `UPDATE` must (it holds the row when its trigger
+  runs); a change of the default locks no minutes row.
 
 `minutes.confirmers` says who may confirm now: `source` is `MINUTES` (the record's own list),
 `SOCIETY` (the default) or `SECRETARY` (no one named; `membershipIds` is then empty), and `own` is

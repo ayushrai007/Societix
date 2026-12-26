@@ -44,7 +44,15 @@ CREATE TRIGGER governance_minutes_confirmers_append_only
 -- A new list is its scope's next version and names distinct approved committee members of the society.
 -- A record's list is taken only while the record is a draft: its row is locked first, so the list and a
 -- circulation or confirmation of the record never interleave. A default change takes the society's
--- confirmers lock, which a confirmation holds shared until it commits.
+-- confirmers lock (the advisory lock on 'governance_minutes_confirmers:' and the tenant id, the key
+-- MinutesRepository.lockSocietyConfirmers takes) alone; every confirmation holds it shared until it
+-- commits, whether it comes through the service or straight to the table (below).
+--
+-- Lock order, the same on every path: a minutes row, then the society's confirmers lock. A direct
+-- UPDATE of a minutes row holds the row when the confirmer trigger takes the lock; the service locks the
+-- row FOR UPDATE first too (MinutesService.confirm), then the lock. A default change takes only the lock
+-- (a default list has no record), and a record's own list takes only its row, so no path holds the lock
+-- while it waits for a minutes row.
 CREATE FUNCTION guard_governance_minutes_confirmers() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, public AS $$
 DECLARE
@@ -88,10 +96,17 @@ CREATE TRIGGER governance_minutes_confirmers_insert BEFORE INSERT ON governance_
 -- Minutes are confirmed by a member named in the record's newest non-empty list, else in the society's,
 -- who holds a committee role at that moment; with neither, by a member who holds the SECRETARY role.
 -- This runs after V57's guard (triggers fire in name order), which keeps the state machine.
+--
+-- The default is read only after taking the society's confirmers lock shared, as the service does, so a
+-- confirmation written straight to the table is serialized with a change of the default too: it waits
+-- for an uncommitted change and then reads it (each statement here reads what has committed by then,
+-- under READ COMMITTED), or a change waits for it to commit. Through the service the lock is already
+-- held, and taking it again changes nothing.
 CREATE FUNCTION guard_governance_minutes_confirmer() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, public AS $$
 DECLARE named uuid[];
 BEGIN
+    PERFORM pg_advisory_xact_lock_shared(hashtextextended('governance_minutes_confirmers:' || NEW.tenant_id::text, 0));
     SELECT membership_ids INTO named FROM public.governance_minutes_confirmers
     WHERE tenant_id = NEW.tenant_id AND minutes_id = NEW.id ORDER BY version DESC LIMIT 1;
     IF coalesce(cardinality(named), 0) = 0 THEN

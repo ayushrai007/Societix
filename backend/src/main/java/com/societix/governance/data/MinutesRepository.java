@@ -92,8 +92,10 @@ public class MinutesRepository {
 
     /**
      * Serializes changes of the society's confirmers with confirmations, until the transaction ends: a
-     * change takes the lock alone ({@code shared} false), a confirmation shares it. V64's trigger takes the
-     * same lock for every change of the society default.
+     * change takes the lock alone ({@code shared} false), a confirmation shares it. V64's triggers take the
+     * same lock: alone for every change of the society default, and shared for every confirmation, so one
+     * written straight to the table is serialized too. A confirmation takes it after locking its minutes
+     * row, the order a direct UPDATE has (V64's lock order).
      */
     public void lockSocietyConfirmers(UUID tenantId, boolean shared) {
         jdbc.query("SELECT " + (shared ? "pg_advisory_xact_lock_shared" : "pg_advisory_xact_lock")

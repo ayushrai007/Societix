@@ -13,6 +13,7 @@ import com.societix.governance.domain.DocumentFolder;
 import com.societix.governance.domain.DocumentKind;
 import com.societix.governance.domain.FolderVisibility;
 import com.societix.governance.domain.GovernanceException;
+import com.societix.governance.domain.MinutesConfirmers;
 import com.societix.governance.domain.SocietyDocument;
 import com.societix.governance.internal.DocumentService;
 import com.societix.governance.internal.MinutesService;
@@ -367,6 +368,65 @@ class MinutesConfirmersIT {
         confirm(secretary, minuted, 2).andExpect(status().isOk());
     }
 
+    // The same for a confirmation written straight to the table: V64's trigger takes the society's
+    // confirmers lock shared before it reads the default, so it waits for the uncommitted change that drops
+    // the treasurer, reads it and refuses the treasurer; the member the change named then confirms.
+    @Test
+    void aDirectConfirmationWaitsForAnUncommittedChangeOfTheDefaultAndReadsIt() throws Exception {
+        UUID tenant = fixtures.society();
+        Member secretary = fixtures.member(tenant, "OWNER", "SECRETARY");
+        Member treasurer = fixtures.member(tenant, "OWNER", "TREASURER");
+        nameDefault(secretary, 0, treasurer).andExpect(status().isOk());
+        Minuted minuted = circulated(tenant, secretary);
+
+        CompletableFuture<?> confirmation = transactions.execute(status -> {
+            jdbcTemplate.queryForObject("select set_config('app.tenant_id', ?, true)", String.class, tenant.toString());
+            jdbcTemplate.update(insert(tenant, null, 2, secretary.membershipId(), secretary));
+            CompletableFuture<?> confirming = CompletableFuture.runAsync(() -> confirmDirectly(tenant, secretary,
+                    minuted.minutes(), minuted.later(), treasurer.membershipId()));
+            awaitAdvisoryWaiter();
+            assertThat(confirming).as("the direct confirmation waits for the change").isNotDone();
+            return confirming;
+        });
+
+        assertThatThrownBy(() -> confirmation.get(30, TimeUnit.SECONDS))
+                .hasStackTraceContaining("confirmed by a committee member named to confirm them");
+        assertThat(stateOf(tenant, minuted)).isEqualTo("CIRCULATED");
+        confirmDirectly(tenant, secretary, minuted.minutes(), minuted.later(), secretary.membershipId());
+        perform(get("/api/v1/meetings/{id}/minutes", minuted.meeting()), secretary)
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.confirmation.confirmedBy").value(secretary.membershipId().toString()));
+    }
+
+    // The other order: a direct confirmation that has not committed holds the lock shared, so a change of
+    // the default waits for it; the confirmation stands under the list it read, and the change follows.
+    @Test
+    void aChangeOfTheDefaultWaitsForAnUncommittedDirectConfirmation() throws Exception {
+        UUID tenant = fixtures.society();
+        Member secretary = fixtures.member(tenant, "OWNER", "SECRETARY");
+        Member treasurer = fixtures.member(tenant, "OWNER", "TREASURER");
+        nameDefault(secretary, 0, treasurer).andExpect(status().isOk());
+        Minuted minuted = circulated(tenant, secretary);
+
+        CompletableFuture<MinutesConfirmers> change = transactions.execute(status -> {
+            jdbcTemplate.queryForObject("select set_config('app.tenant_id', ?, true)", String.class, tenant.toString());
+            writeConfirmation(tenant, secretary, minuted.minutes(), minuted.later(), treasurer.membershipId());
+            CompletableFuture<MinutesConfirmers> changing = CompletableFuture.supplyAsync(() -> minutesService
+                    .nameSocietyConfirmers(tenant, secretary.userId(), 1, List.of(secretary.membershipId())));
+            awaitAdvisoryWaiter();
+            assertThat(changing).as("the change waits for the direct confirmation").isNotDone();
+            return changing;
+        });
+
+        assertThat(change.get(30, TimeUnit.SECONDS).version()).isEqualTo(2);
+        perform(get("/api/v1/meetings/{id}/minutes", minuted.meeting()), secretary)
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.confirmation.confirmedBy").value(treasurer.membershipId().toString()));
+        perform(get("/api/v1/minutes-confirmers"), secretary)
+                .andExpect(jsonPath("$.version").value(2))
+                .andExpect(jsonPath("$.membershipIds[0]").value(secretary.membershipId().toString()));
+    }
+
     private void awaitAdvisoryWaiter() {
         Instant deadline = Instant.now().plusSeconds(20);
         while (owner.queryForObject("select count(*) from pg_locks where locktype = 'advisory' and not granted",
@@ -385,24 +445,30 @@ class MinutesConfirmersIT {
 
     /**
      * Records a confirmation straight in the table, as the runtime role, with a real MINUTES document of a
-     * PDF, so that only V64's confirmer rule can refuse it. The whole transaction rolls back.
+     * PDF, so that only V64's confirmer rule can refuse it, in a transaction of its own: a refusal rolls it
+     * all back.
      */
     private void confirmDirectly(UUID tenant, Member secretary, UUID minutesId, UUID later, UUID confirmedBy) {
         transactions.executeWithoutResult(status -> {
             jdbcTemplate.queryForObject("select set_config('app.tenant_id', ?, true)", String.class, tenant.toString());
-            StoredFiles.Stored stored = files.store(tenant, FilePurpose.DOCUMENT, FilePurpose.ContentTypes.PDF, pdf(),
-                    secretary.membershipId());
-            DocumentFolder folder = documents.createFolder(tenant, secretary.userId(), "Direct " + UUID.randomUUID(),
-                    FolderVisibility.COMMITTEE);
-            SocietyDocument document = documents.create(tenant, secretary.userId(), folder.id(), DocumentKind.MINUTES,
-                    "Direct", stored.fileId(), calendar.today(tenant), null);
-            jdbcTemplate.update("""
-                    update governance_minutes set status = 'CONFIRMED', confirmed_revision = current_revision,
-                        confirming_meeting_id = ?, confirmed_by = ?, confirmed_at = clock_timestamp(), text_sha256 = ?,
-                        document_id = ?, document_version_id = ?, pdf_file_id = ?, pdf_sha256 = ?
-                    where id = ?""", later, confirmedBy, sha256(BODY), document.id(),
-                    document.version(1).orElseThrow().id(), stored.fileId(), stored.sha256(), minutesId);
+            writeConfirmation(tenant, secretary, minutesId, later, confirmedBy);
         });
+    }
+
+    /** As {@link #confirmDirectly}, in the caller's transaction, whose tenant is already set. */
+    private void writeConfirmation(UUID tenant, Member secretary, UUID minutesId, UUID later, UUID confirmedBy) {
+        StoredFiles.Stored stored = files.store(tenant, FilePurpose.DOCUMENT, FilePurpose.ContentTypes.PDF, pdf(),
+                secretary.membershipId());
+        DocumentFolder folder = documents.createFolder(tenant, secretary.userId(), "Direct " + UUID.randomUUID(),
+                FolderVisibility.COMMITTEE);
+        SocietyDocument document = documents.create(tenant, secretary.userId(), folder.id(), DocumentKind.MINUTES,
+                "Direct", stored.fileId(), calendar.today(tenant), null);
+        jdbcTemplate.update("""
+                update governance_minutes set status = 'CONFIRMED', confirmed_revision = current_revision,
+                    confirming_meeting_id = ?, confirmed_by = ?, confirmed_at = clock_timestamp(), text_sha256 = ?,
+                    document_id = ?, document_version_id = ?, pdf_file_id = ?, pdf_sha256 = ?
+                where id = ?""", later, confirmedBy, sha256(BODY), document.id(),
+                document.version(1).orElseThrow().id(), stored.fileId(), stored.sha256(), minutesId);
     }
 
     private static byte[] pdf() {

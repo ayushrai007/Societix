@@ -37,6 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -212,10 +213,12 @@ public class MinutesService {
         tenantSql.setTenant(tenantId);
         UUID confirmer = actor.membership(tenantId, userId);
         Meeting meeting = meeting(tenantId, meetingId);
-        // Held until commit, so a change of the society's confirmers waits for this confirmation, or this
-        // confirmation reads the change. The record's own list cannot change: its row is locked next.
-        minutes.lockSocietyConfirmers(tenantId, true);
+        // The row first, so the record's own list cannot change; then the society's confirmers lock, held
+        // until commit, so a change of the default waits for this confirmation, or this confirmation reads
+        // the change. V64's lock order: the same as a confirmation written straight to the table, whose
+        // trigger takes the lock once the UPDATE holds the row.
         Minutes current = minutes.forMeeting(tenantId, meetingId, true).orElseThrow(MinutesService::notFound);
+        minutes.lockSocietyConfirmers(tenantId, true);
         requireConfirmer(tenantId, current, confirmer);
         switch (current.status()) {
             case DRAFT -> throw GovernanceException.conflict("Only circulated minutes can be confirmed");
@@ -367,7 +370,9 @@ public class MinutesService {
         if (membershipIds.size() > MAX_CONFIRMERS) {
             throw GovernanceException.invalid("At most " + MAX_CONFIRMERS + " members can be named to confirm minutes");
         }
-        if (membershipIds.contains(null) || new HashSet<>(membershipIds).size() != membershipIds.size()) {
+        // Not contains(null): an immutable list throws on it.
+        if (membershipIds.stream().anyMatch(Objects::isNull)
+                || new HashSet<>(membershipIds).size() != membershipIds.size()) {
             throw GovernanceException.invalid("membershipIds must name each member once");
         }
         Set<UUID> committee = actor.committee(tenantId).keySet();
