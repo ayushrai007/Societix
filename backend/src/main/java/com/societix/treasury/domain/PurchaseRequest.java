@@ -37,10 +37,20 @@ public record PurchaseRequest(
                 status, revision, createdBy, createdAt, cancelledBy, cancelledAt, cancelReason, version, newLines);
     }
 
-    /** One line. Its estimate is {@code round(qty x estRateMinor)}, half up, as the database computes it. */
+    /**
+     * One current line. {@code id} stays the same through every edit of the draft, so quotations price
+     * a line by its id; {@code lineNo} is only its position. Its estimate is {@code round(qty x
+     * estRateMinor)}, half up, as the database computes it.
+     */
     public record Line(
-            int lineNo, String description, BigDecimal qty, String uom, long estRateMinor, long estAmountMinor,
-            String hsnSac) {}
+            UUID id, int lineNo, String description, BigDecimal qty, String uom, long estRateMinor,
+            long estAmountMinor, String hsnSac) {
+
+        /** Whether a quotation pricing this line must be reconfirmed after it changed to {@code other}. */
+        public boolean asksForSomethingElseThan(Line other) {
+            return !description.equals(other.description) || qty.compareTo(other.qty) != 0 || !uom.equals(other.uom);
+        }
+    }
 
     /** {@code round(qty x rate)}, half up, as PostgreSQL's {@code round(numeric)} does for amounts that are not negative. */
     public static long amount(BigDecimal qty, long rateMinor) {

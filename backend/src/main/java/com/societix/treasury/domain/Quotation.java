@@ -9,6 +9,8 @@ import java.util.UUID;
 /**
  * A vendor's quotation for a purchase request (SOC-115), with structured lines that compare across
  * vendors: the request line each prices, HSN/SAC, quantity, rate, discount and GST.
+ * {@code needsReconfirmation} is set when a request line it prices was removed or changed after it was
+ * recorded; until it is reconfirmed it does not count towards the minimum and cannot be selected.
  */
 public record Quotation(
         UUID id,
@@ -26,6 +28,7 @@ public record Quotation(
         long gstMinor,
         long totalMinor,
         QuotationStatus status,
+        boolean needsReconfirmation,
         UUID recordedBy,
         Instant createdAt,
         long version,
@@ -37,13 +40,18 @@ public record Quotation(
 
     public Quotation withLines(List<Line> newLines) {
         return new Quotation(id, tenantId, requestId, vendorId, vendorName, vendorQuoteRef, quoteDate, validUntil,
-                paymentTerms, deliveryTerms, documentId, amountMinor, gstMinor, totalMinor, status, recordedBy,
-                createdAt, version, newLines);
+                paymentTerms, deliveryTerms, documentId, amountMinor, gstMinor, totalMinor, status,
+                needsReconfirmation, recordedBy, createdAt, version, newLines);
     }
 
-    /** One line. {@code taxableMinor} is {@code round(qty x rateMinor) - discountMinor}. */
+    /**
+     * One line. {@code requestLineId} is the stable id of the request line it prices, when named;
+     * {@code requestLineNo} is that line's current position, empty if the line was removed.
+     * {@code taxableMinor} is {@code round(qty x rateMinor) - discountMinor}.
+     */
     public record Line(
             int lineNo,
+            UUID requestLineId,
             Integer requestLineNo,
             String description,
             String hsnSac,

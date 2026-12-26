@@ -55,27 +55,48 @@ public class PurchaseRequestRepository {
         insertLines(request);
     }
 
-    /** Replaces the header and every line of a draft. */
-    public void replaceDraft(PurchaseRequest request) {
+    /**
+     * Replaces the header and lines of a draft. A line whose id is current keeps it and is updated in
+     * place, a new id is inserted, and a current line left out is marked removed, never deleted. The
+     * database then flags every quotation that priced a removed or changed line.
+     */
+    public void replaceDraft(PurchaseRequest request, List<UUID> removedLineIds, Instant at) {
         jdbc.update("""
                 UPDATE purchase_request SET title = ?, kind = ?, priority = ?, needed_by = ?, description = ?,
                     estimated_minor = ?
                 WHERE id = ? AND status = 'DRAFT'
                 """, request.title(), request.kind().name(), request.priority().name(), request.neededBy(),
                 request.description(), request.estimatedMinor(), request.id());
-        jdbc.update("DELETE FROM purchase_request_line WHERE request_id = ?", request.id());
-        insertLines(request);
+        for (UUID removed : removedLineIds) {
+            jdbc.update("UPDATE purchase_request_line SET line_no = NULL, removed_at = ? "
+                    + "WHERE request_id = ? AND id = ? AND removed_at IS NULL", Timestamp.from(at), request.id(), removed);
+        }
+        for (PurchaseRequest.Line line : request.lines()) {
+            int updated = jdbc.update("""
+                    UPDATE purchase_request_line SET line_no = ?, description = ?, qty = ?, uom = ?,
+                        est_rate_minor = ?, hsn_sac = ?
+                    WHERE request_id = ? AND id = ? AND removed_at IS NULL
+                    """, line.lineNo(), line.description(), line.qty(), line.uom(), line.estRateMinor(),
+                    line.hsnSac(), request.id(), line.id());
+            if (updated == 0) {
+                insertLine(request, line);
+            }
+        }
     }
 
     private void insertLines(PurchaseRequest request) {
         for (PurchaseRequest.Line line : request.lines()) {
-            jdbc.update("""
-                    INSERT INTO purchase_request_line (tenant_id, request_id, line_no, description, qty, uom,
-                        est_rate_minor, hsn_sac)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    """, request.tenantId(), request.id(), line.lineNo(), line.description(), line.qty(), line.uom(),
-                    line.estRateMinor(), line.hsnSac());
+            insertLine(request, line);
         }
+    }
+
+    private void insertLine(PurchaseRequest request, PurchaseRequest.Line line) {
+        jdbc.update("""
+                INSERT INTO purchase_request_line (tenant_id, id, request_id, line_no, description, qty, uom,
+                    est_rate_minor, hsn_sac)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, request.tenantId(), line.id(), request.id(), line.lineNo(), line.description(), line.qty(),
+                line.uom(), line.estRateMinor(), line.hsnSac());
     }
 
     /** A quotation changed: the request's version moves, so a submit sees every quotation change. */
@@ -173,9 +194,10 @@ public class PurchaseRequestRepository {
 
     private PurchaseRequest withLines(PurchaseRequest request) {
         return request.withLines(jdbc.query("""
-                SELECT line_no, description, qty, uom, est_rate_minor, est_amount_minor, hsn_sac
-                FROM purchase_request_line WHERE request_id = ? ORDER BY line_no
-                """, (row, index) -> new PurchaseRequest.Line(row.getInt("line_no"), row.getString("description"),
+                SELECT id, line_no, description, qty, uom, est_rate_minor, est_amount_minor, hsn_sac
+                FROM purchase_request_line WHERE request_id = ? AND removed_at IS NULL ORDER BY line_no
+                """, (row, index) -> new PurchaseRequest.Line(row.getObject("id", UUID.class), row.getInt("line_no"),
+                row.getString("description"),
                 row.getBigDecimal("qty"), row.getString("uom"), row.getLong("est_rate_minor"),
                 row.getLong("est_amount_minor"), row.getString("hsn_sac")), request.id()));
     }

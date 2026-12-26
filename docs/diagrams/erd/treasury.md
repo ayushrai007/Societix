@@ -230,15 +230,17 @@ erDiagram
         int8 version
     }
     purchase_request_line {
-        uuid tenant_id PK, FK
-        uuid request_id PK, FK
-        int4 line_no PK
+        uuid tenant_id PK, FK, UK
+        uuid id PK
+        uuid request_id FK, UK
+        int4 line_no UK
         varchar description
         numeric qty
         varchar uom
         int8 est_rate_minor
         int8 est_amount_minor
         varchar hsn_sac
+        timestamptz removed_at
     }
     purchase_request_revision {
         uuid tenant_id PK, FK, UK
@@ -277,6 +279,7 @@ erDiagram
         int8 gst_minor
         int8 total_minor
         text status
+        bool needs_reconfirmation
         uuid recorded_by
         timestamptz created_at
         int8 version
@@ -285,7 +288,7 @@ erDiagram
         uuid tenant_id PK, FK
         uuid quotation_id PK, FK
         int4 line_no PK
-        int4 request_line_no
+        uuid request_line_id FK
         varchar description
         varchar hsn_sac
         numeric qty
@@ -470,6 +473,7 @@ erDiagram
     quotation }o--o| stored_file : "tenant_id, document_id"
     quotation }o--|| purchase_request : "tenant_id, request_id"
     quotation }o--|| vendor : "tenant_id, vendor_id"
+    quotation_line }o--o| purchase_request_line : "tenant_id, request_line_id"
     quotation_line }o--|| quotation : "tenant_id, quotation_id"
     vendor }o--o| identity_account : "created_by"
     vendor }o--o| ledger_account : "tenant_id, payable_account_id"

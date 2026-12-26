@@ -82,7 +82,9 @@ public class PurchaseRequestService {
         this.jsonMapper = jsonMapper;
     }
 
-    public record LineDetails(String description, BigDecimal qty, String uom, long estRateMinor, String hsnSac) {}
+    /** A line as the maker sends it; {@code id} names a current line to keep, empty for a new line. */
+    public record LineDetails(UUID id, String description, BigDecimal qty, String uom, long estRateMinor,
+            String hsnSac) {}
 
     public record RequestDetails(
             String title,
@@ -97,7 +99,7 @@ public class PurchaseRequestService {
     @Transactional
     public PurchaseRequest raise(UUID tenantId, UUID makerId, RequestDetails details) {
         tenantSql.setTenant(tenantId);
-        List<PurchaseRequest.Line> lines = lines(details.lines());
+        List<PurchaseRequest.Line> lines = lines(details.lines(), List.of());
         PurchaseRequest request = new PurchaseRequest(UUID.randomUUID(), tenantId, requests.nextNumber(tenantId),
                 details.title().strip(), details.kind(), details.priority(), details.neededBy(),
                 blankToNull(details.description()), estimate(lines), PurchaseRequestStatus.DRAFT, 1, makerId, now(),
@@ -106,16 +108,23 @@ public class PurchaseRequestService {
         return requests.find(request.id()).orElseThrow();
     }
 
-    /** Replaces a draft's header and lines. */
+    /**
+     * Replaces a draft's header and lines. A line sent with the id of a current line keeps that id, so
+     * quotations that price it still do; a current line left out is removed. A quotation that prices a
+     * removed line, or one whose description, quantity or unit changed, then needs reconfirmation.
+     */
     @Transactional
     public PurchaseRequest update(UUID tenantId, UUID requestId, long expectedVersion, RequestDetails details) {
         tenantSql.setTenant(tenantId);
         PurchaseRequest current = draftForUpdate(requestId, expectedVersion);
-        List<PurchaseRequest.Line> lines = lines(details.lines());
+        List<PurchaseRequest.Line> lines = lines(details.lines(), current.lines());
+        List<UUID> kept = lines.stream().map(PurchaseRequest.Line::id).toList();
+        List<UUID> removed = current.lines().stream().map(PurchaseRequest.Line::id)
+                .filter(id -> !kept.contains(id)).toList();
         requests.replaceDraft(new PurchaseRequest(current.id(), tenantId, current.number(), details.title().strip(),
                 details.kind(), details.priority(), details.neededBy(), blankToNull(details.description()),
                 estimate(lines), current.status(), current.revision(), current.createdBy(), current.createdAt(), null,
-                null, null, current.version(), lines));
+                null, null, current.version(), lines), removed, now());
         return requests.find(requestId).orElseThrow();
     }
 
@@ -141,21 +150,28 @@ public class PurchaseRequestService {
 
     /**
      * Freezes the draft's terms and opens its approval round. Needs the society's minimum number of
-     * quotations (not rejected, each with its document) and exactly one selected quotation that is valid
-     * today and whose vendor is active.
+     * quotations (not rejected, not waiting for reconfirmation, each with its document) and exactly one
+     * selected quotation that is valid today, whose vendor is active and whose lines price only current
+     * lines of the request.
      */
     @Transactional
     public PurchaseRequest submit(UUID tenantId, UUID submitterId, UUID requestId, long expectedVersion) {
         tenantSql.setTenant(tenantId);
         PurchaseRequest request = draftForUpdate(requestId, expectedVersion);
         List<Quotation> all = quotations.forRequest(requestId);
-        List<Quotation> counted = all.stream().filter(quotation -> quotation.status() != QuotationStatus.REJECTED)
-                .toList();
+        if (all.stream().anyMatch(quotation -> quotation.status() == QuotationStatus.SELECTED
+                && quotation.needsReconfirmation())) {
+            throw ProcurementException.invalidTransition("The selected quotation prices request lines that were "
+                    + "removed or changed; reconfirm it or update its lines before submission");
+        }
+        List<Quotation> counted = all.stream().filter(quotation -> quotation.status() != QuotationStatus.REJECTED
+                && !quotation.needsReconfirmation()).toList();
         SocietySettings.Value setting = settings.current(tenantId, SettingKey.PROCUREMENT_MIN_QUOTATIONS);
         int minimum = setting.value().intValue();
         if (counted.size() < minimum) {
             throw ProcurementException.invalidTransition("The society needs at least " + minimum
-                    + " quotations from different vendors that are not rejected; this request has " + counted.size());
+                    + " quotations from different vendors that are not rejected or waiting for reconfirmation; "
+                    + "this request has " + counted.size());
         }
         if (counted.stream().anyMatch(quotation -> quotation.documentId() == null)) {
             throw ProcurementException.invalidTransition(
@@ -167,6 +183,12 @@ public class PurchaseRequestService {
             throw ProcurementException.invalidTransition("Select exactly one quotation before submission");
         }
         Quotation chosen = selected.getFirst();
+        List<UUID> currentLines = request.lines().stream().map(PurchaseRequest.Line::id).toList();
+        if (chosen.lines().stream().anyMatch(line -> line.requestLineId() != null
+                && !currentLines.contains(line.requestLineId()))) {
+            throw ProcurementException.invalidTransition(
+                    "The selected quotation prices a request line that no longer exists; update its lines");
+        }
         Vendor vendor = vendors.find(chosen.vendorId()).orElseThrow(ProcurementException::vendorNotFound);
         if (!vendor.active()) {
             throw ProcurementException.invalidTransition("The selected quotation's vendor is inactive");
@@ -280,16 +302,27 @@ public class PurchaseRequestService {
         }
     }
 
-    private static List<PurchaseRequest.Line> lines(List<LineDetails> details) {
+    /** The new lines in order; an id must name one of the {@code current} lines, at most once. */
+    private static List<PurchaseRequest.Line> lines(List<LineDetails> details, List<PurchaseRequest.Line> current) {
         if (details == null || details.isEmpty() || details.size() > MAX_LINES) {
             throw ProcurementException.invalid("A purchase request needs between 1 and " + MAX_LINES + " lines");
         }
+        List<UUID> currentIds = current.stream().map(PurchaseRequest.Line::id).toList();
         List<PurchaseRequest.Line> lines = new ArrayList<>();
         for (int index = 0; index < details.size(); index++) {
             LineDetails line = Objects.requireNonNull(details.get(index));
+            UUID id = line.id();
+            if (id != null && !currentIds.contains(id)) {
+                throw ProcurementException.invalid("Line " + (index + 1) + " names an id that is not a current line "
+                        + "of the purchase request; leave id empty for a new line");
+            }
+            if (id != null && lines.stream().anyMatch(other -> other.id().equals(id))) {
+                throw ProcurementException.invalid("Line id " + id + " appears more than once");
+            }
             BigDecimal qty = quantity(line.qty());
-            lines.add(new PurchaseRequest.Line(index + 1, line.description().strip(), qty, line.uom().strip(),
-                    line.estRateMinor(), PurchaseRequest.amount(qty, line.estRateMinor()), blankToNull(line.hsnSac())));
+            lines.add(new PurchaseRequest.Line(id != null ? id : UUID.randomUUID(), index + 1,
+                    line.description().strip(), qty, line.uom().strip(), line.estRateMinor(),
+                    PurchaseRequest.amount(qty, line.estRateMinor()), blankToNull(line.hsnSac())));
         }
         return lines;
     }

@@ -285,6 +285,128 @@ class ProcurementIT {
         assertThat(revision.get("quotationCount").asInt()).isEqualTo(2);
     }
 
+    // Review of #98: an edit of a quoted draft never makes a quotation price another item. Lines keep
+    // their ids; a removed or changed line sends the quotations pricing it back for reconfirmation.
+    @Test
+    void editingAQuotedDraftKeepsLineIdentitiesAndAsksForReconfirmation() throws Exception {
+        Fixture f = fixture();
+        JsonNode raised = read(raise(f, f.treasurer, "raise-edit").andExpect(status().isCreated()));
+        UUID requestId = id(raised);
+        UUID pump = UUID.fromString(raised.get("lines").get(0).get("id").asString());
+        UUID installation = UUID.fromString(raised.get("lines").get(1).get("id").asString());
+        UUID first = id(read(recordQuotation(f, requestId, f.vendors.get(0), document(f.treasurer), "edit-q0")
+                .andExpect(status().isCreated())));
+        UUID second = id(read(recordQuotation(f, requestId, f.vendors.get(1), document(f.treasurer), "edit-q1")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.lines[0].requestLineId").value(pump.toString()))));
+        UUID third = id(read(perform(post("/api/v1/purchase-requests/{id}/quotations", requestId)
+                .header("Idempotency-Key", "edit-q2").contentType(MediaType.APPLICATION_JSON)
+                .content(installationQuotation("\"vendorId\": \"" + f.vendors.get(2) + "\"", installation,
+                        document(f.treasurer))), f.treasurer)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.lines[0].requestLineNo").value(2))));
+        select(f, requestId, second);
+
+        // Reordering alone keeps every mapping: the pump line moves to position 2 and keeps its id.
+        editLines(f, requestId, line(installation, "Installation", "1.5", 250_000),
+                line(pump, "1.5 HP monoblock pump", "1", 1_850_000))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lines[0].id").value(installation.toString()))
+                .andExpect(jsonPath("$.lines[1].id").value(pump.toString()));
+        JsonNode reordered = quotationsOf(f, requestId);
+        for (JsonNode quotation : reordered.get("items")) {
+            assertThat(quotation.get("needsReconfirmation").asBoolean()).as("reorder only").isFalse();
+        }
+        JsonNode secondAfter = find(reordered, second);
+        assertThat(secondAfter.get("lines").get(0).get("requestLineId").asString()).isEqualTo(pump.toString());
+        assertThat(secondAfter.get("lines").get(0).get("requestLineNo").asInt()).isEqualTo(2);
+
+        // Changing the pump's quantity sends both pump quotations back; the installation one stands.
+        editLines(f, requestId, line(installation, "Installation", "1.5", 250_000),
+                line(pump, "1.5 HP monoblock pump", "2", 1_850_000)).andExpect(status().isOk());
+        JsonNode changed = quotationsOf(f, requestId);
+        assertThat(find(changed, first).get("needsReconfirmation").asBoolean()).isTrue();
+        assertThat(find(changed, second).get("needsReconfirmation").asBoolean()).isTrue();
+        assertThat(find(changed, third).get("needsReconfirmation").asBoolean()).isFalse();
+
+        // Submission is refused while the selection waits, and a flagged quotation cannot be selected.
+        submit(f, f.treasurer, requestId, version(f, requestId), "edit-submit-1").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-INVALID-TRANSITION-PURCHASE-REQUEST"))
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("reconfirm")));
+        select(f, requestId, second, "SHORTLISTED");
+        select(f, requestId, first, "SELECTED", 409);
+        reconfirm(f, requestId, second).andExpect(status().isOk())
+                .andExpect(jsonPath("$.needsReconfirmation").value(false));
+        select(f, requestId, second);
+        // Only two quotations count while the first still waits, below the minimum of three.
+        submit(f, f.treasurer, requestId, version(f, requestId), "edit-submit-2").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("this request has 2")));
+        reconfirm(f, requestId, first).andExpect(status().isOk());
+        submit(f, f.treasurer, requestId, version(f, requestId), "edit-submit-3").andExpect(status().isOk());
+        JsonNode terms = read(perform(get("/api/v1/purchase-requests/{id}/revisions/1", requestId), f.treasurer)
+                .andExpect(status().isOk())).get("terms");
+        assertThat(terms.get("lines").get(1).get("lineId").asString()).isEqualTo(pump.toString());
+        assertThat(terms.get("lines").get(1).get("qty").asString()).isEqualTo("2.000");
+        assertThat(terms.get("quotations").get(1).get("lines").get(0).get("requestLineId").asString())
+                .isEqualTo(pump.toString());
+    }
+
+    @Test
+    void removingAQuotedLineNeedsTheQuotationsLinesUpdatedBeforeItCounts() throws Exception {
+        Fixture f = fixture();
+        JsonNode raised = read(raise(f, f.treasurer, "raise-remove").andExpect(status().isCreated()));
+        UUID requestId = id(raised);
+        UUID pump = UUID.fromString(raised.get("lines").get(0).get("id").asString());
+        UUID installation = UUID.fromString(raised.get("lines").get(1).get("id").asString());
+        List<UUID> quotations = threeQuotations(f, requestId);
+        UUID installer = quotations.get(2);
+        perform(put("/api/v1/purchase-requests/{id}/quotations/{q}", requestId, installer)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(installationQuotation("\"expectedVersion\": " + quotationVersion(f, installer), installation,
+                        null)), f.treasurer).andExpect(status().isOk());
+        select(f, requestId, installer);
+
+        // An id that is not a current line of this request is refused.
+        editLines(f, requestId, line(UUID.randomUUID(), "Pump", "1", 1)).andExpect(status().isBadRequest());
+        // The installation line is removed: it is kept as removed, never deleted, and its quotation waits.
+        editLines(f, requestId, line(pump, "1.5 HP monoblock pump", "1", 1_850_000)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.lines.length()").value(1))
+                .andExpect(jsonPath("$.estimatedMinor").value(1_850_000));
+        assertThat(fixtures.inTenant(f.tenant, () -> jdbc.queryForObject(
+                "select removed_at is not null from purchase_request_line where id = ?", Boolean.class, installation)))
+                .isTrue();
+        assertThatThrownBy(() -> fixtures.inTenant(f.tenant, () -> jdbc.update(
+                "delete from purchase_request_line where id = ?", pump))).isInstanceOf(DataAccessException.class);
+        JsonNode listed = quotationsOf(f, requestId);
+        JsonNode waiting = find(listed, installer);
+        assertThat(waiting.get("needsReconfirmation").asBoolean()).isTrue();
+        assertThat(waiting.get("lines").get(0).get("requestLineNo").isNull()).isTrue();
+        assertThat(find(listed, quotations.get(0)).get("needsReconfirmation").asBoolean()).isFalse();
+        submit(f, f.treasurer, requestId, version(f, requestId), "remove-submit-1").andExpect(status().isConflict());
+
+        // Reconfirming cannot keep a price for a removed line; the quotation's lines must be updated.
+        reconfirm(f, requestId, installer).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("update its lines")));
+        perform(put("/api/v1/purchase-requests/{id}/quotations/{q}", requestId, installer)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(installationQuotation("\"expectedVersion\": " + quotationVersion(f, installer), installation,
+                        null)), f.treasurer).andExpect(status().isBadRequest());
+        perform(put("/api/v1/purchase-requests/{id}/quotations/{q}", requestId, installer)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(quotationBody(null, null, quotationVersion(f, installer))), f.treasurer)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.needsReconfirmation").value(false))
+                .andExpect(jsonPath("$.lines[0].requestLineId").value(pump.toString()));
+        // The database refuses a quoted line that prices a removed line, even below the API.
+        assertThatThrownBy(() -> fixtures.inTenant(f.tenant, () -> jdbc.update("""
+                insert into quotation_line (tenant_id, quotation_id, line_no, request_line_id, description, qty, uom,
+                    rate_minor)
+                values (?, ?, 2, ?, 'Installation', 1, 'JOB', 0)
+                """, f.tenant, installer, installation)))
+                .hasStackTraceContaining("current line of its own request");
+        submit(f, f.treasurer, requestId, version(f, requestId), "remove-submit-2").andExpect(status().isOk());
+    }
+
     // AC 4: SOC-183 can read structured quotation rows for a request.
     @Test
     void quotationRowsAreStructuredForTheTenderComparison() throws Exception {
@@ -473,6 +595,48 @@ class ProcurementIT {
                             "uom": "NOS", "rateMinor": 1800000, "discountMinor": 50000, "cgstMinor": 157500,
                             "sgstMinor": 157500, "igstMinor": 0}]}
                 """.formatted(head, document == null ? "null" : "\"" + document + "\"");
+    }
+
+    private static String installationQuotation(String head, UUID installation, UUID document) {
+        return """
+                {%s, "quoteDate": "2026-12-20", "validUntil": "2099-01-19", "documentId": %s,
+                 "lines": [{"requestLineId": "%s", "description": "Installation", "qty": 1.5, "uom": "JOB",
+                            "rateMinor": 200000, "discountMinor": 0, "cgstMinor": 27000, "sgstMinor": 27000,
+                            "igstMinor": 0}]}
+                """.formatted(head, document == null ? "null" : "\"" + document + "\"", installation);
+    }
+
+    private static Map<String, Object> line(UUID id, String description, String qty, long estRateMinor) {
+        return Map.of("id", id, "description", description, "qty", new java.math.BigDecimal(qty), "uom",
+                description.startsWith("Install") ? "JOB" : "NOS", "estRateMinor", estRateMinor);
+    }
+
+    @SafeVarargs
+    private ResultActions editLines(Fixture f, UUID requestId, Map<String, Object>... lines) throws Exception {
+        return perform(put("/api/v1/purchase-requests/{id}", requestId).contentType(MediaType.APPLICATION_JSON)
+                .content(fixtures.json(Map.of("expectedVersion", version(f, requestId),
+                        "title", "Replace terrace water pump", "kind", "GOODS", "priority", "HIGH",
+                        "lines", List.of(lines)))), f.treasurer);
+    }
+
+    private ResultActions reconfirm(Fixture f, UUID requestId, UUID quotationId) throws Exception {
+        return perform(post("/api/v1/purchase-requests/{id}/quotations/{q}/reconfirm", requestId, quotationId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"expectedVersion\":" + quotationVersion(f, quotationId) + "}"), f.treasurer);
+    }
+
+    private JsonNode quotationsOf(Fixture f, UUID requestId) throws Exception {
+        return read(perform(get("/api/v1/purchase-requests/{id}/quotations", requestId), f.treasurer)
+                .andExpect(status().isOk()));
+    }
+
+    private static JsonNode find(JsonNode list, UUID quotationId) {
+        for (JsonNode item : list.get("items")) {
+            if (item.get("id").asString().equals(quotationId.toString())) {
+                return item;
+            }
+        }
+        throw new AssertionError("quotation " + quotationId + " not listed");
     }
 
     private JsonNode select(Fixture f, UUID requestId, UUID quotationId) throws Exception {

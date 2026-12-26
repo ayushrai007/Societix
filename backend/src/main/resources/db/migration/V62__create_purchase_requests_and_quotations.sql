@@ -3,6 +3,11 @@
 -- and opens a SOC-114 approval round (subject PURCHASE_REQUEST). A rejection returns the request to
 -- draft as the next revision. Nothing here is ever deleted. Purchase orders and goods receipts are
 -- part 2. See docs/api/procurement.md.
+--
+-- A request line keeps its id through every edit of the draft, and a quotation line prices a line by
+-- that id, never by its position. Removing a line marks it removed instead of deleting it. When a
+-- quoted line is removed, or its description, quantity or unit changes, every quotation pricing it
+-- needs reconfirmation, and such a quotation neither counts nor can be submitted as the selection.
 
 CREATE TABLE purchase_request (
     tenant_id UUID NOT NULL REFERENCES society(id),
@@ -34,17 +39,24 @@ CREATE INDEX ix_purchase_request_status ON purchase_request (tenant_id, status, 
 
 CREATE TABLE purchase_request_line (
     tenant_id UUID NOT NULL,
+    id UUID NOT NULL,
     request_id UUID NOT NULL,
-    line_no INTEGER NOT NULL CHECK (line_no BETWEEN 1 AND 100),
+    -- The line's position among the current lines; empty once the line is removed.
+    line_no INTEGER CHECK (line_no BETWEEN 1 AND 100),
     description VARCHAR(500) NOT NULL CHECK (length(btrim(description)) > 0),
     qty NUMERIC(12, 3) NOT NULL CHECK (qty > 0),
     uom VARCHAR(20) NOT NULL CHECK (length(btrim(uom)) > 0),
     est_rate_minor BIGINT NOT NULL CHECK (est_rate_minor >= 0),
     est_amount_minor BIGINT GENERATED ALWAYS AS (round(qty * est_rate_minor)::bigint) STORED,
     hsn_sac VARCHAR(8) CHECK (hsn_sac ~ '^[0-9]{4,8}$'),
-    PRIMARY KEY (tenant_id, request_id, line_no),
-    FOREIGN KEY (tenant_id, request_id) REFERENCES purchase_request (tenant_id, id)
+    removed_at TIMESTAMPTZ,
+    PRIMARY KEY (tenant_id, id),
+    -- Checked at commit, so an edit can reorder the lines.
+    UNIQUE (tenant_id, request_id, line_no) DEFERRABLE INITIALLY DEFERRED,
+    FOREIGN KEY (tenant_id, request_id) REFERENCES purchase_request (tenant_id, id),
+    CHECK ((removed_at IS NULL) = (line_no IS NOT NULL))
 );
+CREATE INDEX ix_purchase_request_line_request ON purchase_request_line (tenant_id, request_id, line_no);
 
 CREATE TABLE quotation (
     tenant_id UUID NOT NULL,
@@ -63,6 +75,9 @@ CREATE TABLE quotation (
     gst_minor BIGINT NOT NULL CHECK (gst_minor >= 0),
     total_minor BIGINT GENERATED ALWAYS AS (amount_minor + gst_minor) STORED,
     status TEXT NOT NULL DEFAULT 'RECEIVED' CHECK (status IN ('RECEIVED', 'SHORTLISTED', 'SELECTED', 'REJECTED')),
+    -- Set when a request line this quotation prices is removed or changed; cleared by reconfirming
+    -- the quotation or replacing its lines.
+    needs_reconfirmation BOOLEAN NOT NULL DEFAULT false,
     recorded_by UUID NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     version BIGINT NOT NULL DEFAULT 0 CHECK (version >= 0),
@@ -81,8 +96,9 @@ CREATE TABLE quotation_line (
     tenant_id UUID NOT NULL,
     quotation_id UUID NOT NULL,
     line_no INTEGER NOT NULL CHECK (line_no BETWEEN 1 AND 100),
-    -- The request line this line prices, so lines compare across vendors.
-    request_line_no INTEGER CHECK (request_line_no BETWEEN 1 AND 100),
+    -- The request line this line prices, by its stable id, so lines compare across vendors and an
+    -- edit of the request can never make it price another item.
+    request_line_id UUID,
     description VARCHAR(500) NOT NULL CHECK (length(btrim(description)) > 0),
     hsn_sac VARCHAR(8) CHECK (hsn_sac ~ '^[0-9]{4,8}$'),
     qty NUMERIC(12, 3) NOT NULL CHECK (qty > 0),
@@ -97,10 +113,12 @@ CREATE TABLE quotation_line (
         round(qty * rate_minor)::bigint - discount_minor + cgst_minor + sgst_minor + igst_minor) STORED,
     PRIMARY KEY (tenant_id, quotation_id, line_no),
     FOREIGN KEY (tenant_id, quotation_id) REFERENCES quotation (tenant_id, id),
+    FOREIGN KEY (tenant_id, request_line_id) REFERENCES purchase_request_line (tenant_id, id),
     CHECK (taxable_minor >= 0),
     -- Intra-state (CGST and SGST) or inter-state (IGST), never both.
     CHECK (igst_minor = 0 OR (cgst_minor = 0 AND sgst_minor = 0))
 );
+CREATE INDEX ix_quotation_line_request_line ON quotation_line (tenant_id, request_line_id);
 
 -- One row per submission: the terms frozen at that moment, the round that approves them and how it
 -- ended. Only the outcome columns change, once.
@@ -179,6 +197,22 @@ BEGIN
               AND revision.revision = NEW.revision AND revision.outcome = 'PENDING') THEN
         RAISE EXCEPTION 'a submission needs its frozen revision' USING ERRCODE = '23514';
     END IF;
+    -- The selected quotation must price only current lines of this request, and must not be waiting
+    -- for reconfirmation after an edit of the lines it prices.
+    IF NEW.status = 'SUBMITTED' AND OLD.status = 'DRAFT' AND EXISTS (
+            SELECT 1 FROM quotation selected
+            WHERE selected.tenant_id = NEW.tenant_id AND selected.request_id = NEW.id
+              AND selected.status = 'SELECTED'
+              AND (selected.needs_reconfirmation OR EXISTS (
+                    SELECT 1 FROM quotation_line line
+                    LEFT JOIN purchase_request_line priced
+                        ON priced.tenant_id = line.tenant_id AND priced.id = line.request_line_id
+                    WHERE line.tenant_id = selected.tenant_id AND line.quotation_id = selected.id
+                      AND line.request_line_id IS NOT NULL
+                      AND (priced.id IS NULL OR priced.request_id <> NEW.id OR priced.removed_at IS NOT NULL)))) THEN
+        RAISE EXCEPTION 'the selected quotation must price current lines of the request and be reconfirmed'
+            USING ERRCODE = '23514';
+    END IF;
     NEW.version := OLD.version + 1;
     RETURN NEW;
 END $$;
@@ -201,8 +235,21 @@ BEGIN
     IF TG_TABLE_NAME = 'quotation' AND TG_OP = 'DELETE' THEN
         RAISE EXCEPTION 'a quotation is never deleted; reject it' USING ERRCODE = '23514';
     END IF;
+    IF TG_TABLE_NAME = 'purchase_request_line' AND TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'a purchase request line is never deleted; remove it' USING ERRCODE = '23514';
+    END IF;
     IF TG_TABLE_NAME = 'purchase_request_line' THEN
-        target_request := CASE WHEN TG_OP = 'DELETE' THEN OLD.request_id ELSE NEW.request_id END;
+        target_request := NEW.request_id;
+        IF TG_OP = 'INSERT' AND NEW.removed_at IS NOT NULL THEN
+            RAISE EXCEPTION 'a purchase request line starts current' USING ERRCODE = '23514';
+        END IF;
+        IF TG_OP = 'UPDATE' AND (NEW.tenant_id, NEW.id, NEW.request_id) IS DISTINCT FROM
+                (OLD.tenant_id, OLD.id, OLD.request_id) THEN
+            RAISE EXCEPTION 'a purchase request line keeps its identity' USING ERRCODE = '23514';
+        END IF;
+        IF TG_OP = 'UPDATE' AND OLD.removed_at IS NOT NULL THEN
+            RAISE EXCEPTION 'a removed purchase request line never changes' USING ERRCODE = '23514';
+        END IF;
     ELSIF TG_TABLE_NAME = 'quotation' THEN
         target_request := NEW.request_id;
         IF TG_OP = 'UPDATE' AND (NEW.tenant_id, NEW.id, NEW.request_id, NEW.vendor_id, NEW.recorded_by, NEW.created_at)
@@ -214,6 +261,13 @@ BEGIN
         SELECT quotation.request_id INTO target_request FROM quotation
         WHERE quotation.tenant_id = row_tenant
           AND quotation.id = CASE WHEN TG_OP = 'DELETE' THEN OLD.quotation_id ELSE NEW.quotation_id END;
+        -- A quoted line prices a current line of its own quotation's request.
+        IF TG_OP <> 'DELETE' AND NEW.request_line_id IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM purchase_request_line priced
+                WHERE priced.tenant_id = row_tenant AND priced.id = NEW.request_line_id
+                  AND priced.request_id = target_request AND priced.removed_at IS NULL) THEN
+            RAISE EXCEPTION 'a quotation line prices a current line of its own request' USING ERRCODE = '23514';
+        END IF;
     END IF;
     SELECT request.status INTO request_status FROM purchase_request request
     WHERE request.tenant_id = row_tenant AND request.id = target_request;
@@ -236,8 +290,27 @@ CREATE TRIGGER quotation_guard BEFORE INSERT OR UPDATE OR DELETE ON quotation
 CREATE TRIGGER quotation_line_guard BEFORE INSERT OR UPDATE OR DELETE ON quotation_line
     FOR EACH ROW EXECUTE FUNCTION guard_purchase_request_terms();
 
--- At commit, a request's estimate is the sum of its lines, and a quotation's amounts are the sums of
--- its lines. Each has at least one line.
+-- Removing a request line, or changing what it asks for (description, quantity or unit), marks every
+-- quotation pricing it as needing reconfirmation. A move to another position or a new estimate does not.
+CREATE FUNCTION flag_quotations_of_changed_line() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+    IF NEW.removed_at IS DISTINCT FROM OLD.removed_at
+            OR (NEW.description, NEW.qty, NEW.uom) IS DISTINCT FROM (OLD.description, OLD.qty, OLD.uom) THEN
+        UPDATE quotation SET needs_reconfirmation = true
+        WHERE quotation.tenant_id = NEW.tenant_id AND quotation.request_id = NEW.request_id
+          AND NOT quotation.needs_reconfirmation
+          AND EXISTS (SELECT 1 FROM quotation_line line
+                      WHERE line.tenant_id = quotation.tenant_id AND line.quotation_id = quotation.id
+                        AND line.request_line_id = NEW.id);
+    END IF;
+    RETURN NULL;
+END $$;
+CREATE TRIGGER purchase_request_line_flags_quotations AFTER UPDATE ON purchase_request_line
+    FOR EACH ROW EXECUTE FUNCTION flag_quotations_of_changed_line();
+
+-- At commit, a request's estimate is the sum of its current lines, and a quotation's amounts are the
+-- sums of its lines. Each has at least one line.
 CREATE FUNCTION check_purchase_request_totals() RETURNS trigger
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
 DECLARE
@@ -265,7 +338,8 @@ BEGIN
         SELECT request.estimated_minor INTO header_amount FROM purchase_request request
         WHERE request.tenant_id = row_tenant AND request.id = target;
         SELECT count(*), COALESCE(sum(line.est_amount_minor), 0) INTO line_count, line_amount
-        FROM purchase_request_line line WHERE line.tenant_id = row_tenant AND line.request_id = target;
+        FROM purchase_request_line line
+        WHERE line.tenant_id = row_tenant AND line.request_id = target AND line.removed_at IS NULL;
         IF line_count = 0 OR header_amount IS DISTINCT FROM line_amount THEN
             RAISE EXCEPTION 'a purchase request needs lines whose estimates add up to its estimate'
                 USING ERRCODE = '23514';
@@ -293,7 +367,7 @@ BEGIN
 END $$;
 CREATE CONSTRAINT TRIGGER purchase_request_totals AFTER INSERT OR UPDATE ON purchase_request
     DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_purchase_request_totals();
-CREATE CONSTRAINT TRIGGER purchase_request_line_totals AFTER INSERT OR UPDATE OR DELETE ON purchase_request_line
+CREATE CONSTRAINT TRIGGER purchase_request_line_totals AFTER INSERT OR UPDATE ON purchase_request_line
     DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_purchase_request_totals();
 CREATE CONSTRAINT TRIGGER quotation_totals AFTER INSERT OR UPDATE ON quotation
     DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_purchase_request_totals();
@@ -393,7 +467,9 @@ GRANT SELECT, INSERT ON purchase_request, purchase_request_line, quotation, quot
     purchase_request_revision TO "${app_runtime_role}";
 GRANT UPDATE (title, kind, priority, needed_by, description, estimated_minor, status, revision, terms_changed_at,
     cancelled_by, cancelled_at, cancel_reason, version) ON purchase_request TO "${app_runtime_role}";
-GRANT DELETE ON purchase_request_line, quotation_line TO "${app_runtime_role}";
+GRANT UPDATE (line_no, description, qty, uom, est_rate_minor, hsn_sac, removed_at) ON purchase_request_line
+    TO "${app_runtime_role}";
+GRANT DELETE ON quotation_line TO "${app_runtime_role}";
 GRANT UPDATE (vendor_quote_ref, quote_date, valid_until, payment_terms, delivery_terms, document_id, amount_minor,
-    gst_minor, status, version) ON quotation TO "${app_runtime_role}";
+    gst_minor, status, needs_reconfirmation, version) ON quotation TO "${app_runtime_role}";
 GRANT UPDATE (outcome, decided_by, decided_at, decision_reason) ON purchase_request_revision TO "${app_runtime_role}";

@@ -43,6 +43,7 @@ A `FACILITY_MANAGER` has no access yet: it has no finance access anywhere (SOC-5
 | `GET` | `/api/v1/purchase-requests/{requestId}/quotations/{quotationId}` | readers | `200`, one quotation with its lines |
 | `PUT` | `/api/v1/purchase-requests/{requestId}/quotations/{quotationId}` with `expectedVersion` | makers | `200`, terms and lines replaced; request `DRAFT` only |
 | `POST` | `/api/v1/purchase-requests/{requestId}/quotations/{quotationId}/status` with `expectedVersion` | makers | `200`, the quotation's new status; request `DRAFT` only |
+| `POST` | `/api/v1/purchase-requests/{requestId}/quotations/{quotationId}/reconfirm` with `expectedVersion` | makers | `200`, `needsReconfirmation` cleared; request `DRAFT` only |
 | `GET` | `/api/v1/purchase-requests/{requestId}/quotations/{quotationId}/document` | readers | `200`, a 5-minute download grant, logged in the access log |
 | `POST` | `/api/v1/purchase-requests/{requestId}/submit` with `Idempotency-Key` and `expectedVersion` | makers | `200`, status `SUBMITTED`, an approval round opened |
 | `POST` | `/api/v1/purchase-requests/{requestId}/cancel` with `Idempotency-Key`, `expectedVersion` and `reason` | makers | `200`, status `CANCELLED` |
@@ -83,6 +84,9 @@ stateDiagram-v2
 }
 ```
 
+A `PUT` sends each line to keep with its `id` from the response:
+`{"id": "uuid of the line", "description": "1.5 HP monoblock pump", "qty": 2, ...}`.
+
 - `kind` is `SERVICE`, `GOODS` or `ASSET`. `priority` is `LOW`, `NORMAL`, `HIGH` or `URGENT`.
 - 1 to 100 lines. `qty` has at most 3 decimals and is positive; `uom` is 1 to 20 characters;
   `estRateMinor` is paise and not negative; `hsnSac` is optional, 4 to 8 digits.
@@ -94,6 +98,33 @@ stateDiagram-v2
   the maker saw cannot submit terms the maker has not seen.
 - `PUT` replaces the header and all lines. It needs `DRAFT`; otherwise
   `409 SOC-409-INVALID-TRANSITION-PURCHASE-REQUEST`.
+
+### Line identity and reconfirmation
+
+Every line has an `id` that stays the same through every edit of the draft; `lineNo` is only its
+position. A quotation line prices a request line by that id (`requestLineId`), never by its position,
+so an edit can never make a quotation price a different item.
+
+- In `PUT`, a line sent with the `id` of a current line keeps that id and is updated in place; a line
+  without `id` is new; a current line left out is **removed**. An `id` that is not a current line of
+  this request, or one sent twice, is `400`. A removed line is kept (with `removed_at`) and never
+  deleted, so a quotation and an earlier revision still show what they priced; it is no longer one of
+  the request's lines or part of its estimate.
+- **Reordering** lines with their ids, or changing only a line's estimate or HSN/SAC, keeps every
+  quotation as it is. Each quoted line's `requestLineNo` shows the line's new position.
+- **Removing** a line, or changing its `description`, `qty` or `uom`, sets `needsReconfirmation` on
+  every quotation that prices it. The database does this in the same transaction as the edit.
+- A quotation that needs reconfirmation does not count towards `procurement.min_quotations` and
+  cannot be selected (`409`). If it is already `SELECTED`, it stays selected but submission is refused
+  until it is reconfirmed.
+- `POST .../reconfirm` with `{"expectedVersion": 4}` confirms that the vendor's prices still stand for
+  the current lines. It is refused (`409`) while the quotation prices a removed line: then `PUT` the
+  quotation with lines that price current lines, which also clears the flag. Reconfirming a quotation
+  that does not need it returns it unchanged.
+- At submission the selected quotation must not need reconfirmation and every line of it that names a
+  request line must name a current line of this request; the database checks the same when the
+  request moves to `SUBMITTED`. A new request line does not flag existing quotations; a quotation that
+  does not price it simply has no line for it.
 
 ## Quotation
 
@@ -126,7 +157,7 @@ stateDiagram-v2
   "deliveryTerms": "Within 7 days of order",
   "documentId": "uuid of an uploaded CONTRACT file, or null",
   "lines": [
-    {"requestLineNo": 1, "description": "1.5 HP monoblock pump", "hsnSac": "8413", "qty": 1, "uom": "NOS",
+    {"requestLineId": "uuid of request line 1", "description": "1.5 HP monoblock pump", "hsnSac": "8413", "qty": 1, "uom": "NOS",
      "rateMinor": 1800000, "discountMinor": 50000, "cgstMinor": 157500, "sgstMinor": 157500, "igstMinor": 0}
   ]
 }
@@ -136,8 +167,13 @@ stateDiagram-v2
   `ACTIVE`.
 - 1 to 100 lines. A line's `taxableMinor` is `round(qty × rateMinor) − discountMinor` and is not
   negative. GST is either intra-state (`cgstMinor` and `sgstMinor`) or inter-state (`igstMinor`), never
-  both. `lineTotalMinor` is taxable plus GST. `requestLineNo`, when given, names the request line the
-  quoted line prices, so lines can be compared across vendors.
+  both. `lineTotalMinor` is taxable plus GST. `requestLineId`, when given, names the current request
+  line the quoted line prices, so lines can be compared across vendors. `requestLineNo` may be sent
+  instead; it is turned into that line's id when the quotation is recorded, and if both are sent they
+  must name the same line. Responses carry both: `requestLineNo` is the line's current position, empty
+  once the line is removed.
+- `needsReconfirmation` is set when a request line the quotation prices was removed or changed
+  ([line identity](#line-identity-and-reconfirmation)); a `PUT` of the quotation clears it.
 - The quotation's `amountMinor` is the sum of taxable amounts and `gstMinor` the sum of GST; the
   database checks both against the lines. `totalMinor` is their sum.
 - `documentId` is a file uploaded through `/api/v1/uploads` with purpose `CONTRACT` by the same member;
@@ -153,7 +189,8 @@ stateDiagram-v2
 ### Reading quotation rows (SOC-183)
 
 `GET /api/v1/purchase-requests/{requestId}/quotations` returns every quotation of the request as
-structured rows: the vendor, dates, terms, totals and status, and each line with its request line,
+structured rows: the vendor, dates, terms, totals, status and `needsReconfirmation`, and each line
+with its request line (`requestLineId` and current `requestLineNo`),
 HSN/SAC, quantity, rate, discount, taxable amount and GST. Inside the backend the treasury module
 exposes the same rows through `com.societix.treasury.procurement.ProcurementQuotations`
 (named interface `procurement`), which the copilot's tender comparison (SOC-183) reads instead of
@@ -165,10 +202,11 @@ free text. A capex resolution (SOC-163) can later point at an approved request's
 
 1. The request is `DRAFT` and `expectedVersion` is its current version.
 2. It has at least `procurement.min_quotations` quotations from different vendors that are not
-   `REJECTED` and that each have a document attached. The setting is a
+   `REJECTED`, do not need reconfirmation, and each have a document attached. The setting is a
    [society setting](society-settings.md), default **3**, 1 to 10, written by the `SECRETARY`.
-3. Exactly one quotation is `SELECTED`, its vendor is still `ACTIVE`, and it is valid today
-   (`validUntil` empty or not before today in the society's calendar).
+3. Exactly one quotation is `SELECTED`, it does not need reconfirmation, every line of it that names a
+   request line names a current line of this request, its vendor is still `ACTIVE`, and it is valid
+   today (`validUntil` empty or not before today in the society's calendar).
 
 It then writes revision `n` of the request: the header, every line, every quotation with its lines and
 status, the selected quotation, the quotation count, the minimum and the setting version it came from,

@@ -28,11 +28,17 @@ public interface ProcurementQuotations {
         }
     }
 
+    /** One current request line; {@code lineId} stays the same through every edit of the draft. */
     record RequestLineRow(
+            UUID lineId,
             int lineNo, String description, BigDecimal qty, String uom, long estRateMinor, long estAmountMinor,
             String hsnSac) {}
 
-    /** One vendor's quotation. Amounts are paise; {@code status} is RECEIVED, SHORTLISTED, SELECTED or REJECTED. */
+    /**
+     * One vendor's quotation. Amounts are paise; {@code status} is RECEIVED, SHORTLISTED, SELECTED or
+     * REJECTED. {@code needsReconfirmation} means a request line it prices was removed or changed since
+     * it was recorded, so its prices may not stand for the current request.
+     */
     record QuotationRow(
             UUID quotationId,
             UUID vendorId,
@@ -46,6 +52,7 @@ public interface ProcurementQuotations {
             long gstMinor,
             long totalMinor,
             String status,
+            boolean needsReconfirmation,
             boolean hasDocument,
             List<QuotationLineRow> lines) {
 
@@ -54,9 +61,13 @@ public interface ProcurementQuotations {
         }
     }
 
-    /** One quoted line; {@code requestLineNo} is the request line it prices, when the maker named one. */
+    /**
+     * One quoted line. {@code requestLineId} is the request line it prices, when the maker named one, and
+     * {@code requestLineNo} that line's current position (empty once the line is removed).
+     */
     record QuotationLineRow(
             int lineNo,
+            UUID requestLineId,
             Integer requestLineNo,
             String description,
             String hsnSac,

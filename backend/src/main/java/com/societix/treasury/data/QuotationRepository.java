@@ -24,7 +24,7 @@ public class QuotationRepository {
             vendor.display_name AS vendor_name, quotation.vendor_quote_ref, quotation.quote_date,
             quotation.valid_until, quotation.payment_terms, quotation.delivery_terms, quotation.document_id,
             quotation.amount_minor, quotation.gst_minor, quotation.total_minor, quotation.status,
-            quotation.recorded_by, quotation.created_at, quotation.version
+            quotation.needs_reconfirmation, quotation.recorded_by, quotation.created_at, quotation.version
             FROM quotation
             JOIN vendor ON vendor.tenant_id = quotation.tenant_id AND vendor.id = quotation.vendor_id
             """;
@@ -48,11 +48,14 @@ public class QuotationRepository {
         insertLines(quotation);
     }
 
-    /** Replaces the terms and every line of a quotation whose request is a draft. */
+    /**
+     * Replaces the terms and every line of a quotation whose request is a draft. The new lines price
+     * current request lines, so the quotation no longer needs reconfirmation.
+     */
     public void replace(Quotation quotation) {
         jdbc.update("""
                 UPDATE quotation SET vendor_quote_ref = ?, quote_date = ?, valid_until = ?, payment_terms = ?,
-                    delivery_terms = ?, document_id = ?, amount_minor = ?, gst_minor = ?
+                    delivery_terms = ?, document_id = ?, amount_minor = ?, gst_minor = ?, needs_reconfirmation = false
                 WHERE id = ?
                 """, quotation.vendorQuoteRef(), quotation.quoteDate(), quotation.validUntil(),
                 quotation.paymentTerms(), quotation.deliveryTerms(), quotation.documentId(), quotation.amountMinor(),
@@ -64,10 +67,10 @@ public class QuotationRepository {
     private void insertLines(Quotation quotation) {
         for (Quotation.Line line : quotation.lines()) {
             jdbc.update("""
-                    INSERT INTO quotation_line (tenant_id, quotation_id, line_no, request_line_no, description, hsn_sac,
+                    INSERT INTO quotation_line (tenant_id, quotation_id, line_no, request_line_id, description, hsn_sac,
                         qty, uom, rate_minor, discount_minor, cgst_minor, sgst_minor, igst_minor)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, quotation.tenantId(), quotation.id(), line.lineNo(), line.requestLineNo(), line.description(),
+                    """, quotation.tenantId(), quotation.id(), line.lineNo(), line.requestLineId(), line.description(),
                     line.hsnSac(), line.qty(), line.uom(), line.rateMinor(), line.discountMinor(), line.cgstMinor(),
                     line.sgstMinor(), line.igstMinor());
         }
@@ -75,6 +78,12 @@ public class QuotationRepository {
 
     public void updateStatus(UUID quotationId, QuotationStatus status) {
         jdbc.update("UPDATE quotation SET status = ? WHERE id = ?", status.name(), quotationId);
+    }
+
+    /** The maker confirmed that the vendor's prices still stand for the request's current lines. */
+    public void reconfirm(UUID quotationId) {
+        jdbc.update("UPDATE quotation SET needs_reconfirmation = false WHERE id = ? AND needs_reconfirmation",
+                quotationId);
     }
 
     public Optional<Quotation> find(UUID requestId, UUID quotationId) {
@@ -100,11 +109,14 @@ public class QuotationRepository {
         Map<UUID, List<Quotation.Line>> lines = new LinkedHashMap<>();
         quotations.forEach(quotation -> lines.put(quotation.id(), new ArrayList<>()));
         jdbc.query("""
-                SELECT quotation_id, line_no, request_line_no, description, hsn_sac, qty, uom, rate_minor,
-                    discount_minor, taxable_minor, cgst_minor, sgst_minor, igst_minor, line_total_minor
-                FROM quotation_line
-                WHERE quotation_id IN (SELECT id FROM quotation WHERE request_id = ?)
-                ORDER BY quotation_id, line_no
+                SELECT line.quotation_id, line.line_no, line.request_line_id, priced.line_no AS request_line_no,
+                    line.description, line.hsn_sac, line.qty, line.uom, line.rate_minor, line.discount_minor,
+                    line.taxable_minor, line.cgst_minor, line.sgst_minor, line.igst_minor, line.line_total_minor
+                FROM quotation_line line
+                LEFT JOIN purchase_request_line priced
+                    ON priced.tenant_id = line.tenant_id AND priced.id = line.request_line_id
+                WHERE line.quotation_id IN (SELECT id FROM quotation WHERE request_id = ?)
+                ORDER BY line.quotation_id, line.line_no
                 """, row -> {
                     List<Quotation.Line> found = lines.get(row.getObject("quotation_id", UUID.class));
                     if (found == null) {
@@ -112,6 +124,7 @@ public class QuotationRepository {
                     }
                     found.add(new Quotation.Line(
                             row.getInt("line_no"),
+                            row.getObject("request_line_id", UUID.class),
                             row.getObject("request_line_no", Integer.class),
                             row.getString("description"),
                             row.getString("hsn_sac"),
@@ -146,6 +159,7 @@ public class QuotationRepository {
                 row.getLong("gst_minor"),
                 row.getLong("total_minor"),
                 QuotationStatus.valueOf(row.getString("status")),
+                row.getBoolean("needs_reconfirmation"),
                 row.getObject("recorded_by", UUID.class),
                 created.toInstant(),
                 row.getLong("version"),

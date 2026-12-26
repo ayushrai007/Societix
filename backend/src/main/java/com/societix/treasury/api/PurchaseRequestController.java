@@ -71,7 +71,9 @@ public class PurchaseRequestController {
 
     // ---- request bodies --------------------------------------------------------------------------------
 
+    /** {@code id} keeps a current line (and the quotations pricing it); leave it empty for a new line. */
     public record RequestLine(
+            UUID id,
             @NotBlank @Size(max = 500) String description,
             @NotNull @Positive BigDecimal qty,
             @NotBlank @Size(max = 20) String uom,
@@ -88,8 +90,8 @@ public class PurchaseRequestController {
 
         PurchaseRequestService.RequestDetails details() {
             return new PurchaseRequestService.RequestDetails(title, kind, priority, neededBy, description,
-                    lines.stream().map(line -> new PurchaseRequestService.LineDetails(line.description(), line.qty(),
-                            line.uom(), line.estRateMinor(), line.hsnSac())).toList());
+                    lines.stream().map(line -> new PurchaseRequestService.LineDetails(line.id(), line.description(),
+                            line.qty(), line.uom(), line.estRateMinor(), line.hsnSac())).toList());
         }
     }
 
@@ -107,7 +109,9 @@ public class PurchaseRequestController {
         }
     }
 
+    /** The request line priced is named by {@code requestLineId} or by its current {@code requestLineNo}. */
     public record QuotationLine(
+            UUID requestLineId,
             @Positive @jakarta.validation.constraints.Max(100) Integer requestLineNo,
             @NotBlank @Size(max = 500) String description,
             @Pattern(regexp = "^[0-9]{4,8}$") String hsnSac,
@@ -153,6 +157,8 @@ public class PurchaseRequestController {
 
     public record ChangeQuotationStatus(@NotNull QuotationStatus status, @NotNull Long expectedVersion) {}
 
+    public record ReconfirmQuotation(@NotNull Long expectedVersion) {}
+
     public record SubmitRequest(@NotNull Long expectedVersion) {}
 
     public record CancelRequest(@NotNull Long expectedVersion, @NotBlank @Size(max = 500) String reason) {}
@@ -161,7 +167,8 @@ public class PurchaseRequestController {
         static QuotationService.QuotationDetails details(String ref, LocalDate quoteDate, LocalDate validUntil,
                 String paymentTerms, String deliveryTerms, UUID documentId, List<QuotationLine> lines) {
             return new QuotationService.QuotationDetails(ref, quoteDate, validUntil, paymentTerms, deliveryTerms,
-                    documentId, lines.stream().map(line -> new QuotationService.LineDetails(line.requestLineNo(),
+                    documentId, lines.stream().map(line -> new QuotationService.LineDetails(line.requestLineId(),
+                            line.requestLineNo(),
                             line.description(), line.hsnSac(), line.qty(), line.uom(), line.rateMinor(),
                             line.discountMinor(), line.cgstMinor(), line.sgstMinor(), line.igstMinor())).toList());
         }
@@ -170,6 +177,7 @@ public class PurchaseRequestController {
     // ---- responses ---------------------------------------------------------------------------------------
 
     public record LineResponse(
+            UUID id,
             int lineNo, String description, BigDecimal qty, String uom, long estRateMinor, long estAmountMinor,
             String hsnSac) {}
 
@@ -211,7 +219,7 @@ public class PurchaseRequestController {
                     request.priority(), request.neededBy(), request.description(), request.estimatedMinor(),
                     request.status(), request.revision(), request.createdBy(), request.createdAt(),
                     request.cancelledBy(), request.cancelledAt(), request.cancelReason(), request.version(),
-                    request.lines().stream().map(line -> new LineResponse(line.lineNo(), line.description(),
+                    request.lines().stream().map(line -> new LineResponse(line.id(), line.lineNo(), line.description(),
                             line.qty(), line.uom(), line.estRateMinor(), line.estAmountMinor(), line.hsnSac()))
                             .toList(),
                     revisions == null ? List.of() : revisions.stream().map(RevisionSummary::from).toList());
@@ -235,6 +243,7 @@ public class PurchaseRequestController {
             long gstMinor,
             long totalMinor,
             QuotationStatus status,
+            boolean needsReconfirmation,
             UUID recordedBy,
             Instant createdAt,
             long version,
@@ -245,7 +254,7 @@ public class PurchaseRequestController {
                     quotation.vendorName(), quotation.vendorQuoteRef(), quotation.quoteDate(), quotation.validUntil(),
                     quotation.paymentTerms(), quotation.deliveryTerms(), quotation.documentId(),
                     quotation.amountMinor(), quotation.gstMinor(), quotation.totalMinor(), quotation.status(),
-                    quotation.recordedBy(), quotation.createdAt(), quotation.version(), quotation.lines());
+                    quotation.needsReconfirmation(), quotation.recordedBy(), quotation.createdAt(), quotation.version(), quotation.lines());
         }
     }
 
@@ -417,6 +426,17 @@ public class PurchaseRequestController {
             @Valid @RequestBody ChangeQuotationStatus body) {
         return QuotationResponse.from(quotations.changeStatus(RequestTenantContext.require(), requestId, quotationId,
                 body.expectedVersion(), body.status()));
+    }
+
+    /** Confirms a quotation's prices still stand after the request lines it prices changed. */
+    @PostMapping("/api/v1/purchase-requests/{requestId}/quotations/{quotationId}/reconfirm")
+    @PreAuthorize(MAKERS)
+    public QuotationResponse reconfirmQuotation(
+            @PathVariable UUID requestId,
+            @PathVariable UUID quotationId,
+            @Valid @RequestBody ReconfirmQuotation body) {
+        return QuotationResponse.from(quotations.reconfirm(RequestTenantContext.require(), requestId, quotationId,
+                body.expectedVersion()));
     }
 
     /** A 5-minute download grant for the quotation's document, logged in the access log. */

@@ -39,6 +39,7 @@ final class ProcurementTerms {
         ArrayNode lines = terms.putArray("lines");
         for (PurchaseRequest.Line line : request.lines()) {
             lines.addObject()
+                    .put("lineId", line.id().toString())
                     .put("lineNo", line.lineNo())
                     .put("description", line.description())
                     .put("qty", line.qty().toPlainString())
@@ -61,11 +62,13 @@ final class ProcurementTerms {
                     .put("amountMinor", quotation.amountMinor())
                     .put("gstMinor", quotation.gstMinor())
                     .put("totalMinor", quotation.totalMinor())
-                    .put("status", quotation.status().name());
+                    .put("status", quotation.status().name())
+                    .put("needsReconfirmation", quotation.needsReconfirmation());
             ArrayNode quotedLines = node.putArray("lines");
             for (Quotation.Line line : quotation.lines()) {
                 quotedLines.addObject()
                         .put("lineNo", line.lineNo())
+                        .put("requestLineId", line.requestLineId() == null ? null : line.requestLineId().toString())
                         .put("requestLineNo", line.requestLineNo())
                         .put("description", line.description())
                         .put("hsnSac", line.hsnSac())
