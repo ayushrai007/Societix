@@ -59,7 +59,8 @@ backend/src/main/resources/db/migration/
 ├── V53__create_society_documents.sql # SOC-165 document folders, documents and versions
 ├── V54__create_asset_register.sql    # SOC-260 asset categories, assets, history and retirement
 ├── V55__create_workers.sql           # SOC-125 workers, unit assignments and passcode entries
-└── V57__create_governance_minutes.sql # SOC-168 meeting minutes, revisions, confirmed PDF
+├── V57__create_governance_minutes.sql # SOC-168 meeting minutes, revisions, confirmed PDF
+└── V64__name_minutes_confirmers.sql   # SOC-168 follow-up: who may confirm minutes
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -117,13 +118,17 @@ Recent and reserved versions:
 | V54 | SOC-260 ([#90](https://github.com/ayushrai007/Societix/pull/90)) | `V54__create_asset_register.sql`: asset categories, assets and an append-only asset history under forced tenant RLS |
 | V55 | SOC-125 ([#88](https://github.com/ayushrai007/Societix/pull/88)) | `V55__create_workers.sql`: workers, assignments, credentials, entries and request outcomes |
 | V57 | SOC-168 ([#93](https://github.com/ayushrai007/Societix/pull/93)) | `V57__create_governance_minutes.sql`: `governance_minutes` (one per meeting; `DRAFT`, `CIRCULATED`, `CONFIRMED`, with the circulation's notice and the confirming meeting, text hash and PDF document version) and append-only `governance_minutes_revision` (`HUMAN` or `AI_DRAFT`), under forced tenant RLS with column grants and guard triggers (states in order, an AI draft never circulated, confirmation only at a later meeting already held, nothing removable, confirmed minutes frozen), and the `MINUTES_CIRCULATED` and `MINUTES_CONFIRMED` audit actions. Needs V53 (#89); merges after V56 (#91) |
+| V64 | SOC-168 follow-up ([#100](https://github.com/ayushrai007/Societix/pull/100), stacked on #93; merges after V62) | `V64__name_minutes_confirmers.sql`: append-only `governance_minutes_confirmers` (numbered lists of committee members who may confirm minutes, per society or per minutes record) under forced tenant RLS, triggers that keep the lists' versions, a record's list to drafts and the named members to approved committee members, a trigger refusing a confirmation by anyone the minutes do not allow, and the `MINUTES_CONFIRMERS_NAMED` audit action. Needs V57 |
 
 ### Order of the reserved versions
 
 V1 through V55 have landed. The open PRs hold the next numbers, and they merge in this order on
 every shared database:
 
-**V56 (#91) → V57 (#93) → V58 (#94) → V59 (#96) → V60 (#97)**
+**V56 (#91) → V57 (#93) → V58 (#94) → V59 (#96) → V60 (#97) → V62 (#98) → V64 (#100) → V65 (#102) →
+V66 (#99) → V67 (#106) → V68 (#103) → V69 (#92) → V70 (#105) → V71 (#104)**
+
+V61 and V63 are unused.
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then
@@ -149,10 +154,11 @@ V21, every one of those still waiting takes a new number.
 **CI does not catch this.** Its tests migrate an empty database, where all the files run in order
 whatever order they merged in. Whoever merges a migration must check this table first.
 
-**New work takes V61 or later.** Once a migration is merged, a change to its schema is always a new migration.
+**New work takes V72 or later.** Once a migration is merged, a change to its schema is always a new migration.
 **Other merge constraints:**
-- #93 (V57) is stacked on #89 (V53), #96 (V59) and #97
-  (V60) are stacked on #94, which now targets `master`. Each is retargeted to `master` once the PR below it merges.
+- Stacked PRs: #96 (V59), #97 (V60) and #102 (V65) on #94; #100 (V64) on #93; #99 (V66) on #91 and
+  #103 (V68) on #99; #106 (V67) on #98; #104 (V71) on #101, which has no migration. Each is retargeted
+  to `master` once the PR below it merges.
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were

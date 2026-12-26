@@ -35,7 +35,9 @@ public interface AuditLog {
         PAYOUT_EXECUTED, VOTE_RECORDED, DATA_DELETED, COMMITTEE_ACCESS_TRANSFERRED, BANK_SIGNATORIES_CHANGED,
         COMMITTEE_DELEGATION_GRANTED, COMMITTEE_DELEGATION_REVOKED, ACCESS_LOG_CHECKPOINT, SOCIETY_SETTING_CHANGED,
         /** SOC-168: minutes published as a MINUTES notice, and minutes confirmed at a later meeting. */
-        MINUTES_CIRCULATED, MINUTES_CONFIRMED }
+        MINUTES_CIRCULATED, MINUTES_CONFIRMED,
+        /** SOC-168 follow-up: a new list of the members who may confirm minutes, per society or per minutes. */
+        MINUTES_CONFIRMERS_NAMED }
 
     /**
      * The record an entry is about and the membership that acted (SOC-42). These are search fields

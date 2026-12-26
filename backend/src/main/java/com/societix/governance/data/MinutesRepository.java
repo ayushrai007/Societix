@@ -1,11 +1,16 @@
 package com.societix.governance.data;
 
 import com.societix.governance.domain.Minutes;
+import com.societix.governance.domain.MinutesConfirmers;
 import com.societix.governance.domain.MinutesRevision;
+import java.sql.Array;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -13,8 +18,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /**
- * Meeting minutes and their revisions (SOC-168). Callers bind the society first. V57's triggers keep the
- * current revision, the state machine and the version; this class only asks for each change.
+ * Meeting minutes, their revisions and who may confirm them (SOC-168). Callers bind the society first.
+ * V57's and V64's triggers keep the current revision, the state machine, the version and the confirmers'
+ * rules; this class only asks for each change.
  */
 @Repository
 public class MinutesRepository {
@@ -84,6 +90,45 @@ public class MinutesRepository {
                 tenantId, minutesId, version) == 1;
     }
 
+    /**
+     * Serializes changes of the society's confirmers with confirmations, until the transaction ends: a
+     * change takes the lock alone ({@code shared} false), a confirmation shares it. V64's triggers take the
+     * same lock: alone for every change of the society default, and shared for every confirmation, so one
+     * written straight to the table is serialized too. A confirmation takes it after locking its minutes
+     * row, the order a direct UPDATE has (V64's lock order).
+     */
+    public void lockSocietyConfirmers(UUID tenantId, boolean shared) {
+        jdbc.query("SELECT " + (shared ? "pg_advisory_xact_lock_shared" : "pg_advisory_xact_lock")
+                + "(hashtextextended(?, 0))", row -> null, "governance_minutes_confirmers:" + tenantId);
+    }
+
+    /** The newest confirmers list of the scope: the society default when {@code minutesId} is null. */
+    public MinutesConfirmers confirmers(UUID tenantId, UUID minutesId) {
+        return jdbc.query("""
+                SELECT id, minutes_id, version, membership_ids, named_by, named_at FROM governance_minutes_confirmers
+                WHERE tenant_id = ? AND minutes_id IS NOT DISTINCT FROM ?::uuid ORDER BY version DESC LIMIT 1
+                """, MinutesRepository::confirmers, tenantId, minutesId).stream().findFirst()
+                .orElseGet(() -> MinutesConfirmers.none(minutesId));
+    }
+
+    /** Adds the scope's next list; V64's trigger checks its version and its members. */
+    public void insertConfirmers(UUID tenantId, UUID id, UUID minutesId, long version, List<UUID> membershipIds,
+            UUID namedBy) {
+        jdbc.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement("""
+                    INSERT INTO governance_minutes_confirmers (tenant_id, id, minutes_id, version, membership_ids, named_by)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """);
+            statement.setObject(1, tenantId);
+            statement.setObject(2, id);
+            statement.setObject(3, minutesId, Types.OTHER);
+            statement.setLong(4, version);
+            statement.setArray(5, connection.createArrayOf("uuid", membershipIds.toArray()));
+            statement.setObject(6, namedBy);
+            return statement;
+        });
+    }
+
     public Optional<MinutesRevision> revision(UUID tenantId, UUID minutesId, long number) {
         return jdbc.query(REVISION + " WHERE tenant_id = ? AND minutes_id = ? AND revision_number = ?",
                 MinutesRepository::revision, tenantId, minutesId, number).stream().findFirst();
@@ -129,6 +174,17 @@ public class MinutesRepository {
                 row.getTimestamp("updated_at").toInstant(),
                 circulation,
                 confirmation);
+    }
+
+    private static MinutesConfirmers confirmers(ResultSet row, int index) throws SQLException {
+        Array ids = row.getArray("membership_ids");
+        return new MinutesConfirmers(
+                row.getObject("id", UUID.class),
+                row.getObject("minutes_id", UUID.class),
+                row.getLong("version"),
+                Arrays.stream((Object[]) ids.getArray()).map(UUID.class::cast).toList(),
+                row.getObject("named_by", UUID.class),
+                row.getTimestamp("named_at").toInstant());
     }
 
     private static MinutesRevision revision(ResultSet row, int index) throws SQLException {

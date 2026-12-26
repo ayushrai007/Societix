@@ -1,6 +1,7 @@
 package com.societix.governance.api;
 
 import com.societix.governance.domain.Minutes;
+import com.societix.governance.domain.MinutesConfirmers;
 import com.societix.governance.domain.MinutesRevision;
 import com.societix.governance.internal.MinutesService;
 import com.societix.platform.paging.CursorPage;
@@ -62,6 +63,30 @@ final class MinutesResponses {
         }
     }
 
+    /**
+     * A confirmers list: the society's default, or one minutes record's own. {@code version} 0 with no one
+     * named means none was ever set; {@code namedBy} and {@code namedAt} are then null.
+     */
+    record ConfirmersResponse(long version, List<UUID> membershipIds, UUID namedBy, Instant namedAt) {
+        static ConfirmersResponse from(MinutesConfirmers confirmers) {
+            return new ConfirmersResponse(confirmers.version(), confirmers.membershipIds(), confirmers.namedBy(),
+                    confirmers.namedAt());
+        }
+    }
+
+    /**
+     * Who may confirm the minutes now: {@code source} {@code MINUTES} (their own list), {@code SOCIETY}
+     * (the society's default) or {@code SECRETARY} (no one named; {@code membershipIds} is empty), and
+     * the minutes' own list, whose {@code version} a change of it names.
+     */
+    record EffectiveConfirmersResponse(MinutesConfirmers.Source source, List<UUID> membershipIds,
+            ConfirmersResponse own) {
+        static EffectiveConfirmersResponse from(MinutesConfirmers.Effective confirmers) {
+            return new EffectiveConfirmersResponse(confirmers.source(), confirmers.membershipIds(),
+                    ConfirmersResponse.from(confirmers.own()));
+        }
+    }
+
     record MinutesResponse(
             UUID id,
             UUID meetingId,
@@ -70,6 +95,7 @@ final class MinutesResponses {
             RevisionResponse current,
             CirculationResponse circulation,
             ConfirmationResponse confirmation,
+            EffectiveConfirmersResponse confirmers,
             UUID createdBy,
             Instant createdAt,
             Instant updatedAt) {
@@ -78,7 +104,8 @@ final class MinutesResponses {
             Minutes minutes = view.minutes();
             return new MinutesResponse(minutes.id(), minutes.meetingId(), minutes.status(), minutes.version(),
                     RevisionResponse.from(view.current()), CirculationResponse.from(minutes.circulation()),
-                    ConfirmationResponse.from(minutes.confirmation()), minutes.createdBy(), minutes.createdAt(),
+                    ConfirmationResponse.from(minutes.confirmation()),
+                    EffectiveConfirmersResponse.from(view.confirmers()), minutes.createdBy(), minutes.createdAt(),
                     minutes.updatedAt());
         }
     }

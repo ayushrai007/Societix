@@ -9,6 +9,7 @@ import com.societix.governance.domain.FolderVisibility;
 import com.societix.governance.domain.GovernanceException;
 import com.societix.governance.domain.Meeting;
 import com.societix.governance.domain.Minutes;
+import com.societix.governance.domain.MinutesConfirmers;
 import com.societix.governance.domain.MinutesRevision;
 import com.societix.governance.domain.Notice;
 import com.societix.governance.domain.NoticeMarkdown;
@@ -16,6 +17,7 @@ import com.societix.governance.domain.SocietyDocument;
 import com.societix.platform.audit.AuditLog;
 import com.societix.platform.files.FilePurpose;
 import com.societix.platform.files.StoredFiles;
+import com.societix.platform.identity.domain.Role;
 import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.jobs.BusinessCalendar;
 import com.societix.platform.paging.CursorPage;
@@ -29,12 +31,15 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,6 +55,10 @@ import org.springframework.transaction.annotation.Transactional;
  * of the earlier notice to the same frozen recipients. A copilot draft (SOC-183) lands through
  * {@link #draftFromAi} as an {@code AI_DRAFT} revision on draft minutes only, and a person must save
  * the text again before it can be circulated.
+ *
+ * <p>[Decided 2026-12-26] The Secretary names who may confirm minutes: a society default, and a list
+ * for one minutes record, set while it is a draft, that replaces the default. A named member confirms
+ * only while holding a committee role. With no one named, the Secretary confirms.
  */
 @Service
 public class MinutesService {
@@ -60,12 +69,14 @@ public class MinutesService {
     private static final int MAX_NOTE = 500;
     /** Kinds of unrenderable text named per field in a refused confirmation. */
     private static final int MAX_UNSUPPORTED = 5;
+    /** The most members one confirmers list names. */
+    static final int MAX_CONFIRMERS = 20;
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH);
     private static final DateTimeFormatter DATE_TIME =
             DateTimeFormatter.ofPattern("d MMMM uuuu 'at' h:mm a", Locale.ENGLISH);
 
-    /** Minutes with their current revision. */
-    public record View(Minutes minutes, MinutesRevision current) {}
+    /** Minutes with their current revision and who may confirm them now. */
+    public record View(Minutes minutes, MinutesRevision current, MinutesConfirmers.Effective confirmers) {}
 
     private final TenantSql tenantSql;
     private final MinutesRepository minutes;
@@ -103,7 +114,8 @@ public class MinutesService {
         tenantSql.setTenant(tenantId);
         meeting(tenantId, meetingId);
         Minutes found = minutes.forMeeting(tenantId, meetingId, false).orElseThrow(MinutesService::notFound);
-        return new View(found, minutes.revision(tenantId, found.id(), found.currentRevision()).orElseThrow());
+        return new View(found, minutes.revision(tenantId, found.id(), found.currentRevision()).orElseThrow(),
+                confirmers(tenantId, found.id()));
     }
 
     /** The meeting's revisions, newest first. */
@@ -201,7 +213,13 @@ public class MinutesService {
         tenantSql.setTenant(tenantId);
         UUID confirmer = actor.membership(tenantId, userId);
         Meeting meeting = meeting(tenantId, meetingId);
+        // The row first, so the record's own list cannot change; then the society's confirmers lock, held
+        // until commit, so a change of the default waits for this confirmation, or this confirmation reads
+        // the change. V64's lock order: the same as a confirmation written straight to the table, whose
+        // trigger takes the lock once the UPDATE holds the row.
         Minutes current = minutes.forMeeting(tenantId, meetingId, true).orElseThrow(MinutesService::notFound);
+        minutes.lockSocietyConfirmers(tenantId, true);
+        requireConfirmer(tenantId, current, confirmer);
         switch (current.status()) {
             case DRAFT -> throw GovernanceException.conflict("Only circulated minutes can be confirmed");
             case CONFIRMED -> throw GovernanceException.conflict("The minutes are already confirmed");
@@ -250,6 +268,119 @@ public class MinutesService {
         }
         auditLog.append(tenantId, AuditLog.Action.MINUTES_CONFIRMED, current.id(), "governance_minutes", current.id());
         return get(tenantId, meetingId);
+    }
+
+    /** The society's default confirmers; version 0 with no one named when the Secretary has named none. */
+    @Transactional(readOnly = true)
+    public MinutesConfirmers societyConfirmers(UUID tenantId) {
+        tenantSql.setTenant(tenantId);
+        return minutes.confirmers(tenantId, null);
+    }
+
+    /**
+     * Makes {@code membershipIds} the society's default confirmers, for every minutes record without a
+     * list of its own, until it is confirmed. An empty list names no one, so the Secretary confirms. The
+     * same members again change nothing, so a repeated request answers the list it made.
+     */
+    @Transactional
+    public MinutesConfirmers nameSocietyConfirmers(UUID tenantId, UUID userId, long expectedVersion,
+            List<UUID> membershipIds) {
+        tenantSql.setTenant(tenantId);
+        UUID namer = actor.membership(tenantId, userId);
+        List<UUID> named = confirmersToName(tenantId, membershipIds);
+        minutes.lockSocietyConfirmers(tenantId, false);
+        MinutesConfirmers current = minutes.confirmers(tenantId, null);
+        if (Set.copyOf(current.membershipIds()).equals(Set.copyOf(named))) {
+            return current;
+        }
+        if (current.version() != expectedVersion) {
+            throw new StaleVersionException("minutes confirmers", current.version());
+        }
+        UUID id = UUID.randomUUID();
+        minutes.insertConfirmers(tenantId, id, null, current.version() + 1, named, namer);
+        auditLog.append(tenantId, AuditLog.Action.MINUTES_CONFIRMERS_NAMED, id, "governance_minutes_confirmers", id);
+        return minutes.confirmers(tenantId, null);
+    }
+
+    /**
+     * Makes {@code membershipIds} the members who may confirm this meeting's minutes, in place of the
+     * society's default. Only draft minutes take a list: circulated minutes are first reopened by a new
+     * revision, and confirmed minutes never change. An empty list returns the minutes to the default.
+     * {@code expectedVersion} is the version of the minutes' own list, 0 when they have none.
+     */
+    @Transactional
+    public View nameConfirmers(UUID tenantId, UUID userId, UUID meetingId, long expectedVersion,
+            List<UUID> membershipIds) {
+        tenantSql.setTenant(tenantId);
+        UUID namer = actor.membership(tenantId, userId);
+        meeting(tenantId, meetingId);
+        Minutes current = minutes.forMeeting(tenantId, meetingId, true).orElseThrow(MinutesService::notFound);
+        switch (current.status()) {
+            case CONFIRMED -> throw GovernanceException.conflict("Confirmed minutes cannot change");
+            case CIRCULATED -> throw GovernanceException.conflict("Confirmers are named before the minutes are "
+                    + "circulated; save a new revision to reopen the draft first");
+            case DRAFT -> { }
+        }
+        List<UUID> named = confirmersToName(tenantId, membershipIds);
+        MinutesConfirmers own = minutes.confirmers(tenantId, current.id());
+        if (Set.copyOf(own.membershipIds()).equals(Set.copyOf(named))) {
+            return get(tenantId, meetingId);
+        }
+        if (own.version() != expectedVersion) {
+            throw new StaleVersionException("minutes confirmers", own.version());
+        }
+        UUID id = UUID.randomUUID();
+        minutes.insertConfirmers(tenantId, id, current.id(), own.version() + 1, named, namer);
+        auditLog.append(tenantId, AuditLog.Action.MINUTES_CONFIRMERS_NAMED, id, "governance_minutes", current.id());
+        return get(tenantId, meetingId);
+    }
+
+    private MinutesConfirmers.Effective confirmers(UUID tenantId, UUID minutesId) {
+        return MinutesConfirmers.Effective.of(minutes.confirmers(tenantId, minutesId), minutes.confirmers(tenantId, null));
+    }
+
+    /**
+     * Refuses a confirmation by anyone the minutes do not allow: a member not named, or named but no longer
+     * holding a committee role; with no one named, anyone not holding the SECRETARY role.
+     */
+    private void requireConfirmer(UUID tenantId, Minutes current, UUID confirmer) {
+        MinutesConfirmers.Effective allowed = confirmers(tenantId, current.id());
+        Set<Role> roles = actor.committee(tenantId).getOrDefault(confirmer, Set.of());
+        if (allowed.source() == MinutesConfirmers.Source.SECRETARY) {
+            if (!roles.contains(Role.SECRETARY)) {
+                throw GovernanceException.forbidden("No one is named to confirm these minutes, so only the "
+                        + "Secretary can confirm them");
+            }
+            return;
+        }
+        if (!allowed.membershipIds().contains(confirmer)) {
+            throw GovernanceException.forbidden("You are not named to confirm these minutes");
+        }
+        if (roles.isEmpty()) {
+            throw GovernanceException.forbidden(
+                    "You are named to confirm these minutes but no longer hold a committee role");
+        }
+    }
+
+    /** The members to name: distinct, at most {@value #MAX_CONFIRMERS}, each an approved committee member now. */
+    private List<UUID> confirmersToName(UUID tenantId, List<UUID> membershipIds) {
+        if (membershipIds == null) {
+            throw GovernanceException.invalid("membershipIds is required; an empty list names no one");
+        }
+        if (membershipIds.size() > MAX_CONFIRMERS) {
+            throw GovernanceException.invalid("At most " + MAX_CONFIRMERS + " members can be named to confirm minutes");
+        }
+        // Not contains(null): an immutable list throws on it.
+        if (membershipIds.stream().anyMatch(Objects::isNull)
+                || new HashSet<>(membershipIds).size() != membershipIds.size()) {
+            throw GovernanceException.invalid("membershipIds must name each member once");
+        }
+        Set<UUID> committee = actor.committee(tenantId).keySet();
+        if (!committee.containsAll(membershipIds)) {
+            throw GovernanceException.invalid(
+                    "Only approved members who hold a committee role in this society can be named to confirm minutes");
+        }
+        return List.copyOf(membershipIds);
     }
 
     private View save(UUID tenantId, UUID userId, UUID meetingId, Long expectedVersion, String bodyMarkdown,
