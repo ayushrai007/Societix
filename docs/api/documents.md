@@ -240,6 +240,12 @@ write:
 - a document is never left without a version (checked at commit);
 - no folder, document or version can be deleted, and a folder never changes.
 
+## Confirmed minutes
+
+Confirming [meeting minutes](minutes.md) (SOC-168) stores their PDF as version 1 of a new `MINUTES`
+document in the society's `Minutes` folder, published by the Secretary who confirmed them. The folder
+is created with visibility `ALL_MEMBERS` when the society has none.
+
 ## Not built yet
 
 - No `PUT` for a folder's visibility or name, and no move of a document between folders.

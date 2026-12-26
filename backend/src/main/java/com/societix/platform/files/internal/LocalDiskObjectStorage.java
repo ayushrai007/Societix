@@ -75,6 +75,18 @@ class LocalDiskObjectStorage implements ObjectStorage {
     }
 
     @Override
+    public void put(UUID key, byte[] content) throws IOException {
+        Path temporary = temporaryPath(key);
+        try {
+            Files.write(temporary, content);
+            // Without REPLACE_EXISTING, the move fails rather than replace an object already under the key.
+            Files.move(temporary, location(key));
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    @Override
     public void delete(UUID key) throws IOException {
         Files.deleteIfExists(location(key));
     }

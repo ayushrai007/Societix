@@ -10,7 +10,7 @@ import java.util.UUID;
 /**
  * Where file bytes live. Objects are addressed by opaque keys. The local adapter signs the
  * society id into the upload URL so the receiver can check the pending row under RLS. The local-disk adapter is the only one today; a cloud adapter
- * implements the same five operations.
+ * implements the same six operations.
  */
 interface ObjectStorage {
 
@@ -24,6 +24,14 @@ interface ObjectStorage {
     long size(UUID key) throws IOException;
 
     InputStream open(UUID key) throws IOException;
+
+    /**
+     * Writes bytes that Societix produced itself (SOC-168) under a new key, all at once: a reader sees
+     * either nothing or the whole object.
+     *
+     * @throws java.nio.file.FileAlreadyExistsException if the key already holds an object
+     */
+    void put(UUID key, byte[] content) throws IOException;
 
     /** Removes the object. Deleting a missing object succeeds. */
     void delete(UUID key) throws IOException;

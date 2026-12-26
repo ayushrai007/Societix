@@ -91,6 +91,19 @@ public class DocumentService {
         return documents.folder(tenantId, id).orElseThrow();
     }
 
+    /**
+     * The society's folder named {@code name} (compared without case), created with {@code visibility}
+     * when it has none (SOC-168). An existing folder keeps the visibility the Secretary gave it.
+     */
+    @Transactional
+    DocumentFolder folderNamed(UUID tenantId, UUID creatorMembershipId, String name, FolderVisibility visibility) {
+        tenantSql.setTenant(tenantId);
+        return documents.folderNamed(tenantId, name).orElseGet(() -> {
+            documents.insertFolder(tenantId, UUID.randomUUID(), name, visibility, creatorMembershipId);
+            return documents.folderNamed(tenantId, name).orElseThrow();
+        });
+    }
+
     @Transactional(readOnly = true)
     public DocumentFolder folder(UUID tenantId, Set<FolderVisibility> readable, UUID folderId) {
         tenantSql.setTenant(tenantId);

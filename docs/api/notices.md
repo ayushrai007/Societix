@@ -27,7 +27,8 @@ their own model ([meetings](meetings.md)); they are the `MEETING_NOTICE` kind.
 ```
 
 - `kind` is `CIRCULAR`, `EMERGENCY` or `MINUTES`. An emergency notice's notification title starts
-  with "Emergency:".
+  with "Emergency:". Circulating [meeting minutes](minutes.md) (SOC-168) publishes a `MINUTES`
+  notice to `ALL_RESIDENTS`, and circulating them again publishes its correction.
 - `audience` is `ALL_RESIDENTS` (every approved resident membership), `OWNERS` (those with the
   `OWNER` role) or `COMMITTEE` (those with a committee role). Guards are never in an audience. An
   audience with nobody in it is refused with `409`.

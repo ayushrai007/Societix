@@ -68,7 +68,8 @@ class ErdDiagramIT {
                 "committee_term", "committee_term_seat", "committee_delegation", "committee_handover", "committee_handover_pack",
                 "committee_handover_acknowledgement", "committee_handover_signatory_plan", "committee_access_change",
                 "poll", "poll_response",
-                "society_document_folder", "society_document", "society_document_version"));
+                "society_document_folder", "society_document", "society_document_version",
+                "governance_minutes", "governance_minutes_revision"));
         modules.put("helpdesk", List.of("ticket", "ticket_event"));
         modules.put("copilot", List.of("copilot_query_log", "knowledge_source", "knowledge_chunk"));
         modules.put("treasury", List.of(

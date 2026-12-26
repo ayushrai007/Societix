@@ -68,6 +68,12 @@ public class DocumentRepository {
                 .stream().findFirst();
     }
 
+    /** The society's folder with this name, compared without case (SOC-168). */
+    public Optional<DocumentFolder> folderNamed(UUID tenantId, String name) {
+        return jdbc.query(FOLDER + " WHERE tenant_id = ? AND lower(name) = lower(?)", DocumentRepository::folder,
+                tenantId, name).stream().findFirst();
+    }
+
     /** Up to {@code limit} readable folders after ({@code afterName}, {@code afterId}), by name. */
     public List<DocumentFolder> folders(
             UUID tenantId, Set<FolderVisibility> readable, String afterName, UUID afterId, int limit) {

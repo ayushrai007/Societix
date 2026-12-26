@@ -54,6 +54,9 @@ and `PAYOUT_RETURNED`, (SOC-169) `COMMITTEE_DELEGATION_GRANTED` and
 `ACCESS_LOG_CHECKPOINT`, which seals a day of the [access log](access-log.md).
 Committee changes use `COMMITTEE_ACCESS_TRANSFERRED` and `BANK_SIGNATORIES_CHANGED`.
 `SOCIETY_SETTING_CHANGED` records each [society setting revision](society-settings.md).
+(SOC-168) `MINUTES_CIRCULATED`, whose operation ID is the MINUTES notice's ID, and
+`MINUTES_CONFIRMED`, whose operation ID is the minutes' ID, record [minutes](minutes.md) being
+circulated and confirmed; both name the `governance_minutes` row as their resource.
 `VOTE_RECORDED` and `DATA_DELETED` are reserved for later callers.
 
 The operation ID is the payout or bank revision ID. A payout can be approved again after a bank

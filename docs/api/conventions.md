@@ -103,6 +103,7 @@ Rules:
 | `GET /api/v1/societies/{id}/first-secretary-candidates` | Request time, then ID |
 | `GET /api/v1/documents` | Newest first: creation time, then ID |
 | `GET /api/v1/document-folders` | Name (ignoring case), then ID |
+| `GET /api/v1/meetings/{id}/minutes/revisions` | Newest revision first, by revision number |
 
 Open PR #39 uses a fourth list shape, `{items, page, size, hasMore}`. It should use one of the two
 shapes above before it merges.
@@ -196,6 +197,7 @@ New codes are added to `ProblemCode` and this table in the same PR that introduc
 | `PUT /api/v1/bank-accounts/{id}/signatories` | `expectedVersion`: the account's `version` (a handover's signatory change advances it too) |
 | `POST /api/v1/vendor-contracts/{id}/termination` | `expectedVersion`: the contract's `version` |
 | `POST /api/v1/documents/{id}/versions` | `expectedVersion`: the document's `version`, the number of its newest version |
+| `POST /api/v1/meetings/{id}/minutes/revisions`, `/circulate`, `/confirm` | `expectedVersion`: the minutes' `version`; `0` for a meeting's first revision |
 | `POST /api/v1/membership-requests/{id}/approve`, `PUT /api/v1/memberships/{id}/roles`, `PUT /api/v1/memberships/{id}/suspension` | `expectedVersion`: the membership's `authorizationVersion` |
 | `POST /api/v1/membership-requests/{id}/reject`, `POST /api/v1/societies/{sid}/membership-requests/{id}/appoint-first-secretary` | `If-Match`: the membership's `authorizationVersion` |
 
@@ -223,7 +225,8 @@ Paths are relative to `/api/v1`.
 - **Current (SOC-50).** `POST /api/v1/payouts`, `POST /api/v1/payouts/{id}/approve`,
   `POST /api/v1/payouts/{id}/execute`, `POST /api/v1/vendors`,
   `POST /api/v1/vendors/{id}/bank-revisions`, and (SOC-165) `POST /api/v1/document-folders`,
-  `POST /api/v1/documents` and `POST /api/v1/documents/{id}/versions` require an `Idempotency-Key`
+  `POST /api/v1/documents`, `POST /api/v1/documents/{id}/versions`, and (SOC-168)
+  `POST /api/v1/meetings/{id}/minutes/revisions`, `/circulate` and `/confirm` require an `Idempotency-Key`
   header (1 to 200 characters). A missing key returns `400 SOC-400-VALIDATION`.
 - **Current.** The first successful response is stored in `idempotency_record` (V24), in the same
   transaction as the business change, with a SHA-256 hash of the caller, the path variables and the

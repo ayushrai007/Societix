@@ -106,6 +106,7 @@ Recent and reserved versions:
 | V49 | SOC-182 ([#81](https://github.com/ayushrai007/Societix/pull/81)) | `V49__create_copilot_query_layer.sql`: `copilot_view_ledger_activity`, a `security_invoker` view the runtime role may only read, and `copilot_query_log`, insert-only, with each query's outcome and the SHA-256 and length of its request. It merges after V48 (SOC-161, #79). |
 | V50 | SOC-180 ([#82](https://github.com/ayushrai007/Societix/pull/82); merges after SOC-182's V49, [#81](https://github.com/ayushrai007/Societix/pull/81)) | `V50__create_knowledge_index.sql`: the `vector` extension, `knowledge_source` and `knowledge_chunk` with `vector(1024)` embeddings and an HNSW cosine index, read policy `tenant_id IS NULL OR tenant_id = app.tenant_id`, the `knowledge_store_help_chunk` and `knowledge_prune_help_chunks` definer functions, and the first four HELP articles ([API](api/knowledge-index.md)) |
 | V53 | SOC-165 ([#89](https://github.com/ayushrai007/Societix/pull/89)) | `V53__create_society_documents.sql`: document folders with a visibility, documents and their append-only versions with `effective_from` and `superseded_by`, under forced tenant RLS; triggers keep version numbers contiguous, effective dates in order, a version's only change its one-time `superseded_by`, and nothing removable. Uses the existing `DOCUMENT` file purpose, so V37 is unchanged. Runs after V41 to V52 |
+| V57 | SOC-168 (stacked on #89) | `V57__create_governance_minutes.sql`: `governance_minutes` (one per meeting; `DRAFT`, `CIRCULATED`, `CONFIRMED`, with the circulation's notice and the confirming meeting, text hash and PDF document version) and append-only `governance_minutes_revision` (`HUMAN` or `AI_DRAFT`), under forced tenant RLS with column grants and guard triggers (states in order, an AI draft never circulated, confirmation only at a later meeting already held, nothing removable, confirmed minutes frozen), and the `MINUTES_CIRCULATED` and `MINUTES_CONFIRMED` audit actions. Needs V53 (#89); merges after V56 (#91) |
 
 ### Order of the reserved versions
 
@@ -142,6 +143,9 @@ whatever order they merged in. Whoever merges a migration must check this table 
 **New work takes V41 or later.** Once a migration is merged, a change to its schema is always a new migration.
 **Other merge constraints:**
 - #39 rebases onto #38 after it merges, with one unified `GovernanceExceptionHandler`.
+- V57 (SOC-168) is stacked on V53 (SOC-165, #89) and merges after V56 (#91); the open PRs hold V51
+  (#83), V52 (#85), V53 (#89), V54 (#90), V55 (#88) and V56 (#91). If a higher version lands first,
+  V57 takes the next free number.
 - SOC-180 gave up V21 and takes V50. It merges after SOC-182's V49 (Flyway runs with
   `outOfOrder=false`, so V50 must not reach a shared database before V49).
 - V23 (SOC-112) and V24 (SOC-50) are above every reserved number, so they should merge after V17
