@@ -33,6 +33,15 @@ variables, and secrets come from a secret manager.
 | `SOCIETIX_ONBOARDING_REQUESTS_PER_IP_PER_MINUTE` | `societix.security.rate-limit.onboarding-requests-per-ip-per-minute` | `60` | Onboarding requests one IP may make per minute (Redis) |
 | `SOCIETIX_MEMBERSHIP_REQUESTS_PER_USER_PER_HOUR` | `societix.security.rate-limit.membership-requests-per-user-per-hour` | `5` | Membership requests one user may make per hour (Redis) |
 
+## Gate
+
+| Environment variable | Property | Default | Effect |
+|---|---|---|---|
+| `SOCIETIX_GATE_PASSCODE_KEY` | `societix.gate.passcode-key` | empty | Base64 key of at least 32 bytes that protects worker gate passcodes. Without it, issuing a passcode and a passcode entry answer `503`. Changing it invalidates every passcode already issued. See [workers](../api/workers.md) |
+| `SOCIETIX_GATE_PASSCODE_ATTEMPTS_PER_GUARD` | `societix.gate.passcode-attempts.per-guard` | `5` | Wrong worker passcodes one guard may enter in 15 minutes before passcode entry answers `429` (Redis) |
+| `SOCIETIX_GATE_PASSCODE_ATTEMPTS_PER_DEVICE` | `societix.gate.passcode-attempts.per-device` | `10` | The same limit for one gate tablet |
+| `SOCIETIX_GATE_PASSCODE_ATTEMPTS_PER_SOCIETY` | `societix.gate.passcode-attempts.per-society` | `50` | The same limit for a whole society, so many guards or tablets together cannot go further |
+
 ## Files
 
 | Environment variable | Property | Default | Effect |
@@ -123,6 +132,21 @@ OpenAI GPT-5.6 Luna as the first fallback.
 | `SOCIETIX_COPILOT_ANSWERS_PROVIDER`, `SOCIETIX_COPILOT_DRAFTS_PROVIDER` | `societix.copilot.models.use-cases.<use>.provider` | `bedrock` | `bedrock`, or `none` to abstain |
 | `SOCIETIX_COPILOT_ANSWERS_ENDPOINT`, `SOCIETIX_COPILOT_DRAFTS_ENDPOINT`, and the same with `_FALLBACK_` | `societix.copilot.models.use-cases.<use>.endpoint` | empty | Endpoint override. With `allow-non-india-inference: false`, only `https://bedrock-runtime.<region>.amazonaws.com` or a Bedrock Runtime VPC endpoint (`https://vpce-<id>.bedrock-runtime.<region>.vpce.amazonaws.com`) for the configured India region is accepted, anything else fails startup, and empty pins `https://bedrock-runtime.<region>.amazonaws.com`, so the AWS SDK's own endpoint settings (`AWS_ENDPOINT_URL`, `AWS_ENDPOINT_URL_BEDROCK_RUNTIME`, `aws.endpointUrl*` system properties, `endpoint_url` in an AWS profile) and `use_fips_endpoint` / `use_dualstack_endpoint` have no effect on the copilot. With `allow-non-india-inference: true`, empty leaves the endpoint to the AWS SDK, which honours those settings. No setting accepts plain http or a local server |
 | `SOCIETIX_COPILOT_<USE>_DEADLINE`, `_TIMEOUT`, `_RETRIES`, `_BACKOFF`, `_BACKOFF_MAX`, `_MAX_OUTPUT_TOKENS`, `_TEMPERATURE`, `_CONCURRENCY`, `_ACQUIRE_WAIT`, and the same with `_FALLBACK_` | `societix.copilot.models.use-cases.<use>.*` | see the reference | Limits and fallbacks per use case |
+
+## Copilot answers
+
+`POST /api/v1/copilot/answers` (SOC-181, [`../api/copilot-answers.md`](../api/copilot-answers.md)). The
+prefix is `societix.copilot.qa`, so these never collide with the `SOCIETIX_COPILOT_ANSWERS_*` model
+settings above. Which context kinds may reach the model is `SOCIETIX_COPILOT_MODELS_ALLOWED_CONTEXT_KINDS`.
+
+| Environment variable | Property | Default | Effect |
+|---|---|---|---|
+| `SOCIETIX_COPILOT_QA_DEADLINE` | `societix.copilot.qa.deadline` | `PT2.5S` | Most time one answer may take, measured in the server from the answer service's start to the built response; past it the caller gets the retrieved passages |
+| `SOCIETIX_COPILOT_QA_RESPONSE_RESERVE` | `societix.copilot.qa.response-reserve` | `PT0.1S` | Time kept back from the model to build and record the response |
+| `SOCIETIX_COPILOT_QA_MIN_MODEL_TIME` | `societix.copilot.qa.min-model-time` | `PT0.2S` | With less time left than this, the model is not called |
+| `SOCIETIX_COPILOT_QA_RETRIEVAL_LIMIT` | `societix.copilot.qa.retrieval-limit` | `4` | Knowledge chunks retrieved per question (1 to 20) |
+| `SOCIETIX_COPILOT_QA_MIN_SCORE` | `societix.copilot.qa.min-score` | `0.1` | Least similarity a chunk needs to be used; tuned to the local hashing embedder |
+| `SOCIETIX_COPILOT_QA_REQUESTS_PER_USER_PER_MINUTE` | `societix.copilot.qa.requests-per-user-per-minute` | `20` | Questions per person per minute (Redis); more get `429` |
 
 ## Local services (docker compose only)
 

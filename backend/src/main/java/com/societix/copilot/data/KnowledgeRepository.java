@@ -173,7 +173,7 @@ public class KnowledgeRepository {
         String vector = literal(query);
         return jdbcTemplate.query(
                 """
-                SELECT c.id, s.source_kind, s.id AS source_id, s.source_ref, s.title, s.version, s.effective_from,
+                SELECT c.id, c.ordinal, s.source_kind, s.id AS source_id, s.source_ref, s.title, s.version, s.effective_from,
                        c.content, 1 - (c.embedding <=> ?::vector) AS score
                 FROM knowledge_chunk c
                 JOIN knowledge_source s ON s.id = c.source_id
@@ -185,6 +185,7 @@ public class KnowledgeRepository {
                 """,
                 (row, number) -> new KnowledgeHit(
                         row.getLong("id"),
+                        row.getInt("ordinal"),
                         KnowledgeSourceKind.valueOf(row.getString("source_kind")),
                         row.getObject("source_id", UUID.class),
                         row.getString("source_ref"),

@@ -57,6 +57,8 @@ backend/src/main/resources/db/migration/
 ├── V51__create_approval_chains.sql    # SOC-114 versioned approval policies, levels, rounds and decisions
 ├── V52__create_history_imports.sql   # SOC-200 part 2 import jobs, ledger mappings, read errors
 ├── V53__create_society_documents.sql # SOC-165 document folders, documents and versions
+├── V54__create_asset_register.sql    # SOC-260 asset categories, assets, history and retirement
+├── V55__create_workers.sql           # SOC-125 workers, unit assignments and passcode entries
 ├── V58__create_import_verification.sql # SOC-202 verification runs and lines, audited acceptance
 └── V59__import_earlier_financial_years.sql # SOC-200 part 3 earlier years' periods, skipped vouchers, commit outcome
 ```
@@ -113,15 +115,20 @@ Recent and reserved versions:
 | V51 | SOC-114 ([#83](https://github.com/ayushrai007/Societix/pull/83), stacked on #75; merges after #76's V46 and the V47–V50 PRs) | `V51__create_approval_chains.sql`: `approval_policy` (versioned per subject type), `approval_level` (threshold and required approvals), `approval_round` (pins the policy version, one pending round per subject) and `approval_decision` (round version, the `Idempotency-Key` it was made under, a check that the decider is never the round's maker); forced RLS; the runtime role may update only a round's progress columns |
 | V52 | SOC-200 part 2 ([#85](https://github.com/ayushrai007/Societix/pull/85)) | `V52__create_history_imports.sql`: `import_job` (kind, status, version, file SHA-256 and size, creator, counts), `import_ledger_mapping` (source ledger → account, unit or bill head placeholder) and `import_row_error` (location and message only), all with forced RLS and tenant-qualified keys. No file or raw rows yet; SOC-52 storage (#69) has landed, so they can follow. Merges after V51 (#83). |
 | V53 | SOC-165 ([#89](https://github.com/ayushrai007/Societix/pull/89)) | `V53__create_society_documents.sql`: document folders with a visibility, documents and their append-only versions with `effective_from` and `superseded_by`, under forced tenant RLS; triggers keep version numbers contiguous, effective dates in order, a version's only change its one-time `superseded_by`, and nothing removable. Uses the existing `DOCUMENT` file purpose, so V37 is unchanged. Runs after V41 to V52 |
+| V54 | SOC-260 ([#90](https://github.com/ayushrai007/Societix/pull/90)) | `V54__create_asset_register.sql`: asset categories, assets and an append-only asset history under forced tenant RLS |
+| V55 | SOC-125 ([#88](https://github.com/ayushrai007/Societix/pull/88)) | `V55__create_workers.sql`: workers, assignments, credentials, entries and request outcomes |
 | V58 | SOC-202 ([#94](https://github.com/ayushrai007/Societix/pull/94)) | `V58__create_import_verification.sql`: `import_verification_run` (numbered per job; `VERIFIED` only when every line matched, else `MISMATCHED`; `ACCEPTED` only by updating the latest run once with who, when and why) and `import_verification_line` (one per account and checkpoint, source against ledger, insert-only and written only in its run's transaction). A deferred check makes a run's counts equal its lines. Forced RLS, no `DELETE` grant, guard triggers, and the `IMPORT_VERIFICATION_RECORDED` and `IMPORT_MISMATCH_ACCEPTED` audit actions added to the allowlist without dropping earlier ones. Needs V52. V53 to V56 are held by #89, #90, #88 and #91, and V57 by SOC-168, so it merges after V57. |
 | V59 | SOC-200 part 3 ([#96](https://github.com/ayushrai007/Societix/pull/96), stacked on #94) | `V59__import_earlier_financial_years.sql`: `import_manual_period` (ranges listed with an upload for earlier `MANUAL` years), `import_skipped_voucher` (year-end closing entries and cancelled vouchers, listed and never posted; no narration or amounts) and `import_created_period` (the earlier periods a commit created, recorded only while that commit is in progress), all insert-only with forced RLS and no `UPDATE` or `DELETE` grant; `import_job` gains `closing_voucher_count` and the commit outcome (`opening_treatment` `POSTED`, `COMPARED` or `NONE`, `opening_date`, `created_period_count`), written once with the move to `COMMITTED`; and the `IMPORT_COMMITTED` audit action, added to the allowlist without dropping earlier ones. Needs V52 and V58. V60 is held by the SOC-203 branch, so it merges after V59. |
 
 ### Order of the reserved versions
 
-V1 through V53 have landed. The open PRs hold the next numbers, and they merge in this order on
+V1 through V55 have landed. The open PRs hold the next numbers, and they merge in this order on
 every shared database:
 
-**V54 (#90) → V55 (#88) → V56 (#91) → V57 (#93) → V58 (#94) → V59 (#96) → V60 (#97)**
+**V56 (#91) → V57 (#93) → V58 (#94) → V59 (#96) → V60 (#97) → V62 (#98) → V64 (#100) → V65 (#102) →
+V66 (#99) → V67 (#106) → V68 (#103) → V69 (#92) → V70 (#105) → V71 (#104)**
+
+V61 and V63 are unused.
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then
@@ -147,9 +154,11 @@ V21, every one of those still waiting takes a new number.
 **CI does not catch this.** Its tests migrate an empty database, where all the files run in order
 whatever order they merged in. Whoever merges a migration must check this table first.
 
-**New work takes V61 or later.** Once a migration is merged, a change to its schema is always a new migration.
+**New work takes V72 or later.** Once a migration is merged, a change to its schema is always a new migration.
 **Other merge constraints:**
-- #96 (V59) and #97 (V60) are stacked on #94 and are retargeted to `master` once it merges.
+- Stacked PRs: #96 (V59), #97 (V60) and #102 (V65) on #94; #100 (V64) on #93; #99 (V66) on #91 and
+  #103 (V68) on #99; #106 (V67) on #98; #104 (V71) on #101, which has no migration. Each is retargeted
+  to `master` once the PR below it merges.
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were
