@@ -8,7 +8,7 @@ Merge state: **Open**, not merged. How it works and how to update it: [the contr
   `ApiContractConfiguration`: title, bearer scheme, stable operation names and the shared problem
   response.
 - `GET /api/v1/openapi.json`, for signed-in callers only.
-- `docs/api/openapi.json` (the contract, 254 operations) and `docs/api/endpoints.md` (the endpoint
+- `docs/api/openapi.json` (the contract, 265 operations) and `docs/api/endpoints.md` (the endpoint
   index), both generated.
 - `docs/api/planned-endpoints.txt`: 50 endpoints that pages describe but that are not built.
 - `OpenApiContractIT`: five checks, run by `./mvnw verify`.
@@ -46,8 +46,7 @@ no command.
 - **`201` shows as `200`** for endpoints that set the status in code. Fixing it means annotating
   about 40 controller methods, which is outside this ticket.
 - **Error codes per endpoint are not listed**; one shared problem response is.
-- **The CI summary step is untested.** It could not be run locally. It is informational: the build
-  result does not depend on it.
+- **The CI summary is informational.** The Maven contract check controls the build result.
 - **One library was downloaded** to build this (`jackson-dataformat-yaml`, a dependency of
   springdoc). springdoc brings Jackson 2 alongside the application's Jackson 3; they do not
   conflict, but it is a second JSON library on the classpath.

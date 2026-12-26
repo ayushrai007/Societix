@@ -177,6 +177,11 @@ The vendor endpoints (SOC-112) use `SOC-400-VALIDATION-VENDOR`, `SOC-404-NOT-FOU
 `SOC-409-INVALID-TRANSITION-VENDOR-BILL` and the shared codes.
 The poll endpoints (SOC-167) use
 `SOC-400-VALIDATION-POLL`, `SOC-404-NOT-FOUND-POLL`, `SOC-409-INVALID-TRANSITION-POLL` and the shared codes.
+The e-voting endpoints (SOC-162) use `SOC-400-VALIDATION-RESOLUTION`, `SOC-404-NOT-FOUND-RESOLUTION`,
+`SOC-404-NOT-FOUND-BALLOT`, `SOC-409-INVALID-TRANSITION-RESOLUTION`, `SOC-403-FORBIDDEN-BALLOT` (not on
+the frozen roll), `SOC-409-CONFLICT-BALLOT` (already voted, or a commitment already used),
+`SOC-409-INVALID-TRANSITION-BALLOT` (outside the voting window) and the shared codes.
+
 The copilot answer endpoint (SOC-181) uses `SOC-400-VALIDATION-COPILOT-ANSWER` and
 `SOC-503-SERVICE-UNAVAILABLE-COPILOT-AUDIT` (with `Retry-After`, when the question's access-log row
 cannot be written within the answer deadline).

@@ -260,6 +260,8 @@ Request and response shapes are in the contract; who may call what is in
 | `POST` | `/api/v1/meetings/{meetingId}/notices` | `MeetingController_issueNotice` |
 | `GET` | `/api/v1/meetings/{meetingId}/notices/proof` | `MeetingController_proof` |
 | `GET` | `/api/v1/meetings/{meetingId}/quorum` | `LiveQuorumController_liveQuorum` |
+| `GET` | `/api/v1/meetings/{meetingId}/resolutions` | `ResolutionController_list` |
+| `POST` | `/api/v1/meetings/{meetingId}/resolutions` | `ResolutionController_create` |
 | `GET` | `/api/v1/meetings/{meetingId}/voter-roll` | `LiveQuorumController_roll` |
 | `POST` | `/api/v1/meetings/{meetingId}/voter-roll/freeze` | `LiveQuorumController_freezeRoll` |
 | `GET` | `/api/v1/meetings/{meetingId}/voting` | `LiveQuorumController_voting` |
@@ -349,6 +351,20 @@ Request and response shapes are in the contract; who may call what is in
 | `POST` | `/api/v1/polls/{pollId}/responses` | `PollController_respond` |
 | `GET` | `/api/v1/polls/{pollId}/responses/mine` | `PollController_mine` |
 | `GET` | `/api/v1/polls/{pollId}/results` | `PollController_results` |
+
+## resolutions
+
+| Method | Path | Operation |
+|---|---|---|
+| `GET` | `/api/v1/resolutions/{resolutionId}` | `ResolutionController_get` |
+| `GET` | `/api/v1/resolutions/{resolutionId}/ballots` | `ResolutionController_ballots` |
+| `POST` | `/api/v1/resolutions/{resolutionId}/ballots` | `ResolutionController_cast` |
+| `POST` | `/api/v1/resolutions/{resolutionId}/close` | `ResolutionController_close` |
+| `GET` | `/api/v1/resolutions/{resolutionId}/participation` | `ResolutionController_participation` |
+| `GET` | `/api/v1/resolutions/{resolutionId}/participation/mine` | `ResolutionController_mine` |
+| `GET` | `/api/v1/resolutions/{resolutionId}/receipts/{commitment}` | `ResolutionController_receipt` |
+| `GET` | `/api/v1/resolutions/{resolutionId}/rejections` | `ResolutionController_rejections` |
+| `GET` | `/api/v1/resolutions/{resolutionId}/tally` | `ResolutionController_tally` |
 
 ## session
 

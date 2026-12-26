@@ -92,7 +92,8 @@ clever bit that merges offline changes without conflicts is explained in
 1. **Treasury (M1)** — the money. Creates monthly bills, collects payments automatically, chases
    people who don't pay, and keeps proper double-entry accounts.
 2. **Governance (M2)** — society meetings and voting. Sends the legally-required meeting notices,
-   tracks who's attending, and runs secret, verifiable online votes.
+   tracks who's attending, and runs verifiable online votes that are secret from other
+   members, the committee and auditors.
 3. **AI Copilot (M3)** — a helper that answers plain-English questions about the society's finances
    and rules, and drafts meeting minutes. (A "nice to have" we build later.)
 4. **Gate (M4)** — the security gate. Logs visitors, scans pre-approved QR codes, reads vehicle

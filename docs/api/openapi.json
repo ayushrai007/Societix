@@ -3252,6 +3252,413 @@
         "required" : [ "seats", "startsOn" ],
         "type" : "object"
       },
+      "com.societix.governance.api.ResolutionController.CastRequest" : {
+        "properties" : {
+          "commitment" : {
+            "pattern" : "[0-9a-fA-F]{64}",
+            "type" : "string"
+          },
+          "nonce" : {
+            "pattern" : "[0-9a-fA-F]{64}",
+            "type" : "string"
+          },
+          "option" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "unitId" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [ "commitment", "nonce" ],
+        "type" : "object"
+      },
+      "com.societix.governance.api.ResolutionController.CastResponse" : {
+        "properties" : {
+          "castAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "resolutionId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "unitId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "unitLabel" : {
+            "type" : "string"
+          },
+          "weight" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "com.societix.governance.api.ResolutionController.CreateResolutionRequest" : {
+        "properties" : {
+          "body" : {
+            "maxLength" : 10000,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "closesAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "opensAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "options" : {
+            "items" : {
+              "type" : "string"
+            },
+            "maxItems" : 10,
+            "minItems" : 2,
+            "type" : "array"
+          },
+          "title" : {
+            "maxLength" : 200,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "closesAt", "options", "title" ],
+        "type" : "object"
+      },
+      "com.societix.governance.api.ResolutionController.MyLineResponse" : {
+        "properties" : {
+          "castAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "unitId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "unitLabel" : {
+            "type" : "string"
+          },
+          "voted" : {
+            "type" : "boolean"
+          },
+          "weight" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "com.societix.governance.api.ResolutionController.MyParticipationResponse" : {
+        "properties" : {
+          "lines" : {
+            "items" : {
+              "$ref" : "#/components/schemas/com.societix.governance.api.ResolutionController.MyLineResponse"
+            },
+            "type" : "array"
+          },
+          "resolutionId" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "com.societix.governance.api.ResolutionController.OptionTotal" : {
+        "properties" : {
+          "ballots" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "option" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "weight" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "com.societix.governance.api.ResolutionController.ParticipationResponse" : {
+        "properties" : {
+          "castAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "membershipId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "unitId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "unitLabel" : {
+            "type" : "string"
+          },
+          "weight" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "com.societix.governance.api.ResolutionController.ProofStepResponse" : {
+        "properties" : {
+          "hash" : {
+            "type" : "string"
+          },
+          "side" : {
+            "enum" : [ "LEFT", "RIGHT" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "com.societix.governance.api.ResolutionController.PublishedBallotResponse" : {
+        "properties" : {
+          "commitment" : {
+            "type" : "string"
+          },
+          "nonce" : {
+            "type" : "string"
+          },
+          "option" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "weight" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "com.societix.governance.api.ResolutionController.ReceiptResponse" : {
+        "properties" : {
+          "commitment" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "leaf" : {
+            "type" : "string"
+          },
+          "merkleRoot" : {
+            "type" : "string"
+          },
+          "option" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "proof" : {
+            "items" : {
+              "$ref" : "#/components/schemas/com.societix.governance.api.ResolutionController.ProofStepResponse"
+            },
+            "type" : "array"
+          },
+          "resolutionId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "tallied" : {
+            "type" : "boolean"
+          },
+          "weight" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "com.societix.governance.api.ResolutionController.RejectionResponse" : {
+        "properties" : {
+          "attemptedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "identityId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "membershipId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "reason" : {
+            "enum" : [ "NOT_A_MEMBER", "NOT_ON_ROLL", "ALREADY_VOTED", "VOTING_NOT_OPEN" ],
+            "type" : "string"
+          },
+          "requestedUnitId" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "com.societix.governance.api.ResolutionController.ResolutionResponse" : {
+        "properties" : {
+          "acceptingBallots" : {
+            "type" : "boolean"
+          },
+          "binding" : {
+            "type" : "boolean"
+          },
+          "body" : {
+            "type" : "string"
+          },
+          "closedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "closesAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "createdBy" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "meetingId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "opensAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "options" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "status" : {
+            "enum" : [ "OPEN", "CLOSED" ],
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "com.societix.governance.api.ResolutionController.TallyResponse" : {
+        "properties" : {
+          "auditChainPosition" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "auditOperationId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "ballotCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "ballotWeight" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "closedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "merkleRoot" : {
+            "type" : "string"
+          },
+          "options" : {
+            "items" : {
+              "$ref" : "#/components/schemas/com.societix.governance.api.ResolutionController.OptionTotal"
+            },
+            "type" : "array"
+          },
+          "participationCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "participationWeight" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "resolutionId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "rollWeight" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "status" : {
+            "enum" : [ "OPEN", "CLOSED" ],
+            "type" : "string"
+          },
+          "talliedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "tallyDigest" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "verification" : {
+            "$ref" : "#/components/schemas/com.societix.governance.api.ResolutionController.Verification"
+          }
+        },
+        "type" : "object"
+      },
+      "com.societix.governance.api.ResolutionController.Verification" : {
+        "properties" : {
+          "ballotsMatchCommitments" : {
+            "type" : "boolean"
+          },
+          "digestMatches" : {
+            "type" : "boolean"
+          },
+          "inAuditChain" : {
+            "type" : "boolean"
+          },
+          "merkleRootMatches" : {
+            "type" : "boolean"
+          },
+          "totalsMatch" : {
+            "type" : "boolean"
+          },
+          "verified" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "com.societix.governance.api.ScheduleMeetingRequest" : {
         "properties" : {
           "agenda" : {
@@ -5224,6 +5631,62 @@
           "items" : {
             "items" : {
               "$ref" : "#/components/schemas/com.societix.governance.api.ReceivedNoticeResponse"
+            },
+            "type" : "array"
+          },
+          "nextCursor" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "com.societix.platform.paging.CursorPageCom.societix.governance.api.ResolutionController.ParticipationResponse" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/com.societix.governance.api.ResolutionController.ParticipationResponse"
+            },
+            "type" : "array"
+          },
+          "nextCursor" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "com.societix.platform.paging.CursorPageCom.societix.governance.api.ResolutionController.PublishedBallotResponse" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/com.societix.governance.api.ResolutionController.PublishedBallotResponse"
+            },
+            "type" : "array"
+          },
+          "nextCursor" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "com.societix.platform.paging.CursorPageCom.societix.governance.api.ResolutionController.RejectionResponse" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/com.societix.governance.api.ResolutionController.RejectionResponse"
+            },
+            "type" : "array"
+          },
+          "nextCursor" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "com.societix.platform.paging.CursorPageCom.societix.governance.api.ResolutionController.ResolutionResponse" : {
+        "properties" : {
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/com.societix.governance.api.ResolutionController.ResolutionResponse"
             },
             "type" : "array"
           },
@@ -13617,6 +14080,110 @@
         "tags" : [ "live-quorum-controller" ]
       }
     },
+    "/api/v1/meetings/{meetingId}/resolutions" : {
+      "get" : {
+        "operationId" : "ResolutionController_list",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "meetingId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/com.societix.platform.paging.CursorPageCom.societix.governance.api.ResolutionController.ResolutionResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any failure, as an RFC 9457 problem with a Societix code."
+          }
+        },
+        "tags" : [ "resolution-controller" ]
+      },
+      "post" : {
+        "operationId" : "ResolutionController_create",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "meetingId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/com.societix.governance.api.ResolutionController.CreateResolutionRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/com.societix.governance.api.ResolutionController.ResolutionResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any failure, as an RFC 9457 problem with a Societix code."
+          }
+        },
+        "tags" : [ "resolution-controller" ]
+      }
+    },
     "/api/v1/meetings/{meetingId}/voter-roll" : {
       "get" : {
         "operationId" : "LiveQuorumController_roll",
@@ -15635,6 +16202,420 @@
           }
         },
         "tags" : [ "poll-controller" ]
+      }
+    },
+    "/api/v1/resolutions/{resolutionId}" : {
+      "get" : {
+        "operationId" : "ResolutionController_get",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "resolutionId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/com.societix.governance.api.ResolutionController.ResolutionResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any failure, as an RFC 9457 problem with a Societix code."
+          }
+        },
+        "tags" : [ "resolution-controller" ]
+      }
+    },
+    "/api/v1/resolutions/{resolutionId}/ballots" : {
+      "get" : {
+        "operationId" : "ResolutionController_ballots",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "resolutionId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/com.societix.platform.paging.CursorPageCom.societix.governance.api.ResolutionController.PublishedBallotResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any failure, as an RFC 9457 problem with a Societix code."
+          }
+        },
+        "tags" : [ "resolution-controller" ]
+      },
+      "post" : {
+        "operationId" : "ResolutionController_cast",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "resolutionId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/com.societix.governance.api.ResolutionController.CastRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/com.societix.governance.api.ResolutionController.CastResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any failure, as an RFC 9457 problem with a Societix code."
+          }
+        },
+        "tags" : [ "resolution-controller" ]
+      }
+    },
+    "/api/v1/resolutions/{resolutionId}/close" : {
+      "post" : {
+        "operationId" : "ResolutionController_close",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "resolutionId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/com.societix.governance.api.ResolutionController.TallyResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any failure, as an RFC 9457 problem with a Societix code."
+          }
+        },
+        "tags" : [ "resolution-controller" ]
+      }
+    },
+    "/api/v1/resolutions/{resolutionId}/participation" : {
+      "get" : {
+        "operationId" : "ResolutionController_participation",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "resolutionId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/com.societix.platform.paging.CursorPageCom.societix.governance.api.ResolutionController.ParticipationResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any failure, as an RFC 9457 problem with a Societix code."
+          }
+        },
+        "tags" : [ "resolution-controller" ]
+      }
+    },
+    "/api/v1/resolutions/{resolutionId}/participation/mine" : {
+      "get" : {
+        "operationId" : "ResolutionController_mine",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "resolutionId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/com.societix.governance.api.ResolutionController.MyParticipationResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any failure, as an RFC 9457 problem with a Societix code."
+          }
+        },
+        "tags" : [ "resolution-controller" ]
+      }
+    },
+    "/api/v1/resolutions/{resolutionId}/receipts/{commitment}" : {
+      "get" : {
+        "operationId" : "ResolutionController_receipt",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "resolutionId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "commitment",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/com.societix.governance.api.ResolutionController.ReceiptResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any failure, as an RFC 9457 problem with a Societix code."
+          }
+        },
+        "tags" : [ "resolution-controller" ]
+      }
+    },
+    "/api/v1/resolutions/{resolutionId}/rejections" : {
+      "get" : {
+        "operationId" : "ResolutionController_rejections",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "resolutionId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/com.societix.platform.paging.CursorPageCom.societix.governance.api.ResolutionController.RejectionResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any failure, as an RFC 9457 problem with a Societix code."
+          }
+        },
+        "tags" : [ "resolution-controller" ]
+      }
+    },
+    "/api/v1/resolutions/{resolutionId}/tally" : {
+      "get" : {
+        "operationId" : "ResolutionController_tally",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "resolutionId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/com.societix.governance.api.ResolutionController.TallyResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any failure, as an RFC 9457 problem with a Societix code."
+          }
+        },
+        "tags" : [ "resolution-controller" ]
       }
     },
     "/api/v1/session/society" : {
