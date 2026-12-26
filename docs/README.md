@@ -42,6 +42,7 @@ migrations. Diagrams under `archive/` are historical.
 
 ## Building or calling an API?
 
+- **[Helpdesk](api/helpdesk.md)** covers tickets, their categories and their workflow.
 - **[Gate operations](api/gate.md)** covers visitors and incident holds. See also the
   [vehicle register](api/vehicles.md), [parking](api/parking.md) and [workers](api/workers.md).
 - **[API conventions](api/conventions.md)** — the one active rule set for lists, errors, versions,

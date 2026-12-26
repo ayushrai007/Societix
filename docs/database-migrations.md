@@ -9,7 +9,7 @@ application starts. That way every laptop, CI run, and server ends up with the i
 
 ## Where migrations live
 
-The tree shows the files through V35. The table below lists later migrations and their reserved versions.
+The tree shows the files through V56. The table below lists later migrations and their reserved versions.
 
 ```
 backend/src/main/resources/db/migration/
@@ -44,6 +44,11 @@ backend/src/main/resources/db/migration/
 ├── V33__add_staff_membership_type.sql # SOC-51 STAFF membership type
 ├── V34__create_access_log.sql # SOC-144 access log and daily checkpoints
 ├── V35__create_member_consent.sql # SOC-142 consent choices
+├── V36__create_society_setting.sql # SOC-53 versioned settings and audit action
+├── V37__create_stored_file.sql # SOC-52 private file metadata
+├── V38__create_gate_visit_hold.sql # SOC-141 visitor incident holds
+├── V39__create_vehicle_register.sql # SOC-126 vehicle register and access tags
+├── V40__create_parking.sql # SOC-127 parking areas, slots and allotments
 ├── V41__add_committee_posts_and_delegations.sql # SOC-169 seat post titles and leave-cover delegations
 ├── V42__create_general_notices.sql   # SOC-166 general notices, frozen deliveries and read state
 ├── V43__create_ledger_vouchers.sql   # SOC-109 manual vouchers, number series, voucher fields on journals
@@ -120,10 +125,19 @@ Recent and reserved versions:
 
 ### Order of the reserved versions
 
-V1 through V55 have landed. The open PRs hold the next numbers, and they merge in this order on
-every shared database:
+Master contains migrations through V56. Apply pending reservations in ascending order on every
+shared database.
 
-**V56 (#91) → V57 (#93) → V58 (#94) → V59 (#96) → V60 (#97)**
+| Version | Reservation |
+|---|---|
+| V57–V60 | [#93](https://github.com/ayushrai007/Societix/pull/93), [#94](https://github.com/ayushrai007/Societix/pull/94), [#96](https://github.com/ayushrai007/Societix/pull/96), [#97](https://github.com/ayushrai007/Societix/pull/97), in version order |
+| V62, V64–V68 | V62 ([#98](https://github.com/ayushrai007/Societix/pull/98)), V64 ([#100](https://github.com/ayushrai007/Societix/pull/100)), V65 ([#102](https://github.com/ayushrai007/Societix/pull/102)), V66 ([#99](https://github.com/ayushrai007/Societix/pull/99)), V67 ([#106](https://github.com/ayushrai007/Societix/pull/106)), and V68 ([#103](https://github.com/ayushrai007/Societix/pull/103)) |
+| V69 | SOC-221 ([#92](https://github.com/ayushrai007/Societix/pull/92)), `V69__extend_tickets_for_complaints.sql`. Adds complaint categories, references, comments and attachments while retaining the previous ticket columns through rollout. |
+
+V69 follows the lower reservations. [#105](https://github.com/ayushrai007/Societix/pull/105)
+uses V70 and [#104](https://github.com/ayushrai007/Societix/pull/104) uses V71.
+[#107](https://github.com/ayushrai007/Societix/pull/107) also currently uses V58 and needs a distinct
+version. Recheck the order before merging.
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then
@@ -149,10 +163,10 @@ V21, every one of those still waiting takes a new number.
 **CI does not catch this.** Its tests migrate an empty database, where all the files run in order
 whatever order they merged in. Whoever merges a migration must check this table first.
 
-**New work takes V61 or later.** Once a migration is merged, a change to its schema is always a new migration.
+**New work takes V72 or later.** Once a migration is merged, a change to its schema is always a new migration.
 **Other merge constraints:**
-- #93 (V57) is stacked on #89 (V53), #96 (V59) and #97
-  (V60) are stacked on #94, which now targets `master`. Each is retargeted to `master` once the PR below it merges.
+- #96 (V59) and #97 (V60) are stacked on #94, which targets `master`. Retarget each to
+  `master` once #94 merges.
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were

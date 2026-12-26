@@ -1300,7 +1300,7 @@ _Resident complaints with categories, priorities, assignment rules, SLA timers a
 
 ### SOC-221 — Complaint tickets: categories, priority, reference, unit, reopen
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Helpdesk  |  **Labels:** `phase-2,helpdesk,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Helpdesk  |  **Labels:** `phase-2,helpdesk,nbh-review`
 
 **Description:** The PR #39 ticket has no unit or location, priority, subcategory, reference, attachments, due times or reopen path; its category is a CHECK enum and its foreign keys omit tenant_id. Add ticket_category, a society-scoped reference, unit or location, priority, visibility, due timestamps, version and a reopen event; use composite tenant keys and stored-file attachments. Publish docs/api/helpdesk.md with the state diagram. (Review items: HD-02, HD-06.)
 

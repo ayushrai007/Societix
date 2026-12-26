@@ -204,12 +204,21 @@ can change purchase cost, depreciation and ledger account. Auditors can read the
 | `POST /api/v1/societies/{societyId}/membership-requests/{membershipId}/appoint-first-secretary` | yes | | | | | | | | | |
 | `GET /api/v1/society/settings` | | yes | yes | | | | | yes | | |
 | `PUT /api/v1/society/settings/{key}` | | yes | yes | | | | | | | |
+| `GET /api/v1/ticket-categories` | | yes | yes | yes | yes | yes | yes | yes | | |
+| `POST /api/v1/ticket-categories` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/ticket-categories/{categoryId}` | | yes | yes | yes | yes | yes | yes | yes | | |
+| `PATCH /api/v1/ticket-categories/{categoryId}` | | yes | yes | yes | | | | | | |
 | `GET /api/v1/tickets` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/tickets` | | yes | yes | yes | yes | yes | yes | | | |
+| `GET /api/v1/tickets/community` | | yes | yes | yes | yes | yes | yes | yes | | |
 | `GET /api/v1/tickets/mine` | | yes | yes | yes | yes | yes | yes | | | |
 | `GET /api/v1/tickets/{ticketId}` | | yes | yes | yes | yes | yes | yes | yes | | |
 | `PUT /api/v1/tickets/{ticketId}/assignee` | | yes | yes | yes | | | | | | |
+| `POST /api/v1/tickets/{ticketId}/attachments/{fileId}/download` | | yes | yes | yes | yes | yes | yes | yes | | |
+| `POST /api/v1/tickets/{ticketId}/comments` | | yes | yes | yes | yes | yes | yes | | | |
+| `POST /api/v1/tickets/{ticketId}/reopen` | | yes | yes | yes | yes | yes | yes | | | |
 | `PUT /api/v1/tickets/{ticketId}/status` | | yes | yes | yes | | | | | | |
+| `POST /api/v1/tickets/{ticketId}/transitions` | | yes | yes | yes | | | | | | |
 | `GET /api/v1/units` | | yes | | | | | | | | |
 | `PUT /api/v1/units/{unitId}` | | yes | | | | | | | | |
 | `POST /api/v1/units/{unitId}/household-members` | | yes | | | | | | | | |

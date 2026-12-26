@@ -1001,7 +1001,8 @@ class CommitteeHandoverIT {
 
     private UUID raiseTicket(Member reporter, String title) throws Exception {
         return uuid(perform(post("/api/v1/tickets"), reporter, Map.of(
-                        "title", title, "description", "Reported by a resident", "category", "MAINTENANCE"))
+                        "title", title, "description", "Reported by a resident", "category", "MAINTENANCE",
+                        "locationLabel", "Clubhouse"))
                 .andExpect(status().isCreated()));
     }
 
