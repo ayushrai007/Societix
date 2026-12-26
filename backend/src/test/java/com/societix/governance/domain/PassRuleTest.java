@@ -17,7 +17,7 @@ class PassRuleTest {
     private static final int NO_QUORUM = 0;
 
     private static final PassRule SIMPLE = PassRule.simpleMajority();
-    private static final PassRule TWO_THIRDS = new PassRule(Type.SPECIAL_MAJORITY, null, null, null);
+    private static final PassRule TWO_THIRDS = PassRule.withDefaults(Type.SPECIAL_MAJORITY, null, null, null);
 
     @Test
     void aSimpleMajorityNeedsMoreForThanAgainst() {
@@ -88,6 +88,45 @@ class PassRuleTest {
         assertThat(PassRule.fits(2)).isTrue();
         assertThat(PassRule.fits(3)).isTrue();
         assertThat(PassRule.fits(4)).isFalse();
+    }
+
+    @Test
+    void aRequestsDefaultsAreFilledButAHalfFractionIsNot() {
+        assertThat(PassRule.withDefaults(Type.SIMPLE_MAJORITY, null, null, null)).isEqualTo(SIMPLE);
+        assertThat(PassRule.withDefaults(Type.SPECIAL_MAJORITY, Base.ROLL_WEIGHT, null, null))
+                .isEqualTo(PassRule.specialMajority(2, 3, Base.ROLL_WEIGHT));
+        assertThat(PassRule.withDefaults(Type.SPECIAL_MAJORITY, null, 3, 4))
+                .isEqualTo(PassRule.specialMajority(3, 4, Base.VOTES_CAST));
+        assertThatThrownBy(() -> PassRule.withDefaults(Type.SPECIAL_MAJORITY, null, null, 3))
+                .as("a NULL numerator is not completed").isInstanceOf(VoteException.class);
+        assertThatThrownBy(() -> PassRule.withDefaults(Type.SPECIAL_MAJORITY, null, 2, null))
+                .isInstanceOf(VoteException.class);
+        assertThatThrownBy(() -> PassRule.withDefaults(null, Base.VOTES_CAST, null, null))
+                .isInstanceOf(VoteException.class);
+    }
+
+    @Test
+    void theStoredRuleDefaultsNothing() {
+        // The constructor is the stored shape, the one the database's check accepts: every field is given.
+        assertThatThrownBy(() -> new PassRule(Type.SIMPLE_MAJORITY, null, null, null)).isInstanceOf(VoteException.class);
+        assertThatThrownBy(() -> new PassRule(Type.SPECIAL_MAJORITY, null, 2, 3)).isInstanceOf(VoteException.class);
+        assertThatThrownBy(() -> new PassRule(Type.SPECIAL_MAJORITY, Base.VOTES_CAST, null, null))
+                .isInstanceOf(VoteException.class);
+    }
+
+    @Test
+    void nonpositiveAndOversizedFractionsAreRefusedWithoutWrapping() {
+        // -1_500_000_000 doubles to 1_294_967_296 in int arithmetic, which would pass "2 × numerator > denominator".
+        for (int[] fraction : new int[][] {
+                {-1_500_000_000, 3}, {Integer.MIN_VALUE, 3}, {Integer.MIN_VALUE, 1}, {-1, 1}, {0, 1}, {-2, 3},
+                {Integer.MAX_VALUE, 3}, {Integer.MAX_VALUE, Integer.MAX_VALUE}, {2, Integer.MAX_VALUE},
+                {2, Integer.MIN_VALUE}, {1, 0}, {0, 0}, {-1, -1}, {51, 101}, {1, 2}, {50, 100}}) {
+            assertThatThrownBy(() -> PassRule.specialMajority(fraction[0], fraction[1], Base.VOTES_CAST))
+                    .as("%d/%d", fraction[0], fraction[1]).isInstanceOf(VoteException.class)
+                    .extracting(e -> ((VoteException) e).problem()).isEqualTo(com.societix.platform.error.ProblemCode.VALIDATION);
+        }
+        assertThat(PassRule.specialMajority(100, 100, Base.VOTES_CAST).denominator()).isEqualTo(100);
+        assertThat(PassRule.specialMajority(51, 100, Base.ROLL_WEIGHT).numerator()).isEqualTo(51);
     }
 
     @Test

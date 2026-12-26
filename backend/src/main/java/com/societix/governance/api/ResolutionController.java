@@ -69,7 +69,7 @@ public class ResolutionController {
     public record PassRuleRequest(@NotNull PassRule.Type type, PassRule.Base base, Integer numerator, Integer denominator) {
 
         PassRule toRule() {
-            return new PassRule(type, base, numerator, denominator);
+            return PassRule.withDefaults(type, base, numerator, denominator);
         }
     }
 

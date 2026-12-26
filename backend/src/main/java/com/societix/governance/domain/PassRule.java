@@ -37,31 +37,55 @@ public record PassRule(Type type, Base base, Integer numerator, Integer denomina
 
     public enum Outcome { PASSED, FAILED }
 
+    /**
+     * A stored rule, exactly as the database's {@code governance_resolution_pass_rule_shape} check accepts it:
+     * every field given, nothing defaulted. A simple majority is of {@link Base#VOTES_CAST} with no fraction; a
+     * special majority has a base and a fraction {@code numerator/denominator} with
+     * {@code 1 ≤ denominator ≤ 100}, {@code 1 ≤ numerator ≤ denominator} and {@code 2 × numerator > denominator}.
+     * The bounds are checked before any arithmetic, and the comparison is in {@code long}, so no input wraps.
+     * {@link #withDefaults} fills what a request may leave out.
+     */
     public PassRule {
         if (type == null) {
             throw VoteException.invalid("passRule.type is SIMPLE_MAJORITY or SPECIAL_MAJORITY");
         }
+        if (base == null) {
+            throw VoteException.invalid("passRule.base is VOTES_CAST or ROLL_WEIGHT");
+        }
         if (type == Type.SIMPLE_MAJORITY) {
-            if ((base != null && base != Base.VOTES_CAST) || numerator != null || denominator != null) {
+            if (base != Base.VOTES_CAST || numerator != null || denominator != null) {
                 throw VoteException.invalid("A simple majority is of the votes cast and takes no fraction");
             }
-            base = Base.VOTES_CAST;
-        } else {
-            base = base == null ? Base.VOTES_CAST : base;
-            if (numerator == null && denominator == null) {
-                numerator = 2;
-                denominator = 3;
-            }
-            if (numerator == null || denominator == null || denominator < 1 || denominator > MAX_DENOMINATOR
-                    || numerator > denominator || 2 * numerator <= denominator) {
-                throw VoteException.invalid("A special majority's fraction is above one half and at most one, with a"
-                        + " denominator of at most " + MAX_DENOMINATOR);
-            }
+        } else if (!isSpecialFraction(numerator, denominator)) {
+            throw VoteException.invalid("A special majority's fraction is above one half and at most one, with a"
+                    + " numerator of at least 1 and a denominator of at most " + MAX_DENOMINATOR);
         }
     }
 
+    /**
+     * The rule a request asks for, with its defaults: a simple majority's base is {@link Base#VOTES_CAST}; a
+     * special majority's base is {@link Base#VOTES_CAST} and its fraction two thirds when neither part is
+     * given. A fraction with only one part is refused, not completed.
+     */
+    public static PassRule withDefaults(Type type, Base base, Integer numerator, Integer denominator) {
+        Base resolved = base == null ? Base.VOTES_CAST : base;
+        if (type == Type.SPECIAL_MAJORITY && numerator == null && denominator == null) {
+            return new PassRule(type, resolved, 2, 3);
+        }
+        return new PassRule(type, resolved, numerator, denominator);
+    }
+
+    private static boolean isSpecialFraction(Integer numerator, Integer denominator) {
+        if (numerator == null || denominator == null) {
+            return false;
+        }
+        int n = numerator;
+        int d = denominator;
+        return d >= 1 && d <= MAX_DENOMINATOR && n >= 1 && n <= d && 2L * n > (long) d;
+    }
+
     public static PassRule simpleMajority() {
-        return new PassRule(Type.SIMPLE_MAJORITY, null, null, null);
+        return new PassRule(Type.SIMPLE_MAJORITY, Base.VOTES_CAST, null, null);
     }
 
     public static PassRule specialMajority(int numerator, int denominator, Base base) {

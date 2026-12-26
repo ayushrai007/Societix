@@ -103,7 +103,7 @@ whose options are, in order, for (0), against (1) and optionally abstain (2), so
 | `type` | The rule holds when | Fields |
 |---|---|---|
 | `SIMPLE_MAJORITY` | `FOR > AGAINST` | `base` is always `VOTES_CAST`; no fraction |
-| `SPECIAL_MAJORITY` | `base > 0` and `FOR × denominator ≥ numerator × base` | `numerator`/`denominator` default to 2/3, must be above 1/2 and at most 1, `denominator ≤ 100`; `base` defaults to `VOTES_CAST` |
+| `SPECIAL_MAJORITY` | `base > 0` and `FOR × denominator ≥ numerator × base` | `numerator`/`denominator` default to 2/3 when both are left out (one without the other is refused); integers with `1 ≤ denominator ≤ 100`, `1 ≤ numerator ≤ denominator` and `2 × numerator > denominator`, so above 1/2 and at most 1; `base` defaults to `VOTES_CAST` |
 
 - `VOTES_CAST` = `FOR + AGAINST` (the members present and voting); `ROLL_WEIGHT` = the frozen roll's whole
   weight. The base is stored with the rule.
@@ -112,6 +112,10 @@ whose options are, in order, for (0), against (1) and optionally abstain (2), so
 - **A tie fails**, under either rule, and so does a resolution with no for or against votes. The chair's
   casting vote is not modelled in a secret ballot.
 - Exactly the fraction passes ("not less than two thirds"). The comparison is in integers.
+- The API and the database accept exactly the same stored rules. `PassRule` checks the bounds before any
+  arithmetic and compares in 64-bit integers, so no value wraps; V66's `governance_resolution_pass_rule_shape`
+  names every field each rule needs (`IS NOT NULL`) and requires the whole expression to be true, so a
+  partial rule (a `SPECIAL_MAJORITY` with a `NULL` numerator, say) is refused rather than passed as UNKNOWN.
 
 The rule is frozen with the resolution: the guard trigger refuses any change to it, and the runtime role
 has no `UPDATE` on its columns. The resolution's answer carries `passRule` (`type`, `base`, `numerator`,
@@ -192,8 +196,8 @@ proof: [{side: LEFT|RIGHT, hash}]}`. Fold the leaf with each step (`node(hash, v
 
 | Code | When |
 |---|---|
-| `400 SOC-400-VALIDATION` | no `passRule` (or another malformed body): request validation, with the field in `errors` |
-| `400 SOC-400-VALIDATION-RESOLUTION` | bad options or window; a pass rule that is malformed (a fraction not above one half, a simple majority with a fraction or another base); not 2 or 3 options; option out of range; nonce or commitment not 32 bytes; the commitment does not open; `unitId` missing for a voter with several flats |
+| `400 SOC-400-VALIDATION` | no `passRule` (or another malformed body, such as a `numerator` or `denominator` too large for a 32-bit integer): request validation |
+| `400 SOC-400-VALIDATION-RESOLUTION` | bad options or window; a pass rule that is malformed (a fraction not above one half or above one, a numerator below 1, a denominator outside 1 to 100, a fraction with only one part, a simple majority with a fraction or another base); not 2 or 3 options; option out of range; nonce or commitment not 32 bytes; the commitment does not open; `unitId` missing for a voter with several flats |
 | `403 SOC-403-FORBIDDEN-BALLOT` | not an approved member (checked again under a lock when the ballot is written, so a suspension that commits during the cast counts), or not on the frozen roll (for that unit). Logged. |
 | `409 SOC-409-CONFLICT-BALLOT` | the roll line already voted (logged), or the commitment is already in the box (reuse of a nonce) |
 | `409 SOC-409-INVALID-TRANSITION-BALLOT` | before the window opens, after it ends, or once closed, by the server's clock or, when the ballot is written, the database's. Logged. |

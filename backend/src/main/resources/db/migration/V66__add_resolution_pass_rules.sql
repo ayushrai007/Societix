@@ -24,12 +24,19 @@ ALTER TABLE governance_resolution
     ADD COLUMN pass_numerator   integer,
     ADD COLUMN pass_denominator integer,
     ADD COLUMN quorum_required  integer NOT NULL CHECK (quorum_required >= 0),
-    ADD CONSTRAINT governance_resolution_pass_rule_shape CHECK (
+    -- The shape PassRule's constructor accepts, and no other. A CHECK passes when its expression is UNKNOWN, so
+    -- each rule names every field it needs (IS NOT NULL) and the whole expression must be TRUE (COALESCE to
+    -- false): a SPECIAL_MAJORITY with a NULL numerator or denominator is refused, not let through as UNKNOWN.
+    -- The numerator's bounds come before the doubling, and the doubling is in bigint, so nothing overflows.
+    ADD CONSTRAINT governance_resolution_pass_rule_shape CHECK (COALESCE(
         (pass_rule = 'SIMPLE_MAJORITY' AND pass_base = 'VOTES_CAST'
             AND pass_numerator IS NULL AND pass_denominator IS NULL)
-        OR (pass_rule = 'SPECIAL_MAJORITY'
-            AND pass_denominator BETWEEN 1 AND 100 AND pass_numerator <= pass_denominator
-            AND 2 * pass_numerator > pass_denominator)),
+        OR (pass_rule = 'SPECIAL_MAJORITY' AND pass_base IN ('VOTES_CAST', 'ROLL_WEIGHT')
+            AND pass_numerator IS NOT NULL AND pass_denominator IS NOT NULL
+            AND pass_denominator BETWEEN 1 AND 100
+            AND pass_numerator BETWEEN 1 AND pass_denominator
+            AND 2::bigint * pass_numerator > pass_denominator),
+        false)),
     ADD CONSTRAINT governance_resolution_pass_rule_motion CHECK (jsonb_array_length(options) IN (2, 3));
 
 ALTER TABLE governance_resolution_tally

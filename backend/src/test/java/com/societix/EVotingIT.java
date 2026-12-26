@@ -90,7 +90,9 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>pass rules, decided 2026-12-26: {@link #aSimpleMajorityPassesFailsOnATieAndLeavesAbstentionsOut()},
  *       {@link #aSpecialMajorityPassesAtExactlyItsFractionAndFailsJustUnder()},
  *       {@link #thePassRuleIsFrozenWithTheResolutionAndTheDatabaseChecksTheOutcome()},
- *       {@link #creatingABindingResolutionWithoutAPassRuleIsRefused()}; quorum, decided the same day:
+ *       {@link #creatingABindingResolutionWithoutAPassRuleIsRefused()},
+ *       {@link #aPassRuleOutOfBoundsIsTheDocumentedValidationResponse()},
+ *       {@link #javaAndThePassRuleCheckAcceptTheSameRules()}; quorum, decided the same day:
  *       {@link #quorumNotMetFailsEvenWithAClearMajority()}, {@link #exactlyAtQuorumPasses()},
  *       {@link #abstentionsCountTowardTurnout()}; the formulas themselves in {@code PassRuleTest}</li>
  * </ul>
@@ -898,6 +900,124 @@ class EVotingIT {
                 owner.update(insert, UUID.randomUUID(), s.id, meeting, s.farah.identity, UUID.randomUUID().toString(),
                         wrong[0], wrong[1]);
             })).as("rule %s, quorum %s", wrong[0], wrong[1]).hasStackTraceContaining((String) wrong[2]);
+        }
+    }
+
+    @Test
+    void aPassRuleOutOfBoundsIsTheDocumentedValidationResponse() throws Exception {
+        Society s = society();
+        UUID meeting = noticedMeeting(s);
+        // Each is an integer the body can carry but the rule refuses: SOC-400-VALIDATION-RESOLUTION. The first is
+        // the value whose doubling wraps in int arithmetic to a positive number above the denominator.
+        for (String refused : List.of(
+                "{\"type\":\"SPECIAL_MAJORITY\",\"numerator\":-1500000000,\"denominator\":3}",
+                "{\"type\":\"SPECIAL_MAJORITY\",\"numerator\":-2147483648,\"denominator\":1}",
+                "{\"type\":\"SPECIAL_MAJORITY\",\"numerator\":-1,\"denominator\":3}",
+                "{\"type\":\"SPECIAL_MAJORITY\",\"numerator\":0,\"denominator\":1}",
+                "{\"type\":\"SPECIAL_MAJORITY\",\"numerator\":null,\"denominator\":3}",
+                "{\"type\":\"SPECIAL_MAJORITY\",\"numerator\":2,\"denominator\":null}",
+                "{\"type\":\"SPECIAL_MAJORITY\",\"numerator\":1,\"denominator\":0}",
+                "{\"type\":\"SPECIAL_MAJORITY\",\"numerator\":-1,\"denominator\":-1}",
+                "{\"type\":\"SPECIAL_MAJORITY\",\"numerator\":101,\"denominator\":101}",
+                "{\"type\":\"SPECIAL_MAJORITY\",\"numerator\":2147483647,\"denominator\":2147483647}",
+                "{\"type\":\"SPECIAL_MAJORITY\",\"numerator\":2147483647,\"denominator\":3}",
+                "{\"type\":\"SIMPLE_MAJORITY\",\"numerator\":-1}")) {
+            motion(s, meeting, refused).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION-RESOLUTION"));
+        }
+        // Each overflows an integer, so the body itself is malformed: SOC-400-VALIDATION.
+        for (String overflow : List.of(
+                "{\"type\":\"SPECIAL_MAJORITY\",\"numerator\":3000000000,\"denominator\":3}",
+                "{\"type\":\"SPECIAL_MAJORITY\",\"numerator\":2,\"denominator\":-3000000000}",
+                "{\"type\":\"SPECIAL_MAJORITY\",\"numerator\":2,\"denominator\":99999999999999999999}")) {
+            motion(s, meeting, overflow).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
+        }
+        assertThat(inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT count(*) FROM governance_resolution WHERE meeting_id = ?", Integer.class, meeting))).isZero();
+    }
+
+    /**
+     * Java's stored shape ({@code new PassRule(...)}, which defaults nothing) and V66's
+     * {@code governance_resolution_pass_rule_shape} check accept exactly the same rules: each row is tried in
+     * both, and the database is given it as the owner, so only its constraints decide.
+     */
+    @Test
+    void javaAndThePassRuleCheckAcceptTheSameRules() throws Exception {
+        Society s = society();
+        UUID meeting = noticedMeeting(s);
+        int quorum = inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT quorum_required FROM governance_voter_roll WHERE meeting_id = ?", Integer.class, meeting));
+        JdbcTemplate owner = new JdbcTemplate(flyway.getConfiguration().getDataSource());
+        TransactionTemplate ownerTransactions = new TransactionTemplate(
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(flyway.getConfiguration().getDataSource()));
+        String insert = """
+                INSERT INTO governance_resolution (id, tenant_id, meeting_id, title, body, options, opens_at, closes_at,
+                    created_by, idempotency_key, pass_rule, pass_base, pass_numerator, pass_denominator, quorum_required)
+                VALUES (?, ?, ?, 'Repaint', '', '["For","Against"]', now(), now() + interval '1 day', ?, ?, ?, ?, ?, ?, ?)
+                """;
+        String simple = "SIMPLE_MAJORITY";
+        String special = "SPECIAL_MAJORITY";
+        String cast = "VOTES_CAST";
+        String roll = "ROLL_WEIGHT";
+        // type, base, numerator, denominator, accepted
+        List<Object[]> rules = List.of(
+                new Object[] {simple, cast, null, null, true},
+                new Object[] {simple, roll, null, null, false},
+                new Object[] {simple, null, null, null, false},
+                new Object[] {simple, cast, 2, 3, false},
+                new Object[] {simple, cast, 2, null, false},
+                new Object[] {simple, cast, null, 3, false},
+                new Object[] {special, cast, 2, 3, true},
+                new Object[] {special, roll, 2, 3, true},
+                new Object[] {special, cast, 1, 1, true},
+                new Object[] {special, cast, 51, 100, true},
+                new Object[] {special, roll, 100, 100, true},
+                new Object[] {special, cast, null, 3, false},
+                new Object[] {special, cast, 2, null, false},
+                new Object[] {special, cast, null, null, false},
+                new Object[] {special, null, 2, 3, false},
+                new Object[] {special, cast, 1, 2, false},
+                new Object[] {special, cast, 50, 100, false},
+                new Object[] {special, cast, 4, 3, false},
+                new Object[] {special, cast, 101, 101, false},
+                new Object[] {special, cast, 0, 1, false},
+                new Object[] {special, cast, -1, 1, false},
+                new Object[] {special, cast, -1_500_000_000, 3, false},
+                new Object[] {special, cast, Integer.MIN_VALUE, 3, false},
+                new Object[] {special, cast, Integer.MAX_VALUE, Integer.MAX_VALUE, false},
+                new Object[] {special, cast, 1, 0, false},
+                new Object[] {special, cast, -1, -1, false},
+                new Object[] {null, cast, null, null, false},
+                new Object[] {null, cast, 2, 3, false});
+        for (Object[] rule : rules) {
+            boolean javaAccepts;
+            try {
+                new com.societix.governance.domain.PassRule(
+                        rule[0] == null ? null : com.societix.governance.domain.PassRule.Type.valueOf((String) rule[0]),
+                        rule[1] == null ? null : com.societix.governance.domain.PassRule.Base.valueOf((String) rule[1]),
+                        (Integer) rule[2], (Integer) rule[3]);
+                javaAccepts = true;
+            } catch (com.societix.governance.domain.VoteException refused) {
+                javaAccepts = false;
+            }
+            boolean sqlAccepts;
+            try {
+                ownerTransactions.executeWithoutResult(status -> {
+                    owner.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, s.id.toString());
+                    owner.update(insert, UUID.randomUUID(), s.id, meeting, s.farah.identity, UUID.randomUUID().toString(),
+                            rule[0], rule[1], rule[2], rule[3], quorum);
+                    status.setRollbackOnly();
+                });
+                sqlAccepts = true;
+            } catch (DataAccessException refused) {
+                assertThat(refused).as("refused by a constraint, not by the guard")
+                        .hasStackTraceContaining("violates");
+                sqlAccepts = false;
+            }
+            String described = java.util.Arrays.toString(rule);
+            assertThat(javaAccepts).as("Java, " + described).isEqualTo(rule[4]);
+            assertThat(sqlAccepts).as("PostgreSQL, " + described).isEqualTo(rule[4]);
         }
     }
 
