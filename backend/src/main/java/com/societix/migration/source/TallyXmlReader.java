@@ -317,8 +317,9 @@ public final class TallyXmlReader {
             if (errors.size() != errorsBefore) {
                 return;
             }
+            // Tally has no flag of its own for a closing entry, so its voucher type name decides.
             SourceVoucher voucher = new SourceVoucher(key, type, number, date,
-                    node.childText("NARRATION"), cancelled, lines);
+                    node.childText("NARRATION"), cancelled, lines, !cancelled && YearEndClosing.isClosingType(type));
             if (!cancelled && voucher.totalDebitMinor() != voucher.totalCreditMinor()) {
                 errors.add(location, "debits and credits do not balance: debits " + rupees(voucher.totalDebitMinor())
                         + ", credits " + rupees(voucher.totalCreditMinor()));

@@ -65,6 +65,9 @@ final class VerificationCalculator {
      * @param accountsPostedByImport the accounts the import's journals post to in the ledger
      * @param existingAccounts which of the codes are ledger accounts of the society
      * @param ledgerDays the ledger's daily totals for the accounts, up to the last date
+     * @param openingBalanceOnly true for a later file whose opening balances were compared at its commit
+     *     instead of posted (SOC-200, decided 2026-12-26): the ledger before its opening date holds the
+     *     earlier files' gross entries, so its {@code OPENING} line compares balances only
      */
     record Inputs(
             LocalDate openingDate,
@@ -77,7 +80,25 @@ final class VerificationCalculator {
             List<SourceVoucher> vouchers,
             Set<String> accountsPostedByImport,
             Set<String> existingAccounts,
-            List<DailyTotal> ledgerDays) {}
+            List<DailyTotal> ledgerDays,
+            boolean openingBalanceOnly) {
+
+        Inputs(
+                LocalDate openingDate,
+                LocalDate lastDate,
+                Collection<LocalDate> periodEnds,
+                Map<String, Long> openingByLedger,
+                Map<String, Long> statedClosingByLedger,
+                boolean anyStatedClosing,
+                Map<String, String> accountOfLedger,
+                List<SourceVoucher> vouchers,
+                Set<String> accountsPostedByImport,
+                Set<String> existingAccounts,
+                List<DailyTotal> ledgerDays) {
+            this(openingDate, lastDate, periodEnds, openingByLedger, statedClosingByLedger, anyStatedClosing,
+                    accountOfLedger, vouchers, accountsPostedByImport, existingAccounts, ledgerDays, false);
+        }
+    }
 
     /** One compared line. Source or ledger amounts are null where that side cannot be read. */
     record Line(
@@ -201,7 +222,10 @@ final class VerificationCalculator {
                 }
                 Amounts ledgerAmounts = accountLedger.get(account)
                         .amounts(window, in.openingDate(), openingJournal.getOrDefault(account, new long[2]), null);
-                lines.add(compared(window, account, sourceAmounts, ledgerAmounts, mappedAccounts.contains(account)));
+                boolean balanceOnly = window.checkpoint() == Checkpoint.STATED_CLOSING
+                        || (window.checkpoint() == Checkpoint.OPENING && in.openingBalanceOnly());
+                lines.add(compared(
+                        window, account, sourceAmounts, ledgerAmounts, mappedAccounts.contains(account), balanceOnly));
             }
             for (String ledger : unmapped) {
                 Long stated = window.checkpoint() == Checkpoint.STATED_CLOSING
@@ -272,8 +296,9 @@ final class VerificationCalculator {
         return windows;
     }
 
-    private static Line compared(Window window, String account, Amounts source, Amounts ledger, boolean inSource) {
-        boolean equal = window.checkpoint() == Checkpoint.STATED_CLOSING
+    private static Line compared(
+            Window window, String account, Amounts source, Amounts ledger, boolean inSource, boolean balanceOnly) {
+        boolean equal = balanceOnly
                 ? source.balance() == ledger.balance()
                 : source.debit().equals(ledger.debit()) && source.credit().equals(ledger.credit())
                         && source.balance() == ledger.balance();

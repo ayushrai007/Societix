@@ -84,9 +84,12 @@ will use do not exist yet.
 | `POST /api/v1/imports` | | yes | yes | | | | | | | |
 | `GET /api/v1/imports/{id}` | | yes | yes | | | | | yes | | |
 | `POST /api/v1/imports/{id}/commit` | | yes | yes | | | | | | | |
+| `GET /api/v1/imports/{id}/earlier-periods` | | yes | yes | | | | | yes | | |
 | `GET /api/v1/imports/{id}/errors` | | yes | yes | | | | | yes | | |
 | `GET /api/v1/imports/{id}/ledgers` | | yes | yes | | | | | yes | | |
 | `PUT /api/v1/imports/{id}/mappings` | | yes | yes | | | | | | | |
+| `GET /api/v1/imports/{id}/opening-comparison` | | yes | yes | | | | | yes | | |
+| `GET /api/v1/imports/{id}/skipped-vouchers` | | yes | yes | | | | | yes | | |
 | `GET /api/v1/imports/{id}/verifications` | | yes | yes | | | | | yes | | yes |
 | `POST /api/v1/imports/{id}/verifications` | | | yes | | | | | | | |
 | `GET /api/v1/imports/{id}/verifications/{runId}` | | yes | yes | | | | | yes | | yes |

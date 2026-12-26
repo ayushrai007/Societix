@@ -55,7 +55,8 @@ backend/src/main/resources/db/migration/
 ├── V49__create_copilot_query_layer.sql # SOC-182 copilot views and the copilot query log
 ├── V50__create_knowledge_index.sql # SOC-180 pgvector knowledge index of help articles
 ├── V52__create_history_imports.sql   # SOC-200 part 2 import jobs, ledger mappings, read errors
-└── V58__create_import_verification.sql # SOC-202 verification runs and lines, audited acceptance
+├── V58__create_import_verification.sql # SOC-202 verification runs and lines, audited acceptance
+└── V59__import_earlier_financial_years.sql # SOC-200 part 3 earlier years' periods, skipped vouchers, commit outcome
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -109,6 +110,7 @@ Recent and reserved versions:
 | V50 | SOC-180 ([#82](https://github.com/ayushrai007/Societix/pull/82); merges after SOC-182's V49, [#81](https://github.com/ayushrai007/Societix/pull/81)) | `V50__create_knowledge_index.sql`: the `vector` extension, `knowledge_source` and `knowledge_chunk` with `vector(1024)` embeddings and an HNSW cosine index, read policy `tenant_id IS NULL OR tenant_id = app.tenant_id`, the `knowledge_store_help_chunk` and `knowledge_prune_help_chunks` definer functions, and the first four HELP articles ([API](api/knowledge-index.md)) |
 | V52 | SOC-200 part 2 ([#85](https://github.com/ayushrai007/Societix/pull/85)) | `V52__create_history_imports.sql`: `import_job` (kind, status, version, file SHA-256 and size, creator, counts), `import_ledger_mapping` (source ledger → account, unit or bill head placeholder) and `import_row_error` (location and message only), all with forced RLS and tenant-qualified keys. No file or raw rows: storage waits for SOC-52 (#69). Merges after V49–V51 (#81–#83). |
 | V58 | SOC-202 (stacked on [#85](https://github.com/ayushrai007/Societix/pull/85)) | `V58__create_import_verification.sql`: `import_verification_run` (numbered per job; `VERIFIED` only when every line matched, else `MISMATCHED`; `ACCEPTED` only by updating the latest run once with who, when and why) and `import_verification_line` (one per account and checkpoint, source against ledger, insert-only and written only in its run's transaction). A deferred check makes a run's counts equal its lines. Forced RLS, no `DELETE` grant, guard triggers, and the `IMPORT_VERIFICATION_RECORDED` and `IMPORT_MISMATCH_ACCEPTED` audit actions added to the allowlist without dropping earlier ones. Needs V52. V53 to V56 are held by #89, #90, #88 and #91, and V57 by SOC-168, so it merges after V57. |
+| V59 | SOC-200 part 3 (stacked on SOC-202's V58 and [#85](https://github.com/ayushrai007/Societix/pull/85)) | `V59__import_earlier_financial_years.sql`: `import_manual_period` (ranges listed with an upload for earlier `MANUAL` years), `import_skipped_voucher` (year-end closing entries and cancelled vouchers, listed and never posted; no narration or amounts) and `import_created_period` (the earlier periods a commit created, recorded only while that commit is in progress), all insert-only with forced RLS and no `UPDATE` or `DELETE` grant; `import_job` gains `closing_voucher_count` and the commit outcome (`opening_treatment` `POSTED`, `COMPARED` or `NONE`, `opening_date`, `created_period_count`), written once with the move to `COMMITTED`; and the `IMPORT_COMMITTED` audit action, added to the allowlist without dropping earlier ones. Needs V52 and V58. V60 is held by the SOC-203 branch, so it merges after V59. |
 
 ### Order of the reserved versions
 

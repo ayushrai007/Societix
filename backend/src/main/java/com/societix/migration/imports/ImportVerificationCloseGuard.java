@@ -1,6 +1,5 @@
 package com.societix.migration.imports;
 
-import com.societix.treasury.posting.HistoryLedgerReads;
 import com.societix.treasury.posting.PeriodCloseGuard;
 import java.time.LocalDate;
 import java.util.Optional;
@@ -13,31 +12,28 @@ import org.springframework.transaction.annotation.Transactional;
  * SOC-202: a period that holds a committed import cannot close until that import is verified, by a run
  * whose every line matched or by a treasurer's recorded acceptance of the latest run.
  *
- * <p>An import holds the dates from its opening journal (else its first voucher) to its last voucher.
+ * <p>An import holds the dates from its opening date (its opening journal's, or a later file's compared
+ * opening balances', else its first voucher's) to its last voucher.
  */
 @Component
 class ImportVerificationCloseGuard implements PeriodCloseGuard {
 
     private final ImportVerificationRepository runs;
     private final ImportJobRepository jobs;
-    private final HistoryLedgerReads ledger;
+    private final HistoryImportService imports;
 
-    ImportVerificationCloseGuard(ImportVerificationRepository runs, ImportJobRepository jobs, HistoryLedgerReads ledger) {
+    ImportVerificationCloseGuard(ImportVerificationRepository runs, ImportJobRepository jobs, HistoryImportService imports) {
         this.runs = runs;
         this.jobs = jobs;
-        this.ledger = ledger;
+        this.imports = imports;
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
     public Optional<String> reasonToKeepOpen(UUID tenantId, LocalDate startsOn, LocalDate endsOn) {
         for (ImportVerificationRepository.UnverifiedJob job : runs.unverifiedCommittedJobs()) {
-            LocalDate first = job.firstDate();
-            boolean hasOpening = jobs.ledgers(job.id()).stream().anyMatch(mapping -> mapping.openingBalanceMinor() != 0);
-            if (hasOpening) {
-                first = ledger.postedDate(tenantId, job.kind().sourceType(), HistoryImportService.OPENING_SOURCE_KEY)
-                        .orElse(first);
-            }
+            LocalDate first = jobs.find(job.id()).map(found -> imports.openingDateOf(tenantId, found))
+                    .orElse(job.firstDate());
             LocalDate last = job.lastDate() != null ? job.lastDate() : first;
             if (first == null || first.isAfter(endsOn) || last.isBefore(startsOn)) {
                 continue;

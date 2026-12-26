@@ -1,7 +1,8 @@
 # History imports API (SOC-200)
 
-**Status:** Part 2 built on `fm/soc-200-import-jobs` (stacked on #84). The plan is
-[SOC-200-history-import.md](../delivery/tasks/SOC-200-history-import.md).
+**Status:** Part 2 built on `fm/soc-200-import-jobs` (stacked on #84); SOC-202 verification on
+`fm/soc-202-balance-verification`; part 3 (earlier financial years, rules decided 2026-12-26) on
+`fm/soc-200-earlier-years`. The plan is [SOC-200-history-import.md](../delivery/tasks/SOC-200-history-import.md).
 
 A society brings its accounting history from Tally or from a ledger sheet. One person uploads the
 export and gets a **preview**: counts, the source ledgers to map, and the read errors. They map every
@@ -17,13 +18,14 @@ Another society's job returns `404`. Errors are `application/problem+json`
 | Endpoint | Roles |
 |---|---|
 | `POST /api/v1/imports`, `PUT /api/v1/imports/{id}/mappings`, `POST /api/v1/imports/{id}/commit` | `TREASURER` or `SECRETARY` |
-| `GET /api/v1/imports/{id}`, `GET .../ledgers`, `GET .../errors` | `TREASURER`, `SECRETARY` or `AUDITOR` |
+| `GET /api/v1/imports/{id}`, `GET .../ledgers`, `GET .../errors`, `GET .../earlier-periods`, `GET .../opening-comparison`, `GET .../skipped-vouchers` | `TREASURER`, `SECRETARY` or `AUDITOR` |
 | `POST /api/v1/imports/{id}/verifications`, `POST .../verifications/{runId}/accept` (SOC-202) | `TREASURER` |
 | `GET /api/v1/imports/{id}/verifications`, `GET .../verifications/{runId}`, `GET .../{runId}/lines` (SOC-202) | `TREASURER`, `SECRETARY`, `AUDITOR` or `ACCOUNTANT`, the readers of the ledger reports |
 
 ## Upload and preview: `POST /api/v1/imports`
 
-`multipart/form-data` with `kind` and `file`:
+`multipart/form-data` with `kind`, `file` and, for a society that keeps earlier years in `MANUAL` mode,
+an optional JSON part `periods` (see [Earlier financial years](#earlier-financial-years-soc-200-part-3)):
 
 | Kind | File |
 |---|---|
@@ -41,11 +43,17 @@ The file is read with the part-1 readers (`com.societix.migration.source`) and *
   "id": "…", "kind": "TALLY_XML", "status": "PREVIEWED", "version": 0,
   "fileSha256": "64 hex digits", "fileSizeBytes": 2048, "complete": true,
   "counts": {"ledgers": 5, "unmappedRequiredLedgers": 4, "vouchers": 2, "cancelledVouchers": 1,
-             "errors": 0, "postedJournals": null, "alreadyPostedJournals": null},
+             "errors": 0, "postedJournals": null, "alreadyPostedJournals": null, "yearEndClosingVouchers": 0},
   "openingBalanceDifferenceMinor": 0, "firstDate": "2026-12-01", "lastDate": "2026-12-02",
   "createdBy": "…", "createdAt": "…", "committedBy": null, "committedAt": null,
   "ledgers": {"items": [ … ], "nextCursor": null},
-  "errors": {"items": [{"location": "voucher v-9", "message": "debits and credits differ"}], "nextCursor": null}
+  "errors": {"items": [{"location": "voucher v-9", "message": "debits and credits differ"}], "nextCursor": null},
+  "skippedVouchers": {"items": [{"position": 0, "reason": "CANCELLED", "sourceKey": "v-3", "voucherType": "Payment",
+                                  "voucherNumber": "2", "date": "2026-12-02"}], "nextCursor": null},
+  "plan": {"openingDate": "2026-12-01", "openingTreatment": "POSTED", "openingDifferences": 0, "createdPeriods": null,
+           "earlierPeriods": {"items": [], "nextCursor": null},
+           "openingComparison": {"items": [], "nextCursor": null},
+           "blockers": ["A source ledger with a balance or used by a voucher being posted is unmapped"]}
 }
 ```
 
@@ -53,10 +61,13 @@ The file is read with the part-1 readers (`com.societix.migration.source`) and *
   voucher (a sheet's only ledgers). Each item is `sourceLedger`, `openingBalanceMinor` (paise, debit
   positive), `voucherCount` (postable vouchers that use it), `required`, `mapped`, `targetKind`,
   `accountCode`, `unitId`, `billHead`. A ledger is **required** when it has a non-zero opening balance
-  or any postable voucher.
+  or any postable voucher, even when its balance is zero (decided 2026-12-26).
 - **Errors** carry a location and a message only. The readers never quote narration or field values,
   which may hold residents' personal data.
-- **Counts.** `vouchers` counts postable vouchers; cancelled ones are counted apart and never posted.
+- **Counts.** `vouchers` counts postable vouchers; cancelled ones and year-end closing entries are counted
+  apart (`cancelledVouchers`, `yearEndClosingVouchers`), listed in `skippedVouchers` and never posted.
+- **Plan** is what the commit would do now; see [Earlier financial years](#earlier-financial-years-soc-200-part-3).
+  `blockers` lists every reason the commit would be refused now, in words; it is empty once committed.
   `complete: false` means reading stopped early (a malformed file or a limit); such a job can never be
   committed.
 - The status is always `PREVIEWED` here: the job is created and read in the same request. `202` keeps
@@ -64,11 +75,16 @@ The file is read with the part-1 readers (`com.societix.migration.source`) and *
 
 ## Preview: `GET /api/v1/imports/{id}`
 
-The same body, with the first page of ledgers (by name, byte order) and errors (in file order).
-`limit` (1 to 100, default 50) sizes both pages. Further pages:
+The same body, with the first page of ledgers (by name, byte order), errors and skipped vouchers (in file
+order), earlier periods (by date) and opening comparison lines (by account code). `limit` (1 to 100,
+default 50) sizes every page. `openingDate`, as the commit would take it, previews a commit on that date.
+Further pages:
 
 - `GET /api/v1/imports/{id}/ledgers?cursor=&limit=` → `{items, nextCursor}`
 - `GET /api/v1/imports/{id}/errors?cursor=&limit=` → `{items, nextCursor}`
+- `GET /api/v1/imports/{id}/skipped-vouchers?cursor=&limit=` → `{items, nextCursor}`
+- `GET /api/v1/imports/{id}/earlier-periods?openingDate=&cursor=&limit=` → `{items, nextCursor}`
+- `GET /api/v1/imports/{id}/opening-comparison?openingDate=&cursor=&limit=` → `{items, nextCursor}`
 
 Cursors are opaque; a cursor the server did not issue is `400 SOC-400-VALIDATION`.
 
@@ -116,21 +132,27 @@ Refused, in this order, with nothing posted:
 | `409 SOC-409-CONFLICT-IMPORT` | The file's SHA-256 differs from the job's |
 | `409 SOC-409-CONFLICT-IMPORT` | The job has read errors or is incomplete |
 | `409 SOC-409-CONFLICT-IMPORT` | The opening balances do not balance (Societix never adds a balancing line) |
-| `409 SOC-409-CONFLICT-IMPORT` | A required ledger (non-zero balance, or used by a voucher) is unmapped |
+| `409 SOC-409-CONFLICT-IMPORT` | A required ledger (non-zero balance, or used by a voucher being posted even with a zero balance) is unmapped |
 | `409 SOC-409-CONFLICT-IMPORT` | A mapped account is no longer active |
 | `400 SOC-400-VALIDATION-IMPORT` | `openingDate` is after the first voucher, or missing when there are opening balances but no vouchers |
-| `409 SOC-409-CONFLICT-IMPORT` | A new journal's date that no `OPEN` accounting period accepts. A journal already posted with the same date and lines needs no open period, so an export that repeats unchanged vouchers from a closed period still imports its new ones. Imports never move an entry to the current period (R7.5 does not apply); creating earlier financial years' periods is a later part. |
+| `409 SOC-409-CONFLICT-IMPORT` | The society has any `CLOSED` accounting period (decided 2026-12-26) |
+| `409 SOC-409-CONFLICT-IMPORT` | The file starts before a history that is already committed (history is imported oldest file first) |
+| `409 SOC-409-CONFLICT-IMPORT` | A later file's opening balances differ from the ledger before its opening date; the detail names up to five accounts with both amounts |
+| `409 SOC-409-CONFLICT-IMPORT` | The earlier periods cannot be added: manual ranges leave a gap or overlap or are missing, ranges were listed for a generated year, a generated year cannot join up with the earliest period, a period is `CLOSING`, or the society has no period at all |
+| `409 SOC-409-CONFLICT-IMPORT` | A new journal's date that no `OPEN` accounting period accepts, after the earlier periods are added. A journal already posted with the same date and lines needs no open period, so an export that repeats unchanged vouchers from a closing period still imports its new ones. Imports never move an entry to the current period (R7.5 does not apply). |
 | `409 SOC-409-CONFLICT-IMPORT` | A source key that was posted before with different content (never overwritten; a correction is a reversal) |
 
-What it posts, as `ORDINARY` ledger transactions with `source_type` `IMPORT_TALLY` or `IMPORT_SHEET`:
+What it does, in one transaction: it adds the [earlier financial years' periods](#earlier-financial-years-soc-200-part-3)
+the history needs, then posts, as `ORDINARY` ledger transactions with `source_type` `IMPORT_TALLY` or
+`IMPORT_SHEET`:
 
 1. **The opening balances as one balanced journal** on `openingDate`, or else the first voucher's date,
-   one line per ledger with a balance, on its mapped account. Its source key is `opening`, so a society
-   has at most one opening journal per source system: a later file with other opening balances is a
-   conflict (comparing later files' opening balances is a later part).
+   one line per ledger with a balance, on its mapped account, **only for the earliest file** of the
+   society's history. Its source key is `opening`, so a society has at most one opening journal per source
+   system. A later file posts none: its opening balances are compared instead (decided 2026-12-26).
 2. **Each voucher** on its own date, one line per non-zero source line, with the description
    `Imported <type> <number>`. Narration is not posted, because it may hold residents' personal data.
-   Cancelled vouchers are not posted.
+   Cancelled vouchers and year-end closing entries are not posted.
 
 Each journal's idempotency key is `import:<source_type>:<source key>` (the Tally GUID or REMOTEID, or a
 sheet's `sheet:<type>|<number>|<date>`). Posting a key that is already in the ledger with the same date
@@ -138,8 +160,61 @@ and lines posts nothing and counts it in `alreadyPostedJournals`, so a retried o
 posts twice. Such a journal is matched before the open-period check, so it may lie in a period that has
 closed since; only the new journals need an `OPEN` period.
 
-`200` with the job: `status` `COMMITTED`, `committedBy`, `committedAt`, `counts.postedJournals` and
-`counts.alreadyPostedJournals`.
+`200` with the job: `status` `COMMITTED`, `committedBy`, `committedAt`, `counts.postedJournals`,
+`counts.alreadyPostedJournals`, and `plan` with what the commit did: `openingTreatment`, `openingDate`,
+`createdPeriods` and the created periods (with their `periodId`) in `earlierPeriods`. The commit is in the
+audit chain as `IMPORT_COMMITTED`.
+
+## Earlier financial years (SOC-200 part 3)
+
+Rules decided by the product owner on 2026-12-26.
+
+**Periods.** Onboarding creates only the current financial year. The commit adds the periods from 1 April
+of the financial year that holds the history's first date (the opening date) to the day before the
+society's earliest period, with no gap or overlap, each inside one financial year, in the society's own
+mode for that year: `MONTHLY` and `ANNUAL` years are generated as onboarding generates them, and `MANUAL`
+years take the ranges listed with the upload:
+
+```
+periods: [{"startsOn": "2024-04-01", "endsOn": "2024-09-30"}, {"startsOn": "2024-10-01", "endsOn": "2025-03-31"}]
+```
+
+The ranges must be in date order, not overlap and each stay inside one financial year (`400` otherwise);
+whether they cover the manual years exactly is checked against the society's periods at preview and
+commit. This is the one exception to the rule that a new period follows the latest one (R8.2). The commit
+approval covers them: each gets a `PERIOD_CREATED` event by the committer, naming the import, and each
+financial year a `treasury.period.created` outbox event with `importJobId`. Before the commit,
+`earlierPeriods` lists `{startsOn, endsOn, mode, periodId: null}` for each period it would add; after it,
+the periods it added. A file whose dates are all inside the existing periods adds none.
+
+**Closed periods.** Once the society has any `CLOSED` period, no commit is accepted (`409`): older
+history would change the balances that period was closed on. While a period is `CLOSING`, no earlier
+period is added, so periods still close in date order. The earlier periods are then closed with the usual
+maker-checker steps, in date order, and only once the import is verified or its differences accepted
+(SOC-202).
+
+**Several files.** Only the earliest file's opening balances are posted. A file is the earliest when the
+society has no other committed import, or its opening journal is already in the ledger with the same date
+and lines (the same file again). A later Tally file posts no opening journal; `openingTreatment` is
+`COMPARED`, and `openingComparison` lists, per account, its opening balances summed through its mapping
+against every ledger entry dated before its opening date:
+
+```json
+{"accountCode": "IMP-BANK", "sourceBalanceMinor": 160000, "ledgerBalanceMinor": 150000, "differenceMinor": -10000}
+```
+
+Every account with either balance has a line. Any non-zero `differenceMinor` blocks the commit. A ledger
+sheet states no opening balances, so its treatment is `NONE` and nothing is compared. A file that starts
+before the history already committed is refused, because that history's opening journal cannot be
+removed. Note that Tally starts each year with income and expenditure ledgers at zero while Societix keeps
+those accounts running (no closing journal, R5.4), so a real later Tally file differs on them; see
+[Problems found in part 3](../delivery/tasks/SOC-200-history-import.md#problems-found-in-part-3).
+
+**Year-end closing entries** are left out and listed in `skippedVouchers` with `reason`
+`YEAR_END_CLOSING` (cancelled vouchers with `CANCELLED`): source key, type, number and date, never
+narration or amounts. Tally marks them by voucher type name (`Closing Entry`, `Year End Closing` and the
+others listed in the [plan](../delivery/tasks/SOC-200-history-import.md#the-entries)); a ledger sheet by
+an optional `Year End Closing` column (`Yes`/`No`), else by the same type names.
 
 **One transaction, not `JobRuns`.** The commit runs in the request and in one database transaction:
 every journal and the job's new status commit together or not at all. `JobRuns` (SOC-23) claims
@@ -185,7 +260,7 @@ may map to one account). Amounts are paise, **debit positive**.
 
 | Checkpoint | Date | Source | Ledger |
 |---|---|---|---|
-| `OPENING` | the opening journal's date, else the first voucher's | the opening balances | every entry before that date plus the import's opening journal |
+| `OPENING` | the import's opening date (its opening journal's, or a later file's compared date), else the first voucher's | the opening balances | every entry before that date plus the import's opening journal. A later file posted none, so its line compares balances only |
 | `PERIOD_END` | every accounting period end between the opening and last dates | opening plus vouchers to that date; debits and credits since the previous checkpoint | every entry to that date; debits and credits since the previous checkpoint, without the opening journal |
 | `LAST_DATE` | the last imported date, when no period ends on it | as above | as above |
 | `STATED_CLOSING` | the last imported date, when the file states closing balances | Tally's own `CLOSINGBALANCE` per ledger (a ledger record without one states zero) | the balance on that date |
@@ -240,7 +315,9 @@ period that overlaps its dates (opening date to last imported date) **cannot sta
 confirmed closed**: `409 SOC-409-CONFLICT-ACCOUNTING-PERIOD` naming the import. The treasury close asks a
 `PeriodCloseGuard` that the migration module implements, so treasury does not depend on migration.
 
+Verification leaves out what the import did not post (cancelled vouchers and year-end closing entries)
+on both sides, and compares Tally's stated closing balances without the closing entries.
+
 ## Not built yet
 
-Creating earlier financial years' periods through the import, comparing a later file's opening
-balances, cancelling a job, units and members kinds, and retained source data.
+Cancelling a job, units and members kinds, and retained source data.

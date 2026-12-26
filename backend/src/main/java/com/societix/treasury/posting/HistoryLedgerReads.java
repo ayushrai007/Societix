@@ -3,6 +3,7 @@ package com.societix.treasury.posting;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -31,6 +32,12 @@ public interface HistoryLedgerReads {
      * other entry.
      */
     List<DailyTotal> dailyTotals(UUID tenantId, Collection<String> accountCodes, LocalDate through, ImportedSource source);
+
+    /**
+     * Every account's balance in paise, debit positive, from all of the society's entries dated before
+     * {@code date}. Accounts with a zero balance are left out.
+     */
+    Map<String, Long> balancesBefore(UUID tenantId, LocalDate date);
 
     /** One accounting period, as the period read API lists it. */
     record PeriodEnd(long periodId, LocalDate startsOn, LocalDate endsOn, String status) {}

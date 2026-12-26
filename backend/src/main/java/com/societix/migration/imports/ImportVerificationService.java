@@ -19,7 +19,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -92,7 +91,18 @@ public class ImportVerificationService {
                 stated.merge(sourceLedger.name(), closing, Math::addExact);
             }
         }
-        List<SourceVoucher> vouchers = result.vouchers().stream().filter(voucher -> !voucher.cancelled()).toList();
+        // Cancelled vouchers and year-end closing entries were never posted, so neither side counts them.
+        List<SourceVoucher> vouchers = result.vouchers().stream().filter(SourceVoucher::postable).toList();
+        if (anyStated) {
+            // Tally's stated closing balances include the closing entries the import left out; compare the
+            // balances without them, as the ledger holds them.
+            for (SourceVoucher voucher : result.vouchers()) {
+                if (voucher.yearEndClosing() && !voucher.cancelled()) {
+                    voucher.lines().forEach(line -> stated.computeIfPresent(line.ledgerName(), (name, balance) ->
+                            Math.addExact(balance, Math.subtractExact(line.creditMinor(), line.debitMinor()))));
+                }
+            }
+        }
         Map<String, String> accountOf = new HashMap<>();
         for (LedgerMapping mapping : jobs.ledgers(jobId)) {
             if (mapping.mapped()) {
@@ -102,15 +112,14 @@ public class ImportVerificationService {
 
         String sourceType = job.kind().sourceType();
         boolean hasOpening = opening.values().stream().anyMatch(balance -> balance != 0);
-        Optional<LocalDate> openingJournalDate = hasOpening
-                ? ledger.postedDate(tenantId, sourceType, HistoryImportService.OPENING_SOURCE_KEY)
-                : Optional.empty();
-        LocalDate openingDate = openingJournalDate.orElse(job.firstDate());
+        // A later file's opening balances were compared at its commit, not posted (decided 2026-12-26).
+        boolean ownOpening = hasOpening && imports.postedOpeningJournal(job);
+        LocalDate openingDate = imports.openingDateOf(tenantId, job);
         LocalDate lastDate = job.lastDate() != null ? job.lastDate() : openingDate;
         Set<String> voucherKeys = new HashSet<>();
         vouchers.forEach(voucher -> voucherKeys.add(voucher.sourceKey()));
         ImportedSource source = new ImportedSource(
-                sourceType, voucherKeys, hasOpening ? HistoryImportService.OPENING_SOURCE_KEY : null);
+                sourceType, voucherKeys, ownOpening ? HistoryImportService.OPENING_SOURCE_KEY : null);
 
         List<Line> lines = List.of();
         if (openingDate != null) {
@@ -124,7 +133,8 @@ public class ImportVerificationService {
             VerificationCalculator.Inputs inputs = new VerificationCalculator.Inputs(
                     openingDate, lastDate, periodEnds, opening, stated, anyStated, accountOf, vouchers, postedBy,
                     ledger.accountCodes(tenantId, accounts),
-                    ledger.dailyTotals(tenantId, accounts, lastDate, source));
+                    ledger.dailyTotals(tenantId, accounts, lastDate, source),
+                    job.openingTreatment() == OpeningTreatment.COMPARED);
             lines = VerificationCalculator.compare(inputs);
         }
 

@@ -1,11 +1,13 @@
 package com.societix.migration.imports;
 
 import com.societix.platform.tenancy.RequestTenantContext;
+import com.societix.treasury.posting.PeriodRange;
 import jakarta.validation.Valid;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -46,19 +48,67 @@ public class ImportJobController {
         this.limits = limits;
     }
 
+    /**
+     * {@code periods}, an optional JSON part, lists the accounting periods for earlier financial years the
+     * society keeps in {@code MANUAL} mode, in date order: {@code [{"startsOn": …, "endsOn": …}]}.
+     */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize(MAKERS)
     public ResponseEntity<ImportJobResponse> create(
-            @AuthenticationPrincipal Jwt jwt, @RequestParam ImportKind kind, @RequestPart("file") MultipartFile file) {
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam ImportKind kind,
+            @RequestPart("file") MultipartFile file,
+            @RequestPart(value = "periods", required = false) List<PeriodRangeRequest> periods) {
+        List<PeriodRange> ranges = periods == null ? List.of() : periods.stream()
+                .map(range -> range == null ? null : new PeriodRange(range.startsOn(), range.endsOn()))
+                .toList();
         ImportJobResponse response = ImportJobResponse.from(
-                imports.create(RequestTenantContext.require(), userId(jwt), kind, bytes(file)));
+                imports.create(RequestTenantContext.require(), userId(jwt), kind, bytes(file), ranges));
         return ResponseEntity.accepted().location(URI.create("/api/v1/imports/" + response.id())).body(response);
     }
 
+    /** One manual period listed with the upload. */
+    public record PeriodRangeRequest(LocalDate startsOn, LocalDate endsOn) {}
+
+    /** {@code openingDate}, as the commit would take it, previews the commit on that date. */
     @GetMapping("/{id}")
     @PreAuthorize(READERS)
-    public ImportJobResponse get(@PathVariable UUID id, @RequestParam(required = false) Integer limit) {
-        return ImportJobResponse.from(imports.preview(RequestTenantContext.require(), id, null, null, limit));
+    public ImportJobResponse get(
+            @PathVariable UUID id,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate openingDate) {
+        return ImportJobResponse.from(imports.preview(RequestTenantContext.require(), id, limit, openingDate));
+    }
+
+    @GetMapping("/{id}/earlier-periods")
+    @PreAuthorize(READERS)
+    public ImportJobResponse.PageResponse<ImportJobResponse.PeriodResponse> earlierPeriods(
+            @PathVariable UUID id,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate openingDate,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(required = false) Integer limit) {
+        return ImportJobResponse.periods(
+                imports.earlierPeriods(RequestTenantContext.require(), id, openingDate, cursor, limit));
+    }
+
+    @GetMapping("/{id}/opening-comparison")
+    @PreAuthorize(READERS)
+    public ImportJobResponse.PageResponse<OpeningLine> openingComparison(
+            @PathVariable UUID id,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate openingDate,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(required = false) Integer limit) {
+        return ImportJobResponse.page(
+                imports.openingComparison(RequestTenantContext.require(), id, openingDate, cursor, limit));
+    }
+
+    @GetMapping("/{id}/skipped-vouchers")
+    @PreAuthorize(READERS)
+    public ImportJobResponse.PageResponse<SkippedVoucher> skippedVouchers(
+            @PathVariable UUID id,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(required = false) Integer limit) {
+        return ImportJobResponse.page(imports.skippedVouchers(RequestTenantContext.require(), id, cursor, limit));
     }
 
     @GetMapping("/{id}/ledgers")

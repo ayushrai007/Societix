@@ -7,11 +7,14 @@ import java.time.LocalDate;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -126,6 +129,26 @@ public class HistoryLedgerReadService implements HistoryLedgerReads {
                 textArray(refs(source)),
                 textArray(accountCodes),
                 through);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    public Map<String, Long> balancesBefore(UUID tenantId, LocalDate date) {
+        tenantSql.setTenant(tenantId);
+        Map<String, Long> balances = new TreeMap<>();
+        jdbc.query(
+                """
+                SELECT account.code, sum(entry.debit_minor) - sum(entry.credit_minor) AS balance
+                FROM ledger_entry entry
+                JOIN ledger_transaction txn ON txn.tenant_id = entry.tenant_id AND txn.id = entry.txn_id
+                JOIN ledger_account account ON account.tenant_id = entry.tenant_id AND account.id = entry.account_id
+                WHERE txn.txn_date < ?
+                GROUP BY account.code
+                HAVING sum(entry.debit_minor) <> sum(entry.credit_minor)
+                """,
+                (RowCallbackHandler) row -> balances.put(row.getString("code"), row.getLong("balance")),
+                date);
+        return balances;
     }
 
     private static Set<String> refs(ImportedSource source) {

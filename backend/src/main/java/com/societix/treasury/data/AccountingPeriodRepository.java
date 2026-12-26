@@ -70,6 +70,20 @@ public class AccountingPeriodRepository {
         return one("ORDER BY starts_on DESC LIMIT 1");
     }
 
+    public Optional<AccountingPeriod> findEarliest() {
+        return one("ORDER BY starts_on LIMIT 1");
+    }
+
+    public boolean hasClosed() {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM accounting_period WHERE status = 'CLOSED')", Boolean.class));
+    }
+
+    public boolean hasClosing() {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM accounting_period WHERE status = 'CLOSING')", Boolean.class));
+    }
+
     public Optional<AccountingPeriod> findStartingOn(LocalDate startsOn) {
         return one("WHERE starts_on = ?", startsOn);
     }
@@ -181,13 +195,17 @@ public class AccountingPeriodRepository {
     }
 
     public long insertManual(UUID tenantId, LocalDate startsOn, LocalDate endsOn) {
+        return insert(tenantId, startsOn, endsOn, PeriodOrigin.MANUAL);
+    }
+
+    public long insert(UUID tenantId, LocalDate startsOn, LocalDate endsOn, PeriodOrigin origin) {
         return jdbc.queryForObject(
-                "INSERT INTO accounting_period(tenant_id, starts_on, ends_on, origin) "
-                        + "VALUES (?, ?, ?, 'MANUAL') RETURNING id",
+                "INSERT INTO accounting_period(tenant_id, starts_on, ends_on, origin) VALUES (?, ?, ?, ?) RETURNING id",
                 Long.class,
                 tenantId,
                 startsOn,
-                endsOn);
+                endsOn,
+                origin.name());
     }
 
     public void updateDates(long id, LocalDate startsOn, LocalDate endsOn) {

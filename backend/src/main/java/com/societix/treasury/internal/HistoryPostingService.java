@@ -1,17 +1,31 @@
 package com.societix.treasury.internal;
 
 import com.societix.platform.identity.domain.TenantSql;
+import com.societix.platform.outbox.OutboxEvent;
+import com.societix.platform.outbox.OutboxWriter;
+import com.societix.platform.society.domain.AccountingPeriodMode;
+import com.societix.treasury.data.AccountingPeriodRepository;
+import com.societix.treasury.data.AccountingPeriodRepository.Event;
 import com.societix.treasury.data.LedgerAdjustmentRepository;
+import com.societix.treasury.domain.AccountingCalendar;
+import com.societix.treasury.domain.AccountingPeriod;
 import com.societix.treasury.domain.AccountingPeriodConflictException;
+import com.societix.treasury.domain.EarlierPeriodPlanner;
 import com.societix.treasury.domain.EntryKind;
+import com.societix.treasury.domain.PeriodOrigin;
 import com.societix.treasury.domain.PostingPeriod;
 import com.societix.treasury.domain.PostingSource;
+import com.societix.treasury.posting.EarlierPeriods;
+import com.societix.treasury.posting.EarlierPeriodsConflictException;
 import com.societix.treasury.posting.HistoryPostings;
 import com.societix.treasury.posting.ImportedJournal;
 import com.societix.treasury.posting.ImportedJournalConflictException;
+import com.societix.treasury.posting.PeriodRange;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -19,6 +33,9 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -27,6 +44,9 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Posts imported journals as {@code ORDINARY} transactions on their own dates (SOC-200). A journal goes
  * only into the {@code OPEN} period that covers its date; it is never redirected to the current period.
+ *
+ * <p>It also adds the earlier financial years' periods an import needs (SOC-200 part 3, decided
+ * 2026-12-26), the one path that may add periods before the society's earliest one (the exception to R8.2).
  */
 @Service
 public class HistoryPostingService implements HistoryPostings {
@@ -39,17 +59,97 @@ public class HistoryPostingService implements HistoryPostings {
     private final TenantSql tenantSql;
     private final JdbcTemplate jdbc;
     private final AccountingPeriodService periods;
+    private final AccountingPeriodRepository periodRows;
     private final LedgerAdjustmentRepository accounts;
+    private final OutboxWriter outbox;
+    private final JsonMapper jsonMapper;
 
     public HistoryPostingService(
             TenantSql tenantSql,
             JdbcTemplate jdbc,
             AccountingPeriodService periods,
-            LedgerAdjustmentRepository accounts) {
+            AccountingPeriodRepository periodRows,
+            LedgerAdjustmentRepository accounts,
+            OutboxWriter outbox,
+            JsonMapper jsonMapper) {
         this.tenantSql = tenantSql;
         this.jdbc = jdbc;
         this.periods = periods;
+        this.periodRows = periodRows;
         this.accounts = accounts;
+        this.outbox = outbox;
+        this.jsonMapper = jsonMapper;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockPeriods(UUID tenantId) {
+        tenantSql.setTenant(tenantId);
+        periodRows.lockSociety(tenantId);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    public boolean hasClosedPeriod(UUID tenantId) {
+        tenantSql.setTenant(tenantId);
+        return periodRows.hasClosed();
+    }
+
+    static final String CLOSING_PERIOD = "An accounting period is CLOSING; finish or reject that close before the "
+            + "import adds earlier periods, so that periods still close in date order";
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    public EarlierPeriods planEarlierPeriods(UUID tenantId, LocalDate firstDate, List<PeriodRange> manualRanges) {
+        tenantSql.setTenant(tenantId);
+        LocalDate earliest = periodRows.findEarliest().map(AccountingPeriod::startsOn).orElse(null);
+        EarlierPeriods plan = EarlierPeriodPlanner.plan(
+                firstDate, earliest, year -> periodRows.modeFor(tenantId, year), List.copyOf(manualRanges));
+        if (!plan.periods().isEmpty() && periodRows.hasClosing()) {
+            // An earlier OPEN period would let that close be confirmed out of date order.
+            return new EarlierPeriods(List.of(), CLOSING_PERIOD);
+        }
+        return plan;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<EarlierPeriods.Created> createEarlierPeriods(
+            UUID tenantId, UUID actorId, UUID importId, LocalDate firstDate, List<PeriodRange> manualRanges) {
+        lockPeriods(tenantId);
+        if (periodRows.hasClosed()) {
+            throw new EarlierPeriodsConflictException("The society has a CLOSED accounting period");
+        }
+        EarlierPeriods plan = planEarlierPeriods(tenantId, firstDate, manualRanges);
+        if (plan.problem() != null) {
+            throw new EarlierPeriodsConflictException(plan.problem());
+        }
+
+        String reason = "Created by history import " + importId;
+        List<EarlierPeriods.Created> created = new ArrayList<>();
+        Map<LocalDate, ObjectNode> years = new LinkedHashMap<>();
+        for (EarlierPeriods.Planned period : plan.periods()) {
+            PeriodOrigin origin = AccountingPeriodMode.valueOf(period.mode()) == AccountingPeriodMode.MANUAL
+                    ? PeriodOrigin.MANUAL : PeriodOrigin.GENERATED;
+            LocalDate year = AccountingCalendar.financialYearStart(period.startsOn());
+            long id = periodRows.insert(tenantId, period.startsOn(), period.endsOn(), origin);
+            periodRows.appendEvent(tenantId, new Event("PERIOD_CREATED", actorId, id, null, year, null, "OPEN", reason));
+            ObjectNode payload = years.computeIfAbsent(year, start -> {
+                ObjectNode node = jsonMapper.createObjectNode()
+                        .put("financialYearStart", start.toString())
+                        .put("origin", origin.name())
+                        .put("importJobId", importId.toString());
+                node.putArray("periods");
+                return node;
+            });
+            ((ArrayNode) payload.get("periods")).addObject()
+                    .put("periodId", id)
+                    .put("startsOn", period.startsOn().toString())
+                    .put("endsOn", period.endsOn().toString());
+            created.add(new EarlierPeriods.Created(id, period.startsOn(), period.endsOn(), period.mode()));
+        }
+        years.values().forEach(payload -> outbox.append(new OutboxEvent(tenantId, "treasury.period.created", payload)));
+        return created;
     }
 
     @Override
@@ -134,14 +234,32 @@ public class HistoryPostingService implements HistoryPostings {
         return Outcome.POSTED;
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    public boolean postedWithSameContent(UUID tenantId, ImportedJournal journal) {
+        tenantSql.setTenant(tenantId);
+        return posted(journal.idempotencyKey(), journal) == Posted.SAME;
+    }
+
+    private enum Posted { ABSENT, SAME, DIFFERENT }
+
     /** True when the key was posted with the same date and lines; a different content is a conflict. */
     private boolean alreadyPosted(String key, ImportedJournal journal) {
+        return switch (posted(key, journal)) {
+            case ABSENT -> false;
+            case SAME -> true;
+            case DIFFERENT -> throw new ImportedJournalConflictException(
+                    "The source key " + journal.sourceKey() + " was posted before with different content");
+        };
+    }
+
+    private Posted posted(String key, ImportedJournal journal) {
         List<UUID> found = jdbc.query(
                 "SELECT id FROM ledger_transaction WHERE idempotency_key = ?",
                 (row, number) -> row.getObject("id", UUID.class),
                 key);
         if (found.isEmpty()) {
-            return false;
+            return Posted.ABSENT;
         }
         UUID id = found.getFirst();
         LocalDate date = jdbc.queryForObject(
@@ -158,10 +276,6 @@ public class HistoryPostingService implements HistoryPostings {
                 id);
         List<ImportedJournal.Line> sortedPosted = posted.stream().sorted(LINE_ORDER).toList();
         List<ImportedJournal.Line> sortedNew = journal.lines().stream().sorted(LINE_ORDER).toList();
-        if (journal.date().equals(date) && sortedPosted.equals(sortedNew)) {
-            return true;
-        }
-        throw new ImportedJournalConflictException(
-                "The source key " + journal.sourceKey() + " was posted before with different content");
+        return journal.date().equals(date) && sortedPosted.equals(sortedNew) ? Posted.SAME : Posted.DIFFERENT;
     }
 }

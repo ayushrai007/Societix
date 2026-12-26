@@ -43,6 +43,23 @@ class TallyXmlReaderTest {
     }
 
     @Test
+    void aVoucherOfAYearEndClosingTypeIsMarkedSoItIsListedAndNotPosted() {
+        SourceReadResult result = read("tally-year-end-closing.xml");
+
+        assertThat(result.errors()).isEmpty();
+        assertThat(result.vouchers()).extracting(SourceVoucher::sourceKey, SourceVoucher::yearEndClosing,
+                        SourceVoucher::postable)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("v-1", false, true),
+                        // "Year-End  Closing": case, hyphens and spaces are ignored.
+                        org.assertj.core.groups.Tuple.tuple("v-close", true, false),
+                        // Cancelled wins: it is listed as cancelled, not as a closing entry.
+                        org.assertj.core.groups.Tuple.tuple("v-close-cancelled", false, false));
+        assertThat(YearEndClosing.isClosingType("Journal")).isFalse();
+        assertThat(YearEndClosing.isClosingType("closing_entries")).isTrue();
+    }
+
+    @Test
     void readsOpeningBalancesAsDebitPositivePaise() {
         SourceReadResult result = read("tally-balanced.xml");
 
