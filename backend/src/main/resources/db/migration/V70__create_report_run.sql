@@ -10,6 +10,7 @@ CREATE TABLE report_run (
     as_of TIMESTAMPTZ,
     requested_by UUID NOT NULL,
     status TEXT NOT NULL DEFAULT 'QUEUED' CHECK (status IN ('QUEUED', 'RUNNING', 'READY', 'FAILED', 'EXPIRED')),
+    next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     attempt INTEGER NOT NULL DEFAULT 0 CHECK (attempt >= 0),
     file_id UUID,
     file_sha256 TEXT CHECK (file_sha256 ~ '^[0-9a-f]{64}$'),
@@ -27,6 +28,9 @@ CREATE TABLE report_run (
 );
 CREATE INDEX report_run_requester ON report_run (tenant_id, requested_by, created_at DESC);
 
+CREATE INDEX report_run_pending ON report_run (next_attempt_at, created_at, tenant_id, id)
+    WHERE status IN ('QUEUED', 'RUNNING');
+
 ALTER TABLE report_run ENABLE ROW LEVEL SECURITY;
 ALTER TABLE report_run FORCE ROW LEVEL SECURITY;
 CREATE POLICY report_run_tenant_isolation ON report_run
@@ -39,7 +43,7 @@ CREATE POLICY report_run_tenant_isolation ON report_run
 
 -- What was asked for never changes; only the progress columns do.
 GRANT SELECT, INSERT ON report_run TO "${app_runtime_role}";
-GRANT UPDATE (status, attempt, as_of, file_id, file_sha256, expires_at, error_code, finished_at)
+GRANT UPDATE (status, attempt, next_attempt_at, as_of, file_id, file_sha256, expires_at, error_code, finished_at)
     ON report_run TO "${app_runtime_role}";
 
 -- A run only moves forward, and its as-of time and file are set once.
@@ -60,3 +64,25 @@ BEGIN
 END $$;
 CREATE TRIGGER report_run_guard BEFORE UPDATE ON report_run
     FOR EACH ROW EXECUTE FUNCTION guard_report_run_update();
+
+-- The worker discovers one due run without reading report parameters or requester information
+-- across tenants. Generation and updates run under the normal tenant policy.
+GRANT SELECT (tenant_id, id, status, next_attempt_at, created_at)
+    ON report_run TO societix_outbox_queue_reader;
+GRANT CREATE ON SCHEMA public TO societix_outbox_queue_reader;
+CREATE FUNCTION public.report_run_next_pending()
+RETURNS TABLE (tenant_id uuid, run_id uuid)
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+SET row_security = off
+AS $$
+    SELECT r.tenant_id, r.id
+    FROM public.report_run r
+    WHERE r.status IN ('QUEUED', 'RUNNING') AND r.next_attempt_at <= now()
+    ORDER BY r.next_attempt_at, r.created_at, r.tenant_id, r.id
+    LIMIT 1
+$$;
+ALTER FUNCTION public.report_run_next_pending() OWNER TO societix_outbox_queue_reader;
+REVOKE CREATE ON SCHEMA public FROM societix_outbox_queue_reader;
+REVOKE ALL ON FUNCTION public.report_run_next_pending() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.report_run_next_pending() TO "${app_runtime_role}";

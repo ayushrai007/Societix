@@ -31,8 +31,7 @@ class ContentTypeScanner implements FileScanner {
     private final long maxInflatedBytes;
 
     ContentTypeScanner() {
-        // DOCUMENT is the only client upload purpose that accepts XLSX.
-        this(4 * FilePurpose.DOCUMENT.maxBytes());
+        this(FilePurpose.MAX_XLSX_INFLATED_BYTES);
     }
 
     ContentTypeScanner(long maxInflatedBytes) {

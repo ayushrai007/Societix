@@ -18,6 +18,9 @@ public enum FilePurpose {
 
     private static final long MEBIBYTE = 1024L * 1024L;
 
+    /** Maximum total size of an XLSX workbook's expanded ZIP entries. */
+    public static final long MAX_XLSX_INFLATED_BYTES = 4 * DOCUMENT.maxBytes();
+
     private final RetentionClass retentionClass;
     private final long maxBytes;
     private final boolean clientUpload;

@@ -15,6 +15,7 @@ erDiagram
         timestamptz as_of
         uuid requested_by FK
         text status
+        timestamptz next_attempt_at
         int4 attempt
         uuid file_id FK
         text file_sha256

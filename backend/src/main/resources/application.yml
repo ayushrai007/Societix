@@ -104,6 +104,10 @@ societix:
   outbox:
     poll-delay-ms: ${SOCIETIX_OUTBOX_POLL_DELAY_MS:3000}
     batch-size: ${SOCIETIX_OUTBOX_BATCH_SIZE:100}
+  reports:
+    poller-enabled: ${SOCIETIX_REPORTS_POLLER_ENABLED:true}
+    poll-delay-ms: ${SOCIETIX_REPORTS_POLL_DELAY_MS:3000}
+    snapshot-timeout-seconds: ${SOCIETIX_REPORTS_SNAPSHOT_TIMEOUT_SECONDS:60}
   notifications:
     twilio:
       enabled: ${SOCIETIX_TWILIO_ENABLED:false}

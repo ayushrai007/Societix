@@ -11,7 +11,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.societix.platform.jobs.DueWorkJob;
-import com.societix.platform.outbox.internal.OutboxEventProcessor;
+import com.societix.platform.identity.domain.Role;
+import com.societix.platform.reports.ReportDefinition;
+import com.societix.platform.reports.ReportTable;
+import com.societix.platform.reports.internal.ReportRuns;
 import com.societix.platform.society.api.CreateSocietyRequest;
 import com.societix.platform.society.internal.SocietyOnboardingService;
 import com.societix.treasury.domain.AccountingCalendar;
@@ -26,16 +29,21 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -49,9 +57,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** SOC-25 report runs: accepted at once, prepared in the background, downloaded by grant, purged on expiry. */
-@SpringBootTest(properties = "societix.outbox.poller.enabled=false")
+@SpringBootTest(properties = {"societix.outbox.poller.enabled=false", "societix.reports.snapshot-timeout-seconds=3"})
 @AutoConfigureMockMvc
-@Import(TestcontainersConfiguration.class)
+@Import({TestcontainersConfiguration.class, ReportRunIT.TestReports.class})
 class ReportRunIT {
 
     private static final LocalDate YEAR =
@@ -69,7 +77,7 @@ class ReportRunIT {
     @Autowired PlatformTransactionManager transactionManager;
     @Autowired SocietyOnboardingService onboarding;
     @Autowired LedgerAdjustmentService adjustments;
-    @Autowired OutboxEventProcessor processor;
+    @Autowired ReportRuns reportRuns;
     @Autowired List<DueWorkJob> jobs;
     @Autowired Flyway flyway;
 
@@ -99,7 +107,9 @@ class ReportRunIT {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("SOC-409-IDEMPOTENCY-CONFLICT"));
         assertThat(count(f, "report_run", "true")).isEqualTo(1);
-        assertThat(events(f)).hasSize(1);
+        assertThat(count(f, "outbox", "event_type = 'platform.report-run.requested'")).isZero();
+        inSociety(f.society, () -> jdbc.update("UPDATE report_run SET next_attempt_at = '2000-01-01' WHERE id = ?", id));
+        assertThat(jdbc.queryForObject("SELECT run_id FROM report_run_next_pending()", UUID.class)).isEqualTo(id);
         // The request itself is logged as an export, once.
         assertThat(count(f, "access_log", "kind = 'EXPORT' and subject_type = 'report_run' and subject_id = ?"
                 + " and purpose = 'Report run GENERAL_LEDGER'", id)).isEqualTo(1);
@@ -192,8 +202,9 @@ class ReportRunIT {
         mvc.perform(get(DOWNLOAD, tds).with(actor(f, f.treasurer, TREASURER))).andExpect(status().isOk());
         assertThat(count(f, "access_log", "kind = 'DOWNLOAD'")).isEqualTo(1);
 
-        // A redelivered event prepares nothing again.
-        events(f).forEach(event -> processor.process(f.society, event));
+        // A repeated dispatch prepares nothing again.
+        reportRuns.execute(f.society, id);
+        reportRuns.execute(f.society, tds);
         assertThat(count(f, "stored_file", "purpose = 'REPORT_EXPORT'")).isEqualTo(2);
     }
 
@@ -306,8 +317,66 @@ class ReportRunIT {
             mvc.perform(get(DOWNLOAD, id).with(actor(f, f.treasurer, TREASURER))).andExpect(status().isConflict());
         }
         assertThat(count(f, "stored_file", "true")).isZero();
-        // The events are done with: a failed run is not tried again.
-        assertThat(count(f, "outbox", "event_type = 'platform.report-run.requested' and processed_at is null")).isZero();
+        work(f);
+        assertThat(count(f, "report_run", "status = 'FAILED' and attempt = 1")).isEqualTo(2);
+    }
+
+    @Test
+    void aTimedOutSnapshotCanBeRetried() throws Exception {
+        Fixture f = fixture();
+        UUID id = UUID.fromString(json(run(f, f.auditor, "AUDITOR", UUID.randomUUID().toString(),
+                request("TEST_TIMEOUT", "CSV", Map.of())).andExpect(status().isAccepted())).get("id").asString());
+
+        assertSqlState("57014", () -> reportRuns.execute(f.society, id));
+        mvc.perform(get(RUN, id).with(actor(f, f.auditor, "AUDITOR")))
+                .andExpect(jsonPath("$.status").value("RUNNING")).andExpect(jsonPath("$.attempt").value(1));
+        assertThat(count(f, "stored_file", "true")).isZero();
+
+        inSociety(f.society, () -> jdbc.update("UPDATE report_run SET next_attempt_at = now() WHERE id = ?", id));
+        work(f);
+        mvc.perform(get(RUN, id).with(actor(f, f.auditor, "AUDITOR")))
+                .andExpect(jsonPath("$.status").value("READY")).andExpect(jsonPath("$.attempt").value(2));
+    }
+
+    @Test
+    void anOversizedWorkbookFailsOnceWithoutStoringAFile() throws Exception {
+        Fixture f = fixture();
+        UUID id = UUID.fromString(json(run(f, f.auditor, "AUDITOR", UUID.randomUUID().toString(),
+                request("TEST_LARGE_WORKBOOK", "XLSX", Map.of())).andExpect(status().isAccepted())).get("id").asString());
+        work(f);
+        work(f);
+        mvc.perform(get(RUN, id).with(actor(f, f.auditor, "AUDITOR")))
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.errorCode").value("TOO_LARGE"))
+                .andExpect(jsonPath("$.attempt").value(1));
+        assertThat(count(f, "stored_file", "true")).isZero();
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class TestReports {
+        @Bean
+        ReportDefinition snapshotTimeoutReport(JdbcTemplate jdbc) {
+            AtomicBoolean first = new AtomicBoolean(true);
+            return new TestReport("TEST_TIMEOUT", () -> {
+                if (first.getAndSet(false)) {
+                    jdbc.execute("SELECT pg_sleep(15)");
+                }
+                return new ReportTable(List.of("Value"), List.of(List.of("Ready")));
+            });
+        }
+
+        @Bean
+        ReportDefinition largeWorkbookReport() {
+            return new TestReport("TEST_LARGE_WORKBOOK",
+                    () -> new ReportTable(List.of("Value"), Collections.nCopies(3500, List.of("a".repeat(32_000)))));
+        }
+    }
+
+    private record TestReport(String type, Supplier<ReportTable> data) implements ReportDefinition {
+        @Override public String title() { return "Test report"; }
+        @Override public Set<Role> roles() { return Set.of(Role.AUDITOR); }
+        @Override public Map<String, String> parameters(Map<String, String> given) { return given; }
+        @Override public ReportTable produce(UUID tenant, Map<String, String> parameters) { return data.get(); }
     }
 
     // Mandatory tenancy isolation for report_run, read and write, failing closed.
@@ -406,17 +475,12 @@ class ReportRunIT {
         run(f, f.treasurer, TREASURER, UUID.randomUUID().toString(), request).andExpect(status().isBadRequest());
     }
 
-    /** Does the background work that is waiting, as the outbox poller would. */
+    /** Invokes the same tenant-scoped execution path as the scheduled report worker. */
     private void work(Fixture f) {
-        for (UUID event : inSociety(f.society, () -> jdbc.queryForList("select id from outbox where event_type ="
-                + " 'platform.report-run.requested' and processed_at is null order by created_at", UUID.class))) {
-            assertThat(processor.process(f.society, event)).isTrue();
+        for (UUID id : inSociety(f.society, () -> jdbc.queryForList(
+                "SELECT id FROM report_run WHERE status IN ('QUEUED', 'RUNNING') ORDER BY created_at", UUID.class))) {
+            reportRuns.execute(f.society, id);
         }
-    }
-
-    private List<UUID> events(Fixture f) {
-        return inSociety(f.society, () -> jdbc.queryForList(
-                "select id from outbox where event_type = 'platform.report-run.requested'", UUID.class));
     }
 
     private String csv(JsonNode grant) throws Exception {

@@ -43,7 +43,6 @@ collects them, and:
 | `helpdesk.ticket.status-changed` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
 | `notification.requested` | 1 | `platform.notification` | `NotificationService` | `NotificationRequestedHandler` (`platform-notification-requested-v1`) | `CONSUMED` |
 | `notification.sms-fallback.requested` | 1 | `platform.notification` | `NotificationDeliveryAttemptStore` | `NotificationFallbackDispatcher` (`platform-notification-sms-fallback-v1`) | `CONSUMED` |
-| `platform.report-run.requested` | 1 | `platform.reports` | `ReportRuns` | `ReportRunWorker` (`platform-report-run-worker-v1`) | `CONSUMED` |
 | `platform.membership.claims.sync` | 1 | `platform.identity` | `MembershipService` | `FirebaseClaimsSyncHandler` (`platform.firebase-membership-claims`) | `CONSUMED` |
 | `treasury.bank-account.recorded` | 1 | `treasury` | `BankAccountService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
 | `treasury.bank-signatories.changed` | 1 | `treasury` | `BankAccountService` | `TreasuryRecordEventHandlers` (`treasury-record-history-v1`), acknowledge only | `CONSUMED` |
@@ -378,6 +377,13 @@ event, so who chose what never leaves the poll tables. Both payloads carry `bind
 | `governance.poll.closed` | The committee closes a poll early. | `pollId`, `binding` |
 
 See [polls](polls.md).
+
+## E-voting (SOC-162): no events
+
+Resolutions, ballots and tallies write no outbox event yet. An event per cast would put who voted on
+the outbox and, with its timing, next to the ballot box; the audit chain already records each
+participation (`VOTE_RECORDED`) and the tally. A `governance.resolution.tallied` event for notifying
+members of the result is a follow-up (see [e-voting](e-voting.md)).
 
 ## `governance.committee.*` and `helpdesk.ticket.*` (SOC-164)
 

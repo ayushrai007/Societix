@@ -54,7 +54,11 @@ and `PAYOUT_RETURNED`, (SOC-169) `COMMITTEE_DELEGATION_GRANTED` and
 `ACCESS_LOG_CHECKPOINT`, which seals a day of the [access log](access-log.md).
 Committee changes use `COMMITTEE_ACCESS_TRANSFERRED` and `BANK_SIGNATORIES_CHANGED`.
 `SOCIETY_SETTING_CHANGED` records each [society setting revision](society-settings.md).
-`VOTE_RECORDED` and `DATA_DELETED` are reserved for later callers.
+E-voting (SOC-162, [e-voting](e-voting.md)) uses `RESOLUTION_OPENED` (the resolution's ID),
+`VOTE_RECORDED` (the participation's ID: who voted, never what), `VOTE_REJECTED` (the refused cast's
+ID) and `RESOLUTION_TALLIED`, whose operation ID is the first 16 bytes of the tally digest, so the chain
+pins the tally and the Merkle root of its ballots. All four name the resolution as
+`governance_resolution`. `DATA_DELETED` is reserved for a later caller.
 
 The operation ID is the payout or bank revision ID. A payout can be approved again after a bank
 account change revoked its approval; that revocation and the new approval use an operation ID

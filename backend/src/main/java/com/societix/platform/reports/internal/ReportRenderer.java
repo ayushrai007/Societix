@@ -1,5 +1,6 @@
 package com.societix.platform.reports.internal;
 
+import com.societix.platform.files.FilePurpose;
 import com.societix.platform.reports.ReportFormat;
 import com.societix.platform.reports.ReportTable;
 import java.io.ByteArrayOutputStream;
@@ -14,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.apache.commons.compress.archivers.zip.Zip64Mode;
+import org.apache.commons.compress.archivers.zip.ZipFile;
+import org.apache.poi.ss.SpreadsheetVersion;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
@@ -43,11 +46,39 @@ final class ReportRenderer {
     }
 
     static byte[] render(ReportFormat format, Stamp stamp, ReportTable table) {
+        if (format == ReportFormat.XLSX && table.rows().size() > SpreadsheetVersion.EXCEL2007.getMaxRows() - 2) {
+            throw new TooLarge();
+        }
         List<List<Object>> rows = new ArrayList<>(table.rows().size() + 2);
         rows.add(stamp.row());
         rows.add(List.copyOf(table.columns()));
         rows.addAll(table.rows());
-        return format == ReportFormat.CSV ? csv(rows) : xlsx(rows);
+        byte[] content = format == ReportFormat.CSV ? csv(rows) : xlsx(rows);
+        if (content.length > FilePurpose.REPORT_EXPORT.maxBytes()) {
+            throw new TooLarge();
+        }
+        if (format == ReportFormat.XLSX) {
+            checkWorkbookSize(content);
+        }
+        return content;
+    }
+
+    static final class TooLarge extends RuntimeException {}
+
+    /** These are sizes written by our own XLSX renderer, from its ZIP directory. */
+    private static void checkWorkbookSize(byte[] content) {
+        try (ZipFile archive = ZipFile.builder().setByteArray(content).get()) {
+            long remaining = FilePurpose.MAX_XLSX_INFLATED_BYTES;
+            var entries = archive.getEntries();
+            while (entries.hasMoreElements()) {
+                remaining -= entries.nextElement().getSize();
+                if (remaining < 0) {
+                    throw new TooLarge();
+                }
+            }
+        } catch (IOException exception) {
+            throw new UncheckedIOException("Could not read the report workbook's size", exception);
+        }
     }
 
     /**

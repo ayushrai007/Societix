@@ -86,7 +86,7 @@ class LedgerReportExports {
                         statements.balanceSheet(tenant, date(parameters, FROM), date(parameters, TO))));
     }
 
-    /** One account's whole ledger for the range, however long: the pages are read one after another. */
+    /** One account's whole ledger for the range, read in one pass. */
     @Bean
     ReportDefinition generalLedgerExport() {
         return new Export("GENERAL_LEDGER", "General ledger", STATEMENT_READERS, given -> {
@@ -96,18 +96,11 @@ class LedgerReportExports {
             return fixed;
         }, (tenant, parameters) -> {
             List<List<Object>> rows = new ArrayList<>();
-            String cursor = null;
-            LedgerReports.GeneralLedger page;
-            do {
-                page = reports.generalLedger(tenant, parameters.get(ACCOUNT_CODE), date(parameters, FROM),
-                        date(parameters, TO), cursor, LedgerReportService.MAX_PAGE);
-                if (cursor == null) {
-                    rows.add(balanceRow(page, "Opening balance", page.openingBalanceMinor()));
-                }
-                addLines(rows, page);
-                cursor = page.nextCursor();
-            } while (cursor != null);
-            rows.add(balanceRow(page, "Closing balance", page.closingBalanceMinor()));
+            LedgerReports.GeneralLedger ledger = reports.generalLedgerExport(tenant, parameters.get(ACCOUNT_CODE),
+                    date(parameters, FROM), date(parameters, TO));
+            rows.add(balanceRow(ledger, "Opening balance", ledger.openingBalanceMinor()));
+            addLines(rows, ledger);
+            rows.add(balanceRow(ledger, "Closing balance", ledger.closingBalanceMinor()));
             return new ReportTable(LEDGER_COLUMNS, rows);
         });
     }

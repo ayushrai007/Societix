@@ -9,8 +9,6 @@ import com.societix.platform.files.StoredFiles.OwnerRecord;
 import com.societix.platform.identity.access.MembershipAccess;
 import com.societix.platform.identity.domain.Role;
 import com.societix.platform.identity.domain.TenantSql;
-import com.societix.platform.outbox.OutboxEvent;
-import com.societix.platform.outbox.OutboxWriter;
 import com.societix.platform.reports.ReportDefinition;
 import com.societix.platform.reports.ReportFormat;
 import com.societix.platform.reports.ReportTable;
@@ -28,6 +26,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
@@ -42,7 +41,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Report runs (SOC-25, RPT-01): a report prepared in the background as a file. A caller asks for a
- * run and gets its status link at once. A worker, driven by the outbox, reads the report from one
+ * run and gets its status link at once. A dedicated worker reads the report from one
  * snapshot of the society's data, writes the file through the private file service, and marks the
  * run READY. The file is downloaded only through the run, by its requester, whose role is checked
  * again each time. Parameters and report rows are never logged.
@@ -61,8 +60,10 @@ public class ReportRuns {
             FROM report_run WHERE tenant_id = ? AND id = ?
             """;
     private static final String CLAIM = """
-            UPDATE report_run SET status = 'RUNNING', attempt = attempt + 1
+            UPDATE report_run SET status = 'RUNNING', attempt = attempt + 1,
+                next_attempt_at = clock_timestamp() + interval '5 seconds'
             WHERE tenant_id = ? AND id = ? AND status IN ('QUEUED', 'RUNNING')
+                AND next_attempt_at <= now() AND attempt < ?
             RETURNING id, report_type, format, parameters::text AS parameters, status, attempt, as_of, created_at,
                 finished_at, expires_at, file_id, file_sha256, error_code, requested_by
             """;
@@ -76,7 +77,6 @@ public class ReportRuns {
     private final TenantSql tenantSql;
     private final MembershipAccess memberships;
     private final Map<String, ReportDefinition> definitions;
-    private final OutboxWriter outbox;
     private final StoredFiles files;
     private final JsonMapper jsonMapper;
     private final AccessLog accessLog;
@@ -84,16 +84,17 @@ public class ReportRuns {
     private final TransactionTemplate separately;
     /** One read-only snapshot, so every row of a report is as of the same moment. */
     private final TransactionTemplate snapshot;
+    private final int snapshotTimeoutSeconds;
 
     ReportRuns(JdbcTemplate jdbc, TenantSql tenantSql, MembershipAccess memberships, List<ReportDefinition> definitions,
-               OutboxWriter outbox, StoredFiles files, JsonMapper jsonMapper, AccessLog accessLog,
-               PlatformTransactionManager manager) {
+               StoredFiles files, JsonMapper jsonMapper, AccessLog accessLog,
+               PlatformTransactionManager manager,
+               @Value("${societix.reports.snapshot-timeout-seconds:60}") int snapshotTimeoutSeconds) {
         this.jdbc = jdbc;
         this.tenantSql = tenantSql;
         this.memberships = memberships;
         this.definitions = definitions.stream().collect(Collectors.toUnmodifiableMap(ReportDefinition::type,
                 Function.identity()));
-        this.outbox = outbox;
         this.files = files;
         this.jsonMapper = jsonMapper;
         this.accessLog = accessLog;
@@ -103,6 +104,11 @@ public class ReportRuns {
         this.snapshot.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
         this.snapshot.setReadOnly(true);
+        if (snapshotTimeoutSeconds < 1) {
+            throw new IllegalArgumentException("societix.reports.snapshot-timeout-seconds must be positive");
+        }
+        this.snapshotTimeoutSeconds = snapshotTimeoutSeconds;
+        this.snapshot.setTimeout(snapshotTimeoutSeconds);
     }
 
     public enum Status { QUEUED, RUNNING, READY, FAILED, EXPIRED }
@@ -141,8 +147,6 @@ public class ReportRuns {
                 jsonMapper.writeValueAsString(fixed), member);
         // Who asked for which export, kept even if the file is never downloaded.
         accessLog.record(tenant, identity, AccessLog.Kind.EXPORT, OWNER_TYPE, id, "Report run " + definition.type());
-        outbox.append(new OutboxEvent(tenant, ReportRunEventTypes.REQUESTED,
-                jsonMapper.createObjectNode().put("runId", id.toString())));
         return mine(tenant, member, id).run();
     }
 
@@ -177,18 +181,29 @@ public class ReportRuns {
     }
 
     /**
-     * Prepares the file of one run. Called by the outbox worker inside its transaction. A run that is
-     * already finished is left alone, so a redelivered event does nothing. A failure is retried by the
-     * outbox until the run has been tried {@link #MAX_ATTEMPTS} times, and then it is marked FAILED.
+     * Claims a due run and prepares it under a tenant-scoped lock. The committed attempt count
+     * lets the next poll recover an interrupted run after its retry delay.
      */
     @Transactional
     public void execute(UUID tenant, UUID runId) {
         tenantSql.setTenant(tenant);
+        boolean locked = Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT pg_try_advisory_xact_lock(hashtextextended(?, 0))", Boolean.class,
+                "societix.report-run:" + tenant + ":" + runId));
+        if (!locked) {
+            return;
+        }
         List<Row> claimed = separately.execute(status -> {
             tenantSql.setTenant(tenant);
-            return jdbc.query(CLAIM, this::row, tenant, runId);
+            return jdbc.query(CLAIM, this::row, tenant, runId, MAX_ATTEMPTS);
         });
         if (claimed.isEmpty()) {
+            if (Boolean.TRUE.equals(jdbc.queryForObject("""
+                    SELECT EXISTS (SELECT 1 FROM report_run WHERE tenant_id = ? AND id = ?
+                        AND status = 'RUNNING' AND attempt >= ? AND next_attempt_at <= now())
+                    """, Boolean.class, tenant, runId, MAX_ATTEMPTS))) {
+                fail(tenant, runId, "GENERATION_FAILED");
+            }
             return;
         }
         Row row = claimed.getFirst();
@@ -200,10 +215,6 @@ public class ReportRuns {
             }
             Produced produced = snapshot.execute(status -> read(tenant, definition, row));
             byte[] content = ReportRenderer.render(row.run().format(), produced.stamp(), produced.table());
-            if (content.length > FilePurpose.REPORT_EXPORT.maxBytes()) {
-                fail(tenant, runId, "TOO_LARGE");
-                return;
-            }
             StoredFiles.Stored stored = files.store(tenant, FilePurpose.REPORT_EXPORT, row.run().format().contentType(),
                     content, row.requestedBy());
             OwnerRecord owner = new OwnerRecord(OWNER_TYPE, runId);
@@ -211,6 +222,8 @@ public class ReportRuns {
             Instant expiresAt = files.expiresAt(tenant, stored.fileId(), owner);
             jdbc.update(MARK_READY, Timestamp.from(produced.stamp().asOf()), stored.fileId(), stored.sha256(),
                     Timestamp.from(expiresAt), tenant, runId);
+        } catch (ReportRenderer.TooLarge _) {
+            fail(tenant, runId, "TOO_LARGE");
         } catch (BadRequestException _) {
             // The stored parameters cannot be run, for example a range that is too long. Trying again cannot help.
             fail(tenant, runId, "INVALID_PARAMETERS");
@@ -226,6 +239,8 @@ public class ReportRuns {
 
     private Produced read(UUID tenant, ReportDefinition definition, Row row) {
         tenantSql.setTenant(tenant);
+        jdbc.queryForObject("SELECT set_config('statement_timeout', ?, true)", String.class,
+                snapshotTimeoutSeconds + "s");
         // The start of this snapshot: what the file's "as of" means.
         Instant asOf = jdbc.query("SELECT now()", (result, index) -> result.getTimestamp(1).toInstant()).getFirst();
         String society = jdbc.queryForObject("SELECT name FROM society WHERE id = ?", String.class, tenant);

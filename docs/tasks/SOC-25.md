@@ -8,13 +8,13 @@ Merge state: **Open**, not merged. API: [report runs](../api/report-runs.md); th
 - `V70__create_report_run.sql`: `report_run` with forced tenant RLS and a guard that lets a run
   only move forward.
 - `platform.reports`: the `ReportDefinition` interface a module implements to make a report
-  runnable, `ReportRuns` (request, status, download, the worker's work), `ReportRunWorker` (outbox
-  handler), `ReportRenderer` (CSV and XLSX) and `ReportRunController`.
+  runnable, `ReportRuns` (request, status, download, the worker's work), `ReportRunWorker` (dedicated
+  scheduler), `ReportRenderer` (CSV and XLSX) and `ReportRunController`.
 - `treasury`: `LedgerReportExports`, nine `ReportDefinition` beans over the existing report
   services. No report logic was duplicated.
 - `platform.files`: `StoredFiles.store(...)`, a server-side writer for files Societix produces, and
   `ObjectStorage.put(...)` behind it.
-- One outbox event, `platform.report-run.requested`.
+- The report row is the durable queue record. A restricted database function gives the worker the next due tenant and run ID.
 
 ## Decisions (Shree, 26 Dec 2026)
 
@@ -32,7 +32,7 @@ Merge state: **Open**, not merged. API: [report runs](../api/report-runs.md); th
 | `as_of` fixed at request | `as_of` set once, when the file is ready, to the moment the data was read | The existing report services read "now"; stamping the request time would print a time the data does not match |
 | `requested_by` only | Unchanged; the requester check compares memberships | — |
 | No timestamps | `created_at`, `finished_at` | To show how long a run took |
-| Execution unspecified | The outbox: the request writes `platform.report-run.requested` in the same transaction, and a handler prepares the file | The daily job scheduler is too slow for this, and the outbox already gives retries without a second write path (ADR-0008) |
+| Execution unspecified | A dedicated scheduler reads due report rows | Slow exports run independently of notifications and other outbox events |
 | `EXPIRED` "when its file is purged" | Marked when the run is next read after `expires_at`; the file itself is purged by the existing file retention job | No second cross-society job is needed, and the two times are the same value |
 
 ## Acceptance criteria
@@ -46,7 +46,7 @@ Merge state: **Open**, not merged. API: [report runs](../api/report-runs.md); th
 | CSV cells starting with `=`, `+`, `-` or `@` are prefixed so spreadsheets do not evaluate them | `ReportRendererTest.textThatASpreadsheetCouldRunGetsAnApostrophe`, `ReportRendererTest.csvStartsWithTheStampRowAndKeepsNumbersAsNumbers`, `ReportRunIT.ledgerTextThatLooksLikeAFormulaIsPrefixedInBothFormats` |
 | Every export carries a header row with society name, as-of time and requester | `ReportRendererTest.csvStartsWithTheStampRowAndKeepsNumbersAsNumbers`, `ReportRendererTest.xlsxHasTheSameRowsWithTextCellsNeverFormulas`, `ReportRunIT.everyLedgerReportRunsInBothFormats` |
 | Expired files are purged | `ReportRunIT.anExpiredFileIsPurgedAndItsRunBecomesExpired` |
-| Idempotency (mandatory) | Request: replay under the same key. Worker: a redelivered event prepares nothing again. Both in the tests above |
+| Idempotency (mandatory) | Request: replay under the same key. Worker: a repeated dispatch prepares nothing again. Both in the tests above |
 | Tenancy isolation (mandatory for the new table) | `ReportRunIT.anotherSocietyCannotReadOrWriteAReportRun` |
 
 Also covered: a run whose parameters cannot be run fails without a file
@@ -54,12 +54,11 @@ Also covered: a run whose parameters cannot be run fails without a file
 
 ## Known limits
 
-- **About a minute per attempt.** The file is prepared inside the outbox worker's transaction,
-  which times out after 60 seconds. A report that takes longer fails after three attempts. A
-  dedicated worker would lift this.
-- **The retry path is not tested end to end.** The tests cover success, a redelivered event and a
-  permanent failure, not a transient failure followed by a successful retry.
-- **The report is built in memory**, up to the 50 MiB file limit.
+- **Snapshot timeout.** The database read has a configurable 60-second timeout.
+  `ReportRunIT` covers a timed-out query and a successful retry.
+- **Export limits.** The report is built in memory. Files are capped at 50 MiB. XLSX also has an
+  expanded size limit of 100 MiB and the worksheet row limit. The worker fails these runs as
+  `TOO_LARGE` without retrying, covered by `ReportRunIT`.
 - **Negative numbers are not prefixed.** The rule is applied to text cells. A number the report
   produced stays a number, or totals could not be summed in a spreadsheet.
 - **Amounts are paise**, as in the API, not rupees.

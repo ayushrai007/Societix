@@ -40,13 +40,15 @@ stateDiagram-v2
     EXPIRED --> [*]
 ```
 
-A failed attempt is retried by the worker. After three attempts the run is `FAILED`. A run whose
-parameters cannot be run, for example an unknown account, fails on the first attempt.
+The `report_run` row is the queue entry. A dedicated scheduler processes reports separately
+from the notification and event outbox, under its own distributed lock. A transient failure or
+interrupted attempt can be retried after its delay. After three attempts the run is `FAILED`.
+Invalid parameters and oversized files fail on the first attempt.
 
 | `errorCode` | Meaning |
 |---|---|
 | `INVALID_PARAMETERS` | The parameters cannot be run: an unknown account, or a range longer than the report allows |
-| `TOO_LARGE` | The file would be larger than 50 MiB. Ask for a shorter range |
+| `TOO_LARGE` | The file exceeds 50 MiB, or an XLSX exceeds 100 MiB after expansion or the Excel worksheet row limit. Ask for a shorter range or use CSV |
 | `GENERATION_FAILED` | The report could not be prepared after three attempts |
 | `UNKNOWN_REPORT` | The report type is no longer available |
 
@@ -139,7 +141,7 @@ Account code,Account name,Date,Transaction,Description,Memo,Debit (paise),Credit
 - **A list of my runs.** A run is reached only by its status link.
 - **Reports outside the ledger.** Member statements, ageing, registers and arrears arrive with
   their own tickets and add a `ReportDefinition` each.
-- **Long-running reports.** A run is prepared inside the outbox worker, which allows about a
-  minute per attempt. A report that takes longer fails after three attempts.
+- **Database read timeout.** Each report snapshot has a 60-second timeout by default
+  (`SOCIETIX_REPORTS_SNAPSHOT_TIMEOUT_SECONDS`). Rendering and file storage happen after the snapshot.
 - **PDF.**
 - **Scheduled delivery** (RPT-04, parked).
