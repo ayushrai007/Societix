@@ -7,7 +7,9 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -240,7 +242,8 @@ class CopilotAnswerServiceTest {
         ArgumentCaptor<Deadline> queried = ArgumentCaptor.forClass(Deadline.class);
         verify(knowledge).search(eq(TENANT), any(), eq(TOTALS), anyInt(), searched.capture());
         verify(queries).run(eq(TENANT), eq(IDENTITY), any(), anyString(), queried.capture());
-        verify(statementTimeout).limit(queried.getValue());
+        // The same deadline bounds the access-log row and the society's date for the period words.
+        verify(statementTimeout, times(2)).limit(queried.getValue());
         assertThat(searched.getValue()).isEqualTo(queried.getValue());
         // 2 s deadline minus the 50 ms reserve, counted from when the answer started.
         assertThat(searched.getValue().nanoTime() - before)
@@ -259,6 +262,32 @@ class CopilotAnswerServiceTest {
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         refused -> assertThat(refused.getStatusCode().value()).isEqualTo(503));
         verify(accessLog, never()).record(any(), any(), any(), any(), any(), any());
+        verify(knowledge, never()).search(any(), any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void anAccessLogRowNotWrittenInTimeFailsTheQuestionBeforeAnythingIsRead() {
+        CopilotAnswerService service = service(Set.of(ModelContextKind.HELP), Duration.ofSeconds(2));
+        doThrow(new QueryTimeoutException("cancelled")).when(accessLog).record(any(), any(), any(), any(), any(), any());
+
+        long before = System.nanoTime();
+        assertThatThrownBy(() -> service.answer(TENANT, IDENTITY, Set.of(Role.TREASURER), TOTALS))
+                .isInstanceOfSatisfying(CopilotAnswerService.AuditUnavailableException.class,
+                        unavailable -> assertThat(unavailable.retryAfter()).isEqualTo(Duration.ofSeconds(1)));
+        ArgumentCaptor<Deadline> audited = ArgumentCaptor.forClass(Deadline.class);
+        verify(statementTimeout).limit(audited.capture());
+        // The row is bounded by the answer's own deadline minus the reserve, counted from its start.
+        assertThat(audited.getValue().nanoTime() - before)
+                .isBetween(Duration.ofMillis(1950).toNanos(), Duration.ofMillis(2150).toNanos());
+        verify(knowledge, never()).search(any(), any(), any(), anyInt(), any());
+        verify(queries, never()).run(any(), any(), any(), anyString(), any());
+        assertThat(model.requests).isEmpty();
+
+        // Any other failure to write the row is not the deadline's doing and is not hidden.
+        doThrow(new DataAccessResourceFailureException("database down"))
+                .when(accessLog).record(any(), any(), any(), any(), any(), any());
+        assertThatThrownBy(() -> service.answer(TENANT, IDENTITY, Set.of(Role.TREASURER), TOTALS))
+                .isInstanceOf(DataAccessResourceFailureException.class);
         verify(knowledge, never()).search(any(), any(), any(), anyInt(), any());
     }
 

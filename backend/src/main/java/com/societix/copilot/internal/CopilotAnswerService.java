@@ -61,12 +61,15 @@ import tools.jackson.databind.json.JsonMapper;
  *       out of time or writes a number that is in none of its sources.
  * </ol>
  *
- * <p>Every stage after the access-log row is bounded by the deadline, minus the response reserve, and
- * cut off when it passes: retrieval's embedding is waited for no longer, and each database read (the
- * search, the society's date for the safe query's periods, the safe query) runs with PostgreSQL's
- * {@code statement_timeout} set to what is left ({@link StatementTimeout}), so the server cancels it. A
- * stage cut off this way ends the answer at once as {@link Status#FALLBACK} with {@link Reason#DEADLINE}
- * and no model call.
+ * <p>Every stage is bounded by the deadline, minus the response reserve, and cut off when it passes:
+ * retrieval's embedding is waited for no longer, and each database statement (the access-log row, the
+ * search, the society's date for the safe query's periods, the safe query and its {@code copilot_query_log}
+ * row) runs with PostgreSQL's {@code statement_timeout} set to what is left ({@link StatementTimeout}), so
+ * the server cancels it, lock waits included. An access-log row that cannot be written in time ends the
+ * request with {@link AuditUnavailableException} (503) before anything is read: no answer without its
+ * audit. Any later stage cut off this way ends the answer at once as {@link Status#FALLBACK} with
+ * {@link Reason#DEADLINE}, no figures and no model call; so figures whose query-log row could not be
+ * written are never shown.
  *
  * <p>Figures are only ever the safe query's rows, returned as data; no number a model wrote is shown.
  * Neither the question nor any prompt, context or model text is logged, stored or put in a metric.
@@ -149,7 +152,10 @@ public class CopilotAnswerService {
         NOT_IN_SOURCES,
         /** Sources matched, but none of a kind the data-residency guard lets reach the model. */
         NO_ALLOWED_CONTEXT,
-        /** The deadline left too little time to call the model. */
+        /**
+         * A stage was cut off by the deadline (retrieval, the safe query or its {@code copilot_query_log}
+         * row), or too little time was left to call the model.
+         */
         DEADLINE,
         MODEL_TIMEOUT,
         MODEL_BUSY,
@@ -177,9 +183,35 @@ public class CopilotAnswerService {
     public record Answer(UUID id, Status status, String answer, String message, Reason reason, String handoff,
                          List<Citation> citations, Figures figures, Duration deadline, Duration elapsed) {}
 
+    /**
+     * The access-log row could not be written within the deadline, so the question is not answered: no
+     * retrieval, no safe query and no model call happened. The client may ask again after {@link #retryAfter()}.
+     */
+    public static final class AuditUnavailableException extends RuntimeException {
+
+        /** How long a client should wait before asking again; the row is usually held up by a short lock. */
+        public static final Duration RETRY_AFTER = Duration.ofSeconds(1);
+
+        AuditUnavailableException(Throwable cause) {
+            super("The copilot access-log row could not be written within the answer deadline", cause);
+        }
+
+        public Duration retryAfter() {
+            return RETRY_AFTER;
+        }
+    }
+
+    /**
+     * Answers one question within {@code societix.copilot.qa.deadline}.
+     *
+     * @throws AuditUnavailableException when the access-log row cannot be written in time
+     */
     public Answer answer(UUID tenant, UUID identity, Set<Role> roles, String question) {
         long started = System.nanoTime();
         long deadline = started + settings.deadline().toNanos();
+        // Every synchronous stage, the access-log row included, must end by here, leaving the reserve to
+        // build the response.
+        Deadline stages = new Deadline(deadline - settings.responseReserve().toNanos());
         String text = question == null ? "" : question.strip();
         if (text.length() < MIN_QUESTION_LENGTH || text.length() > MAX_QUESTION_LENGTH) {
             throw new BadRequestException("Invalid copilot question",
@@ -188,13 +220,8 @@ public class CopilotAnswerService {
         }
         withinRateLimit(identity);
         UUID id = UUID.randomUUID();
-        writes.executeWithoutResult(status -> {
-            tenantSql.setTenant(tenant);
-            accessLog.record(tenant, identity, AccessLog.Kind.COPILOT_QUERY, "copilot_answer", id, "Copilot answer");
-        });
+        audit(tenant, identity, id, started, stages);
 
-        // Retrieval and the safe query must end by here, leaving the reserve to build the response.
-        Deadline stages = new Deadline(deadline - settings.responseReserve().toNanos());
         List<KnowledgeHit> hits;
         try {
             hits = knowledge.search(tenant, roles, text, settings.retrievalLimit(), stages).stream()
@@ -207,6 +234,7 @@ public class CopilotAnswerService {
         try {
             figures = figures(tenant, identity, roles, text, stages).orElse(null);
         } catch (DataAccessException failed) {
+            // The safe query, or its copilot_query_log row, was cut off: figures not logged are not shown.
             return cutOff(failed, id, started, hits);
         }
 
@@ -236,6 +264,27 @@ public class CopilotAnswerService {
         }
         record(answer);
         return answer;
+    }
+
+    /**
+     * Writes the question's access-log row in its own transaction, with the server cutting the statements
+     * off at {@code deadline}. A row that cannot be written in time fails the request before anything is
+     * read; any other failure to write it is rethrown as it is.
+     */
+    private void audit(UUID tenant, UUID identity, UUID id, long started, Deadline deadline) {
+        try {
+            writes.executeWithoutResult(status -> {
+                statementTimeout.limit(deadline);
+                tenantSql.setTenant(tenant);
+                accessLog.record(tenant, identity, AccessLog.Kind.COPILOT_QUERY, "copilot_answer", id, "Copilot answer");
+            });
+        } catch (DataAccessException failed) {
+            if (!StatementTimeout.isTimeout(failed)) {
+                throw failed;
+            }
+            timer("unavailable", "audit_deadline", false).record(Duration.ofNanos(System.nanoTime() - started));
+            throw new AuditUnavailableException(failed);
+        }
     }
 
     /**
@@ -424,13 +473,17 @@ public class CopilotAnswerService {
     }
 
     private void record(Answer answer) {
-        Timer.builder(METRIC)
-                .description("One copilot answer, from the question to the response, retrieval and model included")
-                .tags("status", answer.status().name().toLowerCase(Locale.ROOT),
-                        "reason", answer.reason() == null ? "none" : answer.reason().name().toLowerCase(Locale.ROOT),
-                        "figures", Boolean.toString(answer.figures() != null))
-                .register(meters)
+        timer(answer.status().name().toLowerCase(Locale.ROOT),
+                answer.reason() == null ? "none" : answer.reason().name().toLowerCase(Locale.ROOT),
+                answer.figures() != null)
                 .record(answer.elapsed());
+    }
+
+    private Timer timer(String status, String reason, boolean figures) {
+        return Timer.builder(METRIC)
+                .description("One copilot answer, from the question to the response, retrieval and model included")
+                .tags("status", status, "reason", reason, "figures", Boolean.toString(figures))
+                .register(meters);
     }
 
     private static Duration remaining(long deadline) {

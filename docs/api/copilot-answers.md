@@ -29,6 +29,22 @@ Any other field is `400 SOC-400-VALIDATION`. More than 20 questions a minute fro
 `429 SOC-429-RATE-LIMITED` (a Redis counter, as for onboarding); if Redis cannot be reached the
 endpoint answers `503` rather than skip the limit.
 
+If the question's access-log row cannot be written within the deadline, the question is not answered:
+
+```http
+HTTP/1.1 503 Service Unavailable
+Retry-After: 1
+Content-Type: application/problem+json
+
+{"type": "https://errors.societix.dev/service-unavailable", "title": "Copilot audit unavailable",
+ "status": 503, "code": "SOC-503-SERVICE-UNAVAILABLE-COPILOT-AUDIT",
+ "detail": "The question could not be recorded in time, so it was not answered. Please try again.",
+ "instance": "/api/v1/copilot/answers", "traceId": "...", "errors": []}
+```
+
+Nothing was retrieved, queried or sent to the model, and no row stands; the client may ask again after
+`Retry-After` seconds. The usual cause is a short lock on `access_log`, such as the daily seal.
+
 ## Response
 
 ```json
@@ -65,12 +81,13 @@ endpoint answers `503` rather than skip the limit.
 | `ANSWERED` | The model answered from the sources it was given | model text, with `[n]` markers | the sources the text cites (all sources sent, if it cites none) |
 | `FIGURES` | A safe query answered, and no source the model may see does | `null` | the query |
 | `ABSTAINED` | Nothing the caller may read answers it; `handoff` is `ASK_THE_COMMITTEE` | `null` | the passages found, if any |
-| `FALLBACK` | The model could not be used; `message` says "the assistant is unavailable" | `null` | every passage found, and the query if one ran |
+| `FALLBACK` | The model could not be used; `message` says "the assistant is unavailable" | `null` | every passage found, and the query if one ran (never with `DEADLINE`) |
 
 `reason` (fixed names, also the metric tag) is `null` for `ANSWERED`, otherwise one of: `NO_SOURCES`,
 `NOT_IN_SOURCES` (the model replied that the sources do not answer), `NO_ALLOWED_CONTEXT` (passages
-matched, but none of a kind the guard lets reach the model), `DEADLINE` (retrieval or the safe query
-was cut off by the deadline, or too little time was left to call the model), `MODEL_TIMEOUT`,
+matched, but none of a kind the guard lets reach the model), `DEADLINE` (retrieval, the safe query or
+the safe query's `copilot_query_log` row was cut off by the deadline, or too little time was left to
+call the model; the answer then has no figures), `MODEL_TIMEOUT`,
 `MODEL_BUSY`, `MODEL_UNAVAILABLE`, `MODEL_DISABLED`, `MODEL_BAD_RESPONSE` (including a `[n]` marker that names no source), `CONTEXT_REFUSED`, and
 `UNGROUNDED_NUMBERS`.
 
@@ -87,7 +104,8 @@ whole paise.
 
 1. **Rate limit**, then **one access-log row** (`COPILOT_QUERY`, subject `copilot_answer` and the
    answer's `id`, purpose `Copilot answer`), written in its own transaction before anything is read, so
-   a question whose row cannot be written fails.
+   a question whose row cannot be written fails: with `503 SOC-503-SERVICE-UNAVAILABLE-COPILOT-AUDIT`
+   when the deadline cut it off, see [Request](#request).
 2. **Retrieval:** the knowledge search of SOC-180 with the caller's roles, so only the caller's society
    and the source kinds their roles may read, filtered in SQL. Up to 4 chunks; a chunk less similar
    than 0.1 is dropped, because search always returns its nearest chunks however far they are.
@@ -100,7 +118,7 @@ whole paise.
    financial year so far (1 April to today, in the society's time zone). No model takes part in the
    choice and no SQL is produced: the template name and string parameters go through
    `CopilotQueryService`, which validates them again, runs the read-only template and logs it in
-   `copilot_query_log` like any other query.
+   `copilot_query_log` like any other query. Figures are shown only once that row is written.
 4. **Context guard:** only chunks of a kind in `societix.copilot.models.allowed-context-kinds` are
    numbered and sent to the model; that is `HELP` only by default. The figures are sent (as a `LEDGER`
    chunk) only when `LEDGER` is allowed. With nothing left to send, the model is not called at all.
@@ -127,25 +145,40 @@ client, TLS, the security filters or JSON writing. `timing.elapsedMillis` in eac
 back with the passages before the deadline instead of waiting (`CopilotAnswerIT` checks a model that
 never answers).
 
-The stages before the model are held to the same deadline, minus the 100 ms response reserve, and are
-cut off when it passes rather than merely followed by a skipped model call:
+Every stage before the model is held to the same deadline, minus the 100 ms response reserve, and is
+cut off when it passes rather than merely followed by a skipped model call. The deadline starts before
+the access-log row is written:
 
 - **The embedding** of the question runs on its own virtual thread and is waited for only until then (at
   most 32 embeddings at once, counting any still running after their caller stopped waiting).
-- **The database reads** of retrieval and the safe query (the knowledge search, the society's date for
-  the period words, the template itself) each run in a transaction that sets PostgreSQL's
-  `statement_timeout` to what is left, in whole milliseconds, before it reads, with
-  `set_config(..., true)`: it lasts only for that transaction, so pooled connections keep the server
-  default, and it changes no other setting, so `app.tenant_id` and RLS work as before. The server cancels a statement still running, or still
-  waiting for a lock, at that moment. A stage with less than 10 ms left is not started.
+- **Every database statement** (the access-log row, the knowledge search, the society's date for the
+  period words, the safe query's template and its `copilot_query_log` row) runs in a transaction that
+  sets PostgreSQL's `statement_timeout` to what is left, in whole milliseconds, before its first
+  statement, with `set_config(..., true)`: it lasts only for that transaction, so pooled connections keep
+  the server default, and it changes no other setting, so `app.tenant_id` and RLS work as before. The
+  server cancels a statement still running, or still waiting for a lock, at that moment, so no separate
+  `lock_timeout` is set: a lock wait (a table lock, or the access-log sealer's advisory lock) is part of
+  the statement and is cut off with it. A stage with less than 10 ms left is not started.
 
-A stage cut off this way ends the answer at once: `FALLBACK` with reason `DEADLINE`, the passages
-already found (none, if retrieval itself was cut off), no figures and no model call. A safe query cut
-off is not logged in `copilot_query_log` (it neither answered nor was refused); the access-log row
-stands. `CopilotAnswerIT` holds the knowledge or ledger table locked, and makes the embedder hang, and
-checks each answer comes back with `DEADLINE` within the deadline with nothing left waiting in the
-database. The rate-limit check (Redis) and the access-log write, which must succeed before anything is
-read, count towards the deadline but are not cut off by it; when they are slow, the stages get less time.
+What a stage cut off this way does depends on what it was:
+
+- **The access-log row** (written before anything is read): the question fails with
+  `503 SOC-503-SERVICE-UNAVAILABLE-COPILOT-AUDIT` and `Retry-After: 1`; nothing is retrieved, queried or
+  answered, and no row stands. There is no answer without its audit row.
+- **Retrieval or the safe query**: `FALLBACK` with reason `DEADLINE`, the passages already found (none,
+  if retrieval itself was cut off), no figures and no model call. A safe query cut off is not logged in
+  `copilot_query_log` (it neither answered nor was refused); the access-log row stands.
+- **The safe query's `copilot_query_log` row**, after the query itself read its rows: the same
+  `FALLBACK` with `DEADLINE` and the passages only. The rows read are dropped, never shown or cited, so
+  no figures reach a member without their query-log row.
+
+`CopilotAnswerIT` holds the knowledge, ledger, `access_log` or `copilot_query_log` table locked (and,
+for the access log, the sealer's advisory lock instead), and makes the embedder hang, and checks each
+answer, or the `503`, comes back within the deadline with nothing left waiting in the database, no model
+call, and the pooled connections' `statement_timeout` back at the server default. The lock holders end
+themselves after 6 s idle, so a stage that ignored the deadline fails the test rather than hanging it.
+The rate-limit check (Redis) counts towards the deadline but is not cut off by it; when it is slow, the
+stages get less time.
 
 The model use case's own deadline (`societix.copilot.models.use-cases.answers.deadline`, `PT8S`) still
 caps a single call; the answer endpoint always asks for less. Answers are not cached: each question is
@@ -169,7 +202,8 @@ Whether to redact it first is an open decision.
 - `access_log`: one `COPILOT_QUERY` row per question, as above. The question is not stored.
 - `copilot_query_log`: one row per safe query run, as for `POST /api/v1/copilot/queries`.
 - Metric `societix.copilot.answer` (timer), tagged `status`, `reason` and `figures` (`true`/`false`), plus
-  the model layer's own metrics. No question, prompt, context or model text is logged, stored or put in
+  the model layer's own metrics. A question refused because its access-log row was cut off is tagged
+  `status=unavailable`, `reason=audit_deadline`. No question, prompt, context or model text is logged, stored or put in
   a metric (`CopilotAnswerIT.noQuestionOrModelTextReachesLogsMetricsOrTheAccessLog`).
 
 ## Settings

@@ -62,9 +62,11 @@ its name is known, the outcome, the refusal reason or the row count, and the SHA
 the request body. The body itself is never stored. A refused body may hold an injection attempt or a
 member's personal data, and the hash is enough to match a log row to a request someone reports.
 A template run for a [copilot answer](copilot-answers.md#the-25-second-deadline-what-is-measured) has
-`statement_timeout` set to what is left of that answer's deadline; one the server cancels at that point
-is neither answered nor refused and adds no row (the answer's access-log row records the question).
-This endpoint itself sets no statement timeout.
+`statement_timeout` set to what is left of that answer's deadline, and so does its log row; a query the
+server cancels at that point is neither answered nor refused and adds no row (the answer's access-log
+row records the question). If the query read its rows but its log row could not be written in time,
+the row is not written and the answer shows none of the query's rows. This endpoint itself sets no
+statement timeout.
 
 The runtime role can only add log rows. It can't read, change or delete them.
 

@@ -2,6 +2,8 @@ package com.societix;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -386,6 +388,99 @@ class CopilotAnswerIT {
     }
 
     @Test
+    void anAccessLogRowHeldUpInTheDatabaseFailsTheQuestionByTheDeadlineWithoutReadingOrAnswering()
+            throws Exception {
+        UUID society = societyWithLedger();
+        Member treasurer = fixtures.member(society, "TREASURER");
+        model.answers("never used [1].");
+
+        // The table locked by another transaction, and the access-log sealer's own exclusive lock for the
+        // society, which a row's shared lock waits for: either holds the insert until the deadline.
+        Map<String, String> holders = Map.of(
+                "access_log", "LOCK TABLE access_log IN ACCESS EXCLUSIVE MODE",
+                "advisory", "SELECT pg_advisory_xact_lock(hashtextextended('societix.access-log:" + society + "', 0))");
+        for (Map.Entry<String, String> holder : holders.entrySet()) {
+            long started = System.nanoTime();
+            whileHolding(holder.getValue(), () -> {
+                ask(treasurer, TOTALS)
+                        .andExpect(status().isServiceUnavailable())
+                        .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                        .andExpect(header().string("Retry-After", "1"))
+                        .andExpect(jsonPath("$.type").value("https://errors.societix.dev/service-unavailable"))
+                        .andExpect(jsonPath("$.code").value("SOC-503-SERVICE-UNAVAILABLE-COPILOT-AUDIT"))
+                        .andExpect(jsonPath("$.status").value(503))
+                        .andExpect(jsonPath("$.traceId").isNotEmpty())
+                        .andExpect(jsonPath("$.answer").doesNotExist())
+                        .andExpect(jsonPath("$.citations").doesNotExist())
+                        .andExpect(jsonPath("$.figures").doesNotExist());
+                // The server cancelled the insert: nothing is left waiting once the response is back.
+                assertThat(owner.queryForObject("SELECT count(*) FROM pg_locks WHERE NOT granted"
+                        + " AND (relation = 'access_log'::regclass OR locktype = 'advisory')", Integer.class))
+                        .as(holder.getKey()).isZero();
+                return null;
+            });
+            Duration wall = Duration.ofNanos(System.nanoTime() - started);
+
+            // Held up until the deadline (minus the reserve), and answered by it, filters included.
+            assertThat(wall).as(holder.getKey()).isBetween(Duration.ofMillis(2000), Duration.ofMillis(3000));
+        }
+
+        // No answer without its audit: nothing was retrieved, queried or sent to the model, and no row stands.
+        assertThat(model.requests).isEmpty();
+        assertThat(owner.queryForObject("SELECT count(*) FROM copilot_query_log WHERE tenant_id = ?", Integer.class,
+                society)).isZero();
+        assertThat(owner.queryForObject("SELECT count(*) FROM access_log WHERE tenant_id = ?", Integer.class,
+                society)).isZero();
+        assertThat(meters.find("societix.copilot.answer").tag("status", "unavailable")
+                .tag("reason", "audit_deadline").timer()).isNotNull();
+        // The limit was local to the cancelled transaction: pooled connections keep the server default,
+        // and once nothing holds the table the same question is answered with its row and its figures.
+        for (int check = 0; check < 3; check++) {
+            assertThat(jdbcTemplate.queryForObject("SHOW statement_timeout", String.class)).isEqualTo("0");
+        }
+        ask(treasurer, TOTALS)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.figures.template").value("ACCOUNT_TOTALS"));
+        assertThat(owner.queryForObject("SELECT count(*) FROM access_log WHERE tenant_id = ? AND kind = 'COPILOT_QUERY'",
+                Integer.class, society)).isEqualTo(1);
+    }
+
+    @Test
+    void aQueryLogRowHeldUpInTheDatabaseKeepsTheFiguresBackAndFallsBackWithThePassagesByTheDeadline()
+            throws Exception {
+        UUID society = societyWithLedger();
+        Member treasurer = fixtures.member(society, "TREASURER");
+        model.answers("never used [1].");
+
+        long started = System.nanoTime();
+        JsonNode answer = whileLocked("copilot_query_log", () -> {
+            JsonNode body = read(ask(treasurer, TOTALS)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("FALLBACK"))
+                    .andExpect(jsonPath("$.reason").value("DEADLINE"))
+                    .andExpect(jsonPath("$.answer").doesNotExist())
+                    .andExpect(jsonPath("$.figures").doesNotExist())
+                    .andExpect(jsonPath("$.citations[0].sourceRef").value("help/read-the-trial-balance")));
+            assertThat(waitingFor("copilot_query_log")).isZero();
+            return body;
+        });
+        Duration wall = Duration.ofNanos(System.nanoTime() - started);
+
+        assertWithinDeadline(answer, wall);
+        assertThat(model.requests).isEmpty();
+        // The query ran, but its row could not be written, so none of its rows is shown or cited.
+        assertThat(answer.get("citations")).allSatisfy(citation ->
+                assertThat(citation.get("sourceKind").stringValue()).isNotEqualTo("QUERY"));
+        assertThat(owner.queryForObject("SELECT count(*) FROM copilot_query_log WHERE tenant_id = ?", Integer.class,
+                society)).isZero();
+        assertThat(owner.queryForObject("SELECT count(*) FROM access_log WHERE tenant_id = ? AND kind = 'COPILOT_QUERY'",
+                Integer.class, society)).isEqualTo(1);
+        for (int check = 0; check < 3; check++) {
+            assertThat(jdbcTemplate.queryForObject("SHOW statement_timeout", String.class)).isEqualTo("0");
+        }
+    }
+
+    @Test
     void aFailedOrUnusableModelAnswerFallsBackToThePassages() throws Exception {
         Member member = fixtures.member(fixtures.society(), "OWNER");
         Map<Function<GenerationRequest, GenerationOutcome>, String> cases = new java.util.LinkedHashMap<>();
@@ -524,11 +619,16 @@ class CopilotAnswerIT {
      * waiting for ever on a lock this thread would release only afterwards.
      */
     private <T> T whileLocked(String table, Callable<T> work) throws Exception {
+        return whileHolding("LOCK TABLE " + table + " IN ACCESS EXCLUSIVE MODE", work);
+    }
+
+    /** Runs {@code work} while another transaction holds the lock {@code lockSql} takes, ended as above. */
+    private <T> T whileHolding(String lockSql, Callable<T> work) throws Exception {
         try (Connection lock = ownerDataSource.getConnection()) {
             lock.setAutoCommit(false);
             try (Statement statement = lock.createStatement()) {
                 statement.execute("SET LOCAL idle_in_transaction_session_timeout = '6s'");
-                statement.execute("LOCK TABLE " + table + " IN ACCESS EXCLUSIVE MODE");
+                statement.execute(lockSql);
             }
             try {
                 return work.call();

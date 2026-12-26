@@ -50,34 +50,36 @@ public class CopilotQueryService {
     }
 
     /**
-     * {@link #run(UUID, UUID, Set, String)}, with the template's statement cut off by the server at
-     * {@code deadline} when one is given. A query cut off that way is not logged as answered: it throws a
-     * {@code DataAccessException} for which {@link StatementTimeout#isTimeout} is true.
+     * {@link #run(UUID, UUID, Set, String)}, with the template's statement and its {@code copilot_query_log}
+     * row (answered or refused) cut off by the server at {@code deadline} when one is given. A query cut off
+     * that way, or whose row could not be written in time, is not logged as answered and returns no rows:
+     * it throws a {@code DataAccessException} for which {@link StatementTimeout#isTimeout} is true.
      */
     public Answer run(UUID tenant, UUID identity, Set<Role> roles, String body, Deadline deadline) {
-        JsonNode request = parse(tenant, identity, body);
+        JsonNode request = parse(tenant, identity, body, deadline);
         for (String field : request.propertyNames()) {
             if (!FIELDS.contains(field)) {
-                throw refuse(tenant, identity, null, QueryRefusal.UNKNOWN_FIELD, body,
+                throw refuse(tenant, identity, null, QueryRefusal.UNKNOWN_FIELD, body, deadline,
                         "Only template and parameters may be given");
             }
         }
         JsonNode name = request.get("template");
         QueryTemplate template = name != null && name.isString() ? QueryTemplate.named(name.stringValue()) : null;
         if (template == null) {
-            throw refuse(tenant, identity, null, QueryRefusal.UNKNOWN_TEMPLATE, body, "No such query template");
+            throw refuse(tenant, identity, null, QueryRefusal.UNKNOWN_TEMPLATE, body, deadline,
+                    "No such query template");
         }
         if (!template.allows(roles)) {
-            log.refused(tenant, identity, template, QueryRefusal.ROLE_NOT_ALLOWED, body);
+            log.refused(tenant, identity, template, QueryRefusal.ROLE_NOT_ALLOWED, body, deadline);
             throw new ForbiddenException();
         }
-        List<Object> arguments = arguments(tenant, identity, template, request.get("parameters"), body);
+        List<Object> arguments = arguments(tenant, identity, template, request.get("parameters"), body, deadline);
         CopilotQueryRunner.Result result = runner.run(tenant, template, arguments, deadline);
-        log.answered(tenant, identity, template, body, result.rows().size());
+        log.answered(tenant, identity, template, body, result.rows().size(), deadline);
         return new Answer(template, result.rows(), result.truncated());
     }
 
-    private JsonNode parse(UUID tenant, UUID identity, String body) {
+    private JsonNode parse(UUID tenant, UUID identity, String body, Deadline deadline) {
         try {
             JsonNode request = body == null || body.isBlank() ? null : json.readTree(body);
             if (request != null && request.isObject()) {
@@ -86,18 +88,20 @@ public class CopilotQueryService {
         } catch (JacksonException malformed) {
             // Refused below; the parser's message may quote the body, so it is not passed on.
         }
-        throw refuse(tenant, identity, null, QueryRefusal.MALFORMED_REQUEST, body, "The body must be a JSON object");
+        throw refuse(tenant, identity, null, QueryRefusal.MALFORMED_REQUEST, body, deadline,
+                "The body must be a JSON object");
     }
 
-    private List<Object> arguments(UUID tenant, UUID identity, QueryTemplate template, JsonNode given, String body) {
+    private List<Object> arguments(UUID tenant, UUID identity, QueryTemplate template, JsonNode given, String body,
+                                   Deadline deadline) {
         if (given != null && !given.isNull() && !given.isObject()) {
-            throw refuse(tenant, identity, template, QueryRefusal.MALFORMED_REQUEST, body,
+            throw refuse(tenant, identity, template, QueryRefusal.MALFORMED_REQUEST, body, deadline,
                     "parameters must be a JSON object");
         }
         if (given != null && given.isObject()) {
             for (String parameter : given.propertyNames()) {
                 if (template.parameters().stream().noneMatch(known -> known.name().equals(parameter))) {
-                    throw refuse(tenant, identity, template, QueryRefusal.UNKNOWN_PARAMETER, body,
+                    throw refuse(tenant, identity, template, QueryRefusal.UNKNOWN_PARAMETER, body, deadline,
                             "The template does not take that parameter");
                 }
             }
@@ -107,7 +111,7 @@ public class CopilotQueryService {
             JsonNode value = given == null || !given.isObject() ? null : given.get(parameter.name());
             if (value == null || value.isNull()) {
                 if (parameter.required()) {
-                    throw refuse(tenant, identity, template, QueryRefusal.MISSING_PARAMETER, body,
+                    throw refuse(tenant, identity, template, QueryRefusal.MISSING_PARAMETER, body, deadline,
                             parameter.name() + " is required");
                 }
                 arguments.add(null);
@@ -115,14 +119,15 @@ public class CopilotQueryService {
                 continue;
             }
             if (!value.isString()) {
-                throw refuse(tenant, identity, template, QueryRefusal.INVALID_PARAMETER, body,
+                throw refuse(tenant, identity, template, QueryRefusal.INVALID_PARAMETER, body, deadline,
                         parameter.name() + " must be a string");
             }
             Object parsed;
             try {
                 parsed = parameter.parse(value.stringValue());
             } catch (IllegalArgumentException invalid) {
-                throw refuse(tenant, identity, template, QueryRefusal.INVALID_PARAMETER, body, invalid.getMessage());
+                throw refuse(tenant, identity, template, QueryRefusal.INVALID_PARAMETER, body, deadline,
+                        invalid.getMessage());
             }
             arguments.add(parsed);
             if (parameter.type() == QueryParameter.Type.CHOICE) {
@@ -131,15 +136,15 @@ public class CopilotQueryService {
         }
         if (arguments.size() >= 2 && arguments.get(0) instanceof LocalDate from
                 && arguments.get(1) instanceof LocalDate to && from.isAfter(to)) {
-            throw refuse(tenant, identity, template, QueryRefusal.INVALID_PARAMETER, body,
+            throw refuse(tenant, identity, template, QueryRefusal.INVALID_PARAMETER, body, deadline,
                     "from must be on or before to");
         }
         return arguments;
     }
 
     private BadRequestException refuse(UUID tenant, UUID identity, QueryTemplate template, QueryRefusal refusal,
-                                       String body, String detail) {
-        log.refused(tenant, identity, template, refusal, body);
+                                       String body, Deadline deadline, String detail) {
+        log.refused(tenant, identity, template, refusal, body, deadline);
         return new BadRequestException("Copilot query refused", refusal.name() + ": " + detail, "COPILOT-QUERY");
     }
 }
