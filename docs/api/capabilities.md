@@ -133,7 +133,8 @@ will use do not exist yet.
 | `PUT /api/v1/meetings/{meetingId}/attendance/{membershipId}` | | yes | yes | yes | | | | | | |
 | `GET /api/v1/meetings/{meetingId}/minutes` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/meetings/{meetingId}/minutes/circulate` | | yes | | | | | | | | |
-| `POST /api/v1/meetings/{meetingId}/minutes/confirm` | | yes | | | | | | | | |
+| `POST /api/v1/meetings/{meetingId}/minutes/confirm` | | yes | yes | yes | | | | | | |
+| `PUT /api/v1/meetings/{meetingId}/minutes/confirmers` | | yes | | | | | | | | |
 | `GET /api/v1/meetings/{meetingId}/minutes/revisions` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/meetings/{meetingId}/minutes/revisions` | | yes | | | | | | | | |
 | `GET /api/v1/meetings/{meetingId}/minutes/revisions/{revision}` | | yes | yes | yes | | | | yes | | |
@@ -151,6 +152,8 @@ will use do not exist yet.
 | `POST /api/v1/memberships/{membershipId}/phone-reveal` | | yes | | | | | | | | |
 | `PUT /api/v1/memberships/{membershipId}/roles` | | yes | | | | | | | | |
 | `PUT /api/v1/memberships/{membershipId}/suspension` | | yes | | | | | | | | |
+| `GET /api/v1/minutes-confirmers` | | yes | yes | yes | | | | yes | | |
+| `PUT /api/v1/minutes-confirmers` | | yes | | | | | | | | |
 | `GET /api/v1/notices` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/notices` | | yes | yes | yes | | | | | | |
 | `GET /api/v1/notices/{noticeId}` | | yes | yes | yes | | | | yes | | |

@@ -57,6 +57,9 @@ Committee changes use `COMMITTEE_ACCESS_TRANSFERRED` and `BANK_SIGNATORIES_CHANG
 (SOC-168) `MINUTES_CIRCULATED`, whose operation ID is the MINUTES notice's ID, and
 `MINUTES_CONFIRMED`, whose operation ID is the minutes' ID, record [minutes](minutes.md) being
 circulated and confirmed; both name the `governance_minutes` row as their resource.
+`MINUTES_CONFIRMERS_NAMED`, whose operation ID is the new list's ID, records the Secretary naming who
+may confirm minutes: its resource is the `governance_minutes` row for one record's list, or the
+`governance_minutes_confirmers` row for the society default.
 `VOTE_RECORDED` and `DATA_DELETED` are reserved for later callers.
 
 The operation ID is the payout or bank revision ID. A payout can be approved again after a bank

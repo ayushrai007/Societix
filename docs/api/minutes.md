@@ -1,7 +1,8 @@
 # Meeting minutes API
 
 SOC-168 keeps the minutes of each general meeting as a record with revisions. The Secretary writes
-the minutes, circulates them to the members, and records their confirmation at a later meeting. The
+the minutes, circulates them to the members, and names who may record their confirmation at a later
+meeting: the Secretary, or committee members the Secretary names ([who confirms](#who-confirms)). The
 confirmed text is frozen and kept as a PDF in the [society documents](documents.md). A copilot draft
 (SOC-183) lands as a draft revision that a person edits and approves. Review item: GOV-07.
 
@@ -29,7 +30,8 @@ stateDiagram-v2
 - **Revise after circulation.** A new revision returns circulated minutes to `DRAFT`. Circulating
   them again publishes a [correction](notices.md) of the earlier notice, which reaches the same
   frozen recipients, and raises `circulation.count`.
-- **Confirm.** The Secretary records which later meeting confirmed the minutes. That meeting must be
+- **Confirm.** A member the minutes allow ([who confirms](#who-confirms)) records which later meeting
+  confirmed the minutes. That meeting must be
   of the same society, scheduled after the minuted meeting, and already started. The circulated
   revision is frozen: its SHA-256 is kept, it is rendered as a PDF, and the PDF is stored as version 1
   of a `MINUTES` document in the society's `Minutes` folder, effective from the society's today. The
@@ -43,14 +45,55 @@ stateDiagram-v2
 
 ## Who may do what
 
-| Role | Read minutes and revisions | Save a revision, circulate, confirm |
-|---|---|---|
-| `SECRETARY` | yes | yes |
-| `TREASURER`, `COMMITTEE_MEMBER`, `AUDITOR` | yes | no |
-| Everyone else | no (`403`) | no (`403`) |
+| Role | Read minutes, revisions and confirmers | Save a revision, circulate, name confirmers | Confirm |
+|---|---|---|---|
+| `SECRETARY` | yes | yes | when allowed ([who confirms](#who-confirms)) |
+| `TREASURER`, `COMMITTEE_MEMBER` | yes | no | when named |
+| `AUDITOR` | yes | no | no |
+| Everyone else | no (`403`) | no (`403`) | no (`403`) |
 
 Members read circulated minutes as a notice (`GET /api/v1/me/notices`) and confirmed minutes as a
 document (`GET /api/v1/documents`).
+
+## Who confirms
+
+[Decided 2026-12-26] Kanha: "it should be configurable. The secretary should be able to select a
+person apart from himself as well for who can confirm the minutes of the meeting."
+
+- **A society default.** The Secretary names the committee members who may confirm minutes
+  (`PUT /api/v1/minutes-confirmers`), themselves among them or not. It applies to every minutes
+  record without a list of its own, until that record is confirmed.
+- **A list for one minutes record.** The Secretary names other members for one meeting's minutes
+  (`PUT /api/v1/meetings/{meetingId}/minutes/confirmers`), in place of the default. The list is
+  set while the minutes are a draft: circulated minutes are first reopened by a new revision, and
+  confirmed minutes never change. An empty list returns the record to the default.
+- **Nothing named.** With no list of its own and an empty or missing default, any member holding the
+  `SECRETARY` role confirms, as before this change.
+- **Named and on the committee.** Only a member the list names can confirm, and only while they hold
+  a committee role (`SECRETARY`, `TREASURER` or `COMMITTEE_MEMBER`) in an approved membership; the
+  roles are read from the society at the moment of confirming, not from the token. Anyone else is
+  refused with `403 SOC-403-GOVERNANCE`, before the state of the minutes is checked. Only committee
+  members can be named: at most 20, each once, each an approved membership holding a committee role
+  when named.
+- **History.** Each change is a new numbered list in `governance_minutes_confirmers`; no list is
+  changed or removed, and each one writes `MINUTES_CONFIRMERS_NAMED` to the audit log.
+- **Concurrency.** A change of the default and a confirmation never interleave: the confirmation holds
+  a shared lock on the society's confirmers until it commits, and a change of the default waits for it
+  (or the confirmation waits for the change and then reads it). A record's own list and its
+  confirmation both lock the minutes row.
+
+`minutes.confirmers` says who may confirm now: `source` is `MINUTES` (the record's own list),
+`SOCIETY` (the default) or `SECRETARY` (no one named; `membershipIds` is then empty), and `own` is
+the record's own list, whose `version` a change of it names:
+
+```json
+"confirmers": {
+  "source": "MINUTES",
+  "membershipIds": ["membership id", "membership id"],
+  "own": { "version": 2, "membershipIds": ["membership id", "membership id"],
+           "namedBy": "membership id", "namedAt": "2026-12-26T09:00:00Z" }
+}
+```
 
 ## Endpoints
 
@@ -66,12 +109,36 @@ of another society answers `404`. Errors use `application/problem+json`: governa
 | `GET` | `/api/v1/meetings/{meetingId}/minutes/revisions/{revision}` | committee, auditor | `200` with that revision |
 | `POST` | `/api/v1/meetings/{meetingId}/minutes/revisions` | `SECRETARY` | `201` with the minutes |
 | `POST` | `/api/v1/meetings/{meetingId}/minutes/circulate` | `SECRETARY` | `200` with the minutes |
-| `POST` | `/api/v1/meetings/{meetingId}/minutes/confirm` | `SECRETARY` | `200` with the minutes |
+| `PUT` | `/api/v1/meetings/{meetingId}/minutes/confirmers` | `SECRETARY` | `200` with the minutes |
+| `POST` | `/api/v1/meetings/{meetingId}/minutes/confirm` | a member the minutes allow | `200` with the minutes |
+| `GET` | `/api/v1/minutes-confirmers` | committee, auditor | `200` with the society's default list |
+| `PUT` | `/api/v1/minutes-confirmers` | `SECRETARY` | `200` with the society's default list |
 
 Every `POST` needs an `Idempotency-Key` header and an `expectedVersion`: the minutes' `version`, or
 `0` for the meeting's first revision. A different version answers `409 SOC-409-STALE-VERSION` and
 changes nothing. The same key with the same request replays the first response with
 `Idempotent-Replayed: true`.
+
+### Name confirmers
+
+```json
+{ "expectedVersion": 1, "membershipIds": ["membership id", "membership id"] }
+```
+
+The same body for the society default and for one minutes record. `expectedVersion` is the version of
+the list being replaced, `0` when there is none: the default's `version`, or `confirmers.own.version`
+of the minutes. A different version answers `409 SOC-409-STALE-VERSION`. A `PUT` that names the same
+members as the current list changes nothing and answers that list, so a retry is safe; these two
+endpoints take no `Idempotency-Key`. `400 SOC-400-GOVERNANCE` when a member is named twice, more than 20
+are named, or one is not an approved committee member of this society; `409 SOC-409-GOVERNANCE` for a
+minutes record that is circulated or confirmed. The society default answers:
+
+```json
+{ "version": 3, "membershipIds": ["membership id"], "namedBy": "membership id", "namedAt": "2026-12-26T09:00:00Z" }
+```
+
+`version` `0` with an empty `membershipIds` and null `namedBy` and `namedAt` means no default was ever
+named.
 
 ### Save a revision
 
@@ -98,8 +165,9 @@ is an AI draft, or when no approved resident is in the audience.
 { "expectedVersion": 3, "confirmingMeetingId": "9b0e…" }
 ```
 
-Refused with `409` unless the minutes are circulated, and when the confirming meeting has not
-started yet; with `400` when the confirming meeting is not a meeting of this society or is not later
+Refused with `403 SOC-403-GOVERNANCE` when the caller may not confirm these minutes
+([who confirms](#who-confirms)), whatever their state. Refused with `409` unless the minutes are
+circulated, and when the confirming meeting has not started yet; with `400` when the confirming meeting is not a meeting of this society or is not later
 than the minuted meeting. Also refused with `400 SOC-400-GOVERNANCE` when [the PDF](#the-pdf) cannot
 show the circulated revision's text, the meeting's title or venue, or the confirming meeting's title
 exactly. The `detail` names each kind of text, where it first occurs (line and column, counted in
@@ -140,6 +208,8 @@ at the same version. Circulation itself is not checked, because notices carry an
     "circulatedAt": "2026-12-20T10:05:00Z",
     "count": 2
   },
+  "confirmers": { "source": "SECRETARY", "membershipIds": [],
+                  "own": { "version": 0, "membershipIds": [], "namedBy": null, "namedAt": null } },
   "confirmation": {
     "revision": 3,
     "confirmingMeetingId": "9b0e…",
@@ -196,7 +266,7 @@ SIL Open Font License 1.1, whose text is next to it in `fonts/OFL.txt` (SHA-256
 `cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a`). The OFL allows embedding the font
 in documents and shipping it with the application. A subset of about 8 KB goes into each PDF.
 
-The PDF is stored through `StoredFiles.store` as a `DOCUMENT` file created by the Secretary's
+The PDF is stored through `StoredFiles.store` as a `DOCUMENT` file created by the confirming member's
 membership, then published through the document repository like an upload, which writes
 `governance.document.published`. `pdfSha256` is the SHA-256 of the stored bytes, the same value as the
 file's `sha256`.
@@ -205,7 +275,9 @@ file's `sha256`.
 
 Each circulation writes `MINUTES_CIRCULATED` (operation id: the notice's id) and the confirmation
 writes `MINUTES_CONFIRMED` (operation id: the minutes' id) to the [audit log](audit-log.md), both with
-resource `governance_minutes`. Revisions write no audit entry; the append-only revisions table is the
+resource `governance_minutes`. Each new confirmers list writes `MINUTES_CONFIRMERS_NAMED` (operation id:
+the list's id), with resource `governance_minutes` for a record's own list and
+`governance_minutes_confirmers` (the list's id) for the society default. Revisions write no audit entry; the append-only revisions table is the
 record.
 
 ## Database
@@ -223,6 +295,12 @@ SQL write:
 - a confirmation names a later meeting that had started by then, the text hash matches the confirmed
   revision, and the PDF is a `MINUTES` document version whose file has that hash;
 - confirmed minutes never change, and nothing is removed.
+
+V64 adds `governance_minutes_confirmers`, one row per list (`minutes_id` null for the society default),
+under forced tenant RLS and append-only for every role. Its triggers keep each scope's versions
+contiguous, take a record's list only while the record is a draft, and name only distinct approved
+committee members of the society. A trigger on `governance_minutes` refuses a confirmation by anyone the
+minutes do not allow, even one written straight to the table.
 
 ## Not built yet
 

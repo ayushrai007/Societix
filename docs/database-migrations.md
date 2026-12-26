@@ -57,7 +57,8 @@ backend/src/main/resources/db/migration/
 ├── V51__create_approval_chains.sql    # SOC-114 versioned approval policies, levels, rounds and decisions
 ├── V52__create_history_imports.sql   # SOC-200 part 2 import jobs, ledger mappings, read errors
 ├── V53__create_society_documents.sql # SOC-165 document folders, documents and versions
-└── V57__create_governance_minutes.sql # SOC-168 meeting minutes, revisions, confirmed PDF
+├── V57__create_governance_minutes.sql # SOC-168 meeting minutes, revisions, confirmed PDF
+└── V64__name_minutes_confirmers.sql   # SOC-168 follow-up: who may confirm minutes
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -113,6 +114,7 @@ Recent and reserved versions:
 | V52 | SOC-200 part 2 ([#85](https://github.com/ayushrai007/Societix/pull/85)) | `V52__create_history_imports.sql`: `import_job` (kind, status, version, file SHA-256 and size, creator, counts), `import_ledger_mapping` (source ledger → account, unit or bill head placeholder) and `import_row_error` (location and message only), all with forced RLS and tenant-qualified keys. No file or raw rows yet; SOC-52 storage (#69) has landed, so they can follow. Merges after V51 (#83). |
 | V53 | SOC-165 ([#89](https://github.com/ayushrai007/Societix/pull/89)) | `V53__create_society_documents.sql`: document folders with a visibility, documents and their append-only versions with `effective_from` and `superseded_by`, under forced tenant RLS; triggers keep version numbers contiguous, effective dates in order, a version's only change its one-time `superseded_by`, and nothing removable. Uses the existing `DOCUMENT` file purpose, so V37 is unchanged. Runs after V41 to V52 |
 | V57 | SOC-168 ([#93](https://github.com/ayushrai007/Societix/pull/93)) | `V57__create_governance_minutes.sql`: `governance_minutes` (one per meeting; `DRAFT`, `CIRCULATED`, `CONFIRMED`, with the circulation's notice and the confirming meeting, text hash and PDF document version) and append-only `governance_minutes_revision` (`HUMAN` or `AI_DRAFT`), under forced tenant RLS with column grants and guard triggers (states in order, an AI draft never circulated, confirmation only at a later meeting already held, nothing removable, confirmed minutes frozen), and the `MINUTES_CIRCULATED` and `MINUTES_CONFIRMED` audit actions. Needs V53 (#89); merges after V56 (#91) |
+| V64 | SOC-168 follow-up (stacked on [#93](https://github.com/ayushrai007/Societix/pull/93); merges after V63) | `V64__name_minutes_confirmers.sql`: append-only `governance_minutes_confirmers` (numbered lists of committee members who may confirm minutes, per society or per minutes record) under forced tenant RLS, triggers that keep the lists' versions, a record's list to drafts and the named members to approved committee members, a trigger refusing a confirmation by anyone the minutes do not allow, and the `MINUTES_CONFIRMERS_NAMED` audit action. Needs V57 |
 
 ### Order of the reserved versions
 
@@ -147,6 +149,8 @@ whatever order they merged in. Whoever merges a migration must check this table 
 
 **New work takes V61 or later.** Once a migration is merged, a change to its schema is always a new migration.
 **Other merge constraints:**
+- The SOC-168 confirmers follow-up (V64) is stacked on #93 (V57) and retargets to `master` when #93
+  merges; it merges after V63.
 - #93 (V57) is stacked on #89 (V53), #96 (V59) and #97
   (V60) are stacked on #94, which now targets `master`. Each is retargeted to `master` once the PR below it merges.
 

@@ -2,6 +2,7 @@ package com.societix.governance.api;
 
 import com.societix.governance.api.MinutesRequests.Circulate;
 import com.societix.governance.api.MinutesRequests.Confirm;
+import com.societix.governance.api.MinutesRequests.NameConfirmers;
 import com.societix.governance.api.MinutesRequests.SaveRevision;
 import com.societix.governance.api.MinutesResponses.MinutesResponse;
 import com.societix.governance.api.MinutesResponses.RevisionList;
@@ -21,6 +22,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -29,8 +31,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Meeting minutes (SOC-168), in the request's verified society. The Secretary writes revisions,
- * circulates them and records their confirmation; the committee and the auditor read every revision.
- * Members read circulated minutes as a notice and confirmed minutes as a document.
+ * circulates them and names who may confirm them; a named committee member, or the Secretary when no one
+ * is named, records their confirmation. The committee and the auditor read every revision. Members read
+ * circulated minutes as a notice and confirmed minutes as a document.
  */
 @RestController
 @RequestMapping("/api/v1/meetings/{meetingId}/minutes")
@@ -100,8 +103,20 @@ public class MinutesController {
                         minutes.circulate(society, user, meetingId, request.expectedVersion()))));
     }
 
-    @PostMapping("/confirm")
+    /** Names who may confirm these minutes in place of the society's default, while they are a draft. */
+    @PutMapping("/confirmers")
     @PreAuthorize(GovernanceRequest.SECRETARY)
+    public MinutesResponse nameConfirmers(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID meetingId,
+            @Valid @RequestBody NameConfirmers request) {
+        return MinutesResponse.from(minutes.nameConfirmers(RequestTenantContext.require(), GovernanceRequest.userId(jwt),
+                meetingId, request.expectedVersion(), request.membershipIds()));
+    }
+
+    /** Any committee role reaches the service, which allows only the members the minutes name. */
+    @PostMapping("/confirm")
+    @PreAuthorize(GovernanceRequest.COMMITTEE)
     public ResponseEntity<MinutesResponse> confirm(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID meetingId,
