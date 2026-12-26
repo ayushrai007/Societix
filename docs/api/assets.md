@@ -110,8 +110,9 @@ For example, detach a motor and unlink its maintenance contract while keeping it
 
 `POST .../retire` with an optional body `{ "retiredOn": "2026-12-20", "note": "Replaced" }`.
 `retiredOn` defaults to today in the society's time zone and must fall between the purchase
-date (if known) and today, inclusive. A future date returns `400` without changing the asset.
-Retiring again changes nothing. A retired asset answers `409` to any further change and cannot be
+date (if known) and today, inclusive. A future date returns `400` without changing the asset, even
+when it is already retired. Repeating retirement with no date or a date through today returns the
+existing asset without adding history. A retired asset answers `409` to any further change and cannot be
 the parent of a new asset; its existing parts keep pointing at it and can still be changed. Only
 moving an asset under a retired parent is refused.
 

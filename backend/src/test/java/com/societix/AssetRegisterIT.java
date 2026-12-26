@@ -556,6 +556,12 @@ class AssetRegisterIT {
             perform(post("/api/v1/assets/{id}/retire", id)
                     .content(fixtures.json(Map.of("retiredOn", today.toString()))), secretary)
                     .andExpect(status().isOk()).andExpect(jsonPath("$.retiredOn").value(today.toString()));
+            perform(post("/api/v1/assets/{id}/retire", id)
+                    .content(fixtures.json(Map.of("retiredOn", today.plusDays(1).toString()))), secretary)
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
+            perform(get("/api/v1/assets/{id}", id), secretary)
+                    .andExpect(jsonPath("$.retiredOn").value(today.toString()))
+                    .andExpect(jsonPath("$.version").value(1)).andExpect(jsonPath("$.history.length()").value(2));
         }
     }
 

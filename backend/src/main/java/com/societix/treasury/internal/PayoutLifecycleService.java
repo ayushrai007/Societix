@@ -75,6 +75,7 @@ public class PayoutLifecycleService {
     private final List<PayoutProviderGateway> gateways;
     private final TransactionTemplate newTransaction;
     private final Clock clock = Clock.systemUTC();
+    private final PayoutApprovals approvals;
 
     public PayoutLifecycleService(
             TenantSql tenantSql,
@@ -86,7 +87,9 @@ public class PayoutLifecycleService {
             OutboxWriter outbox,
             JsonMapper jsonMapper,
             List<PayoutProviderGateway> gateways,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            PayoutApprovals approvals) {
+        this.approvals = approvals;
         this.tenantSql = tenantSql;
         this.payouts = payouts;
         this.provider = provider;
@@ -128,7 +131,9 @@ public class PayoutLifecycleService {
             throw new PayoutConflictException(PayoutConflictException.Kind.MAKER_CHECKER,
                     "The treasurer who requested the payout cannot reject it; cancel it instead");
         }
-        VendorPayout rejected = close(current, PayoutStatus.REJECTED, checkerId, reason(reason), null, idempotencyKey,
+        String text = reason(reason);
+        approvals.reject(current, checkerId, text);
+        VendorPayout rejected = close(current, PayoutStatus.REJECTED, checkerId, text, null, idempotencyKey,
                 checkerId);
         outbox.append(new OutboxEvent(tenantId, TreasuryEventTypes.PAYOUT_REJECTED, payload(rejected, null)));
         return rejected;
@@ -148,6 +153,7 @@ public class PayoutLifecycleService {
                     "Only the user who requested the payout can cancel it");
         }
         String text = reason == null || reason.isBlank() ? "Cancelled by the user who requested it" : reason(reason);
+        approvals.close(current);
         VendorPayout cancelled = close(current, PayoutStatus.CANCELLED, makerId, text, null, idempotencyKey, makerId);
         outbox.append(new OutboxEvent(tenantId, TreasuryEventTypes.PAYOUT_CANCELLED, payload(cancelled, null)));
         return cancelled;

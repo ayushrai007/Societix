@@ -26,6 +26,11 @@ can change purchase cost, depreciation and ledger account. Auditors can read the
 | `POST /api/v1/accounting-periods/{periodId}/confirm-close` | | yes | | | | | | yes | | |
 | `POST /api/v1/accounting-periods/{periodId}/reject-close` | | yes | yes | | | | | yes | | |
 | `POST /api/v1/accounting-periods/{periodId}/start-close` | | | yes | | | | | | | |
+| `GET /api/v1/approvals/inbox` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/approvals/policies/{subjectType}` | | yes | yes | yes | | | | yes | | |
+| `PUT /api/v1/approvals/policies/{subjectType}` | | yes | | | | | | | | |
+| `GET /api/v1/approvals/{roundId}` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/approvals/{roundId}/decisions` | | yes | yes | yes | | | | | | |
 | `GET /api/v1/asset-categories` | | yes | yes | yes | | | | yes | yes | |
 | `POST /api/v1/asset-categories` | | yes | yes | yes | | | | | yes | |
 | `GET /api/v1/asset-categories/{categoryId}` | | yes | yes | yes | | | | yes | yes | |
@@ -62,6 +67,19 @@ can change purchase cost, depreciation and ledger account. Auditors can read the
 | `POST /api/v1/committee/delegations` | | yes | | | | | | | | |
 | `GET /api/v1/committee/delegations/{delegationId}` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/committee/delegations/{delegationId}/revoke` | | yes | | | | | | | | |
+| `POST /api/v1/copilot/answers` | | yes | yes | yes | yes | yes | yes | yes | | |
+| `GET /api/v1/copilot/knowledge/search` | | yes | yes | yes | yes | yes | yes | yes | | |
+| `POST /api/v1/copilot/queries` | | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `GET /api/v1/copilot/query-templates` | | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `GET /api/v1/document-folders` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/document-folders` | | yes | | | | | | | | |
+| `GET /api/v1/document-folders/{folderId}` | | yes | yes | yes | yes | yes | | yes | | |
+| `GET /api/v1/documents` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/documents` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/documents/{documentId}` | | yes | yes | yes | yes | yes | | yes | | |
+| `GET /api/v1/documents/{documentId}/download` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/documents/{documentId}/versions` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/documents/{documentId}/versions/{version}` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/gate/entry-points` | | yes | | | | | yes | | | |
 | `POST /api/v1/gate/entry-points` | | yes | | | | | | | | |
 | `GET /api/v1/gate/holds` | | yes | | | | | | yes | | |
@@ -84,6 +102,14 @@ can change purchase cost, depreciation and ledger account. Auditors can read the
 | `POST /api/v1/gate/visits/{visitId}/holds` | | yes | | | | | | | | |
 | `GET /api/v1/governance/notice-policy` | | yes | yes | yes | | | | yes | | |
 | `PUT /api/v1/governance/notice-policy` | | yes | | | | | | | | |
+| `GET /api/v1/governance/voting-policy` | | yes | yes | yes | | | | yes | | |
+| `PUT /api/v1/governance/voting-policy` | | yes | | | | | | | | |
+| `POST /api/v1/imports` | | yes | yes | | | | | | | |
+| `GET /api/v1/imports/{id}` | | yes | yes | | | | | yes | | |
+| `POST /api/v1/imports/{id}/commit` | | yes | yes | | | | | | | |
+| `GET /api/v1/imports/{id}/errors` | | yes | yes | | | | | yes | | |
+| `GET /api/v1/imports/{id}/ledgers` | | yes | yes | | | | | yes | | |
+| `PUT /api/v1/imports/{id}/mappings` | | yes | yes | | | | | | | |
 | `POST /api/v1/ledger/adjustments` | | | yes | | | | | | | |
 | `GET /api/v1/ledger/adjustments/{adjustmentId}` | | yes | yes | | | | | yes | | |
 | `GET /api/v1/ledger/reports/balance-sheet` | | yes | yes | | | | | yes | | yes |
@@ -112,8 +138,15 @@ can change purchase cost, depreciation and ledger account. Auditors can read the
 | `GET /api/v1/me/visits` | | yes | yes | yes | yes | yes | | yes | | |
 | `POST /api/v1/meetings` | | yes | | | | | | | | |
 | `GET /api/v1/meetings/{meetingId}` | | yes | yes | yes | | | | yes | | |
+| `DELETE /api/v1/meetings/{meetingId}/attendance/{membershipId}` | | yes | yes | yes | | | | | | |
+| `PUT /api/v1/meetings/{meetingId}/attendance/{membershipId}` | | yes | yes | yes | | | | | | |
 | `POST /api/v1/meetings/{meetingId}/notices` | | yes | | | | | | | | |
 | `GET /api/v1/meetings/{meetingId}/notices/proof` | | yes | yes | yes | | | | yes | | |
+| `GET /api/v1/meetings/{meetingId}/quorum` | | yes | yes | yes | | | | yes | | |
+| `GET /api/v1/meetings/{meetingId}/voter-roll` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/meetings/{meetingId}/voter-roll/freeze` | | yes | | | | | | | | |
+| `GET /api/v1/meetings/{meetingId}/voting` | | yes | yes | yes | | | | yes | | |
+| `PUT /api/v1/meetings/{meetingId}/voting` | | yes | | | | | | | | |
 | `GET /api/v1/membership-requests/pending` | | yes | | | | | | | | |
 | `POST /api/v1/membership-requests/{membershipId}/approve` | | yes | | | | | | | | |
 | `POST /api/v1/membership-requests/{membershipId}/reject` | | yes | | | | | | | | |

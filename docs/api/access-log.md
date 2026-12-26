@@ -15,7 +15,7 @@ trace ID (the `X-Trace-Id` response header, so the row can be matched with the l
 | `PHONE_REVEAL` | `POST /api/v1/memberships/{id}/phone-reveal` (SOC-142) |
 | `EXPORT` | an export of member or financial data (planned with the file service, SOC-52) |
 | `DOWNLOAD` | issuance of a [private file grant](files.md) or retrieval of `GET /api/v1/audit-log/checkpoint` |
-| `COPILOT_QUERY` | a copilot question over society data (planned) |
+| `COPILOT_QUERY` | `POST /api/v1/copilot/answers` (SOC-181): one row per question, subject `copilot_answer` and the answer's `id`, purpose `Copilot answer`; the question is never stored. A row that cannot be written within the answer deadline fails the question with `503` before anything is read |
 | `DIRECTORY_SEARCH` | `GET /api/v1/directory` (SOC-142) |
 | `RETAINED_IMPORT_READ` | a read of original import data kept for reconciliation (SOC-200) |
 
