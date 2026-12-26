@@ -53,6 +53,9 @@ migrations. Diagrams under `archive/` are historical.
   (or still hypothetical) performance and availability targets.
 - **[Web-app rules](standards/web-app.md)** — success only from a server response, labelled
   simulated flows, and no personal data in the browser.
+- **[Personal-data map](privacy/data-map.md)** — every table and column, why it is kept and what an
+  erasure does to it; **[privacy requests](api/privacy-requests.md)** and the
+  **[restore drill](privacy/restore-drill.md)** for deletion records.
 - **[No ads, no trackers](privacy/no-ads-no-trackers.md)** — the rule, the blocked SDK list and
   the check that runs on every pull request.
 

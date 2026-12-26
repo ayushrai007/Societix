@@ -1,0 +1,780 @@
+{
+  "tables": {
+    "asset": {
+      "purpose": "The society's equipment",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {
+        "name": "NONE"
+      }
+    },
+    "asset_category": {
+      "purpose": "Groups of assets",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {
+        "name": "NONE"
+      }
+    },
+    "asset_event": {
+      "purpose": "What happened to an asset and who recorded it",
+      "basis": "Membership",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "copilot_query_log": {
+      "purpose": "Which fixed question a member asked the copilot; the question text is not stored",
+      "basis": "Membership",
+      "retention": "Operational, about 1 year",
+      "columns": {}
+    },
+    "knowledge_chunk": {
+      "purpose": "Search index of the society's documents and help articles",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {}
+    },
+    "knowledge_source": {
+      "purpose": "The documents the copilot may quote",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {}
+    },
+    "gate_delivery_preference": {
+      "purpose": "How a flat wants deliveries handled",
+      "basis": "Membership",
+      "retention": "While a member; erased on request after leaving",
+      "columns": {}
+    },
+    "gate_device": {
+      "purpose": "Guard tablets enrolled at a gate",
+      "basis": "Security",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "gate_entry_point": {
+      "purpose": "The society's gates",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {
+        "name": "NONE"
+      }
+    },
+    "gate_guard_shift": {
+      "purpose": "Which guard used which tablet and when",
+      "basis": "Security",
+      "retention": "Operational, about 1 year",
+      "columns": {}
+    },
+    "gate_operation": {
+      "purpose": "Each action a guard recorded for a visit",
+      "basis": "Security",
+      "retention": "30 days after the visit, or less if the society chooses",
+      "columns": {
+        "visitor_name": "DIRECT:PURGED"
+      }
+    },
+    "gate_parcel": {
+      "purpose": "Parcels left at the gate and who collected them",
+      "basis": "Membership",
+      "retention": "Operational, about 1 year",
+      "columns": {}
+    },
+    "gate_policy": {
+      "purpose": "The society's gate rules",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {}
+    },
+    "gate_visit": {
+      "purpose": "Visits to a flat: who was expected, when they came and left",
+      "basis": "Security",
+      "retention": "30 days after the visit, or less if the society chooses",
+      "columns": {}
+    },
+    "gate_visit_hold": {
+      "purpose": "An incident hold that keeps a visit past its deletion date",
+      "basis": "Legal duty",
+      "retention": "Until the hold is released",
+      "columns": {}
+    },
+    "gate_visit_recipient": {
+      "purpose": "Which residents were asked to approve a visit",
+      "basis": "Security",
+      "retention": "30 days after the visit, or less if the society chooses",
+      "columns": {}
+    },
+    "parking_allotment": {
+      "purpose": "Which flat and vehicle hold a parking slot",
+      "basis": "Membership",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "parking_area": {
+      "purpose": "Parking areas",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {
+        "name": "NONE"
+      }
+    },
+    "parking_slot": {
+      "purpose": "Parking slots",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {}
+    },
+    "vehicle": {
+      "purpose": "Vehicles of a flat, for the gate and parking",
+      "basis": "Membership",
+      "retention": "While registered; the number is not yet erased (see gaps)",
+      "columns": {
+        "registration_no_normalised": "DIRECT:KEPT",
+        "registration_display": "DIRECT:KEPT"
+      }
+    },
+    "vehicle_tag": {
+      "purpose": "Stickers and tags issued for a vehicle",
+      "basis": "Membership",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "worker": {
+      "purpose": "Domestic and society workers allowed through the gate",
+      "basis": "Security",
+      "retention": "While engaged; erasure for workers is not built (see gaps)",
+      "columns": {
+        "display_name": "DIRECT:KEPT",
+        "phone_enc": "DIRECT:KEPT",
+        "phone_last4": "DIRECT:KEPT"
+      }
+    },
+    "worker_assignment": {
+      "purpose": "Which flats a worker works for",
+      "basis": "Security",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "worker_credential": {
+      "purpose": "A worker's gate passcode, stored as a hash",
+      "basis": "Security",
+      "retention": "Until rotated",
+      "columns": {}
+    },
+    "worker_entry": {
+      "purpose": "When a worker entered and left",
+      "basis": "Security",
+      "retention": "Operational, about 1 year",
+      "columns": {}
+    },
+    "worker_entry_request": {
+      "purpose": "Outcome of each worker entry attempt, so a retry is not counted twice",
+      "basis": "Security",
+      "retention": "Short-lived",
+      "columns": {}
+    },
+    "committee_access_change": {
+      "purpose": "Roles a member gained or lost in a committee handover",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "committee_delegation": {
+      "purpose": "A committee member covering for another",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "committee_handover": {
+      "purpose": "Handover from one committee to the next",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "committee_handover_acknowledgement": {
+      "purpose": "Who acknowledged a handover pack",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "committee_handover_pack": {
+      "purpose": "The handover pack as generated",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "committee_handover_signatory_plan": {
+      "purpose": "Planned bank signatories after a handover",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "committee_term": {
+      "purpose": "A committee's term of office",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "committee_term_seat": {
+      "purpose": "Who held which committee seat",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "governance_ballot": {
+      "purpose": "Secret ballots: the choice, never the voter",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "governance_ballot_participation": {
+      "purpose": "Who voted, never how",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "governance_ballot_rejection": {
+      "purpose": "Refused attempts to vote",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "governance_meeting": {
+      "purpose": "General body and committee meetings",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "governance_meeting_attendance": {
+      "purpose": "Who attended a meeting",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "governance_meeting_notice": {
+      "purpose": "Notices of meetings",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "governance_meeting_voting": {
+      "purpose": "Voting rules of a meeting",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {}
+    },
+    "governance_notice": {
+      "purpose": "General notices to residents",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "governance_notice_delivery": {
+      "purpose": "Who was sent a general notice and whether they read it",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "governance_notice_policy": {
+      "purpose": "Minimum notice period",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {}
+    },
+    "governance_notice_recipient": {
+      "purpose": "Who was sent a meeting notice",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "governance_resolution": {
+      "purpose": "Resolutions put to a vote",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "governance_resolution_tally": {
+      "purpose": "Result of a vote",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "governance_voter_roll": {
+      "purpose": "The frozen list of who may vote at a meeting",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "governance_voter_roll_entry": {
+      "purpose": "One voter on a roll",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "governance_voting_policy": {
+      "purpose": "How votes are weighted",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {}
+    },
+    "poll": {
+      "purpose": "Informal polls",
+      "basis": "Membership",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "poll_response": {
+      "purpose": "A member's or flat's answer to a poll",
+      "basis": "Membership",
+      "retention": "Permanent society record",
+      "columns": {
+        "respondent_key": "LINK:KEPT"
+      }
+    },
+    "society_document": {
+      "purpose": "Society documents such as bylaws",
+      "basis": "None",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "society_document_folder": {
+      "purpose": "Folders of society documents",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {
+        "name": "NONE"
+      }
+    },
+    "society_document_version": {
+      "purpose": "Versions of a society document",
+      "basis": "None",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "ticket": {
+      "purpose": "Complaints and requests raised by residents",
+      "basis": "Membership",
+      "retention": "Operational, about 1 year",
+      "columns": {}
+    },
+    "ticket_event": {
+      "purpose": "History of a ticket",
+      "basis": "Membership",
+      "retention": "Operational, about 1 year",
+      "columns": {}
+    },
+    "import_job": {
+      "purpose": "An import of old accounting data; the uploaded file itself is not kept",
+      "basis": "Legal duty",
+      "retention": "8 years (books of account)",
+      "columns": {}
+    },
+    "import_ledger_mapping": {
+      "purpose": "How each ledger name in an import maps to an account or flat",
+      "basis": "Legal duty",
+      "retention": "With the import; not yet erased (see gaps)",
+      "columns": {
+        "source_name": "DIRECT:KEPT"
+      }
+    },
+    "import_row_error": {
+      "purpose": "Rows of an import that could not be read",
+      "basis": "Legal duty",
+      "retention": "With the import",
+      "columns": {}
+    },
+    "approval_decision": {
+      "purpose": "Who approved or rejected a money command",
+      "basis": "Legal duty",
+      "retention": "8 years (books of account)",
+      "columns": {}
+    },
+    "approval_level": {
+      "purpose": "Approval levels of a policy",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {}
+    },
+    "approval_policy": {
+      "purpose": "Approval rules for money commands",
+      "basis": "Legal duty",
+      "retention": "8 years (books of account)",
+      "columns": {}
+    },
+    "approval_round": {
+      "purpose": "One round of approvals for a command",
+      "basis": "Legal duty",
+      "retention": "8 years (books of account)",
+      "columns": {}
+    },
+    "access_log": {
+      "purpose": "Who looked at sensitive data and why",
+      "basis": "Legal duty",
+      "retention": "Permanent (tamper-evident log)",
+      "columns": {}
+    },
+    "access_log_checkpoint": {
+      "purpose": "Daily seal of the access log",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {}
+    },
+    "audit_log": {
+      "purpose": "Tamper-evident record of sensitive actions",
+      "basis": "Legal duty",
+      "retention": "Permanent (tamper-evident log)",
+      "columns": {}
+    },
+    "stored_file": {
+      "purpose": "Details of private files; no file name is stored",
+      "basis": "Membership",
+      "retention": "By purpose: ticket photos and move documents 1 year and erased on request; bills, proofs and contracts 8 years; society documents until removed",
+      "columns": {}
+    },
+    "idempotency_record": {
+      "purpose": "The answer to a command, kept so a retry gets the same answer",
+      "basis": "Membership",
+      "retention": "Short-lived",
+      "columns": {
+        "response_body": "FREE_TEXT:KEPT"
+      }
+    },
+    "identity_account": {
+      "purpose": "A person's login, shared by all their societies",
+      "basis": "Membership",
+      "retention": "While a member of any society; erased with the last one",
+      "columns": {
+        "firebase_uid": "DIRECT:ERASED",
+        "phone_number_cipher": "DIRECT:ERASED"
+      }
+    },
+    "member_consent_event": {
+      "purpose": "A member's privacy choices over time",
+      "basis": "Consent",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "platform_admin_account": {
+      "purpose": "Societix operators",
+      "basis": "Contract",
+      "retention": "While an operator",
+      "columns": {}
+    },
+    "society_block": {
+      "purpose": "Blocks and wings",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {
+        "name": "NONE"
+      }
+    },
+    "society_membership": {
+      "purpose": "A person's membership of a society",
+      "basis": "Membership",
+      "retention": "While a member; erased on request after leaving",
+      "columns": {
+        "display_name": "DIRECT:ERASED",
+        "email_cipher": "DIRECT:ERASED",
+        "name_verified_at": "LINK:ERASED",
+        "name_verified_by_firebase_uid": "LINK:ERASED",
+        "decided_by_firebase_uid": "LINK:KEPT"
+      }
+    },
+    "society_unit": {
+      "purpose": "Flats and shops",
+      "basis": "Membership",
+      "retention": "Permanent society record",
+      "columns": {
+        "billing_address": "DIRECT:KEPT"
+      }
+    },
+    "unit_application": {
+      "purpose": "A request to join a flat",
+      "basis": "Membership",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "unit_label_history": {
+      "purpose": "Earlier labels of a flat",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {}
+    },
+    "unit_meter": {
+      "purpose": "Utility meters of a flat",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {}
+    },
+    "unit_occupancy": {
+      "purpose": "Who lives or lived in a flat",
+      "basis": "Membership",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "unit_ownership": {
+      "purpose": "Who owns or owned a flat",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "notification_delivery_attempt": {
+      "purpose": "Attempts to deliver a notification",
+      "basis": "Membership",
+      "retention": "Operational, about 1 year",
+      "columns": {}
+    },
+    "resident_notification": {
+      "purpose": "A resident's in-app inbox",
+      "basis": "Membership",
+      "retention": "Operational; not yet erased (see gaps)",
+      "columns": {}
+    },
+    "resident_notification_preference": {
+      "purpose": "A resident's preferred channel",
+      "basis": "Consent",
+      "retention": "While a member; erased on request after leaving",
+      "columns": {}
+    },
+    "whatsapp_delivery_attempt": {
+      "purpose": "WhatsApp delivery state",
+      "basis": "Membership",
+      "retention": "Operational, about 1 year",
+      "columns": {}
+    },
+    "job_run": {
+      "purpose": "Runs of scheduled jobs",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {}
+    },
+    "outbox": {
+      "purpose": "Events waiting to be handled; payloads carry ids, not names",
+      "basis": "Membership",
+      "retention": "Short-lived",
+      "columns": {
+        "payload": "LINK:KEPT"
+      }
+    },
+    "outbox_handler_receipt": {
+      "purpose": "Which handler has processed which event",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {}
+    },
+    "shedlock": {
+      "purpose": "Locks so a job runs on one server",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {
+        "name": "NONE",
+        "locked_by": "NONE"
+      }
+    },
+    "society": {
+      "purpose": "A housing society",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {
+        "name": "NONE",
+        "address": "NONE"
+      }
+    },
+    "society_holiday": {
+      "purpose": "The society's holidays",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {
+        "name": "NONE"
+      }
+    },
+    "society_setting": {
+      "purpose": "The society's settings and who changed them",
+      "basis": "Membership",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "accounting_financial_year": {
+      "purpose": "Financial years",
+      "basis": "Legal duty",
+      "retention": "8 years (books of account)",
+      "columns": {}
+    },
+    "accounting_period": {
+      "purpose": "Accounting periods",
+      "basis": "Legal duty",
+      "retention": "8 years (books of account)",
+      "columns": {}
+    },
+    "accounting_period_event": {
+      "purpose": "History of period closes and reopens",
+      "basis": "Legal duty",
+      "retention": "8 years (books of account)",
+      "columns": {}
+    },
+    "accounting_period_policy": {
+      "purpose": "How periods are closed",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {}
+    },
+    "accounting_period_request": {
+      "purpose": "Requests to close or reopen a period",
+      "basis": "Legal duty",
+      "retention": "8 years (books of account)",
+      "columns": {}
+    },
+    "bank_account": {
+      "purpose": "The society's bank accounts",
+      "basis": "None",
+      "retention": "8 years (books of account)",
+      "columns": {
+        "account_label": "NONE",
+        "bank_name": "NONE",
+        "ifsc": "NONE",
+        "account_number_last4": "NONE"
+      }
+    },
+    "bank_signatory": {
+      "purpose": "Members who may sign for a bank account",
+      "basis": "Legal duty",
+      "retention": "8 years (books of account)",
+      "columns": {}
+    },
+    "ledger_account": {
+      "purpose": "Chart of accounts",
+      "basis": "None",
+      "retention": "8 years (books of account)",
+      "columns": {
+        "name": "NONE"
+      }
+    },
+    "ledger_entry": {
+      "purpose": "Debit and credit lines",
+      "basis": "Legal duty",
+      "retention": "8 years (books of account)",
+      "columns": {}
+    },
+    "ledger_transaction": {
+      "purpose": "Journals",
+      "basis": "Legal duty",
+      "retention": "8 years (books of account)",
+      "columns": {}
+    },
+    "ledger_voucher": {
+      "purpose": "Manual vouchers",
+      "basis": "Legal duty",
+      "retention": "8 years (books of account)",
+      "columns": {}
+    },
+    "ledger_voucher_line": {
+      "purpose": "Lines of a voucher",
+      "basis": "Legal duty",
+      "retention": "8 years (books of account)",
+      "columns": {}
+    },
+    "ledger_voucher_series": {
+      "purpose": "Voucher numbering",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {}
+    },
+    "payout_action": {
+      "purpose": "Who requested, approved and executed a payout",
+      "basis": "Legal duty",
+      "retention": "8 years (books of account)",
+      "columns": {}
+    },
+    "payout_allocation": {
+      "purpose": "Which bills a payout pays",
+      "basis": "Legal duty",
+      "retention": "8 years (books of account)",
+      "columns": {}
+    },
+    "payout_provider_event": {
+      "purpose": "Messages from the payment provider",
+      "basis": "Legal duty",
+      "retention": "8 years (books of account)",
+      "columns": {}
+    },
+    "payout_provider_submission": {
+      "purpose": "Payouts handed to the payment provider",
+      "basis": "Legal duty",
+      "retention": "8 years (books of account)",
+      "columns": {}
+    },
+    "payout_reconciliation_case": {
+      "purpose": "Provider messages that need a person to look",
+      "basis": "Legal duty",
+      "retention": "8 years (books of account)",
+      "columns": {}
+    },
+    "vendor": {
+      "purpose": "Vendors the society pays; a vendor may be an individual",
+      "basis": "Contract",
+      "retention": "8 years (books of account)",
+      "columns": {
+        "legal_name": "DIRECT:KEPT",
+        "display_name": "DIRECT:KEPT",
+        "gstin": "DIRECT:KEPT",
+        "pan_enc": "DIRECT:KEPT",
+        "create_pan_enc": "DIRECT:KEPT"
+      }
+    },
+    "vendor_bank_revision": {
+      "purpose": "A vendor's bank details over time",
+      "basis": "Contract",
+      "retention": "8 years (books of account)",
+      "columns": {
+        "account_last4": "DIRECT:KEPT",
+        "account_enc": "DIRECT:KEPT",
+        "ifsc": "DIRECT:KEPT",
+        "beneficiary_name": "DIRECT:KEPT"
+      }
+    },
+    "vendor_bill": {
+      "purpose": "Bills from vendors",
+      "basis": "Legal duty",
+      "retention": "8 years (books of account)",
+      "columns": {}
+    },
+    "vendor_contract": {
+      "purpose": "Contracts with vendors",
+      "basis": "Contract",
+      "retention": "8 years (books of account)",
+      "columns": {
+        "vendor_name": "DIRECT:KEPT"
+      }
+    },
+    "vendor_contract_renewal_reminder": {
+      "purpose": "Renewal reminders already sent",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {}
+    },
+    "vendor_legacy_reference": {
+      "purpose": "Older references to a vendor",
+      "basis": "None",
+      "retention": "Not personal",
+      "columns": {}
+    },
+    "vendor_payout": {
+      "purpose": "Payments to vendors",
+      "basis": "Legal duty",
+      "retention": "8 years (books of account)",
+      "columns": {}
+    },
+    "data_rights_request": {
+      "purpose": "A member's privacy request and its answer",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    },
+    "deletion_record": {
+      "purpose": "Proof that an erasure was done, replayed after a restore; ids only",
+      "basis": "Legal duty",
+      "retention": "Permanent society record",
+      "columns": {}
+    }
+  }
+}

@@ -166,8 +166,11 @@ GDPR-equivalent data-protection law) makes that legally dangerous, and residents
 - **Auto-deletes visitor data** (names, photos, phone numbers, vehicle numbers) 30 days after the
   visit ends, or after arrival if nobody recorded the end, so nothing is hoarded. A society may choose
   a shorter window, never a longer one.
-- Gives members their **data rights** (access, correction, erasure, grievance) and logs every
-  reveal of a phone number and every export *(Planned, SOC-143/144)*.
+- Gives members their **data rights** (access, correction, erasure, grievance, nomination): a member
+  raises a request, the Secretary answers it by its due date, and an approved erasure removes a former
+  member's personal data and leaves a record that is applied again after a restore *(Built, SOC-143;
+  [API](api/privacy-requests.md), [data map](privacy/data-map.md), [restore drill](privacy/restore-drill.md))*.
+  Every reveal of a phone number and every export is logged *(SOC-144)*.
 - Lets residents **control who sees their details** (e.g. hide their phone number in the directory)
   without losing access.
 

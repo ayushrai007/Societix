@@ -24,7 +24,11 @@ public enum SettingKey {
     BILLING_NOTE_APPROVAL_THRESHOLD("billing.note_approval_threshold_minor", "nonnegative integer paise",
             number(0), Role.TREASURER, value -> integerBetween(value, 0, Long.MAX_VALUE)),
     AMENITY_ADVANCE_DAYS("amenity.default_advance_days", "nonnegative integer days or null",
-            absent(), Role.SECRETARY, value -> value.isNull() || integerBetween(value, 0, Integer.MAX_VALUE));
+            absent(), Role.SECRETARY, value -> value.isNull() || integerBetween(value, 0, Integer.MAX_VALUE)),
+    /** How a member reaches the grievance officer about personal data (SOC-143): shown in the app. */
+    PRIVACY_GRIEVANCE_CONTACT("privacy.grievance_contact", "text of 1 to 200 characters, or null",
+            absent(), Role.SECRETARY, value -> value.isNull() || (value.isString()
+                    && !value.asString().isBlank() && value.asString().length() <= 200));
 
     private final String key;
     private final String schema;

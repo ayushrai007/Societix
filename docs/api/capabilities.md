@@ -136,6 +136,9 @@ can change purchase cost, depreciation and ledger account. Auditors can read the
 | `GET /api/v1/me/notices` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `GET /api/v1/me/notices/{noticeId}` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `POST /api/v1/me/notices/{noticeId}/read` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `GET /api/v1/me/privacy/requests` | | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `POST /api/v1/me/privacy/requests` | | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `GET /api/v1/me/privacy/requests/{requestId}` | | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `GET /api/v1/me/vehicles` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/me/visits` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/me/workers` | | yes | yes | yes | yes | yes | | | | |
@@ -183,6 +186,8 @@ can change purchase cost, depreciation and ledger account. Auditors can read the
 | `POST /api/v1/payouts/{payoutId}/cancel` | | | yes | | | | | | | yes |
 | `POST /api/v1/payouts/{payoutId}/execute` | | | yes | | | | | | | |
 | `POST /api/v1/payouts/{payoutId}/reject` | | yes | | yes | | | | | | |
+| `GET /api/v1/platform/privacy/deletion-records` | yes | | | | | | | | | |
+| `POST /api/v1/platform/privacy/deletion-records/replay` | yes | | | | | | | | | |
 | `GET /api/v1/polls` | | yes | yes | yes | yes | yes | | yes | | |
 | `POST /api/v1/polls` | | yes | | yes | | | | | | |
 | `GET /api/v1/polls/{pollId}` | | yes | yes | yes | yes | yes | | yes | | |
@@ -190,6 +195,10 @@ can change purchase cost, depreciation and ledger account. Auditors can read the
 | `POST /api/v1/polls/{pollId}/responses` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/polls/{pollId}/responses/mine` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/polls/{pollId}/results` | | yes | yes | yes | yes | yes | | yes | | |
+| `GET /api/v1/privacy/grievance-contact` | | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `GET /api/v1/privacy/requests` | | yes | | | | | | yes | | |
+| `GET /api/v1/privacy/requests/{requestId}` | | yes | | | | | | yes | | |
+| `POST /api/v1/privacy/requests/{requestId}/decision` | | yes | | | | | | | | |
 | `GET /api/v1/resolutions/{resolutionId}` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `GET /api/v1/resolutions/{resolutionId}/ballots` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `POST /api/v1/resolutions/{resolutionId}/ballots` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
