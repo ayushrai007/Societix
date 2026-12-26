@@ -229,7 +229,8 @@ Paths are relative to `/api/v1`.
 ## 7. Idempotency
 
 - **Current (SOC-50).** `POST /api/v1/payouts`, `POST /api/v1/payouts/{id}/approve`,
-  `POST /api/v1/payouts/{id}/execute`, `POST /api/v1/vendors`,
+  `POST /api/v1/payouts/{id}/execute`, `POST /api/v1/assets`, `POST /api/v1/asset-categories`,
+  `POST /api/v1/vendors`,
   `POST /api/v1/vendors/{id}/bank-revisions`, and (SOC-165) `POST /api/v1/document-folders`,
   `POST /api/v1/documents` and `POST /api/v1/documents/{id}/versions` require an `Idempotency-Key`
   header (1 to 200 characters). A missing key returns `400 SOC-400-VALIDATION`.
