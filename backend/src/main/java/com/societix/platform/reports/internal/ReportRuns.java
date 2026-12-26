@@ -206,8 +206,9 @@ public class ReportRuns {
             }
             StoredFiles.Stored stored = files.store(tenant, FilePurpose.REPORT_EXPORT, row.run().format().contentType(),
                     content, row.requestedBy());
-            Instant expiresAt = files.attach(tenant, stored.fileId(), FilePurpose.REPORT_EXPORT,
-                    new OwnerRecord(OWNER_TYPE, runId), row.requestedBy());
+            OwnerRecord owner = new OwnerRecord(OWNER_TYPE, runId);
+            files.attach(tenant, stored.fileId(), FilePurpose.REPORT_EXPORT, owner, row.requestedBy());
+            Instant expiresAt = files.expiresAt(tenant, stored.fileId(), owner);
             jdbc.update(MARK_READY, Timestamp.from(produced.stamp().asOf()), stored.fileId(), stored.sha256(),
                     Timestamp.from(expiresAt), tenant, runId);
         } catch (BadRequestException _) {

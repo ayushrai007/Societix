@@ -14,12 +14,11 @@ public interface StoredFiles {
      * Makes {@code owner} the owner of an uploaded file, in the caller's transaction, and starts the
      * retention period of its purpose. Attaching the same file to the same owner again is a no-op.
      *
-     * @return when the attached file expires, or null if its retention class has no deadline
      * @param uploadedBy the membership that uploaded the file; only the uploader can attach it
      * @throws com.societix.platform.BadRequestException if the file is not an available, unattached
      *     file of this purpose uploaded by that membership in this society
      */
-    Instant attach(UUID tenantId, UUID fileId, FilePurpose purpose, OwnerRecord owner, UUID uploadedBy);
+    void attach(UUID tenantId, UUID fileId, FilePurpose purpose, OwnerRecord owner, UUID uploadedBy);
 
     /**
      * Stores a file that Societix produced itself, such as the PDF of confirmed minutes (SOC-168), in
@@ -42,6 +41,12 @@ public interface StoredFiles {
      *     available file
      */
     DownloadGrant grant(UUID tenantId, UUID fileId, OwnerRecord owner);
+
+    /**
+     * The expiry of a file attached to an owner, or null if its retention class has no deadline.
+     * The caller must have checked the owning record and run inside a tenant transaction.
+     */
+    Instant expiresAt(UUID tenantId, UUID fileId, OwnerRecord owner);
 
     /** The owning record, for example {@code ("ticket", ticketId)}. */
     record OwnerRecord(String type, UUID id) {

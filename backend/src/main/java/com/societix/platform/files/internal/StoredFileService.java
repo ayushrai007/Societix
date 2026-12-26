@@ -204,7 +204,7 @@ class StoredFileService implements StoredFiles {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public Instant attach(UUID tenantId, UUID fileId, FilePurpose purpose, OwnerRecord owner, UUID uploadedBy) {
+    public void attach(UUID tenantId, UUID fileId, FilePurpose purpose, OwnerRecord owner, UUID uploadedBy) {
         tenantSql.setTenant(tenantId);
         Instant deleteAfter = purpose.retentionClass().deleteAfter(Instant.now());
         int attached = jdbc.update("""
@@ -214,12 +214,10 @@ class StoredFileService implements StoredFiles {
                     AND owner_record_id IS NULL
                 """, owner.type(), owner.id(), deleteAfter == null ? null : Timestamp.from(deleteAfter),
                 tenantId, fileId, purpose.name(), uploadedBy);
-        if (attached != 0) {
-            return deleteAfter;
+        if (attached == 0 && owned(tenantId, fileId, owner).isEmpty()) {
+            throw new BadRequestException("Validation failed",
+                    "The file cannot be attached: it must be an available " + purpose + " file you uploaded", null);
         }
-        return owned(tenantId, fileId, owner).orElseThrow(() -> new BadRequestException("Validation failed",
-                "The file cannot be attached: it must be an available " + purpose + " file you uploaded", null))
-                .deleteAfter();
     }
 
     @Override
@@ -287,6 +285,15 @@ class StoredFileService implements StoredFiles {
         accessLog.record(tenantId, actor, AccessLog.Kind.DOWNLOAD, "stored_file", fileId,
                 "Download grant for " + file.purpose().name());
         return new DownloadGrant(link.url(), link.expiresAt());
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Instant expiresAt(UUID tenantId, UUID fileId, OwnerRecord owner) {
+        tenantSql.setTenant(tenantId);
+        return owned(tenantId, fileId, owner)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No such file for this record"))
+                .deleteAfter();
     }
 
     private Optional<StoredFile> owned(UUID tenantId, UUID fileId, OwnerRecord owner) {
