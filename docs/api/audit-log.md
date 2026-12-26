@@ -57,8 +57,10 @@ Committee changes use `COMMITTEE_ACCESS_TRANSFERRED` and `BANK_SIGNATORIES_CHANG
 E-voting (SOC-162, [e-voting](e-voting.md)) uses `RESOLUTION_OPENED` (the resolution's ID),
 `VOTE_RECORDED` (the participation's ID: who voted, never what), `VOTE_REJECTED` (the refused cast's
 ID) and `RESOLUTION_TALLIED`, whose operation ID is the first 16 bytes of the tally digest, so the chain
-pins the tally and the Merkle root of its ballots. All four name the resolution as
-`governance_resolution`. `DATA_DELETED` is reserved for a later caller.
+pins the tally and the Merkle root of its ballots. A capex resolution (SOC-163) also writes
+`RESOLUTION_SPENDING_FROZEN`, whose operation ID is the first 16 bytes of the digest of its fund lines
+and their opening balances, so the chain pins the balances the vote opened on. All five name the
+resolution as `governance_resolution`. `DATA_DELETED` is reserved for a later caller.
 
 The operation ID is the payout or bank revision ID. A payout can be approved again after a bank
 account change revoked its approval; that revocation and the new approval use an operation ID

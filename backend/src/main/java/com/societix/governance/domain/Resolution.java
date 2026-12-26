@@ -9,6 +9,8 @@ import java.util.UUID;
  * voting window, pass rule and quorum never change; it can only close, once, and its tally is written when
  * it closes. Every resolution is binding, so {@code passRule} is never null (decided 2026-12-26), and
  * {@code quorumRequired} is the meeting's frozen roll's quorum, copied when the resolution is put.
+ * {@code spendMinor} is the total a capex resolution proposes to spend from funds (SOC-163), null when it
+ * spends nothing; its lines are a {@link ResolutionSpending}.
  */
 public record Resolution(
         UUID id,
@@ -27,13 +29,17 @@ public record Resolution(
         UUID closedBy,
         long version,
         PassRule passRule,
-        int quorumRequired) {
+        int quorumRequired,
+        Long spendMinor) {
 
     public enum Status { OPEN, CLOSED }
 
     public Resolution {
         options = List.copyOf(options);
         java.util.Objects.requireNonNull(passRule, "every resolution has a pass rule");
+        if (spendMinor != null && spendMinor <= 0) {
+            throw new IllegalArgumentException("a resolution's spend is positive");
+        }
     }
 
     public boolean acceptsBallotsAt(Instant now) {

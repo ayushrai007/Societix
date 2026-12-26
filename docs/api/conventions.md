@@ -177,7 +177,10 @@ The poll endpoints (SOC-167) use
 The e-voting endpoints (SOC-162) use `SOC-400-VALIDATION-RESOLUTION`, `SOC-404-NOT-FOUND-RESOLUTION`,
 `SOC-404-NOT-FOUND-BALLOT`, `SOC-409-INVALID-TRANSITION-RESOLUTION`, `SOC-403-FORBIDDEN-BALLOT` (not on
 the frozen roll), `SOC-409-CONFLICT-BALLOT` (already voted, or a commitment already used),
-`SOC-409-INVALID-TRANSITION-BALLOT` (outside the voting window) and the shared codes.
+`SOC-409-INVALID-TRANSITION-BALLOT` (outside the voting window) and the shared codes. Capex resolutions
+(SOC-163) add `SOC-409-CONFLICT-RESOLUTION` (a fund's balance does not cover the amount proposed from it)
+and `SOC-403-FORBIDDEN-RESOLUTION` (a resolution's fund balances, for someone neither on the frozen roll
+nor on the committee or an auditor).
 
 The copilot answer endpoint (SOC-181) uses `SOC-400-VALIDATION-COPILOT-ANSWER` and
 `SOC-503-SERVICE-UNAVAILABLE-COPILOT-AUDIT` (with `Retry-After`, when the question's access-log row

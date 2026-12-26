@@ -1061,7 +1061,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 ### SOC-163 — Capex voting linked to live fund balances
 
-- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** W7  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
+- **Points:** 2  |  **Priority:** Medium  |  **Sprint:** W7  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
 
 **Description:** When voting on spending from a fund, show the live balance from the Treasury ledger (not a stale copy) so owners vote with real numbers. Depends on M1 ledger (SOC-100). Review note: a budget-versus-actual view (FIN-10, parked) and procurement quotations (SOC-115) can later feed capex resolutions; this task uses the live fund balance only.
 

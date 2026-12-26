@@ -1085,7 +1085,289 @@ class EVotingIT {
                 .andExpect(jsonPath("$.verification.verified").value(true));
     }
 
+    // --- SOC-163: capex resolutions and live fund balances ---------------------------------------------
+
+    /** AC 1 and AC 2: a spending resolution shows the fund's balance from the ledger, read live on each view. */
+    @Test
+    void aSpendingResolutionShowsTheLiveFundBalanceFromTheLedger() throws Exception {
+        Society s = society();
+        UUID meeting = noticedMeeting(s);
+        postJournal(s.id, "1000", "3100", 100_000);
+
+        UUID resolution = id(spendingMotion(s, meeting, "[{\"accountCode\":\"3100\",\"amountMinor\":60000}]")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.spending.totalAmountMinor").value(60000))
+                .andExpect(jsonPath("$.spending.funds[0].accountCode").value("3100"))
+                .andExpect(jsonPath("$.spending.funds[0].accountName").value("Sinking Fund"))
+                .andExpect(jsonPath("$.spending.funds[0].amountMinor").value(60000))
+                .andExpect(jsonPath("$.spending.funds[0].balanceMinor").doesNotExist()));
+        mvc.perform(get("/api/v1/resolutions/{id}/funds", resolution).with(s.asha.token)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalAmountMinor").value(60000))
+                .andExpect(jsonPath("$.atOpening.funds[0].balanceMinor").value(100000))
+                .andExpect(jsonPath("$.atOpening.covered").value(true))
+                .andExpect(jsonPath("$.live.funds[0].balanceMinor").value(100000))
+                .andExpect(jsonPath("$.live.covered").value(true))
+                .andExpect(jsonPath("$.inAuditChain").value(true));
+
+        // The fund is drawn down after the vote opened: the live balance shows it at once, the opening one does not.
+        postJournal(s.id, "3100", "1000", 50_000);
+        String body = mvc.perform(get("/api/v1/resolutions/{id}/funds", resolution).with(s.chitra.token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.atOpening.funds[0].balanceMinor").value(100000))
+                .andExpect(jsonPath("$.atOpening.covered").value(true))
+                .andExpect(jsonPath("$.live.funds[0].balanceMinor").value(50000))
+                .andExpect(jsonPath("$.live.funds[0].covered").value(false))
+                .andExpect(jsonPath("$.live.funds[0].shortfallMinor").value(10000))
+                .andExpect(jsonPath("$.live.covered").value(false))
+                .andReturn().getResponse().getContentAsString();
+        JsonNode funds = jsonMapper.readTree(body);
+        assertThat(Instant.parse(funds.get("live").get("asOf").asText()))
+                .isAfter(Instant.parse(funds.get("atOpening").get("asOf").asText()));
+        postJournal(s.id, "1000", "3100", 25_000);
+        mvc.perform(get("/api/v1/resolutions/{id}/funds", resolution).with(s.asha.token)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.live.funds[0].balanceMinor").value(75000));
+
+        // The committee sees the balances; a member who is not on the roll sees what is proposed, not the balances.
+        mvc.perform(get("/api/v1/resolutions/{id}/funds", resolution).with(s.gita.token)).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/resolutions/{id}/funds", resolution).with(s.dev.token))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("SOC-403-FORBIDDEN-RESOLUTION"));
+        mvc.perform(get("/api/v1/resolutions/{id}", resolution).with(s.dev.token)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.spending.totalAmountMinor").value(60000));
+
+        // A resolution that spends nothing has no funds.
+        UUID plain = id(motion(s, meeting, "{\"type\":\"SIMPLE_MAJORITY\"}").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.spending").value(Matchers.nullValue())));
+        mvc.perform(get("/api/v1/resolutions/{id}/funds", plain).with(s.asha.token)).andExpect(status().isNotFound());
+
+        // Another society sees neither the resolution, its funds nor its lines.
+        Member outsider = memberOf(otherSociety());
+        mvc.perform(get("/api/v1/resolutions/{id}/funds", resolution).with(outsider.token)).andExpect(status().isNotFound());
+        assertThat(inTenant(otherSociety(), () -> jdbc.queryForObject(
+                "SELECT count(*) FROM governance_resolution_spend WHERE resolution_id = ?", Integer.class, resolution)))
+                .isZero();
+        assertThat(inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT count(*) FROM governance_resolution_spend WHERE resolution_id = ?", Integer.class, resolution)))
+                .isOne();
+    }
+
+    /** A resolution that would spend more than a fund holds when it is put is refused, and nothing is put. */
+    @Test
+    void aResolutionSpendingMoreThanTheFundHoldsIsRefused() throws Exception {
+        Society s = society();
+        UUID meeting = noticedMeeting(s);
+        postJournal(s.id, "1000", "3200", 10_000);
+        postJournal(s.id, "1000", "3100", 5_000);
+
+        spendingMotion(s, meeting, "[{\"accountCode\":\"3200\",\"amountMinor\":10001}]")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-CONFLICT-RESOLUTION"))
+                .andExpect(jsonPath("$.detail").value(Matchers.containsString("3200")));
+        // Each fund must cover its own amount; the other fund's balance does not make up the difference.
+        spendingMotion(s, meeting,
+                "[{\"accountCode\":\"3200\",\"amountMinor\":10000},{\"accountCode\":\"3100\",\"amountMinor\":5001}]")
+                .andExpect(status().isConflict());
+        // A fund with no postings holds nothing.
+        spendingMotion(s, meeting, "[{\"accountCode\":\"3300\",\"amountMinor\":1}]").andExpect(status().isConflict());
+        for (String notAFund : List.of(
+                "[{\"accountCode\":\"1000\",\"amountMinor\":1}]",
+                "[{\"accountCode\":\"9999\",\"amountMinor\":1}]",
+                "[{\"accountCode\":\"3200\",\"amountMinor\":1},{\"accountCode\":\"3200\",\"amountMinor\":1}]",
+                "[{\"accountCode\":\"3200\",\"amountMinor\":9223372036854775807},{\"accountCode\":\"3100\",\"amountMinor\":1}]")) {
+            spendingMotion(s, meeting, notAFund).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION-RESOLUTION"));
+        }
+        for (String malformed : List.of("[]", "[{\"accountCode\":\"3200\",\"amountMinor\":0}]",
+                "[{\"accountCode\":\"3200\",\"amountMinor\":-5}]", "[{\"accountCode\":\"3200\"}]",
+                "[{\"amountMinor\":5}]")) {
+            spendingMotion(s, meeting, malformed).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
+        }
+        assertThat(inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT count(*) FROM governance_resolution WHERE meeting_id = ?", Integer.class, meeting))).isZero();
+
+        // Exactly the balance is covered; a replay returns the same resolution, other spending under the key does not.
+        String key = UUID.randomUUID().toString();
+        UUID exact = id(spendingMotion(s, meeting, "[{\"accountCode\":\"3200\",\"amountMinor\":10000}]", key)
+                .andExpect(status().isCreated()));
+        assertThat(id(spendingMotion(s, meeting, "[{\"accountCode\":\"3200\",\"amountMinor\":10000}]", key)
+                .andExpect(status().isCreated()))).isEqualTo(exact);
+        spendingMotion(s, meeting, "[{\"accountCode\":\"3200\",\"amountMinor\":9000}]", key)
+                .andExpect(status().isConflict());
+    }
+
+    /** AC 3: the result of a spending resolution is recorded and audited, with its opening balances pinned. */
+    @Test
+    void theSpendingResultIsRecordedAndAudited() throws Exception {
+        Society s = society();
+        UUID meeting = noticedMeeting(s);
+        postJournal(s.id, "1000", "3100", 80_000);
+        postJournal(s.id, "1000", "3200", 30_000);
+        UUID resolution = id(spendingMotion(s, meeting,
+                "[{\"accountCode\":\"3100\",\"amountMinor\":50000},{\"accountCode\":\"3200\",\"amountMinor\":20000}]")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.spending.totalAmountMinor").value(70000)));
+        String funds = mvc.perform(get("/api/v1/resolutions/{id}/funds", resolution).with(s.farah.token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.atOpening.funds[*].accountCode").value(Matchers.contains("3100", "3200")))
+                .andExpect(jsonPath("$.atOpening.funds[*].balanceMinor").value(Matchers.contains(80000, 30000)))
+                .andReturn().getResponse().getContentAsString();
+        UUID frozen = UUID.fromString(jsonMapper.readTree(funds).get("auditOperationId").asText());
+
+        voteEveryLine(s, resolution, 0, 0, 1, 0);
+        close(s, resolution, 0).andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.outcome").value("PASSED"))
+                .andExpect(jsonPath("$.verification.verified").value(true));
+
+        List<String> actions = inTenant(s.id, () -> jdbc.queryForList("""
+                SELECT action FROM audit_log WHERE tenant_id = ? AND resource_id = ? ORDER BY chain_position
+                """, String.class, s.id, resolution));
+        assertThat(actions).containsSubsequence("RESOLUTION_OPENED", "RESOLUTION_SPENDING_FROZEN", "RESOLUTION_TALLIED");
+        assertThat(inTenant(s.id, () -> jdbc.queryForObject("""
+                SELECT count(*) FROM audit_log WHERE tenant_id = ? AND action = 'RESOLUTION_SPENDING_FROZEN'
+                  AND operation_id = ?
+                """, Integer.class, s.id, frozen))).isOne();
+        assertThat(inTenant(s.id, () -> auditLog.verify(s.id, auditLog.checkpoint(s.id).orElseThrow()).valid())).isTrue();
+
+        JsonNode proposed = jsonMapper.readTree(inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT payload::text FROM outbox WHERE event_type = 'governance.resolution.spending-proposed'"
+                        + " AND payload->>'resolutionId' = ?", String.class, resolution.toString())));
+        assertThat(proposed.get("totalMinor").asLong()).isEqualTo(70000);
+        assertThat(proposed.get("funds").get(0).get("balanceAtOpeningMinor").asLong()).isEqualTo(80000);
+        JsonNode decided = jsonMapper.readTree(inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT payload::text FROM outbox WHERE event_type = 'governance.resolution.spending-decided'"
+                        + " AND payload->>'resolutionId' = ?", String.class, resolution.toString())));
+        assertThat(decided.get("outcome").asText()).isEqualTo("PASSED");
+        assertThat(decided.get("funds")).hasSize(2);
+        assertThat(decided.toString()).doesNotContain("membership").doesNotContain("option");
+        // After the close the opening balances stay as they were, and the live ones are still read on view.
+        postJournal(s.id, "3100", "1000", 50_000);
+        mvc.perform(get("/api/v1/resolutions/{id}/funds", resolution).with(s.asha.token)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CLOSED"))
+                .andExpect(jsonPath("$.atOpening.funds[0].balanceMinor").value(80000))
+                .andExpect(jsonPath("$.live.funds[0].balanceMinor").value(30000))
+                .andExpect(jsonPath("$.inAuditChain").value(true));
+    }
+
+    /** The database freezes a resolution's spending, reads its opening balances itself and refuses an overdraw. */
+    @Test
+    void theDatabaseFreezesTheSpendingAndChecksItAgainstTheLedger() throws Exception {
+        Society s = society();
+        UUID meeting = noticedMeeting(s);
+        postJournal(s.id, "1000", "3100", 40_000);
+        UUID resolution = id(spendingMotion(s, meeting, "[{\"accountCode\":\"3100\",\"amountMinor\":40000}]")
+                .andExpect(status().isCreated()));
+        UUID plain = id(motion(s, meeting, "{\"type\":\"SIMPLE_MAJORITY\"}").andExpect(status().isCreated()));
+        long sinking = inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT id FROM ledger_account WHERE tenant_id = ? AND code = '3100'", Long.class, s.id));
+        long reserve = inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT id FROM ledger_account WHERE tenant_id = ? AND code = '3300'", Long.class, s.id));
+        long bank = inTenant(s.id, () -> jdbc.queryForObject(
+                "SELECT id FROM ledger_account WHERE tenant_id = ? AND code = '1000'", Long.class, s.id));
+        JdbcTemplate owner = new JdbcTemplate(flyway.getConfiguration().getDataSource());
+        TransactionTemplate ownerTransactions = new TransactionTemplate(
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(flyway.getConfiguration().getDataSource()));
+        java.util.function.Consumer<String> refused = sql -> assertThatThrownBy(() -> ownerTransactions.executeWithoutResult(
+                status -> {
+                    owner.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, s.id.toString());
+                    owner.update(sql);
+                })).as(sql).isInstanceOf(DataAccessException.class);
+        String line = "INSERT INTO governance_resolution_spend (tenant_id, resolution_id, ledger_account_id, amount_minor,"
+                + " account_code, account_name, balance_at_opening_minor, balance_as_of) VALUES ('" + s.id + "', '%s', %d, %d,"
+                + " 'X', 'X', 999999999, now())";
+        // No line after the transaction that put the resolution, none for one that declares no spend, none from a
+        // non-fund account, and the claimed balance is replaced by the ledger's.
+        refused.accept(line.formatted(resolution, reserve, 1));
+        refused.accept(line.formatted(plain, sinking, 1));
+        refused.accept("UPDATE governance_resolution_spend SET amount_minor = 1 WHERE resolution_id = '" + resolution + "'");
+        refused.accept("DELETE FROM governance_resolution_spend WHERE resolution_id = '" + resolution + "'");
+        refused.accept("UPDATE governance_resolution SET spend_minor = 1 WHERE id = '" + resolution + "'");
+        assertThat(owner.queryForObject(
+                "SELECT has_table_privilege('societix_app', 'governance_resolution_spend', 'UPDATE')", Boolean.class)).isFalse();
+
+        // A resolution put with a declared spend: a line over the fund's ledger balance is refused even with a larger
+        // claimed balance, a non-fund line is refused, and a resolution whose lines do not add up fails at commit.
+        String putResolution = """
+                INSERT INTO governance_resolution (id, tenant_id, meeting_id, title, body, options, opens_at, closes_at,
+                    created_by, idempotency_key, pass_rule, pass_base, quorum_required, spend_minor)
+                VALUES ('%s', '%s', '%s', 'Repaint', '', '["For","Against"]', now(), now() + interval '1 day', '%s', '%s',
+                    'SIMPLE_MAJORITY', 'VOTES_CAST', (SELECT quorum_required FROM governance_voter_roll WHERE meeting_id = '%s'),
+                    %d)
+                """;
+        // declared spend, then the lines: over the ledger balance, from a bank account, short of the total, none
+        for (Object[] attempt : List.<Object[]>of(
+                new Object[] {40_001L, List.of(line.formatted("%1$s", sinking, 40_001)), "exceeds the fund"},
+                new Object[] {1L, List.of(line.formatted("%1$s", bank, 1)), "active fund account"},
+                new Object[] {500L, List.of(line.formatted("%1$s", sinking, 100)), "add up to"},
+                new Object[] {500L, List.<String>of(), "add up to"})) {
+            UUID id = UUID.randomUUID();
+            @SuppressWarnings("unchecked")
+            List<String> lines = (List<String>) attempt[1];
+            assertThatThrownBy(() -> ownerTransactions.executeWithoutResult(status -> {
+                owner.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, s.id.toString());
+                owner.update(putResolution.formatted(id, s.id, meeting, s.farah.identity, id, meeting, attempt[0]));
+                lines.forEach(sql -> owner.update(sql.formatted(id)));
+            })).as(lines.toString()).hasStackTraceContaining((String) attempt[2]);
+        }
+        UUID accepted = UUID.randomUUID();
+        ownerTransactions.executeWithoutResult(status -> {
+            owner.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, s.id.toString());
+            owner.update(putResolution.formatted(accepted, s.id, meeting, s.farah.identity, accepted, meeting, 300));
+            owner.update(line.formatted(accepted, sinking, 300));
+        });
+        assertThat(inTenant(s.id, () -> jdbc.queryForMap("""
+                SELECT account_code, account_name, balance_at_opening_minor FROM governance_resolution_spend
+                WHERE resolution_id = ?
+                """, accepted))).containsEntry("account_code", "3100").containsEntry("account_name", "Sinking Fund")
+                .containsEntry("balance_at_opening_minor", 40_000L);
+        // The treasury's function and the stored balances use one definition.
+        assertThat(inTenant(s.id, () -> jdbc.queryForObject("SELECT ledger_fund_balance(?, ?)", Long.class, s.id, sinking)))
+                .isEqualTo(40_000L);
+        assertThat(inTenant(otherSociety(), () -> jdbc.queryForObject(
+                "SELECT ledger_fund_balance(?, ?)", Long.class, s.id, sinking))).as("another society reads nothing").isZero();
+    }
+
     // --- fixtures -----------------------------------------------------------------------------------
+
+    /** A simple-majority motion that proposes spending, the funds given as a JSON array. */
+    private ResultActions spendingMotion(Society s, UUID meeting, String funds) throws Exception {
+        return spendingMotion(s, meeting, funds, UUID.randomUUID().toString());
+    }
+
+    private ResultActions spendingMotion(Society s, UUID meeting, String funds, String key) throws Exception {
+        String body = """
+                {"title":"Replace the lifts","body":"Resolved that the lifts be replaced from the funds named.",
+                 "options":["For","Against","Abstain"],"closesAt":"%s","passRule":{"type":"SIMPLE_MAJORITY"},
+                 "spending":{"funds":%s}}
+                """.formatted(Instant.now().plus(Duration.ofDays(1)).truncatedTo(java.time.temporal.ChronoUnit.DAYS),
+                funds);
+        return mvc.perform(post("/api/v1/meetings/{id}/resolutions", meeting).with(s.farah.token)
+                .header("Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    /** Posts a balanced journal today, debiting one account and crediting another by code. */
+    private void postJournal(UUID society, String debitCode, String creditCode, long amountMinor) {
+        inTenant(society, () -> {
+            long period = jdbc.queryForObject("""
+                    SELECT id FROM accounting_period
+                    WHERE tenant_id = ? AND status = 'OPEN' AND current_date BETWEEN starts_on AND ends_on
+                    """, Long.class, society);
+            UUID journal = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO ledger_transaction (id, tenant_id, txn_date, description, source_type, source_ref,
+                        idempotency_key, period_id, posted_by)
+                    VALUES (?, ?, current_date, 'SOC-163 test posting', 'TEST', ?, ?, ?, 'test')
+                    """, journal, society, journal.toString(), journal.toString(), period);
+            jdbc.update("""
+                    INSERT INTO ledger_entry (tenant_id, txn_id, account_id, debit_minor, credit_minor)
+                    SELECT tenant_id, ?, id, CASE WHEN code = ? THEN ? ELSE 0 END, CASE WHEN code = ? THEN ? ELSE 0 END
+                    FROM ledger_account WHERE tenant_id = ? AND code IN (?, ?)
+                    """, journal, debitCode, amountMinor, creditCode, amountMinor, society, debitCode, creditCode);
+            return null;
+        });
+    }
+
 
     /** A simple-majority motion whose window ends soon, so it can be closed without every line voting. */
     private ResultActions briefMotion(Society s, UUID meeting, Instant closesAt) throws Exception {

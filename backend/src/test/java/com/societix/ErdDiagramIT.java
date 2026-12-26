@@ -72,7 +72,7 @@ class ErdDiagramIT {
                 "poll", "poll_response",
                 "society_document_folder", "society_document", "society_document_version",
                 "governance_resolution", "governance_ballot_participation", "governance_ballot",
-                "governance_resolution_tally", "governance_ballot_rejection"));
+                "governance_resolution_tally", "governance_ballot_rejection", "governance_resolution_spend"));
         modules.put("helpdesk", List.of("ticket", "ticket_event"));
         modules.put("assets", List.of("asset_category", "asset", "asset_event"));
         modules.put("copilot", List.of("copilot_query_log", "knowledge_source", "knowledge_chunk"));

@@ -194,6 +194,7 @@ can change purchase cost, depreciation and ledger account. Auditors can read the
 | `GET /api/v1/resolutions/{resolutionId}/ballots` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `POST /api/v1/resolutions/{resolutionId}/ballots` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `POST /api/v1/resolutions/{resolutionId}/close` | | yes | | | | | | | | |
+| `GET /api/v1/resolutions/{resolutionId}/funds` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `GET /api/v1/resolutions/{resolutionId}/participation` | | yes | yes | yes | | | | yes | | |
 | `GET /api/v1/resolutions/{resolutionId}/participation/mine` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `GET /api/v1/resolutions/{resolutionId}/receipts/{commitment}` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
