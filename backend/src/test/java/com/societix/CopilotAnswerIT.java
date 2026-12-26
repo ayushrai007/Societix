@@ -86,7 +86,9 @@ import tools.jackson.databind.json.JsonMapper;
  *       directory — {@link #personalDataInTheQuestionReachesTheModelOnlyAsPlaceholders()}; a question that
  *       cannot be masked is never sent — {@link #aQuestionThatCannotBeMaskedIsNeverSentToTheModel()};
  *       workers' and recent visitors' names are masked too, and the member sees their own words back —
- *       {@link #workersAndRecentVisitorsNamesAreMaskedAndTheMemberSeesTheirOwnWordsBack()}</li>
+ *       {@link #workersAndRecentVisitorsNamesAreMaskedAndTheMemberSeesTheirOwnWordsBack()}; a number typed
+ *       in a local script never reaches the model in any script —
+ *       {@link #aNumberTypedInALocalScriptNeverReachesTheModelInAnyScriptAndComesBackAsTyped()}</li>
  * </ul>
  */
 @SpringBootTest(properties = {
@@ -208,6 +210,38 @@ class CopilotAnswerIT {
         // Nothing the model receives carries the member's words for a placeholder.
         assertThat(sent.toString()).doesNotContain("Ramesh").doesNotContain("Yadav").doesNotContain("Kavita")
                 .doesNotContain("Menon");
+    }
+
+    @Test
+    void aNumberTypedInALocalScriptNeverReachesTheModelInAnyScriptAndComesBackAsTyped() throws Exception {
+        UUID society = fixtures.society();
+        Member member = fixtures.member(society, "OWNER");
+        model.answers("Open Members; the committee will call [PHONE_1] about [UNIT_1] and check [AADHAAR_1] [1].");
+
+        // A question with Marathi in it: a mobile number in Devanagari digits, the same number again mixing
+        // Devanagari and ASCII, a flat and an Aadhaar number in Devanagari.
+        String mobile = "९८७६५ ४३२१०";
+        String mixed = "९८७६५43210";
+        String flat = "B-१२०४";
+        String aadhaar = "२३४५ ६७८९ ०१२४";
+        String question = "How do I approve a new member request? मोबाइल " + mobile + " (" + mixed + "), unit number "
+                + flat + ", आधार " + aadhaar;
+        ask(member, question)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ANSWERED"))
+                .andExpect(jsonPath("$.answer").value("Open Members; the committee will call " + mobile + " about "
+                        + flat + " and check " + aadhaar + " [1]."));
+
+        // The exact prompt: every one of the member's numbers is a placeholder.
+        GenerationRequest sent = model.only();
+        assertThat(sent.userText()).isEqualTo(
+                "How do I approve a new member request? मोबाइल [PHONE_1] ([PHONE_1]), unit number [UNIT_1], आधार [AADHAAR_1]");
+        // Nothing the model receives carries the member's digits, neither as typed nor as ASCII.
+        for (String digits : List.of("९८७६५", "४३२१०", "१२०४", "२३४५", "६७८९", "०१२४",
+                "98765", "43210", "1204", "2345", "6789", "0124")) {
+            assertThat(sent.toString()).doesNotContain(digits);
+        }
+        assertThat(sent.toString().codePoints().filter(c -> c >= 0x0966 && c <= 0x096F)).isEmpty();
     }
 
     @Test

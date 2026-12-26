@@ -183,6 +183,64 @@ class PersonalDataMaskerTest {
                 .isEqualTo("Call   about   [3]");
     }
 
+    /**
+     * Each script's zero, for every decimal digit set a question may be typed in: Devanagari, Bengali,
+     * Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam, fullwidth, and one outside the Basic
+     * Multilingual Plane (two characters per digit), with ASCII for comparison.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6, 0x0D66, 0xFF10, 0x1D7D8,
+            '0'})
+    void everyNumberPatternReadsDecimalDigitsInAnyScriptAndTheReplyGetsTheMembersScriptBack(int zero) {
+        String phone = in(zero, "98765 43210");
+        String aadhaar = in(zero, spaced(withCheckDigit("23456789012")));
+        String account = in(zero, "001234567890");
+        String pan = "ABCPK" + in(zero, "1234") + "F";
+        String plate = "MH " + in(zero, "12") + " AB " + in(zero, "1234");
+        String bharat = in(zero, "22") + " BH " + in(zero, "1234") + " AA";
+        String flat = in(zero, "302");
+        String code = "B-" + in(zero, "1204");
+        String landline = in(zero, "022 2345 6789");
+        String question = "माझा नंबर " + phone + ", आधार " + aadhaar + ", खाते " + account + ", PAN " + pan
+                + ", गाडी " + plate + " / " + bharat + ", flat " + flat + ", " + code + ", office " + landline
+                + ", Tower B " + in(zero, "1204"); // the society's own flat, the same as B-1204
+        PersonalDataMasker.Masked masked = PersonalDataMasker.mask(question, SOCIETY);
+
+        assertThat(masked.text()).isEqualTo("माझा नंबर [PHONE_1], आधार [AADHAAR_1], खाते [NUMBER_1], PAN [PAN_1], "
+                + "गाडी [VEHICLE_1] / [VEHICLE_2], flat [UNIT_1], [UNIT_2], office [PHONE_2], [UNIT_2]");
+        // Not one digit of the member's, in their script or in ASCII, is left for the model.
+        assertThat(PersonalDataMasker.withoutPlaceholders(masked.text()).codePoints().noneMatch(Character::isDigit))
+                .isTrue();
+        assertThat(masked.restore("Call [PHONE_1] about [UNIT_2]; [AADHAAR_1] and [PAN_1] are on file."))
+                .isEqualTo("Call " + phone + " about " + code + "; " + aadhaar + " and " + pan + " are on file.");
+    }
+
+    @Test
+    void oneNumberMixingScriptsIsMaskedWholeAndIsTheSameValueAsInAnotherScript() {
+        // Devanagari, ASCII and Gujarati digits in one mobile number, then the same number all in Bengali.
+        String mixed = "९८७६५" + "43" + in(0x0AE6, "210");
+        String bengali = in(0x09E6, "9876543210");
+        PersonalDataMasker.Masked masked = PersonalDataMasker.mask(
+                "कॉल करा " + mixed + " किंवा " + bengali + " किंवा 98765 43210; flat B-१२" + "04", SOCIETY);
+        assertThat(masked.text()).isEqualTo("कॉल करा [PHONE_1] किंवा [PHONE_1] किंवा [PHONE_1]; flat [UNIT_1]");
+        // The first spelling the member typed comes back, as they typed it.
+        assertThat(masked.restore("[PHONE_1] / [UNIT_1]")).isEqualTo(mixed + " / B-१२04");
+        // A plain amount is not personal data, and stays in the member's script.
+        assertThat(mask("मेंटेनन्स ५००० रुपये आहे का?")).isEqualTo("मेंटेनन्स ५००० रुपये आहे का?");
+    }
+
+    @Test
+    void aPlaceholderTheMemberTypedWithDigitsInAnotherScriptIsNotTakenForOneOfOurs() {
+        assertThat(mask("[PERSON_१] काय आहे? Rohit Sharma")).isEqualTo("(PERSON_१) काय आहे? [PERSON_1]");
+    }
+
+    /** {@code ascii} with each ASCII digit written in the script whose zero is {@code zero}. */
+    private static String in(int zero, String ascii) {
+        StringBuilder out = new StringBuilder();
+        ascii.codePoints().forEach(c -> out.appendCodePoint(c >= '0' && c <= '9' ? zero + (c - '0') : c));
+        return out.toString();
+    }
+
     private static String withCheckDigit(String eleven) {
         for (char digit = '0'; digit <= '9'; digit++) {
             if (PersonalDataMasker.verhoeffValid(eleven + digit)) {

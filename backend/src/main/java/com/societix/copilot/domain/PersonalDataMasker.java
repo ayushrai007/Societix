@@ -1,6 +1,7 @@
 package com.societix.copilot.domain;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -51,6 +52,13 @@ import java.util.regex.Pattern;
  *       four (an account number, a mistyped Aadhaar, a virtual ID).
  * </ol>
  *
+ * <p>Numbers are read in any script the question can be typed in: every Unicode decimal digit
+ * (Devanagari {@code ९८७६५}, Bengali, Gujarati, Gurmukhi, Odia, Tamil, Telugu, Kannada, Malayalam,
+ * fullwidth and the rest of {@code \p{Nd}}) is read as its ASCII digit for matching, and one number may
+ * mix scripts. The patterns run on that view of the question, with each of its characters mapped back to
+ * where it came from, so the span replaced is the member's own and {@link Masked#restore} puts back the
+ * digits in the script they typed. The same number in two scripts is one value with one placeholder.
+ *
  * <p>What it cannot find: a name that is not in the directory and has no title or address form next to
  * it, written in Latin script; a name in Devanagari or another script unless it is in the directory in
  * that script; a flat number with no word or block next to it.
@@ -63,6 +71,9 @@ public final class PersonalDataMasker {
     /** A placeholder this masker writes, as the model may echo it. */
     public static final Pattern PLACEHOLDER = Pattern.compile(
             "\\[(?:PERSON|UNIT|PHONE|EMAIL|UPI|PAN|AADHAAR|VEHICLE|NUMBER)_\\d{1,4}]");
+    /** What a member may type that reads as one of our placeholders, its number in any script. */
+    private static final Pattern TYPED_PLACEHOLDER = Pattern.compile(
+            "\\[(?:PERSON|UNIT|PHONE|EMAIL|UPI|PAN|AADHAAR|VEHICLE|NUMBER)_\\p{Nd}{1,4}]");
 
     /** One unit of the society: its label and, where it has them, its block's name and legacy wing. */
     public record Unit(String label, String block, String wing) {}
@@ -223,17 +234,54 @@ public final class PersonalDataMasker {
 
     private record Token(int start, int end, String text) {}
 
+    /**
+     * The question with every decimal digit, in any script, read as its ASCII digit, and for each of its
+     * characters the index in the question it came from ({@code origin[text.length()]} is the question's
+     * length). A digit outside the Basic Multilingual Plane is two characters in the question and one here,
+     * so a span here maps back to {@code [origin[start], origin[end])} in the question.
+     */
+    private record DigitView(String text, int[] origin) {
+
+        static DigitView of(String question) {
+            StringBuilder ascii = new StringBuilder(question.length());
+            int[] origin = new int[question.length() + 1];
+            int at = 0;
+            while (at < question.length()) {
+                int codePoint = question.codePointAt(at);
+                origin[ascii.length()] = at;
+                if (Character.isDigit(codePoint)) {
+                    ascii.append((char) ('0' + Character.digit(codePoint, 10)));
+                } else {
+                    ascii.appendCodePoint(codePoint);
+                    if (Character.charCount(codePoint) == 2) {
+                        origin[ascii.length() - 1] = at + 1;
+                    }
+                }
+                at += Character.charCount(codePoint);
+            }
+            origin[ascii.length()] = question.length();
+            return new DigitView(ascii.toString(), Arrays.copyOf(origin, ascii.length() + 1));
+        }
+
+        Span inQuestion(Span span) {
+            return new Span(origin[span.start()], origin[span.end()], span.kind(), span.key());
+        }
+    }
+
     private PersonalDataMasker() {}
 
     /** {@code text} with every value this masker finds replaced by its placeholder. */
     public static Masked mask(String text, Directory directory) {
         // A placeholder the member typed is not one of ours: its brackets are taken away so the model's
         // placeholders are all written here.
-        String input = PLACEHOLDER.matcher(text).replaceAll(found -> Matcher.quoteReplacement(
+        String input = TYPED_PLACEHOLDER.matcher(text).replaceAll(found -> Matcher.quoteReplacement(
                 "(" + found.group().substring(1, found.group().length() - 1) + ")"));
+        // Every pattern reads the digits as ASCII, whatever script the member typed them in; the spans
+        // found are mapped back, so the question's own characters are what is replaced and restored.
+        DigitView view = DigitView.of(input);
         List<Span> candidates = new ArrayList<>();
-        addPatterns(input, candidates);
-        addDirectory(input, directory, candidates);
+        addPatterns(view.text(), candidates);
+        addDirectory(view.text(), directory, candidates);
         candidates.sort(Comparator.comparingInt((Span span) -> precedence(span.kind()))
                 .thenComparing(Comparator.comparingInt(Span::length).reversed())
                 .thenComparingInt(Span::start));
@@ -244,7 +292,7 @@ public final class PersonalDataMasker {
             }
         }
         chosen.sort(Comparator.comparingInt(Span::start));
-        return render(input, chosen);
+        return render(input, chosen.stream().map(view::inQuestion).toList());
     }
 
     /** {@code text} with every placeholder this masker writes taken out, for checks that read numbers. */
@@ -500,8 +548,10 @@ public final class PersonalDataMasker {
         return String.join(" ", name.toLowerCase(Locale.ROOT).strip().split("\\s+"));
     }
 
+    /** Letters and digits only, upper case, with every decimal digit as its ASCII digit. */
     private static String normalised(String value) {
-        return value == null ? "" : value.replaceAll("[^\\p{L}\\p{N}]", "").toUpperCase(Locale.ROOT);
+        return value == null ? "" : DigitView.of(value.replaceAll("[^\\p{L}\\p{N}]", ""))
+                .text().toUpperCase(Locale.ROOT);
     }
 
     private static String digits(String value) {
