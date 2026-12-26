@@ -26,6 +26,11 @@ will use do not exist yet.
 | `POST /api/v1/accounting-periods/{periodId}/confirm-close` | | yes | | | | | | yes | | |
 | `POST /api/v1/accounting-periods/{periodId}/reject-close` | | yes | yes | | | | | yes | | |
 | `POST /api/v1/accounting-periods/{periodId}/start-close` | | | yes | | | | | | | |
+| `GET /api/v1/approvals/inbox` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/approvals/policies/{subjectType}` | | yes | yes | yes | | | | yes | | |
+| `PUT /api/v1/approvals/policies/{subjectType}` | | yes | | | | | | | | |
+| `GET /api/v1/approvals/{roundId}` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/approvals/{roundId}/decisions` | | yes | yes | yes | | | | | | |
 | `GET /api/v1/audit-log` | | | | | | | | yes | | |
 | `GET /api/v1/audit-log/checkpoint` | | | | | | | | yes | | |
 | `POST /api/v1/audit-log/verification` | | | | | | | | yes | | |
@@ -57,6 +62,15 @@ will use do not exist yet.
 | `GET /api/v1/copilot/knowledge/search` | | yes | yes | yes | yes | yes | yes | yes | | |
 | `POST /api/v1/copilot/queries` | | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `GET /api/v1/copilot/query-templates` | | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `GET /api/v1/document-folders` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/document-folders` | | yes | | | | | | | | |
+| `GET /api/v1/document-folders/{folderId}` | | yes | yes | yes | yes | yes | | yes | | |
+| `GET /api/v1/documents` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/documents` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/documents/{documentId}` | | yes | yes | yes | yes | yes | | yes | | |
+| `GET /api/v1/documents/{documentId}/download` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/documents/{documentId}/versions` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/documents/{documentId}/versions/{version}` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/gate/entry-points` | | yes | | | | | yes | | | |
 | `POST /api/v1/gate/entry-points` | | yes | | | | | | | | |
 | `GET /api/v1/gate/holds` | | yes | | | | | | yes | | |

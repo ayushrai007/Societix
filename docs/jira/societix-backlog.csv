@@ -268,7 +268,7 @@ Story,,M1 Treasury (Money),[SOC-114] Reusable approval chains and an approvals i
 - an amount above a policy threshold adds a level; a changed subject reopens approval
 - GET /api/v1/approvals/inbox lists pending items for the caller across modules
 - POST /api/v1/approvals/{roundId}/decisions with a stale expectedVersion returns 409
-- SOC-106 payouts run through the engine with unchanged default behaviour",5,Medium,"phase-2,m1,approvals,nbh-review",Treasury,Backlog,Aditya,To Do
+- SOC-106 payouts run through the engine with unchanged default behaviour",5,Medium,"phase-2,m1,approvals,nbh-review",Treasury,Backlog,Aditya,In Progress
 Story,,M1 Treasury (Money),"[SOC-115] Purchase requests, quotations and purchase orders","SOC-183 promises AI tender comparison but no quotation record exists, and capex from the sinking fund needs documented competitive quotes (inferred). Add purchase requests with lines, quotations per vendor, and purchase orders with HSN/SAC and GST lines, approved through SOC-114. Write docs/api/procurement.md with the state diagram before building. Estimated XL: split before starting.","- purchase_request, quotation and purchase_order (with lines) exist with revisions; approvers and commercial terms freeze at submission
 - a rejected request returns to draft as a new revision; cancellation is guarded
 - a receipt cannot exceed the remaining ordered quantity without a separate approval

@@ -781,7 +781,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-114 — Reusable approval chains and an approvals inbox
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,approvals,nbh-review`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,approvals,nbh-review`
 
 **Description:** Approvals are hard-coded per workflow. Add versioned approval policies with levels, thresholds and required approvals; pin the policy version on each approval round; reject stale decisions; and give committee members one inbox of everything waiting for them. Migrate SOC-106 payouts to it first with the same default behaviour. (Review items: VEN-03.)
 
@@ -1073,7 +1073,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 ### SOC-165 — Society document repository
 
-- **Points:** 3  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance,nbh-review`
+- **Points:** 3  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance,nbh-review`
 
 **Description:** SOC-180 indexes bylaws and the archived copilot design has a bylaw-conflict advisor, but there is nowhere to upload a bylaw. Add folders with visibility (all members, owners, committee, auditor) and versioned documents (bylaw, registration, audit report, minutes, contract, policy) with effective_from so the copilot can cite the version in force. Members have a right to inspect society records (inferred). (Review items: GOV-04.)
 
