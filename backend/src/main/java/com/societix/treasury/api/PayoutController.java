@@ -102,7 +102,7 @@ public class PayoutController {
                 List.of(checker, payoutId, expectedVersion), PayoutResponse.class,
                 // A stored approval is replayed only while it stands: a key whose approval a bank
                 // account change revoked gets 409, as a fresh call with it would.
-                () -> payouts.refuseRevokedApprovalKey(tenant, payoutId, idempotencyKey),
+                () -> payouts.refuseRevokedApprovalKey(tenant, checker, payoutId, idempotencyKey),
                 () -> ResponseEntity.ok(PayoutResponse.from(
                         payouts.approve(tenant, checker, payoutId, expectedVersion, idempotencyKey))));
     }

@@ -101,6 +101,8 @@ Rules:
 | `GET /api/v1/memberships` | Membership type, then request time, then ID. Phones are still in clear (SOC-142). |
 | `GET /api/v1/membership-requests/pending` | Request time, then ID |
 | `GET /api/v1/societies/{id}/first-secretary-candidates` | Request time, then ID |
+| `GET /api/v1/documents` | Newest first: creation time, then ID |
+| `GET /api/v1/document-folders` | Name (ignoring case), then ID |
 
 Open PR #39 uses a fourth list shape, `{items, page, size, hasMore}`. It should use one of the two
 shapes above before it merges.
@@ -197,6 +199,7 @@ New codes are added to `ProblemCode` and this table in the same PR that introduc
 | `PUT /api/v1/units/{id}`, `PUT /api/v1/units/{id}/lifecycle` | `expectedVersion`: the unit's `version` |
 | `PUT /api/v1/bank-accounts/{id}/signatories` | `expectedVersion`: the account's `version` (a handover's signatory change advances it too) |
 | `POST /api/v1/vendor-contracts/{id}/termination` | `expectedVersion`: the contract's `version` |
+| `POST /api/v1/documents/{id}/versions` | `expectedVersion`: the document's `version`, the number of its newest version |
 | `POST /api/v1/membership-requests/{id}/approve`, `PUT /api/v1/memberships/{id}/roles`, `PUT /api/v1/memberships/{id}/suspension` | `expectedVersion`: the membership's `authorizationVersion` |
 | `POST /api/v1/membership-requests/{id}/reject`, `POST /api/v1/societies/{sid}/membership-requests/{id}/appoint-first-secretary` | `If-Match`: the membership's `authorizationVersion` |
 
@@ -222,9 +225,10 @@ Paths are relative to `/api/v1`.
 ## 7. Idempotency
 
 - **Current (SOC-50).** `POST /api/v1/payouts`, `POST /api/v1/payouts/{id}/approve`,
-  `POST /api/v1/payouts/{id}/execute`, `POST /api/v1/vendors` and
-  `POST /api/v1/vendors/{id}/bank-revisions` require an `Idempotency-Key` header (1 to 200
-  characters). A missing key returns `400 SOC-400-VALIDATION`.
+  `POST /api/v1/payouts/{id}/execute`, `POST /api/v1/vendors`,
+  `POST /api/v1/vendors/{id}/bank-revisions`, and (SOC-165) `POST /api/v1/document-folders`,
+  `POST /api/v1/documents` and `POST /api/v1/documents/{id}/versions` require an `Idempotency-Key`
+  header (1 to 200 characters). A missing key returns `400 SOC-400-VALIDATION`.
 - **Current.** The first successful response is stored in `idempotency_record` (V24), in the same
   transaction as the business change, with a SHA-256 hash of the caller, the path variables and the
   body, and the original status, body and `Location` header. Records are per society.
@@ -288,8 +292,9 @@ Paths are relative to `/api/v1`.
   that owns it. It is downloaded only through that record, for example
   `GET /api/v1/tickets/{id}/attachments/{fileId}`: that endpoint checks the caller's access and
   returns a grant that expires in 5 minutes. There are no public or permanent file URLs, and no
-  list returns file contents (PLT-04). See [private files](files.md). No owning endpoint exists yet;
-  the first arrive with SOC-221, SOC-165 and SOC-101.
+  list returns file contents (PLT-04). See [private files](files.md). The first owning endpoint is
+  `GET /api/v1/documents/{id}/download` ([society documents](documents.md), SOC-165); ticket
+  attachments (SOC-221) and bill documents (SOC-101) follow.
 - Private file grants record the requesting member and file in the [access log](access-log.md).
 
 ## 12. Rate limits

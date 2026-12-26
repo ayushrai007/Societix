@@ -21,6 +21,11 @@ spring:
     placeholders:
       # Role that the migrations grant table privileges to.
       app_runtime_role: ${spring.datasource.username}
+  servlet:
+    multipart:
+      # SOC-200 imports: just above societix.imports.max-file-bytes (20 MiB), which answers 413 itself.
+      max-file-size: 21MB
+      max-request-size: 22MB
   jpa:
     hibernate:
       ddl-auto: validate

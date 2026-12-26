@@ -54,6 +54,9 @@ backend/src/main/resources/db/migration/
 ├── V48__create_live_quorum.sql        # SOC-161 vote weighting, voter pools, frozen voter roll, attendance
 ├── V49__create_copilot_query_layer.sql # SOC-182 copilot views and the copilot query log
 ├── V50__create_knowledge_index.sql # SOC-180 pgvector knowledge index of help articles
+├── V51__create_approval_chains.sql    # SOC-114 versioned approval policies, levels, rounds and decisions
+├── V52__create_history_imports.sql   # SOC-200 part 2 import jobs, ledger mappings, read errors
+├── V53__create_society_documents.sql # SOC-165 document folders, documents and versions
 └── V56__create_secret_e_voting.sql    # SOC-162 resolutions, who voted, the unlinkable ballot box, tallies, refused casts
 ```
 
@@ -106,15 +109,17 @@ Recent and reserved versions:
 | V48 | SOC-161 ([#79](https://github.com/ayushrai007/Societix/pull/79)) | `V48__create_live_quorum.sql`: society vote weighting, a voter pool and optional quorum per meeting, the voter roll frozen with the notice, attendance, and the `COMMITTEE_ELECTION` meeting type |
 | V49 | SOC-182 ([#81](https://github.com/ayushrai007/Societix/pull/81)) | `V49__create_copilot_query_layer.sql`: `copilot_view_ledger_activity`, a `security_invoker` view the runtime role may only read, and `copilot_query_log`, insert-only, with each query's outcome and the SHA-256 and length of its request. It merges after V48 (SOC-161, #79). |
 | V50 | SOC-180 ([#82](https://github.com/ayushrai007/Societix/pull/82); merges after SOC-182's V49, [#81](https://github.com/ayushrai007/Societix/pull/81)) | `V50__create_knowledge_index.sql`: the `vector` extension, `knowledge_source` and `knowledge_chunk` with `vector(1024)` embeddings and an HNSW cosine index, read policy `tenant_id IS NULL OR tenant_id = app.tenant_id`, the `knowledge_store_help_chunk` and `knowledge_prune_help_chunks` definer functions, and the first four HELP articles ([API](api/knowledge-index.md)) |
-| V56 | SOC-162 (this PR) | `V56__create_secret_e_voting.sql`: `governance_resolution` (only on a frozen voter roll, never changed except to close once), `governance_ballot_participation` (who voted: one per roll line and one per unit), `governance_ballot` (what was voted: choice, weight, nonce and a commitment the database checks; no voter, unit, time or sequence; the runtime role may insert but never read it), `governance_resolution_tally` (written once at the close, checked against the ballots), `governance_ballot_rejection` (refused casts, never the choice), a commit-time check that ballots and participations balance, the read functions for a closed resolution's ballots and for one receipt, and the `RESOLUTION_OPENED`, `VOTE_REJECTED` and `RESOLUTION_TALLIED` audit actions. V51 to V55 are reserved by open PRs (#83, #85, #89, #90, #88), so this merges after V55. |
+| V51 | SOC-114 ([#83](https://github.com/ayushrai007/Societix/pull/83), stacked on #75; merges after #76's V46 and the V47–V50 PRs) | `V51__create_approval_chains.sql`: `approval_policy` (versioned per subject type), `approval_level` (threshold and required approvals), `approval_round` (pins the policy version, one pending round per subject) and `approval_decision` (round version, the `Idempotency-Key` it was made under, a check that the decider is never the round's maker); forced RLS; the runtime role may update only a round's progress columns |
+| V52 | SOC-200 part 2 ([#85](https://github.com/ayushrai007/Societix/pull/85)) | `V52__create_history_imports.sql`: `import_job` (kind, status, version, file SHA-256 and size, creator, counts), `import_ledger_mapping` (source ledger → account, unit or bill head placeholder) and `import_row_error` (location and message only), all with forced RLS and tenant-qualified keys. No file or raw rows yet; SOC-52 storage (#69) has landed, so they can follow. Merges after V51 (#83). |
+| V53 | SOC-165 ([#89](https://github.com/ayushrai007/Societix/pull/89)) | `V53__create_society_documents.sql`: document folders with a visibility, documents and their append-only versions with `effective_from` and `superseded_by`, under forced tenant RLS; triggers keep version numbers contiguous, effective dates in order, a version's only change its one-time `superseded_by`, and nothing removable. Uses the existing `DOCUMENT` file purpose, so V37 is unchanged. Runs after V41 to V52 |
+| V56 | SOC-162 ([#91](https://github.com/ayushrai007/Societix/pull/91)) | `V56__create_secret_e_voting.sql`: `governance_resolution` (only on a frozen voter roll, never changed except to close once), `governance_ballot_participation` (who voted: one per roll line and one per unit), `governance_ballot` (what was voted: choice, weight, nonce and a commitment the database checks; no voter, unit, time or sequence; the runtime role may insert but never read it), `governance_resolution_tally` (written once at the close, checked against the ballots), `governance_ballot_rejection` (refused casts, never the choice), a commit-time check that ballots and participations balance, the read functions for a closed resolution's ballots and for one receipt, and the `RESOLUTION_OPENED`, `VOTE_REJECTED` and `RESOLUTION_TALLIED` audit actions. V51 to V55 are reserved by open PRs (#83, #85, #89, #90, #88), so this merges after V55. |
 
 ### Order of the reserved versions
 
-V31 through V35 have landed, including the STAFF membership migration in V33 (#62).
-Apply the next migrations in ascending order on every shared database.
+V1 through V52 have landed. The open PRs hold the next numbers, and they merge in this order on
+every shared database:
 
-**V35 → V36 (#65) → V37 (#69) → V38 → V39 → V40 (#70)**
-**V17 ([#43](https://github.com/ayushrai007/Societix/pull/43)) → V18 ([#32](https://github.com/ayushrai007/Societix/pull/32)) → V19 ([#38](https://github.com/ayushrai007/Societix/pull/38)) → V20 ([#39](https://github.com/ayushrai007/Societix/pull/39)) → V22 ([#44](https://github.com/ayushrai007/Societix/pull/44))**
+**V53 (#89) → V54 (#90) → V55 (#88) → V56 (#91) → V57 (#93) → V58 (#94) → V59 (#96) → V60 (#97)**
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then
@@ -140,25 +145,10 @@ V21, every one of those still waiting takes a new number.
 **CI does not catch this.** Its tests migrate an empty database, where all the files run in order
 whatever order they merged in. Whoever merges a migration must check this table first.
 
-**New work takes V41 or later.** Once a migration is merged, a change to its schema is always a new migration.
+**New work takes V61 or later.** Once a migration is merged, a change to its schema is always a new migration.
 **Other merge constraints:**
-- #39 rebases onto #38 after it merges, with one unified `GovernanceExceptionHandler`.
-- SOC-180 gave up V21 and takes V50. It merges after SOC-182's V49 (Flyway runs with
-  `outOfOrder=false`, so V50 must not reach a shared database before V49).
-- SOC-162 (this PR) takes V56. It merges after V55 (#88), once V51 to V55 (#83, #85, #89, #90, #88)
-  have landed, so that no shared database runs V56 before them.
-- V23 (SOC-112) and V24 (SOC-50) are above every reserved number, so they should merge after V17
-  to V22, V23 before V24. If they merge first, the PRs still waiting take numbers above V24, as
-  described above.
-- V25 to V35 are the follow-up tickets for the closed PRs of Ayush and Shree, built on 2026-12-20
-  on top of SOC-50 (#50). They merge after V24 and in number order. A ticket that turns out to need
-  no migration leaves its number unused.
-
-**New work takes V36 or later.** This includes the follow-up tickets added by the
-[NoBrokerHood comparison review](reviews/nobrokerhood-comparison-changes.md), for example SOC-15 to
-SOC-19, SOC-23, SOC-111, SOC-112 and SOC-126. They take the next free number when their PR is opened.
-Changes the review asks for in the open PRs #32, #38 and #39 stay inside their unmerged migrations.
-Once a migration is merged, a change to its schema is always a new migration.
+- #93 (V57) is stacked on #89 (V53), #96 (V59) and #97
+  (V60) are stacked on #94, which now targets `master`. Each is retargeted to `master` once the PR below it merges.
 
 When the backend starts, Flyway compares the files in that folder with the
 `flyway_schema_history` table in the database and runs any file it has not run yet. Files that were

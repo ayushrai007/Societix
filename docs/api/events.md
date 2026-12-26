@@ -34,6 +34,8 @@ collects them, and:
 | `governance.committee.handover.pack-generated` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
 | `governance.committee.handover.transferred` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
 | `governance.committee.term.recorded` | 1 | `governance` | `CommitteeTermService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `governance.document.published` | 1 | `governance` | `DocumentService` | The SOC-180 knowledge index (not built yet) | `AWAITING_CONSUMER` |
+| `governance.document.superseded` | 1 | `governance` | `DocumentService` | The SOC-180 knowledge index (not built yet) | `AWAITING_CONSUMER` |
 | `governance.poll.closed` | 1 | `governance` | `PollService` | None; the poll row is the record | `AUDIT_ONLY` |
 | `governance.poll.created` | 1 | `governance` | `PollService` | None; the poll row is the record | `AUDIT_ONLY` |
 | `helpdesk.ticket.assigned` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
@@ -405,6 +407,28 @@ changed, so Firebase claims follow the new committee. Ticket titles, description
 appear in events. No feature consumes these events yet. `GovernanceEventHandlers` and
 `HelpdeskEventHandlers` acknowledge each type on its first delivery so it is not parked (PLT-08); a
 feature that starts consuming one adds its own idempotent handler.
+
+## `governance.document.*` (SOC-165)
+
+**Producer:** `governance.internal.DocumentService`, in the same transaction as the version it
+describes ([society documents](documents.md))
+
+| Event | When | Payload |
+|---|---|---|
+| `governance.document.published` | A document is created (version 1) or a later version is published. | `documentId`, `folderId`, `visibility`, `kind`, `versionId`, `version`, `effectiveFrom`, `publishedAt`, `supersedesVersionId` and `supersedesVersion` (both `null` for version 1) |
+| `governance.document.superseded` | Publishing a version supersedes the one before it. Written together with the `published` event. | `documentId`, `folderId`, `visibility`, `kind`, `versionId` and `version` of the superseded version, its own `effectiveFrom`, `effectiveUntil` (the successor's `effectiveFrom`), `supersededByVersionId`, `supersededByVersion`, `supersededAt` |
+
+`effectiveFrom` and `effectiveUntil` are society-local dates. A superseded version stays in force
+until `effectiveUntil`, which may be in the future, so a consumer flags it by that date rather than
+on receipt. `visibility` is the folder's (`ALL_MEMBERS`, `OWNERS`, `COMMITTEE`, `AUDITOR`) so the
+index can filter retrieval by role. Titles, notes and file contents never appear in events; the
+consumer reads the version's file through `StoredFiles` with the version as owner
+(`society_document_version`).
+
+Both types are `AWAITING_CONSUMER`: the consumer belongs to SOC-180's knowledge index and is not
+built yet. Until it is, each event is retried and then parked, so SOC-180 can replay parked events
+when it adds its handler instead of losing documents published before it. When it does, the delivery
+changes to `CONSUMED` in `GovernanceEventTypes` and here.
 
 ## `treasury.period.*` and `treasury.financial-year.closed`
 
