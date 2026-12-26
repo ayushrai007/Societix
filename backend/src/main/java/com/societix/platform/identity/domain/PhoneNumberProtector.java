@@ -9,10 +9,15 @@ import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.modulith.NamedInterface;
 import org.springframework.stereotype.Component;
 
-/** Encrypts verified E.164 phone numbers before they are persisted. */
+/**
+ * Encrypts verified E.164 phone numbers before they are persisted. Exposed to other modules that
+ * store a phone number, such as worker numbers in the gate module (SOC-125).
+ */
 @Component
+@NamedInterface("phone-protection")
 public class PhoneNumberProtector {
 
     private static final int NONCE_LENGTH = 12;

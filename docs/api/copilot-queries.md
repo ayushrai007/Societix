@@ -61,6 +61,12 @@ Every query, answered or refused, adds a row to `copilot_query_log`: the caller,
 its name is known, the outcome, the refusal reason or the row count, and the SHA-256 and length of
 the request body. The body itself is never stored. A refused body may hold an injection attempt or a
 member's personal data, and the hash is enough to match a log row to a request someone reports.
+A template run for a [copilot answer](copilot-answers.md#the-25-second-deadline-what-is-measured) has
+`statement_timeout` set to what is left of that answer's deadline, and so does its log row; a query the
+server cancels at that point is neither answered nor refused and adds no row (the answer's access-log
+row records the question). If the query read its rows but its log row could not be written in time,
+the row is not written and the answer shows none of the query's rows. This endpoint itself sets no
+statement timeout.
 
 The runtime role can only add log rows. It can't read, change or delete them.
 
@@ -76,6 +82,7 @@ The runtime role can only add log rows. It can't read, change or delete them.
 
 - Residents. A template that returns one unit's figures needs the caller's unit scope from SOC-19
   (#57, not merged), so none is listed yet.
-- Access log. SOC-144's `access_log` (#63, not merged) can join or replace `copilot_query_log` once
-  it merges.
-- The model side. SOC-181 turns a question into a template call; this layer is what it calls.
+- The model side. SOC-181 part 2 ([copilot answers](copilot-answers.md)) picks at most one template
+  from a question by fixed word rules and runs it through this layer, so each such run is validated
+  and logged here like any other; every question also writes a `COPILOT_QUERY` row to the
+  [access log](access-log.md).
