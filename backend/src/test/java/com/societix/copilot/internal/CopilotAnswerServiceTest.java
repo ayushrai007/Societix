@@ -256,11 +256,12 @@ class CopilotAnswerServiceTest {
     }
 
     @Test
-    void theModelGetsOnlyTheMaskedQuestionAndAnEchoedPlaceholderStaysAsItIs() {
+    void theModelGetsOnlyTheMaskedQuestionAndTheMemberSeesTheirOwnWordsBack() {
         String question = "How do I approve Rohit Sharma of Tower B 1204, phone 98765 43210?";
         when(knowledge.search(eq(TENANT), any(), eq(question), anyInt(), any())).thenReturn(List.of(
                 hit(KnowledgeSourceKind.HELP, "Open Members, then Pending requests.", 0.4)));
-        model.behaviour = request -> answered("Open Members and approve [PERSON_1]; call [PHONE_1] if unsure [1].");
+        model.behaviour = request -> answered(
+                "Open Members and approve [PERSON_1]; call [PHONE_1] if unsure, not [PHONE_2] [1].");
 
         CopilotAnswerService.Answer answer = service(Set.of(ModelContextKind.HELP), Duration.ofSeconds(2))
                 .answer(TENANT, IDENTITY, Set.of(Role.SECRETARY), question);
@@ -268,9 +269,14 @@ class CopilotAnswerServiceTest {
         GenerationRequest sent = model.only();
         assertThat(sent.userText()).isEqualTo("How do I approve [PERSON_1] of [UNIT_1], phone [PHONE_1]?");
         assertThat(sent.systemPrompt()).isEqualTo(CopilotAnswerService.SYSTEM_PROMPT).contains("[PERSON_1]");
-        // The placeholder's digit is not a number the model made up, and nothing puts the name back.
+        // The model never receives the member's words for a placeholder, in any part of the request.
+        assertThat(sent.toString()).doesNotContain("Rohit").doesNotContain("Sharma").doesNotContain("1204")
+                .doesNotContain("98765");
+        // The number check read the raw reply: had the phone been put back first, its digits would be a
+        // number in no source, and the answer a fallback. [PHONE_2] was not in the question and stays.
         assertThat(answer.status()).isEqualTo(CopilotAnswerService.Status.ANSWERED);
-        assertThat(answer.answer()).isEqualTo("Open Members and approve [PERSON_1]; call [PHONE_1] if unsure [1].");
+        assertThat(answer.answer()).isEqualTo(
+                "Open Members and approve Rohit Sharma; call 98765 43210 if unsure, not [PHONE_2] [1].");
         // The directory is read under the same deadline as the other stages: the access-log row, the
         // society's date and the directory each get it.
         ArgumentCaptor<Deadline> searched = ArgumentCaptor.forClass(Deadline.class);

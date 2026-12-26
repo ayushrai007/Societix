@@ -17,13 +17,15 @@ import java.util.regex.Pattern;
 /**
  * Replaces personal data in a member's question with typed placeholders before the question reaches a
  * model (SOC-181, decided 2026-12-26). Deterministic, in-process and with no model of its own: what it
- * finds comes from the society's own directory (members' names, unit labels, vehicle numbers) and from
- * fixed patterns for Indian identifiers.
+ * finds comes from the society's own directory (the names of its members, workers and recent visitors,
+ * unit labels, vehicle numbers) and from fixed patterns for Indian identifiers.
  *
  * <p>Each value becomes {@code [KIND_n]}, numbered per kind in order of first appearance, and the same
  * value in one question gets the same placeholder ({@code "B-1204"} and {@code "B wing 1204"} are one
- * unit). No mapping from placeholder back to value is kept or returned: once masked, the value cannot be
- * put back, so nothing that leaves this method can carry it.
+ * unit). The placeholder-to-value mapping stays inside the {@link Masked} result, for that one question:
+ * it has no accessor and is not in its {@code toString}, so it cannot be sent, logged or stored by
+ * accident. {@link Masked#restore} puts the member's own words back into the model's reply ([Decided
+ * 2026-12-26]), only for placeholders this question produced.
  *
  * <p>The patterns, highest precedence first, so a longer or more specific match wins an overlap:
  * <ol>
@@ -41,7 +43,7 @@ import java.util.regex.Pattern;
  *       as flat, unit or house ({@code flat 302}, {@code flat no. 12}), with a wing, block or tower
  *       ({@code wing A 12}, {@code A wing 1204}, {@code tower 3 1204}), or one of the society's own
  *       unit labels with its block;
- *   <li>{@code PERSON}: a member's name from the directory, whole or a single name of three letters or
+ *   <li>{@code PERSON}: a name from the directory (a member's, a worker's or a recent visitor's), whole or a single name of three letters or
  *       more that is not a common word ({@code Sharma}, {@code Sharmaji}), and any name after a title
  *       ({@code Mr}, {@code Smt}, {@code Shri}, {@code Dr}) or before or on an address form ({@code ji},
  *       {@code bhai}, {@code didi}, {@code aunty}; {@code Mehtaji}, {@code Rameshbhai});
@@ -67,7 +69,8 @@ public final class PersonalDataMasker {
 
     /**
      * What the society knows about its own people and places, read under its tenant for one question and
-     * dropped with it.
+     * dropped with it. {@code names} holds every person's name it knows: members, workers and recent
+     * visitors alike, all masked as {@code PERSON}.
      */
     public record Directory(Collection<String> names, Collection<Unit> units, Collection<String> vehicles) {
         public static final Directory EMPTY = new Directory(List.of(), List.of(), List.of());
@@ -79,14 +82,56 @@ public final class PersonalDataMasker {
         }
     }
 
-    /** The masked text and how many distinct values of each kind it replaced; never the values. */
-    public record Masked(String text, Map<Kind, Integer> counts) {
-        public Masked {
-            counts = Map.copyOf(counts);
+    /**
+     * The masked text and how many distinct values of each kind it replaced. The values themselves, as the
+     * member typed them, are held only to {@link #restore} the model's reply for this one request: no
+     * accessor returns them, {@link #toString} leaves them out, and nothing here writes them anywhere.
+     */
+    public static final class Masked {
+
+        private final String text;
+        private final Map<Kind, Integer> counts;
+        /** Each placeholder written into {@link #text}, to the member's words it replaced first. */
+        private final Map<String, String> typed;
+
+        private Masked(String text, Map<Kind, Integer> counts, Map<String, String> typed) {
+            this.text = text;
+            this.counts = Map.copyOf(counts);
+            this.typed = Map.copyOf(typed);
+        }
+
+        /** The question with every value found replaced by its placeholder: the only text a model may get. */
+        public String text() {
+            return text;
+        }
+
+        /** How many distinct values of each kind were replaced. */
+        public Map<Kind, Integer> counts() {
+            return counts;
         }
 
         public boolean changed() {
             return !counts.isEmpty();
+        }
+
+        /**
+         * {@code reply} with each placeholder that this question produced replaced by the member's own words
+         * for it (the first spelling they typed, {@code "B-1204"} for both {@code "B-1204"} and
+         * {@code "B wing 1204"}). Any other bracketed text, a placeholder the model made up ({@code
+         * [PERSON_7]} when the question had one person) included, is left as it is.
+         */
+        public String restore(String reply) {
+            if (reply == null || typed.isEmpty()) {
+                return reply;
+            }
+            return PLACEHOLDER.matcher(reply).replaceAll(found ->
+                    Matcher.quoteReplacement(typed.getOrDefault(found.group(), found.group())));
+        }
+
+        /** The masked text and the counts; never the member's values. */
+        @Override
+        public String toString() {
+            return "Masked[text=" + text + ", counts=" + counts + "]";
         }
     }
 
@@ -159,7 +204,12 @@ public final class PersonalDataMasker {
             + " accounts ledger receipt invoice maintenance water electricity charges charge total totals income"
             + " expense expenses deposit refund rent sinking repair repairs notice meeting poll vote approve"
             + " request requests rule rules bylaw bylaws help name number phone mobile email car bike vehicle"
-            + " rose joy hope faith grace sunny summer winter king prince lucky golden silver").split(" "));
+            + " rose joy hope faith grace sunny summer winter king prince lucky golden silver"
+            // What guards type as a visitor's name when it is not a person's (SOC-181: recent visitors'
+            // names are in the directory): services, trades and the delivery and cab brands.
+            + " delivery courier parcel package food order cab taxi auto guest guests plumber electrician"
+            + " carpenter painter gardener cleaner helper technician mechanic boy man lady unknown"
+            + " amazon flipkart swiggy zomato blinkit zepto dunzo bigbasket uber ola rapido").split(" "));
 
     private record Span(int start, int end, Kind kind, String key) {
         int length() {
@@ -408,6 +458,7 @@ public final class PersonalDataMasker {
 
     private static Masked render(String text, List<Span> chosen) {
         Map<Kind, Map<String, Integer>> numbers = new EnumMap<>(Kind.class);
+        Map<String, String> typed = new HashMap<>();
         StringBuilder out = new StringBuilder(text.length() + 16 * chosen.size());
         int at = 0;
         for (Span span : chosen) {
@@ -430,13 +481,15 @@ public final class PersonalDataMasker {
                 number = (int) seen.values().stream().distinct().count() + 1;
                 seen.put(span.key(), number);
             }
-            out.append(text, at, span.start()).append('[').append(span.kind().name()).append('_').append(number).append(']');
+            String placeholder = "[" + span.kind().name() + "_" + number + "]";
+            typed.putIfAbsent(placeholder, text.substring(span.start(), span.end()));
+            out.append(text, at, span.start()).append(placeholder);
             at = span.end();
         }
         out.append(text, at, text.length());
         Map<Kind, Integer> counts = new EnumMap<>(Kind.class);
         numbers.forEach((kind, seen) -> counts.put(kind, (int) seen.values().stream().distinct().count()));
-        return new Masked(out.toString(), counts);
+        return new Masked(out.toString(), counts, typed);
     }
 
     private static boolean maskable(String word) {

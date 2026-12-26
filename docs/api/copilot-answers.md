@@ -134,10 +134,14 @@ whole paise.
    `FALLBACK` with `MODEL_BAD_RESPONSE`; a number that is in none of the sources sent (list markers at a line
    start, `[n]` markers and placeholders such as `[PHONE_1]` aside) becomes `FALLBACK` with `UNGROUNDED_NUMBERS`. A number in the question
    does not count as a source: the member's own figure is a claim, not something to repeat as fact.
+8. **The member's own words back** (**[Decided 2026-12-26]**): in an answer that passed every check, each
+   placeholder from this member's question is replaced by what they typed; any other bracketed text
+   stays as written (see [Personal data in the question](#personal-data-in-the-question)).
 
 **Figures never come from model text.** Figures shown are always the safe query's rows. Model text is
 shown only if every number in it is written in what the model was given; with the default guard the
-model never sees the figures, so a model sentence that states an amount is never shown.
+model never sees the figures, so a model sentence that states an amount is never shown. The only
+digits put into model text afterwards are the member's own, back where the model kept their placeholder.
 
 ## The 2.5-second deadline: what is measured
 
@@ -213,7 +217,7 @@ placeholder (`B-1204` and `B wing 1204`, or `Rohit Sharma` and a later `Sharma`,
 
 | Placeholder | Found by |
 |---|---|
-| `[PERSON_n]` | the society's members' names (`society_membership.display_name`), whole or one name of 3 letters or more that is not a common word (`Sharma`, `Sharmaji`, `Iyer aunty`), in any script; any name after a title (`Mr`, `Mrs`, `Smt`, `Shri`, `Dr`, `Kumari`) or before or on an address form (`ji`, `bhai`, `didi`, `aunty`, `uncle`; `Mehtaji`, `Rameshbhai`) |
+| `[PERSON_n]` | the society's members' names (`society_membership.display_name`), its workers' names (`worker.display_name`, SOC-125) and its recent visitors' names (`gate_operation.visitor_name`), whole or one name of 3 letters or more that is not a common word (`Sharma`, `Sharmaji`, `Iyer aunty`), in any script; any name after a title (`Mr`, `Mrs`, `Smt`, `Shri`, `Dr`, `Kumari`) or before or on an address form (`ji`, `bhai`, `didi`, `aunty`, `uncle`; `Mehtaji`, `Rameshbhai`) |
 | `[UNIT_n]` | `B-1204`, `B/302`, `B1204`; `flat 302`, `Flat No. 12`, `house #7`; `wing A 12`, `A wing 1204`, `tower 3 flat 1204`; and the society's own unit labels with their block or wing (`Tower B 1204`, `G-2`) |
 | `[PHONE_n]` | Indian mobiles (6–9 and nine more digits, with `+91`, `91`, `0091`, `(+91)` or `0`, any spaces or dashes) and landlines (`0` or `+91` and an STD code, ten digits) |
 | `[EMAIL_n]`, `[UPI_n]` | e-mail addresses; UPI IDs (`name@okaxis`, `98…@ybl`) |
@@ -228,25 +232,52 @@ read the question as typed; only the model call gets the masked text. A knowledg
 of the process (none does today; the embedder is the local hashing one) must take the masked text too.
 
 **Where the directory comes from.** One statement, as the runtime role under RLS and filtered by the
-society: members' names (not the `Name not given` placeholder), unit labels with their block name and
-legacy wing, and vehicle registrations, retired ones included. It runs in a read-only transaction with
+society: members' names (not the `Name not given` placeholder), workers' and recent visitors' names (see
+below), unit labels with their block name and legacy wing, and vehicle registrations, retired ones
+included. It runs in a read-only transaction with
 the answer's `statement_timeout`, only when the model would be called. Phone numbers and e-mails are not
 read (they are stored encrypted, and the patterns find every Indian number and address without
 decrypting the directory). What is read is used for that one question: it is not cached, logged or kept.
+
+**[Decided 2026-12-26] Visitors' and staff names are masked too**, by the product owner. The same
+statement reads, under the same tenant, RLS and deadline:
+
+- **Workers** (`worker`, SOC-125): every worker's `display_name`, whatever its status, since a rejected or
+  inactive worker is still a person. Their phone numbers are encrypted and not read.
+- **Recent visitors** (`gate_operation.visitor_name` on `CHECK_IN` rows): the names guards recorded on
+  the 500 newest check-ins received in the last 30 days, the longest a society may keep a visitor's name.
+  A name already erased by retention is not there to read. The read walks the society's operations
+  newest first on the `(tenant_id, cursor)` key and stops at 500; a society with few recent check-ins
+  and a long history makes it scan further, still inside the answer's `statement_timeout`.
+
+All are masked as `[PERSON_n]`, by the same rules as members' names. Services, trades and the delivery
+and cab brands guards type in place of a name (`delivery`, `courier`, `plumber`, `Swiggy`, `Amazon`, `Uber`,
+...) are common words: masked only as the whole recorded name, never alone. Nothing read is cached or
+stored.
 
 **Failure means no model call.** A directory read cut off by the deadline is `FALLBACK` with `DEADLINE`
 and no figures; any other failure (the directory cannot be read, the masker throws) is `FALLBACK` with
 `MASKING_UNAVAILABLE`, with the passages and any figures, as for a model outage. Either way the question
 is not sent. There is no setting to switch masking off.
 
-**No mapping, no unmasking.** The masker returns only the masked text and how many values of each kind
-it replaced; no placeholder-to-value mapping exists outside the call, so none can reach the model, a log
-or the response. A placeholder the model echoes stays in the answer as it is (`approve [PERSON_1]`): the
-value is not put back, because a model sentence about a named person, a phone or a flat would then read
-as a fact about them, and the sources the model reads (HELP articles) hold no personal data, so a
-placeholder in an answer only repeats the question. A placeholder is not counted as a number by the
-grounding check. A placeholder the member typed (`[PERSON_1]`) is changed to `(PERSON_1)` so every
-placeholder the model sees is the masker's.
+**[Decided 2026-12-26] The member sees their own words in the answer**, by the product owner. This
+replaces the earlier choice in this part to leave placeholders in the answer.
+
+- **The mapping stays in memory, for one request.** The masker's result holds, for each placeholder it
+  wrote, the member's words it replaced (the first spelling they typed: `B-1204` for both `B-1204` and
+  `B wing 1204`). It has no accessor and is left out of the result's `toString`; only the masked text and
+  the counts per kind can be read. It is never sent to the model (the request carries the masked text
+  only), logged, stored, cached or put in a metric, and is dropped with the request.
+- **Checks first, words back last.** `NO_ANSWER`, the `[n]` markers and the grounding check all read the
+  model's raw reply, placeholders and all; a placeholder is not counted as a number. Only an answer that
+  passed them gets the member's words put back, so a phone number the member typed never trips the
+  grounding check and is never taken for a number the model wrote.
+- **Only this question's placeholders.** A placeholder is replaced only when this member's question
+  produced it. Anything else in brackets stays as written: a placeholder the model invented (`[PERSON_3]`
+  when the question named two people), a wrong case (`[person_1]`), a citation marker. A placeholder the
+  member typed (`[PERSON_1]`) is changed to `(PERSON_1)` before masking, so it is never one of theirs and
+  every placeholder the model sees is the masker's.
+- Fallbacks and abstentions carry no model text, so nothing is put back there.
 
 **Why in-process rules, not Presidio or spaCy.** Both are Python. Using them would add a sidecar: a new
 deploy unit, and a network hop carrying the unmasked question that would need its own authentication,
@@ -259,8 +290,9 @@ is used; this can be revisited behind the same `MASKING_UNAVAILABLE` rule.
 
 **What it does not find:** a name that is not a member's and has no title or address form next to it
 (`my neighbour Priya`), in Latin script; a name in Devanagari or another script that is not in the
-directory in that script; a flat number with no word or block next to it (`302 is leaking`); visitors'
-and staff names (not read). These reach the model as typed.
+directory in that script; a flat number with no word or block next to it (`302 is leaking`); a visitor
+whose check-in is older than 30 days or beyond the newest 500, or whose name the guard did not record.
+These reach the model as typed.
 
 ## What is recorded
 

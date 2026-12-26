@@ -56,12 +56,13 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>a knowledge search limited to the caller's society and the source kinds their roles may read;
  *   <li>at most one safe query template, picked by {@link QuestionTemplateSelector}'s word rules and run
  *       through {@link CopilotQueryService} (validated, read-only, logged in {@code copilot_query_log});
- *   <li>the question masked for personal data ({@link QuestionMasking}): names, units and vehicles from the
- *       society's own directory and patterns for Indian phone, Aadhaar, PAN, UPI, e-mail and plate numbers
+ *   <li>the question masked for personal data ({@link QuestionMasking}): members', workers' and recent
+ *       visitors' names, units and vehicles from the society's own directory and patterns for Indian phone, Aadhaar, PAN, UPI, e-mail and plate numbers
  *       become typed placeholders such as {@code [PERSON_1]}; a question that cannot be masked is never sent;
  *   <li>a model call with the masked question and only the context kinds the data-residency guard allows
  *       ({@code societix.copilot.models.allowed-context-kinds}, {@code HELP} only by default);
- *   <li>an answer with citations, or a fallback made of the retrieved passages when the model fails, runs
+ *   <li>an answer with citations, the member's own words put back for the placeholders their question
+ *       produced once every check has passed, or a fallback made of the retrieved passages when the model fails, runs
  *       out of time or writes a number that is in none of its sources.
  * </ol>
  *
@@ -75,7 +76,9 @@ import tools.jackson.databind.json.JsonMapper;
  * {@link Reason#DEADLINE}, no figures and no model call; so figures whose query-log row could not be
  * written are never shown.
  *
- * <p>Figures are only ever the safe query's rows, returned as data; no number a model wrote is shown.
+ * <p>Figures are only ever the safe query's rows, returned as data; no number a model wrote is shown. A
+ * placeholder the model kept from the question is shown as the member's own words for it, put back after
+ * every check on the reply has passed ([Decided 2026-12-26]).
  * Neither the question nor any prompt, context or model text is logged, stored or put in a metric.
  */
 @Service
@@ -367,10 +370,12 @@ public class CopilotAnswerService {
         if (!timeForModel(deadline)) {
             return fallback(id, started, Reason.DEADLINE, hits, figures);
         }
-        // Only the masked question goes to the model; one that cannot be masked is not sent at all.
-        String masked;
+        // Only the masked question goes to the model; one that cannot be masked is not sent at all. The
+        // masked result also holds the member's own words for its placeholders, for this request only: it
+        // never reaches the model, a log or a store, and puts those words back into the reply at the end.
+        PersonalDataMasker.Masked masked;
         try {
-            masked = masking.mask(tenant, question, stages).text();
+            masked = masking.mask(tenant, question, stages);
         } catch (DataAccessException failed) {
             if (StatementTimeout.isTimeout(failed)) {
                 // Cut off like any other stage: the passages only, no figures and no model call.
@@ -389,7 +394,7 @@ public class CopilotAnswerService {
                 .toList();
         GenerationOutcome outcome;
         try {
-            outcome = generator.generate(new GenerationRequest(USE_CASE, SYSTEM_PROMPT, chunks, masked, null, budget))
+            outcome = generator.generate(new GenerationRequest(USE_CASE, SYSTEM_PROMPT, chunks, masked.text(), null, budget))
                     .get(budget.toNanos(), TimeUnit.NANOSECONDS);
         } catch (TimeoutException late) {
             return fallback(id, started, Reason.MODEL_TIMEOUT, hits, figures);
@@ -416,8 +421,9 @@ public class CopilotAnswerService {
             }
             cited.add(index);
         }
-        // The question is not grounding: a number the member typed is a claim, not a fact to repeat. A
-        // placeholder the model echoes ([PHONE_1]) is not a number; it stays in the answer as it is.
+        // Every check reads the model's raw reply, before any of the member's words are put back. The
+        // question is not grounding: a number the member typed is a claim, not a fact to repeat. A
+        // placeholder the model echoes ([PHONE_1]) is not a number the model wrote.
         if (!NumberGuard.ungrounded(PersonalDataMasker.withoutPlaceholders(text),
                 sources.stream().map(Source::text).toList()).isEmpty()) {
             return fallback(id, started, Reason.UNGROUNDED_NUMBERS, hits, figures);
@@ -432,7 +438,9 @@ public class CopilotAnswerService {
         if (figures != null && citations.stream().noneMatch(citation -> "QUERY".equals(citation.sourceKind()))) {
             citations.add(queryCitation(sources.size() + 1, figures));
         }
-        return done(id, started, Status.ANSWERED, text, null, null, null, citations, figures);
+        // Only now, with the checks passed, the member sees their own words where the model kept a
+        // placeholder from their question; a placeholder the question did not have stays as written.
+        return done(id, started, Status.ANSWERED, masked.restore(text), null, null, null, citations, figures);
     }
 
     /** Whether enough of the deadline is left, after the response reserve, for the model to be worth calling. */

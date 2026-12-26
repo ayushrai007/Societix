@@ -84,7 +84,9 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>a role downgrade narrows the next answer — {@link #aRoleDowngradeNarrowsTheNextAnswer()}</li>
  *   <li>the question reaches the model masked for personal data, with only the caller's own society's
  *       directory — {@link #personalDataInTheQuestionReachesTheModelOnlyAsPlaceholders()}; a question that
- *       cannot be masked is never sent — {@link #aQuestionThatCannotBeMaskedIsNeverSentToTheModel()}</li>
+ *       cannot be masked is never sent — {@link #aQuestionThatCannotBeMaskedIsNeverSentToTheModel()};
+ *       workers' and recent visitors' names are masked too, and the member sees their own words back —
+ *       {@link #workersAndRecentVisitorsNamesAreMaskedAndTheMemberSeesTheirOwnWordsBack()}</li>
  * </ul>
  */
 @SpringBootTest(properties = {
@@ -153,14 +155,16 @@ class CopilotAnswerIT {
                 """, society, UUID.randomUUID(), flat, secretary.membershipId()));
         // Another society's member: their name is in no directory this question is masked with.
         named(fixtures.member(fixtures.society(), "OWNER"), "Lakshmi Iyer");
-        model.answers("Open Members and approve [PERSON_1] if the details match [1].");
+        model.answers("Open Members and approve [PERSON_1] of [UNIT_1] if the details match [1].");
 
         String question = "How do I approve a new member? Rohit Sharma of Tower B 1204, 98765 43210, "
                 + "scooter UP 32 ZZ 01, and Iyer";
+        // The member sees their own words where the model kept a placeholder from their question.
         ask(secretary, question)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ANSWERED"))
-                .andExpect(jsonPath("$.answer").value("Open Members and approve [PERSON_1] if the details match [1]."))
+                .andExpect(jsonPath("$.answer").value(
+                        "Open Members and approve Rohit Sharma of Tower B 1204 if the details match [1]."))
                 .andExpect(jsonPath("$.citations[0].sourceKind").value("HELP"));
 
         GenerationRequest sent = model.only();
@@ -171,6 +175,39 @@ class CopilotAnswerIT {
                 .doesNotContain("Rohit").doesNotContain("Sharma").doesNotContain("98765"));
         assertThat(sent.toString()).doesNotContain("Rohit").doesNotContain("Sharma").doesNotContain("1204")
                 .doesNotContain("98765").doesNotContain("UP 32");
+    }
+
+    @Test
+    void workersAndRecentVisitorsNamesAreMaskedAndTheMemberSeesTheirOwnWordsBack() throws Exception {
+        UUID society = fixtures.society();
+        Member secretary = fixtures.member(society, "SECRETARY");
+        worker(secretary, "Ramesh Yadav");
+        UUID flat = unit(society, "Tower C", "702");
+        visitor(society, flat, "Kavita Menon", Duration.ZERO);
+        // A check-in older than the longest retention is not a recent visitor.
+        visitor(society, flat, "Farhan Akhtar", Duration.ofDays(40));
+        // Another society's worker: their name is in no directory this question is masked with.
+        UUID other = fixtures.society();
+        worker(fixtures.member(other, "SECRETARY"), "Bhavesh Thakkar");
+        // [PERSON_3] was not in the question: the model made it up, and it is shown as written.
+        model.answers("Open Members; [PERSON_1] and [PERSON_2] are not members, and neither is [PERSON_3] [1].");
+
+        String question = "How do I approve a new member? Yadav, Kavita, Thakkar, Akhtar";
+        ask(secretary, question)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reason").doesNotExist())
+                .andExpect(jsonPath("$.status").value("ANSWERED"))
+                .andExpect(jsonPath("$.answer").value(
+                        "Open Members; Yadav and Kavita are not members, and neither is [PERSON_3] [1]."));
+
+        // The exact prompt: the worker and the recent visitor masked, the other society's worker and the
+        // old visitor as typed.
+        GenerationRequest sent = model.only();
+        assertThat(sent.userText()).isEqualTo(
+                "How do I approve a new member? [PERSON_1], [PERSON_2], Thakkar, Akhtar");
+        // Nothing the model receives carries the member's words for a placeholder.
+        assertThat(sent.toString()).doesNotContain("Ramesh").doesNotContain("Yadav").doesNotContain("Kavita")
+                .doesNotContain("Menon");
     }
 
     @Test
@@ -725,6 +762,37 @@ class CopilotAnswerIT {
     private void named(Member member, String name) {
         fixtures.inTenant(member.tenant(), () -> jdbcTemplate.update(
                 "UPDATE society_membership SET display_name = ? WHERE id = ?", name, member.membershipId()));
+    }
+
+    private void worker(Member requester, String name) {
+        fixtures.inTenant(requester.tenant(), () -> jdbcTemplate.update("""
+                INSERT INTO worker (tenant_id, id, kind, display_name, status, requested_by)
+                VALUES (?, ?, 'DAILY_HELP', ?, 'PENDING_APPROVAL', ?)
+                """, requester.tenant(), UUID.randomUUID(), name, requester.membershipId()));
+    }
+
+    /** A visitor checked in at the gate {@code ago}, with the name the guard recorded. */
+    private void visitor(UUID society, UUID unit, String name, Duration ago) {
+        UUID entryPoint = UUID.randomUUID();
+        UUID device = UUID.randomUUID();
+        UUID visit = UUID.randomUUID();
+        fixtures.inTenant(society, () -> {
+            jdbcTemplate.update("INSERT INTO gate_entry_point (tenant_id, id, name, kind) VALUES (?, ?, ?, 'PEDESTRIAN')",
+                    society, entryPoint, "Gate " + entryPoint);
+            jdbcTemplate.update("INSERT INTO gate_device VALUES (?, ?, ?, decode(repeat('00', 32), 'hex'))",
+                    society, device, entryPoint);
+            jdbcTemplate.update("""
+                    INSERT INTO gate_visit (tenant_id, id, unit_id, category, entry_point_id, state, created_by_device_id)
+                    VALUES (?, ?, ?, 'GUEST', ?, 'ARRIVED', ?)
+                    """, society, visit, unit, entryPoint, device);
+            return jdbcTemplate.update("""
+                    INSERT INTO gate_operation (tenant_id, operation_id, visit_id, unit_id, routing_version, kind,
+                                                received_at, captured_by, device_id, visitor_name, hlc)
+                    VALUES (?, ?, ?, ?, repeat('a', 64), 'CHECK_IN', clock_timestamp() - make_interval(secs => ?),
+                            ?, ?, ?, '1')
+                    """, society, UUID.randomUUID().toString(), visit, unit, (double) ago.toSeconds(),
+                    UUID.randomUUID(), device, name);
+        });
     }
 
     private UUID unit(UUID society, String blockName, String label) {

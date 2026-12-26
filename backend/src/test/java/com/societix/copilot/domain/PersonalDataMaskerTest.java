@@ -138,7 +138,7 @@ class PersonalDataMaskerTest {
     }
 
     @Test
-    void aQuestionWithEverythingInItAndNoMappingComesBack() {
+    void aQuestionWithEverythingInItAndItsValuesNeverInTheTextOrToString() {
         PersonalDataMasker.Masked masked = PersonalDataMasker.mask(
                 "Rohit Sharma (B-1204, 98765 43210, rohit@example.com) owes how much? Sharma said FY 2025-26.",
                 SOCIETY);
@@ -146,7 +146,34 @@ class PersonalDataMaskerTest {
                 "[PERSON_1] ([UNIT_1], [PHONE_1], [EMAIL_1]) owes how much? [PERSON_1] said FY 2025-26.");
         assertThat(masked.counts()).isEqualTo(Map.of(Kind.PERSON, 1, Kind.UNIT, 1, Kind.PHONE, 1, Kind.EMAIL, 1));
         assertThat(masked.changed()).isTrue();
+        assertThat(masked.toString()).contains("[PERSON_1]").doesNotContain("Rohit").doesNotContain("Sharma")
+                .doesNotContain("1204").doesNotContain("98765").doesNotContain("example.com");
         assertThat(PersonalDataMasker.mask("How do I approve a new member?", SOCIETY).changed()).isFalse();
+    }
+
+    @Test
+    void theReplyGetsTheMembersOwnWordsBackOnlyForPlaceholdersFromTheirQuestion() {
+        PersonalDataMasker.Masked masked = PersonalDataMasker.mask(
+                "Can Sharmaji of B wing 1204 park here, and does B-1204 pay for it? Call 98765-43210", SOCIETY);
+        assertThat(masked.text()).isEqualTo(
+                "Can [PERSON_1] of [UNIT_1] park here, and does [UNIT_1] pay for it? Call [PHONE_1]");
+        // The first spelling the member typed, as they typed it; [PERSON_2], [UNIT_9] and [3] were not
+        // placeholders of this question, and other bracketed text is left alone.
+        assertThat(masked.restore("[PERSON_1] may park at [UNIT_1]; ask [PERSON_2] at [UNIT_9] or [PHONE_1] [3]. "
+                + "[person_1] [NOTE]")).isEqualTo(
+                "Sharmaji may park at B wing 1204; ask [PERSON_2] at [UNIT_9] or 98765-43210 [3]. [person_1] [NOTE]");
+        // A placeholder the member typed was never ours, so a model echoing it gets nothing back.
+        PersonalDataMasker.Masked typed = PersonalDataMasker.mask("What is [PERSON_1]?", SOCIETY);
+        assertThat(typed.restore("[PERSON_1] is a placeholder")).isEqualTo("[PERSON_1] is a placeholder");
+    }
+
+    @Test
+    void workersAndVisitorsNamesFromTheDirectoryButNotWhatGuardsTypeForADelivery() {
+        Directory gate = new Directory(List.of("Ramesh Yadav", "Swiggy", "Amazon delivery", "Kavita Menon"),
+                List.of(), List.of());
+        assertThat(PersonalDataMasker.mask("Did Yadav come today, with Kavita? My Swiggy order and the Amazon "
+                + "parcel came", gate).text())
+                .isEqualTo("Did [PERSON_1] come today, with [PERSON_2]? My Swiggy order and the Amazon parcel came");
     }
 
     @Test
