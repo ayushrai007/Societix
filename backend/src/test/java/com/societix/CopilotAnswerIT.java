@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.societix.SocietyFixtures.Member;
+import com.societix.copilot.data.MaskingDirectoryRepository;
 import com.societix.copilot.domain.GenerationFailure;
 import com.societix.copilot.domain.GenerationOutcome;
 import com.societix.copilot.domain.GenerationRequest;
@@ -16,6 +17,7 @@ import com.societix.copilot.domain.HashingKnowledgeEmbedder;
 import com.societix.copilot.domain.KnowledgeEmbedder;
 import com.societix.copilot.domain.KnowledgeSourceKind;
 import com.societix.copilot.domain.ModelContextKind;
+import com.societix.copilot.domain.PersonalDataMasker;
 import com.societix.copilot.domain.TextGenerator;
 import com.societix.copilot.internal.KnowledgeIndexService;
 import com.societix.platform.society.api.CreateSocietyRequest;
@@ -80,6 +82,13 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>figures come only from the safe query — {@link #figuresComeOnlyFromTheSafeQueryNeverFromModelText()}</li>
  *   <li>no prompt text in logs or metrics — {@link #noQuestionOrModelTextReachesLogsMetricsOrTheAccessLog(CapturedOutput)}</li>
  *   <li>a role downgrade narrows the next answer — {@link #aRoleDowngradeNarrowsTheNextAnswer()}</li>
+ *   <li>the question reaches the model masked for personal data, with only the caller's own society's
+ *       directory — {@link #personalDataInTheQuestionReachesTheModelOnlyAsPlaceholders()}; a question that
+ *       cannot be masked is never sent — {@link #aQuestionThatCannotBeMaskedIsNeverSentToTheModel()};
+ *       workers' and recent visitors' names are masked too, and the member sees their own words back —
+ *       {@link #workersAndRecentVisitorsNamesAreMaskedAndTheMemberSeesTheirOwnWordsBack()}; a number typed
+ *       in a local script never reaches the model in any script —
+ *       {@link #aNumberTypedInALocalScriptNeverReachesTheModelInAnyScriptAndComesBackAsTyped()}</li>
  * </ul>
  */
 @SpringBootTest(properties = {
@@ -106,12 +115,13 @@ class CopilotAnswerIT {
     private final MeterRegistry meters;
     private final DataSource ownerDataSource;
     private final StickyEmbedder embedder;
+    private final FailableDirectory directory;
 
     @Autowired
     CopilotAnswerIT(MockMvc mockMvc, SocietyOnboardingService onboarding, JdbcTemplate jdbcTemplate,
                     JsonMapper jsonMapper, PlatformTransactionManager transactionManager, Flyway flyway,
                     KnowledgeIndexService knowledge, FakeModel model, MeterRegistry meters,
-                    StickyEmbedder embedder) {
+                    StickyEmbedder embedder, FailableDirectory directory) {
         this.mockMvc = mockMvc;
         this.onboarding = onboarding;
         this.jdbcTemplate = jdbcTemplate;
@@ -119,6 +129,7 @@ class CopilotAnswerIT {
         this.ownerDataSource = flyway.getConfiguration().getDataSource();
         this.owner = new JdbcTemplate(ownerDataSource);
         this.embedder = embedder;
+        this.directory = directory;
         this.knowledge = knowledge;
         this.jsonMapper = jsonMapper;
         this.model = model;
@@ -129,6 +140,140 @@ class CopilotAnswerIT {
     void resetModel() {
         model.reset();
         embedder.release();
+        directory.failing(false);
+    }
+
+    @Test
+    void personalDataInTheQuestionReachesTheModelOnlyAsPlaceholders() throws Exception {
+        UUID society = fixtures.society();
+        Member secretary = fixtures.member(society, "SECRETARY");
+        Member rohit = fixtures.member(society, "OWNER");
+        named(rohit, "Rohit Sharma");
+        UUID flat = unit(society, "Tower B", "1204");
+        fixtures.inTenant(society, () -> jdbcTemplate.update("""
+                INSERT INTO vehicle (tenant_id, id, unit_id, registration_no_normalised, registration_display, kind,
+                                     registered_by)
+                VALUES (?, ?, ?, 'UP32ZZ01', 'UP 32 ZZ 01', 'TWO_WHEELER', ?)
+                """, society, UUID.randomUUID(), flat, secretary.membershipId()));
+        // Another society's member: their name is in no directory this question is masked with.
+        named(fixtures.member(fixtures.society(), "OWNER"), "Lakshmi Iyer");
+        model.answers("Open Members and approve [PERSON_1] of [UNIT_1] if the details match [1].");
+
+        String question = "How do I approve a new member? Rohit Sharma of Tower B 1204, 98765 43210, "
+                + "scooter UP 32 ZZ 01, and Iyer";
+        // The member sees their own words where the model kept a placeholder from their question.
+        ask(secretary, question)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ANSWERED"))
+                .andExpect(jsonPath("$.answer").value(
+                        "Open Members and approve Rohit Sharma of Tower B 1204 if the details match [1]."))
+                .andExpect(jsonPath("$.citations[0].sourceKind").value("HELP"));
+
+        GenerationRequest sent = model.only();
+        assertThat(sent.userText()).isEqualTo(
+                "How do I approve a new member? [PERSON_1] of [UNIT_1], [PHONE_1], scooter [VEHICLE_1], and Iyer");
+        assertThat(sent.systemPrompt()).contains("[PERSON_1]").doesNotContain("Rohit");
+        assertThat(sent.contextChunks()).allSatisfy(chunk -> assertThat(chunk.text())
+                .doesNotContain("Rohit").doesNotContain("Sharma").doesNotContain("98765"));
+        assertThat(sent.toString()).doesNotContain("Rohit").doesNotContain("Sharma").doesNotContain("1204")
+                .doesNotContain("98765").doesNotContain("UP 32");
+    }
+
+    @Test
+    void workersAndRecentVisitorsNamesAreMaskedAndTheMemberSeesTheirOwnWordsBack() throws Exception {
+        UUID society = fixtures.society();
+        Member secretary = fixtures.member(society, "SECRETARY");
+        worker(secretary, "Ramesh Yadav");
+        UUID flat = unit(society, "Tower C", "702");
+        visitor(society, flat, "Kavita Menon", Duration.ZERO);
+        // A check-in older than the longest retention is not a recent visitor.
+        visitor(society, flat, "Farhan Akhtar", Duration.ofDays(40));
+        // Another society's worker: their name is in no directory this question is masked with.
+        UUID other = fixtures.society();
+        worker(fixtures.member(other, "SECRETARY"), "Bhavesh Thakkar");
+        // [PERSON_3] was not in the question: the model made it up, and it is shown as written.
+        model.answers("Open Members; [PERSON_1] and [PERSON_2] are not members, and neither is [PERSON_3] [1].");
+
+        String question = "How do I approve a new member? Yadav, Kavita, Thakkar, Akhtar";
+        ask(secretary, question)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reason").doesNotExist())
+                .andExpect(jsonPath("$.status").value("ANSWERED"))
+                .andExpect(jsonPath("$.answer").value(
+                        "Open Members; Yadav and Kavita are not members, and neither is [PERSON_3] [1]."));
+
+        // The exact prompt: the worker and the recent visitor masked, the other society's worker and the
+        // old visitor as typed.
+        GenerationRequest sent = model.only();
+        assertThat(sent.userText()).isEqualTo(
+                "How do I approve a new member? [PERSON_1], [PERSON_2], Thakkar, Akhtar");
+        // Nothing the model receives carries the member's words for a placeholder.
+        assertThat(sent.toString()).doesNotContain("Ramesh").doesNotContain("Yadav").doesNotContain("Kavita")
+                .doesNotContain("Menon");
+    }
+
+    @Test
+    void aNumberTypedInALocalScriptNeverReachesTheModelInAnyScriptAndComesBackAsTyped() throws Exception {
+        UUID society = fixtures.society();
+        Member member = fixtures.member(society, "OWNER");
+        model.answers("Open Members; the committee will call [PHONE_1] about [UNIT_1] and check [AADHAAR_1] [1].");
+
+        // A question with Marathi in it: a mobile number in Devanagari digits, the same number again mixing
+        // Devanagari and ASCII, a flat and an Aadhaar number in Devanagari.
+        String mobile = "९८७६५ ४३२१०";
+        String mixed = "९८७६५43210";
+        String flat = "B-१२०४";
+        String aadhaar = "२३४५ ६७८९ ०१२४";
+        String question = "How do I approve a new member request? मोबाइल " + mobile + " (" + mixed + "), unit number "
+                + flat + ", आधार " + aadhaar;
+        ask(member, question)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ANSWERED"))
+                .andExpect(jsonPath("$.answer").value("Open Members; the committee will call " + mobile + " about "
+                        + flat + " and check " + aadhaar + " [1]."));
+
+        // The exact prompt: every one of the member's numbers is a placeholder.
+        GenerationRequest sent = model.only();
+        assertThat(sent.userText()).isEqualTo(
+                "How do I approve a new member request? मोबाइल [PHONE_1] ([PHONE_1]), unit number [UNIT_1], आधार [AADHAAR_1]");
+        // Nothing the model receives carries the member's digits, neither as typed nor as ASCII.
+        for (String digits : List.of("९८७६५", "४३२१०", "१२०४", "२३४५", "६७८९", "०१२४",
+                "98765", "43210", "1204", "2345", "6789", "0124")) {
+            assertThat(sent.toString()).doesNotContain(digits);
+        }
+        assertThat(sent.toString().codePoints().filter(c -> c >= 0x0966 && c <= 0x096F)).isEmpty();
+    }
+
+    @Test
+    void aQuestionThatCannotBeMaskedIsNeverSentToTheModel() throws Exception {
+        UUID society = fixtures.society();
+        Member member = fixtures.member(society, "OWNER");
+        model.answers("never used [1].");
+
+        // The directory cannot be read: the passages come back, and the model is not called.
+        directory.failing(true);
+        ask(member, HOW_TO)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FALLBACK"))
+                .andExpect(jsonPath("$.reason").value("MASKING_UNAVAILABLE"))
+                .andExpect(jsonPath("$.answer").doesNotExist())
+                .andExpect(jsonPath("$.citations[0].sourceRef").value("help/approve-a-member"));
+        directory.failing(false);
+
+        // The directory read held up in the database is cut off at the deadline like any other stage.
+        long begun = System.nanoTime();
+        JsonNode late = whileLocked("vehicle", () -> read(ask(member, HOW_TO)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FALLBACK"))
+                .andExpect(jsonPath("$.reason").value("DEADLINE"))
+                .andExpect(jsonPath("$.citations[0].sourceRef").value("help/approve-a-member"))));
+        assertWithinDeadline(late, Duration.ofNanos(System.nanoTime() - begun));
+        assertThat(waitingFor("vehicle")).isZero();
+        assertThat(model.requests).isEmpty();
+
+        // With the directory back, the same question is answered.
+        ask(member, HOW_TO).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ANSWERED"));
+        assertThat(model.requests).hasSize(1);
     }
 
     @Test
@@ -648,6 +793,54 @@ class CopilotAnswerIT {
                 Integer.class, table);
     }
 
+    private void named(Member member, String name) {
+        fixtures.inTenant(member.tenant(), () -> jdbcTemplate.update(
+                "UPDATE society_membership SET display_name = ? WHERE id = ?", name, member.membershipId()));
+    }
+
+    private void worker(Member requester, String name) {
+        fixtures.inTenant(requester.tenant(), () -> jdbcTemplate.update("""
+                INSERT INTO worker (tenant_id, id, kind, display_name, status, requested_by)
+                VALUES (?, ?, 'DAILY_HELP', ?, 'PENDING_APPROVAL', ?)
+                """, requester.tenant(), UUID.randomUUID(), name, requester.membershipId()));
+    }
+
+    /** A visitor checked in at the gate {@code ago}, with the name the guard recorded. */
+    private void visitor(UUID society, UUID unit, String name, Duration ago) {
+        UUID entryPoint = UUID.randomUUID();
+        UUID device = UUID.randomUUID();
+        UUID visit = UUID.randomUUID();
+        fixtures.inTenant(society, () -> {
+            jdbcTemplate.update("INSERT INTO gate_entry_point (tenant_id, id, name, kind) VALUES (?, ?, ?, 'PEDESTRIAN')",
+                    society, entryPoint, "Gate " + entryPoint);
+            jdbcTemplate.update("INSERT INTO gate_device VALUES (?, ?, ?, decode(repeat('00', 32), 'hex'))",
+                    society, device, entryPoint);
+            jdbcTemplate.update("""
+                    INSERT INTO gate_visit (tenant_id, id, unit_id, category, entry_point_id, state, created_by_device_id)
+                    VALUES (?, ?, ?, 'GUEST', ?, 'ARRIVED', ?)
+                    """, society, visit, unit, entryPoint, device);
+            return jdbcTemplate.update("""
+                    INSERT INTO gate_operation (tenant_id, operation_id, visit_id, unit_id, routing_version, kind,
+                                                received_at, captured_by, device_id, visitor_name, hlc)
+                    VALUES (?, ?, ?, ?, repeat('a', 64), 'CHECK_IN', clock_timestamp() - make_interval(secs => ?),
+                            ?, ?, ?, '1')
+                    """, society, UUID.randomUUID().toString(), visit, unit, (double) ago.toSeconds(),
+                    UUID.randomUUID(), device, name);
+        });
+    }
+
+    private UUID unit(UUID society, String blockName, String label) {
+        UUID block = UUID.randomUUID();
+        UUID unit = UUID.randomUUID();
+        fixtures.inTenant(society, () -> {
+            jdbcTemplate.update("INSERT INTO society_block (tenant_id, id, name, kind) VALUES (?, ?, ?, 'TOWER')",
+                    society, block, blockName);
+            return jdbcTemplate.update("INSERT INTO society_unit (tenant_id, id, block_id, unit_label) VALUES (?, ?, ?, ?)",
+                    society, unit, block, label);
+        });
+        return unit;
+    }
+
     private ResultActions ask(Member member, String question) throws Exception {
         return mockMvc.perform(post("/api/v1/copilot/answers").with(fixtures.as(member))
                 .contentType("application/json")
@@ -785,8 +978,39 @@ class CopilotAnswerIT {
         }
     }
 
+    /**
+     * The society directory, which a test can make fail as a database outage would. Not final, and switched
+     * through a method, because the inherited {@code @Repository} gets it proxied.
+     */
+    static class FailableDirectory extends MaskingDirectoryRepository {
+
+        private volatile boolean failing;
+
+        FailableDirectory(JdbcTemplate jdbcTemplate) {
+            super(jdbcTemplate);
+        }
+
+        @Override
+        public PersonalDataMasker.Directory read(UUID societyId) {
+            if (failing) {
+                throw new org.springframework.dao.DataAccessResourceFailureException("directory unavailable");
+            }
+            return super.read(societyId);
+        }
+
+        void failing(boolean failing) {
+            this.failing = failing;
+        }
+    }
+
     @TestConfiguration(proxyBeanMethods = false)
     static class FakeModelConfiguration {
+
+        @Bean
+        @Primary
+        FailableDirectory failableMaskingDirectory(JdbcTemplate jdbcTemplate) {
+            return new FailableDirectory(jdbcTemplate);
+        }
 
         @Bean
         @Primary

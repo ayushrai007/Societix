@@ -225,9 +225,10 @@ Then set, for example, `SOCIETIX_COPILOT_MODELS_ALLOWED_CONTEXT_KINDS=HELP,LEDGE
 never "all".
 
 **What it does not cover.** The guard checks context chunks only. The user's own question (`userText`)
-is sent to the model as written: with the default settings it is now processed in India, but a resident
-can type personal data into it. Whether to redact or block such text is an open decision for SOC-181's
-next part.
+is not checked here: **[Decided 2026-12-26]** the answer service masks it for personal data before it
+calls the router, and does not call it when masking fails
+([copilot-answers.md](copilot-answers.md#personal-data-in-the-question)). Any other caller of the router
+must do the same.
 
 ### Status (checked 2026-12-25)
 

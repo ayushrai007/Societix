@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.societix.copilot.data.KnowledgeRepository;
+import com.societix.copilot.data.MaskingDirectoryRepository;
 import com.societix.copilot.domain.GenerationOutcome;
 import com.societix.copilot.domain.GenerationRequest;
 import com.societix.copilot.domain.GenerationResult;
@@ -21,6 +22,7 @@ import com.societix.copilot.domain.KnowledgeEmbedder;
 import com.societix.copilot.domain.KnowledgeHit;
 import com.societix.copilot.domain.KnowledgeSourceKind;
 import com.societix.copilot.domain.ModelContextKind;
+import com.societix.copilot.domain.PersonalDataMasker;
 import com.societix.copilot.domain.QueryTemplate;
 import com.societix.copilot.domain.TextGenerator;
 import com.societix.platform.accesslog.AccessLog;
@@ -67,12 +69,15 @@ class CopilotAnswerServiceTest {
     private final AccessLog accessLog = mock(AccessLog.class);
     private final BusinessCalendar calendar = mock(BusinessCalendar.class);
     private final StatementTimeout statementTimeout = mock(StatementTimeout.class);
+    private final MaskingDirectoryRepository directory = mock(MaskingDirectoryRepository.class);
     private final FakeModel model = new FakeModel();
 
     @BeforeEach
     void collaborators() {
         when(limiter.allow(any(), anyInt())).thenReturn(true);
         when(calendar.today(TENANT)).thenReturn(LocalDate.of(2026, 12, 26));
+        when(directory.read(TENANT)).thenReturn(new PersonalDataMasker.Directory(List.of("Rohit Sharma"),
+                List.of(new PersonalDataMasker.Unit("1204", "Tower B", null)), List.of()));
         when(queries.templates(any())).thenReturn(List.of(QueryTemplate.values()));
         when(queries.run(eq(TENANT), eq(IDENTITY), any(), anyString(), any())).thenReturn(new CopilotQueryService.Answer(
                 QueryTemplate.ACCOUNT_TOTALS,
@@ -251,6 +256,64 @@ class CopilotAnswerServiceTest {
     }
 
     @Test
+    void theModelGetsOnlyTheMaskedQuestionAndTheMemberSeesTheirOwnWordsBack() {
+        String question = "How do I approve Rohit Sharma of Tower B 1204, phone 98765 43210?";
+        when(knowledge.search(eq(TENANT), any(), eq(question), anyInt(), any())).thenReturn(List.of(
+                hit(KnowledgeSourceKind.HELP, "Open Members, then Pending requests.", 0.4)));
+        model.behaviour = request -> answered(
+                "Open Members and approve [PERSON_1]; call [PHONE_1] if unsure, not [PHONE_2] [1].");
+
+        CopilotAnswerService.Answer answer = service(Set.of(ModelContextKind.HELP), Duration.ofSeconds(2))
+                .answer(TENANT, IDENTITY, Set.of(Role.SECRETARY), question);
+
+        GenerationRequest sent = model.only();
+        assertThat(sent.userText()).isEqualTo("How do I approve [PERSON_1] of [UNIT_1], phone [PHONE_1]?");
+        assertThat(sent.systemPrompt()).isEqualTo(CopilotAnswerService.SYSTEM_PROMPT).contains("[PERSON_1]");
+        // The model never receives the member's words for a placeholder, in any part of the request.
+        assertThat(sent.toString()).doesNotContain("Rohit").doesNotContain("Sharma").doesNotContain("1204")
+                .doesNotContain("98765");
+        // The number check read the raw reply: had the phone been put back first, its digits would be a
+        // number in no source, and the answer a fallback. [PHONE_2] was not in the question and stays.
+        assertThat(answer.status()).isEqualTo(CopilotAnswerService.Status.ANSWERED);
+        assertThat(answer.answer()).isEqualTo(
+                "Open Members and approve Rohit Sharma; call 98765 43210 if unsure, not [PHONE_2] [1].");
+        // The directory is read under the same deadline as the other stages: the access-log row, the
+        // society's date and the directory each get it.
+        ArgumentCaptor<Deadline> searched = ArgumentCaptor.forClass(Deadline.class);
+        verify(knowledge).search(eq(TENANT), any(), eq(question), anyInt(), searched.capture());
+        verify(statementTimeout, times(3)).limit(searched.getValue());
+        verify(directory).read(TENANT);
+    }
+
+    @Test
+    void aQuestionThatCannotBeMaskedIsNeverSentToTheModel() {
+        when(knowledge.search(eq(TENANT), any(), anyString(), anyInt(), any())).thenReturn(List.of(
+                hit(KnowledgeSourceKind.HELP, "Open Members to approve.", 0.5)));
+        model.behaviour = request -> answered("never used [1].");
+        CopilotAnswerService service = service(Set.of(ModelContextKind.HELP), Duration.ofSeconds(2));
+
+        for (RuntimeException failure : List.<RuntimeException>of(new DataAccessResourceFailureException("database down"),
+                new IllegalStateException("masker broke"))) {
+            doThrow(failure).when(directory).read(TENANT);
+            CopilotAnswerService.Answer answer = service.answer(TENANT, IDENTITY, Set.of(Role.OWNER),
+                    "how do I approve Rohit Sharma");
+            assertThat(answer.status()).isEqualTo(CopilotAnswerService.Status.FALLBACK);
+            assertThat(answer.reason()).isEqualTo(CopilotAnswerService.Reason.MASKING_UNAVAILABLE);
+            assertThat(answer.answer()).isNull();
+            assertThat(answer.citations()).extracting(CopilotAnswerService.Citation::excerpt)
+                    .containsExactly("Open Members to approve.");
+        }
+
+        // A directory read the deadline cut off is the deadline's fallback, with no figures.
+        doThrow(new QueryTimeoutException("cancelled")).when(directory).read(TENANT);
+        CopilotAnswerService.Answer late = service.answer(TENANT, IDENTITY, Set.of(Role.TREASURER), TOTALS);
+        assertThat(late.status()).isEqualTo(CopilotAnswerService.Status.FALLBACK);
+        assertThat(late.reason()).isEqualTo(CopilotAnswerService.Reason.DEADLINE);
+        assertThat(late.figures()).isNull();
+        assertThat(model.requests).isEmpty();
+    }
+
+    @Test
     void theRateLimitFailsClosedAndIsCheckedBeforeAnythingIsRead() {
         CopilotAnswerService service = service(Set.of(ModelContextKind.HELP), Duration.ofSeconds(2));
         when(limiter.allow(any(), anyInt())).thenReturn(false);
@@ -300,7 +363,9 @@ class CopilotAnswerServiceTest {
         ModelProperties models = new ModelProperties(allowed, false, false, 8, Duration.ofSeconds(2), Map.of());
         AnswerProperties settings = new AnswerProperties(deadline, Duration.ofMillis(50), Duration.ofMillis(100), 4,
                 0.1, 20);
-        return new CopilotAnswerService(knowledge, queries, model, models, settings, limiter, accessLog,
+        QuestionMasking masking = new QuestionMasking(directory, mock(TenantSql.class), statementTimeout,
+                new NoTransactions());
+        return new CopilotAnswerService(knowledge, queries, model, masking, models, settings, limiter, accessLog,
                 mock(TenantSql.class), new NoTransactions(), statementTimeout, calendar, JsonMapper.builder().build(),
                 new SimpleMeterRegistry());
     }
