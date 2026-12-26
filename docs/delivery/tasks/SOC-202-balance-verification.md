@@ -27,12 +27,18 @@ otherwise it stays `MISMATCHED` until a treasurer records an audited acceptance 
 
 A period that overlaps a committed import cannot start closing, or be confirmed closed, until the
 import's latest run is `VERIFIED` or `ACCEPTED` (`PeriodCloseGuard`, a treasury interface the migration
-module implements, so treasury does not depend on migration).
+module implements, so treasury does not depend on migration). Publishing a run or an acceptance takes the
+society's period lock that every close step takes first (`PeriodCloseLock` in treasury's `posting`
+interface), after the import job's row lock, so a close reads the latest run consistently. Lock order:
+import job → society period lock → period row or run row; the guard only reads. If the run is published
+first, the close sees it and a `MISMATCHED` run refuses the close; if the close step holds the lock
+first, the run waits, the period closes against the earlier run, and the new run is then the latest one
+and holds any later close (see [imports.md](../../api/imports.md#closing-the-imported-periods)).
 
 Code: `com.societix.migration.imports` (`ImportVerificationController`, `ImportVerificationService`,
 `VerificationCalculator`, `ImportVerificationRepository`, `ImportVerificationCloseGuard`), and in
 treasury's `posting` named interface `HistoryLedgerReads` (periods, accounts and daily ledger totals for
-an import) and `PeriodCloseGuard`. `TallyXmlReader` now also reads a ledger's optional `CLOSINGBALANCE`
+an import), `PeriodCloseGuard` and `PeriodCloseLock` (implemented by `PeriodCloseLockService`). `TallyXmlReader` now also reads a ledger's optional `CLOSINGBALANCE`
 (a malformed one is a read error, like a malformed opening balance).
 
 ## Acceptance criteria
@@ -44,6 +50,7 @@ an import) and `PeriodCloseGuard`. `TallyXmlReader` now also reads a ledger's op
 | A zero-variance import is marked verified | the first test: run `VERIFIED`, all lines `MATCHED` |
 | Compared per mapped account at the starting date, every period end the source can report, and the last imported date | `aPeriodHoldingAnUnverifiedImportCannotStartClosingUntilTheImportIsVerified` (`OPENING`, `PERIOD_END`, `LAST_DATE` lines); `VerificationCalculatorTest.everyAccountMatchesAtTheOpeningThePeriodEndAndTheLastDate` |
 | Imported periods cannot close until the import is verified, then close with maker-checker | the same IT: `start-close` is `409` before verification and `200` after; the normal close rules (second person confirms) are unchanged |
+| A close and a newer verification run never disagree | `aMismatchedRunPublishedFirstMakesAConcurrentConfirmCloseWaitAndRefuse` (the confirm waits for the run, then is refused; the period stays `CLOSING`); `aConfirmCloseHoldingTheLockFirstMakesTheNewRunWaitAndBeRecordedAfterTheClose` (the run waits, the period is `CLOSED` against run 1, run 2 is then the latest `MISMATCHED` run); two real transactions with latches, no deadlock |
 | Never silently drop a discrepancy | database: counts equal lines (deferred check), `VERIFIED` only with no other line, lines insert-only; acceptance keeps the lines (`runsAndLinesCannotBeChangedOrDeletedAndCountsMustEqualTheLines`) |
 | Roles, tenancy, idempotency | `onlyTheTreasurerRunsAVerificationAndTheLedgerReportReadersMayReadIt`, `anotherSocietyCannotSeeOrRunTheVerification`, replays in the first two tests |
 

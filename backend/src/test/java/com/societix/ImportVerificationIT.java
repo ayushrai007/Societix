@@ -12,7 +12,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.societix.SocietyFixtures.Member;
+import com.societix.migration.imports.ImportVerificationService;
 import com.societix.platform.society.internal.SocietyOnboardingService;
+import com.societix.treasury.domain.AccountingPeriod;
+import com.societix.treasury.domain.AccountingPeriodConflictException;
+import com.societix.treasury.domain.PeriodStatus;
+import com.societix.treasury.internal.AccountingPeriodCloseService;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -21,6 +26,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -32,6 +43,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -46,6 +58,9 @@ class ImportVerificationIT {
     private final MockMvc mockMvc;
     private final JdbcTemplate jdbcTemplate;
     private final SocietyFixtures fixtures;
+    private final ImportVerificationService verifications;
+    private final AccountingPeriodCloseService closes;
+    private final TransactionTemplate transactions;
 
     @Autowired
     ImportVerificationIT(
@@ -53,10 +68,15 @@ class ImportVerificationIT {
             SocietyOnboardingService onboarding,
             JdbcTemplate jdbcTemplate,
             JsonMapper jsonMapper,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            ImportVerificationService verifications,
+            AccountingPeriodCloseService closes) {
         this.mockMvc = mockMvc;
         this.jdbcTemplate = jdbcTemplate;
         this.fixtures = new SocietyFixtures(onboarding, jdbcTemplate, jsonMapper, transactionManager);
+        this.verifications = verifications;
+        this.closes = closes;
+        this.transactions = new TransactionTemplate(transactionManager);
     }
 
     private record Society(UUID tenant, Member treasurer, Member secretary) {}
@@ -445,6 +465,152 @@ class ImportVerificationIT {
                         .with(fixtures.as(society.treasurer())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CLOSING"));
+    }
+
+    /** A period that is CLOSING against run 1 (VERIFIED), with a later entry that makes a new run MISMATCHED. */
+    private record ClosingRace(Society society, long period, UUID job, byte[] content) {}
+
+    private ClosingRace closingAgainstAVerifiedRun() throws Exception {
+        Society society = society();
+        LocalDate firstPeriod = fixtures.inTenant(society.tenant(), () -> jdbcTemplate.queryForObject(
+                "SELECT min(starts_on) FROM accounting_period", LocalDate.class));
+        LocalDate periodEnd = firstPeriod.minusDays(1);
+        long period = fixtures.inTenant(society.tenant(), () -> jdbcTemplate.queryForObject(
+                "INSERT INTO accounting_period(tenant_id, starts_on, ends_on) VALUES (?, ?, ?) RETURNING id",
+                Long.class, society.tenant(), firstPeriod.minusMonths(1), periodEnd));
+        byte[] content = tally(periodEnd, firstPeriod, Map.of());
+        UUID job = committed(society, content);
+        assertThat(verified(society.treasurer(), job, content).get("status").asString()).isEqualTo("VERIFIED");
+        // Recorded after run 1, so a new run differs; the period's debits and credits still agree.
+        journal(society.tenant(), periodEnd, "TEST", "late", "test:late", "IMP-BANK", "IMP-INCOME", 7_000);
+        mockMvc.perform(post("/api/v1/accounting-periods/{id}/start-close", period)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .with(fixtures.as(society.treasurer())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CLOSING"));
+        return new ClosingRace(society, period, job, content);
+    }
+
+    private String periodStatus(ClosingRace race) {
+        return fixtures.inTenant(race.society().tenant(), () -> jdbcTemplate.queryForObject(
+                "SELECT status FROM accounting_period WHERE id = ?", String.class, race.period()));
+    }
+
+    /** Run number and status of each run of the job, oldest first. */
+    private List<String> runStatuses(ClosingRace race) {
+        return fixtures.inTenant(race.society().tenant(), () -> jdbcTemplate.queryForList(
+                "SELECT run_number || ':' || status FROM import_verification_run WHERE job_id = ? ORDER BY run_number",
+                String.class, race.job()));
+    }
+
+    /** Waits until some session waits for an advisory lock, the society's period lock here. */
+    private void awaitAdvisoryLockWait() throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (System.nanoTime() < deadline) {
+            Integer waiting = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                            + "AND wait_event_type = 'Lock' AND wait_event = 'advisory'",
+                    Integer.class);
+            if (waiting != null && waiting > 0) {
+                return;
+            }
+            Thread.sleep(50);
+        }
+        throw new AssertionError("no session waited for the society's period lock");
+    }
+
+    /**
+     * Run 2 is published (MISMATCHED) and not yet committed when the period's close is confirmed. The confirm
+     * waits for the society's period lock, then reads run 2 as the latest run and is refused.
+     */
+    @Test
+    void aMismatchedRunPublishedFirstMakesAConcurrentConfirmCloseWaitAndRefuse() throws Exception {
+        ClosingRace race = closingAgainstAVerifiedRun();
+        UUID tenant = race.society().tenant();
+        CountDownLatch published = new CountDownLatch(1);
+        CountDownLatch commitRun = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> verification = pool.submit(() -> transactions.executeWithoutResult(status -> {
+                verifications.verify(tenant, race.society().treasurer().userId(), race.job(), race.content());
+                published.countDown();
+                try {
+                    commitRun.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+            assertThat(published.await(30, TimeUnit.SECONDS)).isTrue();
+
+            Future<AccountingPeriod> confirm = pool.submit(() -> closes.confirmClose(
+                    tenant, race.society().secretary().userId(), race.period(), UUID.randomUUID().toString()));
+            awaitAdvisoryLockWait();
+            assertThat(confirm.isDone()).as("the confirm waits for the run being published").isFalse();
+
+            commitRun.countDown();
+            verification.get(30, TimeUnit.SECONDS);
+            assertThatThrownBy(() -> confirm.get(30, TimeUnit.SECONDS))
+                    .isInstanceOf(ExecutionException.class)
+                    .cause()
+                    .isInstanceOf(AccountingPeriodConflictException.class)
+                    .hasMessageContaining("not verified yet")
+                    .hasMessageContaining("MISMATCHED");
+        } finally {
+            commitRun.countDown();
+            pool.shutdownNow();
+        }
+        assertThat(periodStatus(race)).isEqualTo(PeriodStatus.CLOSING.name());
+        assertThat(runStatuses(race)).containsExactly("1:VERIFIED", "2:MISMATCHED");
+    }
+
+    /**
+     * The confirm holds the society's period lock first, having read run 1 (VERIFIED). Run 2 waits for it
+     * after its comparison and before it writes, so the period closes against run 1, and run 2 is then
+     * recorded as the latest run, MISMATCHED, for any later close of the period.
+     */
+    @Test
+    void aConfirmCloseHoldingTheLockFirstMakesTheNewRunWaitAndBeRecordedAfterTheClose() throws Exception {
+        ClosingRace race = closingAgainstAVerifiedRun();
+        UUID tenant = race.society().tenant();
+        CountDownLatch confirmed = new CountDownLatch(1);
+        CountDownLatch commitClose = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<AccountingPeriod> confirm = pool.submit(() -> transactions.execute(status -> {
+                AccountingPeriod closed = closes.confirmClose(
+                        tenant, race.society().secretary().userId(), race.period(), UUID.randomUUID().toString());
+                confirmed.countDown();
+                try {
+                    commitClose.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+                return closed;
+            }));
+            assertThat(confirmed.await(30, TimeUnit.SECONDS)).isTrue();
+
+            Future<?> verification = pool.submit(() -> {
+                verifications.verify(tenant, race.society().treasurer().userId(), race.job(), race.content());
+            });
+            awaitAdvisoryLockWait();
+            assertThat(verification.isDone()).as("the run waits for the close holding the lock").isFalse();
+            assertThat(runStatuses(race)).containsExactly("1:VERIFIED");
+
+            commitClose.countDown();
+            assertThat(confirm.get(30, TimeUnit.SECONDS).status()).isEqualTo(PeriodStatus.CLOSED);
+            verification.get(30, TimeUnit.SECONDS);
+        } finally {
+            commitClose.countDown();
+            pool.shutdownNow();
+        }
+        assertThat(periodStatus(race)).isEqualTo(PeriodStatus.CLOSED.name());
+        assertThat(runStatuses(race)).containsExactly("1:VERIFIED", "2:MISMATCHED");
+        JsonNode latest = fixtures.read(mockMvc.perform(get("/api/v1/imports/{id}/verifications", race.job())
+                        .with(fixtures.as(race.society().treasurer())))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).get("items").get(0);
+        assertThat(latest.get("runNumber").asInt()).isEqualTo(2);
+        assertThat(latest.get("latest").asBoolean()).isTrue();
     }
 
     @Test

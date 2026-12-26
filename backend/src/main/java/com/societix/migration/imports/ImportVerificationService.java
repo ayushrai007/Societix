@@ -14,6 +14,7 @@ import com.societix.platform.web.StaleVersionException;
 import com.societix.treasury.posting.HistoryLedgerReads;
 import com.societix.treasury.posting.HistoryLedgerReads.ImportedSource;
 import com.societix.treasury.posting.HistoryLedgerReads.PeriodEnd;
+import com.societix.treasury.posting.PeriodCloseLock;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -33,6 +34,13 @@ import org.springframework.transaction.annotation.Transactional;
  * account through the job's mapping, and compares them with the ledger at the opening date, every period
  * end inside the import and the last imported date. Every line is stored; the run is {@code VERIFIED} only
  * when every line matched.
+ *
+ * <p>Publishing a run or an acceptance changes what {@link ImportVerificationCloseGuard} tells a period
+ * close, so both take the society's period close lock ({@link PeriodCloseLock}) before they write. Lock
+ * order: the import job row, then the period close lock, then the run row. A close step takes the period
+ * close lock and then the period row, and its guard only reads, so neither waits for the other in a cycle.
+ * A close step that holds the lock first commits against the run that was latest before it; the run
+ * published after it is then the latest run and holds every later close of those periods.
  */
 @Service
 public class ImportVerificationService {
@@ -43,6 +51,7 @@ public class ImportVerificationService {
     private final HistoryImportService imports;
     private final HistoryLedgerReads ledger;
     private final BusinessCalendar calendar;
+    private final PeriodCloseLock closes;
 
     public ImportVerificationService(
             TenantSql tenantSql,
@@ -50,13 +59,15 @@ public class ImportVerificationService {
             ImportVerificationRepository runs,
             HistoryImportService imports,
             HistoryLedgerReads ledger,
-            BusinessCalendar calendar) {
+            BusinessCalendar calendar,
+            PeriodCloseLock closes) {
         this.tenantSql = tenantSql;
         this.jobs = jobs;
         this.runs = runs;
         this.imports = imports;
         this.ledger = ledger;
         this.calendar = calendar;
+        this.closes = closes;
     }
 
     public record Page<T>(List<T> items, String nextCursor) {}
@@ -128,6 +139,8 @@ public class ImportVerificationService {
             lines = VerificationCalculator.compare(inputs);
         }
 
+        // Taken here, not before the reads, so a long comparison does not hold period closes back.
+        closes.holdCloses(tenantId);
         int matched = (int) lines.stream().filter(line -> line.status() == LineStatus.MATCHED).count();
         int mismatched = (int) lines.stream().filter(line -> line.status() == LineStatus.MISMATCHED).count();
         int unverifiable = lines.size() - matched - mismatched;
@@ -153,6 +166,7 @@ public class ImportVerificationService {
                     "Invalid acceptance", "reason must contain between 1 and 1000 characters", "IMPORT");
         }
         jobs.lock(jobId).orElseThrow(ImportNotFoundException::new);
+        closes.holdCloses(tenantId);
         VerificationRun run = runs.lock(jobId, runId).orElseThrow(ImportNotFoundException::new);
         if (run.version() != expectedVersion) {
             throw new StaleVersionException("verification run", run.version());
