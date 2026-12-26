@@ -65,7 +65,11 @@ answer is `202 Accepted` with the turn and `Location: .../messages?after=<seq>`:
   `FALLBACK` with reason `AUDIT_UNAVAILABLE` or `UNAVAILABLE`, with nothing read.
 
 Each turn writes one `access_log` row (`COPILOT_QUERY`, subject `copilot_message` and the turn's id)
-before anything is read, exactly as a question to `/answers` does.
+before anything is read, as a question to `/answers` does. It stays one row however often the turn is
+tried: the row is committed before the turn is answered, and a unique index keeps the first one when a
+worker takes the turn over after a failure or a restart, or two workers write it at the same moment
+(see [access-log.md](access-log.md#what-is-recorded)). A turn stopped with `ACCESS_CHANGED` before any
+try began has none. `copilot_query_log` is different: it has a row for each time a safe query ran.
 
 **Each turn is answered on its own.** The model receives the masked question of that turn only, never
 the earlier turns or replies, so a follow-up such as "and for tenants?" is answered without what came

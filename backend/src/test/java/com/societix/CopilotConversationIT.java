@@ -1,6 +1,7 @@
 package com.societix;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -12,6 +13,7 @@ import com.societix.SocietyFixtures.Member;
 import com.societix.copilot.domain.GenerationRequest;
 import com.societix.copilot.internal.CopilotTurnExecutor;
 import com.societix.copilot.internal.CopilotTurnSweeper;
+import com.societix.copilot.internal.CopilotTurnWorker;
 import com.societix.platform.jobs.DueWorkJob;
 import com.societix.platform.society.api.CreateSocietyRequest;
 import com.societix.platform.society.internal.SocietyOnboardingService;
@@ -19,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -37,6 +40,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -67,6 +71,11 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>a lost hand-off or an audit row not written in time is retried by the sweep, and two workers
  *       never answer one turn twice — {@link #aTurnWhoseHandOffWasLostIsAnsweredOnceByTheSweep()},
  *       {@link #aTurnWhoseAccessLogRowCannotBeWrittenIsTriedAgainAndThenAnswered()}</li>
+ *   <li>a turn has one access-log row however often it is tried, kept by the database: after a worker dies
+ *       with the row committed, and with two workers writing it at the same moment —
+ *       {@link #aTurnReclaimedAfterItsAccessLogRowWasCommittedStillHasOneRow()},
+ *       {@link #twoWorkersAuditingOneTurnAtTheSameMomentWriteOneRow()},
+ *       {@link #theDatabaseRefusesASecondAccessLogRowForATurn()}</li>
  *   <li>a ticket draft is suggested from the member's question only, and only their confirmation raises
  *       a ticket, once — {@link #aTicketDraftIsRaisedOnlyWhenTheMemberConfirmsIt()},
  *       {@link #ticketDraftsBelongToTheirMemberAndFollowTheirLifecycle()}</li>
@@ -94,13 +103,14 @@ class CopilotConversationIT {
     private final CopilotAnswerIT.FakeModel model;
     private final ControlledExecutor executor;
     private final CopilotTurnSweeper sweeper;
+    private final CopilotTurnWorker worker;
     private final DueWorkJob retention;
 
     @Autowired
     CopilotConversationIT(MockMvc mockMvc, SocietyOnboardingService onboarding, JdbcTemplate jdbcTemplate,
                           JsonMapper jsonMapper, PlatformTransactionManager transactionManager, Flyway flyway,
                           CopilotAnswerIT.FakeModel model, ControlledExecutor executor, CopilotTurnSweeper sweeper,
-                          List<DueWorkJob> jobs) {
+                          CopilotTurnWorker worker, List<DueWorkJob> jobs) {
         this.mockMvc = mockMvc;
         this.onboarding = onboarding;
         this.jdbcTemplate = jdbcTemplate;
@@ -111,6 +121,7 @@ class CopilotConversationIT {
         this.model = model;
         this.executor = executor;
         this.sweeper = sweeper;
+        this.worker = worker;
         this.retention = jobs.stream().filter(job -> job.jobKey().equals("copilot.conversation-retention"))
                 .findFirst().orElseThrow();
     }
@@ -424,6 +435,91 @@ class CopilotConversationIT {
     }
 
     @Test
+    void aTurnReclaimedAfterItsAccessLogRowWasCommittedStillHasOneRow() throws Exception {
+        Member member = fixtures.member(fixtures.society(), "OWNER");
+        UUID conversation = start(member);
+        executor.hold();
+        UUID turn = UUID.fromString(read(send(member, conversation, HOW_TO, UUID.randomUUID())
+                .andExpect(status().isAccepted())).get("id").stringValue());
+
+        // The worker dies in the model call, after the access-log row was committed: an Error passes every
+        // handler, so nothing gives the turn back and its claim is left to run out, as in a restart.
+        model.behaviour = request -> {
+            throw new WorkerDied();
+        };
+        assertThatThrownBy(executor::runHeld).isInstanceOf(WorkerDied.class);
+        assertThat(owner.queryForMap("SELECT turn_status, attempts FROM copilot_message WHERE id = ?", turn))
+                .containsEntry("turn_status", "PROCESSING").containsEntry("attempts", 1);
+        Map<String, Object> first = accessLogRow(member.tenant(), turn);
+
+        // Its lease runs out, and the sweep has another worker take the turn over and answer it.
+        model.answers("Open Members [1].");
+        expireLease(turn);
+        sweeper.sweep();
+        assertThat(executor.runHeld()).isEqualTo(1);
+        JsonNode items = read(messages(member, conversation, 0)).get("items");
+        assertThat(items).hasSize(2);
+        assertThat(items.get(1).get("status").stringValue()).isEqualTo("ANSWERED");
+        assertThat(owner.queryForMap("SELECT turn_status, attempts FROM copilot_message WHERE id = ?", turn))
+                .containsEntry("turn_status", "DONE").containsEntry("attempts", 2);
+
+        // Still the first try's row, unchanged, and the day's digest counts it once.
+        assertThat(accessLogRow(member.tenant(), turn)).isEqualTo(first);
+        assertThat(owner.queryForObject("SELECT entry_count FROM access_log_day_digest(?, now() - interval '1 hour', "
+                + "now() + interval '1 hour')", Integer.class, member.tenant())).isEqualTo(1);
+    }
+
+    @Test
+    void twoWorkersAuditingOneTurnAtTheSameMomentWriteOneRow() throws Exception {
+        Member member = fixtures.member(fixtures.society(), "OWNER");
+        model.answers("Open Members [1].");
+        UUID conversation = start(member);
+        executor.hold();
+        UUID turn = UUID.fromString(read(send(member, conversation, HOW_TO, UUID.randomUUID())
+                .andExpect(status().isAccepted())).get("id").stringValue());
+
+        // With access_log locked, the first worker claims the turn and stops at its audit row; its claim
+        // runs out, a second worker takes the turn over and stops at the same row. Then both go on.
+        List<Thread> workers = new ArrayList<>();
+        whileLocked("access_log", () -> {
+            workers.add(Thread.ofVirtual().start(() -> worker.process(member.tenant(), turn)));
+            awaitAccessLogWriters(1);
+            expireLease(turn);
+            workers.add(Thread.ofVirtual().start(() -> worker.process(member.tenant(), turn)));
+            awaitAccessLogWriters(2);
+            return null;
+        });
+        for (Thread thread : workers) {
+            assertThat(thread.join(Duration.ofSeconds(10))).isTrue();
+        }
+
+        accessLogRow(member.tenant(), turn);
+        // Only the worker that still held the turn answered it.
+        assertThat(owner.queryForMap("SELECT turn_status, attempts FROM copilot_message WHERE id = ?", turn))
+                .containsEntry("turn_status", "DONE").containsEntry("attempts", 2);
+        JsonNode items = read(messages(member, conversation, 0)).get("items");
+        assertThat(items).hasSize(2);
+        assertThat(items.get(1).get("status").stringValue()).isEqualTo("ANSWERED");
+    }
+
+    @Test
+    void theDatabaseRefusesASecondAccessLogRowForATurn() throws Exception {
+        Member member = fixtures.member(fixtures.society(), "OWNER");
+        UUID otherSociety = fixtures.society();
+        UUID turn = UUID.randomUUID();
+        insertAccess(member.tenant(), "COPILOT_QUERY", "copilot_message", turn);
+        assertThatThrownBy(() -> insertAccess(member.tenant(), "COPILOT_QUERY", "copilot_message", turn))
+                .isInstanceOf(DuplicateKeyException.class)
+                .hasMessageContaining("access_log_one_row_per_copilot_turn");
+        // Only a turn's own row is limited: another society's, and every other access, may repeat.
+        insertAccess(otherSociety, "COPILOT_QUERY", "copilot_message", turn);
+        UUID phone = UUID.randomUUID();
+        insertAccess(member.tenant(), "PHONE_REVEAL", "society_membership", phone);
+        insertAccess(member.tenant(), "PHONE_REVEAL", "society_membership", phone);
+        assertThat(fixtures.count(member.tenant(), "access_log", "true")).isEqualTo(3);
+    }
+
+    @Test
     void aTicketDraftIsRaisedOnlyWhenTheMemberConfirmsIt() throws Exception {
         UUID society = fixtures.society();
         Member member = fixtures.member(society, "OWNER");
@@ -569,6 +665,48 @@ class CopilotConversationIT {
     }
 
     // ---- helpers ----
+
+    /** A worker that stops dead: not an Exception, so no handler sees it. */
+    private static final class WorkerDied extends Error {
+
+        WorkerDied() {
+            super("the worker died", null, false, false);
+        }
+    }
+
+    /** The turn's access-log row; fails unless the society has exactly that one. */
+    private Map<String, Object> accessLogRow(UUID society, UUID turn) {
+        List<Map<String, Object>> rows = owner.queryForList("SELECT * FROM access_log WHERE tenant_id = ?", society);
+        assertThat(rows).singleElement().satisfies(row -> assertThat(row).containsEntry("kind", "COPILOT_QUERY")
+                .containsEntry("subject_type", "copilot_message").containsEntry("subject_id", turn));
+        return rows.getFirst();
+    }
+
+    private void insertAccess(UUID society, String kind, String subjectType, UUID subjectId) {
+        fixtures.inTenant(society, () -> jdbcTemplate.update("INSERT INTO access_log (tenant_id, kind, subject_type, "
+                + "subject_id, purpose, trace_id) VALUES (?, ?, ?, ?, 'test', repeat('0', 32))",
+                society, kind, subjectType, subjectId));
+    }
+
+    private void expireLease(UUID turn) {
+        assertThat(owner.update("UPDATE copilot_message SET lease_until = now() - interval '1 second' WHERE id = ?",
+                turn)).isEqualTo(1);
+    }
+
+    /** Waits up to 2 s until {@code count} transactions wait for the lock on {@code access_log}. */
+    private void awaitAccessLogWriters(int count) throws InterruptedException {
+        long until = System.nanoTime() + 2_000_000_000L;
+        int waiting;
+        do {
+            waiting = owner.queryForObject("SELECT count(*) FROM pg_locks WHERE NOT granted "
+                    + "AND relation = 'access_log'::regclass", Integer.class);
+            if (waiting == count) {
+                return;
+            }
+            Thread.sleep(10);
+        } while (System.nanoTime() < until);
+        assertThat(waiting).isEqualTo(count);
+    }
 
     private UUID start(Member member) throws Exception {
         return UUID.fromString(read(mockMvc.perform(post("/api/v1/copilot/conversations").with(fixtures.as(member))

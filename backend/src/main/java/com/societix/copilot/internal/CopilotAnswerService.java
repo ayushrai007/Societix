@@ -87,6 +87,7 @@ public class CopilotAnswerService {
 
     static final String USE_CASE = "answers";
     static final String METRIC = "societix.copilot.answer";
+    private static final String AUDIT_PURPOSE = "Copilot answer";
     public static final int MIN_QUESTION_LENGTH = KnowledgeIndexService.MIN_QUERY_LENGTH;
     public static final int MAX_QUESTION_LENGTH = KnowledgeIndexService.MAX_QUERY_LENGTH;
 
@@ -223,19 +224,20 @@ public class CopilotAnswerService {
      * @throws AuditUnavailableException when the access-log row cannot be written in time
      */
     public Answer answer(UUID tenant, UUID identity, Set<Role> roles, String question) {
-        return answer(tenant, identity, roles, question, "copilot_answer", UUID.randomUUID(), true);
+        return answer(tenant, identity, roles, question, UUID.randomUUID(), false);
     }
 
     /**
      * Answers one turn of a conversation (AI-02) exactly as {@link #answer} does, with the masking, the
      * checks and the deadline, but without the rate limit, which {@link #checkRateLimit} applied when the
      * turn was sent. The access-log row names the turn ({@code copilot_message} and its id), and the
-     * answer carries the turn's id.
+     * answer carries the turn's id. A turn tried again, after a worker failed or lost its claim, keeps the
+     * one row its first try committed ({@link AccessLog#recordCopilotTurn}).
      *
      * @throws AuditUnavailableException when the access-log row cannot be written in time
      */
     public Answer answerTurn(UUID tenant, UUID identity, Set<Role> roles, String question, UUID turnId) {
-        return answer(tenant, identity, roles, question, "copilot_message", turnId, false);
+        return answer(tenant, identity, roles, question, turnId, true);
     }
 
     /**
@@ -262,18 +264,17 @@ public class CopilotAnswerService {
         return text;
     }
 
-    private Answer answer(UUID tenant, UUID identity, Set<Role> roles, String question, String subject, UUID id,
-                          boolean rateLimited) {
+    private Answer answer(UUID tenant, UUID identity, Set<Role> roles, String question, UUID id, boolean turn) {
         long started = System.nanoTime();
         long deadline = started + settings.deadline().toNanos();
         // Every synchronous stage, the access-log row included, must end by here, leaving the reserve to
         // build the response.
         Deadline stages = new Deadline(deadline - settings.responseReserve().toNanos());
         String text = validQuestion(question, "COPILOT-ANSWER");
-        if (rateLimited) {
+        if (!turn) {
             withinRateLimit(identity);
         }
-        audit(tenant, identity, subject, id, started, stages);
+        audit(tenant, identity, id, turn, started, stages);
 
         List<KnowledgeHit> hits;
         try {
@@ -322,14 +323,19 @@ public class CopilotAnswerService {
     /**
      * Writes the question's access-log row in its own transaction, with the server cutting the statements
      * off at {@code deadline}. A row that cannot be written in time fails the request before anything is
-     * read; any other failure to write it is rethrown as it is.
+     * read; any other failure to write it is rethrown as it is. A turn's row may already be there from an
+     * earlier try, and is then left as it is: the database keeps one per turn.
      */
-    private void audit(UUID tenant, UUID identity, String subject, UUID id, long started, Deadline deadline) {
+    private void audit(UUID tenant, UUID identity, UUID id, boolean turn, long started, Deadline deadline) {
         try {
             writes.executeWithoutResult(status -> {
                 statementTimeout.limit(deadline);
                 tenantSql.setTenant(tenant);
-                accessLog.record(tenant, identity, AccessLog.Kind.COPILOT_QUERY, subject, id, "Copilot answer");
+                if (turn) {
+                    accessLog.recordCopilotTurn(tenant, identity, id, AUDIT_PURPOSE);
+                } else {
+                    accessLog.record(tenant, identity, AccessLog.Kind.COPILOT_QUERY, "copilot_answer", id, AUDIT_PURPOSE);
+                }
             });
         } catch (DataAccessException failed) {
             if (!StatementTimeout.isTimeout(failed)) {

@@ -75,7 +75,7 @@ Ticket: SOC-181 / SOC-182.
 2. No tool can write. Every SOC-182 query template is a SELECT-only view run under the runtime role,
    with RLS in force.
 3. Answers redact other members' names and phone numbers unless the caller holds a committee role.
-4. Every turn writes an `access_log` row (SOC-144).
+4. Every turn writes one `access_log` row (SOC-144), and only one however often the turn is tried (V71).
 5. A test downgrades the caller's role mid-conversation and checks the next answer narrows at once.
 
 ### AI-05 · Corpus sources must exist, be versioned and honour deletion

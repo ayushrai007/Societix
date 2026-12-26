@@ -70,6 +70,15 @@ CREATE TABLE copilot_message (
 -- The turns the sweep may pick up.
 CREATE INDEX copilot_message_turns_due ON copilot_message (lease_until) WHERE turn_status IN ('PENDING', 'PROCESSING');
 
+-- One access-log row per turn (access_log, V34). The row is committed before the turn is answered, so a
+-- turn that is reclaimed after its worker failed or restarted, or that two workers hold at once, would
+-- write it again; AccessLog.recordCopilotTurn inserts it ON CONFLICT DO NOTHING on this index, and any
+-- other second insert fails. Only which rows may be added changes: access_log stays append-only, the
+-- first row is never touched, and the columns and the day digest are as V34 made them. No row can match
+-- yet, because no turn existed before this migration.
+CREATE UNIQUE INDEX access_log_one_row_per_copilot_turn ON access_log (tenant_id, subject_id)
+    WHERE kind = 'COPILOT_QUERY' AND subject_type = 'copilot_message';
+
 CREATE TABLE copilot_ticket_draft (
     tenant_id UUID NOT NULL REFERENCES society(id),
     id UUID NOT NULL,
