@@ -219,8 +219,9 @@ deliberate, smaller modules, built only on top of the shared records (units, own
 - **Amenities** *(Planned, SOC-240..242)*: booking the clubhouse, courts or guest rooms by slot,
   with optional approval, fees and refundable deposits. **Scope decision:** not in the first paid
   release; built after billing and receipts, because paid bookings need receipts and deposits.
-- **Assets & maintenance** *(Built, SOC-260; Planned, SOC-261)*: an asset register
-  ([API](api/assets.md)) and planned service schedules (lifts, fire systems, generators). **Scope decision:** register and schedules first;
+- **Assets & maintenance** *(Built, SOC-260, SOC-261)*: an asset register
+  ([API](api/assets.md)) and planned service schedules with one task per service
+  ([API](api/maintenance.md)) (lifts, fire systems, generators). **Scope decision:** register and schedules first;
   store inventory is later and mainly for large townships.
 - **Parking & vehicles** *(Planned, SOC-126/127, in the Gate epic)*: a vehicle register (needed by
   number-plate reading and the MyGate import) and dated parking allotments.

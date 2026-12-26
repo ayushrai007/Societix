@@ -1382,7 +1382,7 @@ _Asset register and planned preventive maintenance with one task per occurrence.
 
 ### SOC-261 — Planned preventive maintenance schedules
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Assets  |  **Labels:** `phase-3,assets,jobs,nbh-review`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Assets  |  **Labels:** `phase-3,assets,jobs,nbh-review`
 
 **Description:** Prove to the AGM and to insurers that lifts and fire systems were serviced. Add maintenance schedules (recurrence rule, timezone, checklist, assignee, reminders, version) that generate one task per occurrence through the scheduled-job framework with job_run deduplication, and completion with checklist results. (Review items: INV-03.)
 

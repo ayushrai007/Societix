@@ -130,6 +130,14 @@ can change purchase cost, depreciation and ledger account. Auditors can read the
 | `POST /api/v1/ledger/vouchers/{voucherId}/approve` | | yes | yes | yes | | | | | | |
 | `POST /api/v1/ledger/vouchers/{voucherId}/reject` | | yes | yes | yes | | | | | | |
 | `POST /api/v1/ledger/vouchers/{voucherId}/reversal` | | | yes | | | | | | | |
+| `GET /api/v1/maintenance-schedules` | | yes | yes | yes | | | | yes | yes | |
+| `POST /api/v1/maintenance-schedules` | | yes | yes | yes | | | | | yes | |
+| `GET /api/v1/maintenance-schedules/{scheduleId}` | | yes | yes | yes | | | | yes | yes | |
+| `PATCH /api/v1/maintenance-schedules/{scheduleId}` | | yes | yes | yes | | | | | yes | |
+| `GET /api/v1/maintenance-tasks` | | yes | yes | yes | | | | yes | yes | |
+| `GET /api/v1/maintenance-tasks/{taskId}` | | yes | yes | yes | | | | yes | yes | |
+| `POST /api/v1/maintenance-tasks/{taskId}/complete` | | yes | yes | yes | | | | | yes | |
+| `POST /api/v1/maintenance-tasks/{taskId}/skip` | | yes | yes | yes | | | | | yes | |
 | `PUT /api/v1/me/delivery-preference` | | yes | yes | yes | yes | yes | | | | |
 | `GET /api/v1/me/meeting-notices` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `GET /api/v1/me/meeting-notices/{meetingId}` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |

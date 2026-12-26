@@ -5,6 +5,7 @@ import com.societix.helpdesk.domain.HelpdeskException;
 import com.societix.helpdesk.domain.Ticket;
 import com.societix.helpdesk.domain.TicketCategory;
 import com.societix.helpdesk.domain.TicketStatus;
+import com.societix.helpdesk.raising.TicketRaising;
 import com.societix.helpdesk.tickets.OpenTicket;
 import com.societix.helpdesk.tickets.OpenTickets;
 import com.societix.platform.identity.access.MembershipAccess;
@@ -30,7 +31,7 @@ import tools.jackson.databind.json.JsonMapper;
  * put in events.
  */
 @Service
-public class TicketService implements OpenTickets {
+public class TicketService implements OpenTickets, TicketRaising {
 
     private final TenantSql tenantSql;
     private final TicketRepository tickets;
@@ -53,6 +54,16 @@ public class TicketService implements OpenTickets {
 
     @Transactional
     public Ticket raise(UUID societyId, UUID userId, String title, String description, TicketCategory category) {
+        return open(societyId, userId, title, description, category);
+    }
+
+    @Override
+    @Transactional
+    public UUID raiseMaintenanceTicket(UUID societyId, UUID userId, String title, String description) {
+        return open(societyId, userId, title, description, TicketCategory.MAINTENANCE).id();
+    }
+
+    private Ticket open(UUID societyId, UUID userId, String title, String description, TicketCategory category) {
         tenantSql.setTenant(societyId);
         UUID reporter = membership(societyId, userId);
         Instant now = Instant.now();
