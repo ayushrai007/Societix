@@ -235,6 +235,7 @@ discrepancy, it never removes one. The run and every acceptance are in the audit
 | `409 SOC-409-STALE-VERSION` | `expectedVersion` is not the run's version |
 | `409 SOC-409-CONFLICT-IMPORT` | A later run exists |
 | `409 SOC-409-INVALID-TRANSITION-IMPORT` | The run is `VERIFIED` (nothing to accept) or already `ACCEPTED` |
+| `409` | The sign-off policy could never be completed: a level names the requesting treasurer, or the committee, the treasurer aside, has too few people to fill its levels ([approvals](approvals.md)). No round opens and the run stays an ordinary unaccepted `MISMATCHED` run; ask again once the policy is fixed |
 
 ### Sign-off on an acceptance [Decided 2026-12-26]
 
@@ -280,6 +281,11 @@ of sign-offs. It reuses the SOC-114 approval chains ([approvals](approvals.md)) 
   with the same reason returns the same round.
 - **Rounds pin their policy.** A policy change applies to the next request; a pending round keeps the
   version it opened under.
+- **Never a round no one can complete.** A policy naming one person at two levels is refused when it is
+  set (`400`). A request whose round could not be completed, because a level names the requesting
+  treasurer or the committee has too few other people for its levels, is refused with `409` before the
+  round opens, so no sign-off is left pending for good: the period's close waits only on the import being
+  verified or accepted, and the same request succeeds once the policy is fixed.
 - The database refuses to accept a run while it has a pending sign-off round (V65), and keeps each
   round's request (who asked and why) in the insert-only `import_verification_acceptance_request`.
 

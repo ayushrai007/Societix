@@ -6,7 +6,12 @@ import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.web.StaleVersionException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
@@ -20,6 +25,14 @@ import org.springframework.web.server.ResponseStatusException;
  * unless its handler says otherwise, one level that applies to every amount and needs one approval,
  * which is the SOC-106 maker-checker rule. A level may limit who approves at it to one committee role or
  * one person. Work on one subject is serialized with a transaction-scoped advisory lock.
+ *
+ * <p>A round never opens when no one could complete it, since a round that can only stay pending holds its
+ * subject (and, for a sign-off, a period close) for good. Each person decides once per round and the maker
+ * never decides, so a policy is refused when it names one person at two levels ({@link #definePolicy},
+ * {@code 400}), and a round is refused with {@code 409} when a level that limits who approves names the
+ * maker, or when the society's committee, the maker aside, has too few distinct people to fill every
+ * level that applies ({@link #openIfRequired}). A policy whose levels limit no one opens as before: any
+ * committee decider may approve, and the round waits for one.
  */
 @Service
 public class ApprovalEngine {
@@ -127,6 +140,9 @@ public class ApprovalEngine {
             return Optional.empty();
         }
         int finalLevel = applicableLevels(policy.levels(), amountMinor);
+        // Refused here, in the caller's transaction, so nothing is left pending: a superseded round above
+        // rolls back with the refusal.
+        checkCompletable(type, policy.levels().subList(0, finalLevel), makerId);
         UUID id = UUID.randomUUID();
         repository.insertRound(tenantId, id, type, subjectId, subjectDigest, amountMinor, makerId, policy.id(),
                 finalLevel, now);
@@ -290,6 +306,69 @@ public class ApprovalEngine {
         }
     }
 
+    /**
+     * Refuses a round that no one could complete. Only levels that limit who approves are checked, so a
+     * policy that limits no one behaves as before. A level naming the maker can never be decided. Otherwise
+     * the applicable levels' approvals need that many distinct deciders, each eligible at the level they
+     * fill and none of them the maker, from the society's current committee (each person decides once
+     * per round): a matching of approvals to people, found by augmenting paths.
+     */
+    private void checkCompletable(String type, List<ApprovalLevelSpec> levels, UUID makerId) {
+        if (levels.stream().allMatch(level -> level.approverRole() == null && level.approverUserId() == null)) {
+            return;
+        }
+        for (int i = 0; i < levels.size(); i++) {
+            if (makerId.equals(levels.get(i).approverUserId())) {
+                throw new ApprovalConflictException("Level " + (i + 1) + " of the " + type + " policy names the"
+                        + " person making this request, who cannot decide on their own request, so the round could"
+                        + " never be completed and is not opened; change the policy, or have someone else ask");
+            }
+        }
+        Map<UUID, Set<Role>> committee = new HashMap<>(repository.committeeRoles());
+        committee.remove(makerId);
+        List<UUID> people = new ArrayList<>(committee.keySet());
+        List<Integer> slots = new ArrayList<>();
+        for (int i = 0; i < levels.size(); i++) {
+            for (int n = 0; n < levels.get(i).requiredApprovals(); n++) {
+                slots.add(i);
+            }
+        }
+        int[] filledBy = new int[people.size()];
+        Arrays.fill(filledBy, -1);
+        for (int slot = 0; slot < slots.size(); slot++) {
+            if (!assign(slot, slots, levels, people, committee, filledBy, new boolean[people.size()])) {
+                int level = slots.get(slot);
+                throw new ApprovalConflictException("Level " + (level + 1) + " of the " + type + " policy cannot be"
+                        + " completed: each person decides once per round and the maker never does, and the"
+                        + " committee has too few other people who may decide at every level that applies, so the"
+                        + " round is not opened; change the policy or the committee, then ask again");
+            }
+        }
+    }
+
+    private static boolean assign(int slot, List<Integer> slots, List<ApprovalLevelSpec> levels, List<UUID> people,
+            Map<UUID, Set<Role>> committee, int[] filledBy, boolean[] tried) {
+        ApprovalLevelSpec level = levels.get(slots.get(slot));
+        for (int person = 0; person < people.size(); person++) {
+            if (tried[person] || !eligible(level, people.get(person), committee.get(people.get(person)))) {
+                continue;
+            }
+            tried[person] = true;
+            if (filledBy[person] < 0 || assign(filledBy[person], slots, levels, people, committee, filledBy, tried)) {
+                filledBy[person] = slot;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean eligible(ApprovalLevelSpec level, UUID person, Set<Role> roles) {
+        if (level.approverUserId() != null) {
+            return level.approverUserId().equals(person);
+        }
+        return level.approverRole() == null || roles.contains(level.approverRole());
+    }
+
     /** The number of levels that apply to the amount: level 1 always, later ones above their threshold. */
     static int applicableLevels(List<ApprovalLevelSpec> levels, Long amountMinor) {
         int applicable = 1;
@@ -340,6 +419,13 @@ public class ApprovalEngine {
             }
             if (level.approverUserId() != null && level.requiredApprovals() != 1) {
                 throw badRequest("A level for one named person needs exactly one approval");
+            }
+            // Each person decides once per round, so the later of two levels naming them could never finish.
+            for (int j = 0; j < i; j++) {
+                if (level.approverUserId() != null && level.approverUserId().equals(levels.get(j).approverUserId())) {
+                    throw badRequest("Levels " + (j + 1) + " and " + (i + 1) + " name the same approverUserId; each"
+                            + " person decides once per round, so level " + (i + 1) + " could never be completed");
+                }
             }
         }
     }

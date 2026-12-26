@@ -9,8 +9,12 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -169,6 +173,23 @@ public class ApprovalRepository {
                 SELECT EXISTS (SELECT 1 FROM society_membership
                                WHERE identity_id = ? AND status = 'APPROVED' AND roles @> jsonb_build_array(?::text))
                 """, Boolean.class, userId, role.name()));
+    }
+
+    /**
+     * The society's current committee: everyone with an approved membership holding a committee role, with
+     * the committee roles they hold.
+     */
+    public Map<UUID, Set<Role>> committeeRoles() {
+        Map<UUID, Set<Role>> committee = new HashMap<>();
+        jdbc.query("""
+                SELECT m.identity_id, r.role FROM society_membership m
+                CROSS JOIN LATERAL jsonb_array_elements_text(m.roles) AS r(role)
+                WHERE m.status = 'APPROVED' AND r.role IN ('SECRETARY', 'TREASURER', 'COMMITTEE_MEMBER')
+                """, (ResultSet rs) -> {
+            committee.computeIfAbsent(rs.getObject("identity_id", UUID.class), id -> EnumSet.noneOf(Role.class))
+                    .add(Role.valueOf(rs.getString("role")));
+        });
+        return committee;
     }
 
     /** Whether the person has an approved membership in the society with at least one committee role. */

@@ -38,6 +38,22 @@ existing policies are unchanged. The limit applies to both approvals and rejecti
 against the decider's current membership. The maker still never decides, and a person still decides
 once per round, so someone holding two roles cannot sign off two levels.
 
+**A policy that no one could complete is refused.** Since a person decides once per round and the
+maker never decides, a round that breaks these rules would stay `PENDING` for good, holding its subject
+(an acceptance's round holds a period close). So:
+
+- **At definition** (`PUT`, `400`): one `approverUserId` at two or more levels, whatever their
+  thresholds, since the later level could never be completed; and, as above, a named-person level that
+  needs more than one approval.
+- **Before a round opens** (`409`, and no round opens): only when an applicable level limits who
+  approves. A level whose `approverUserId` is the request's maker is refused. Otherwise the engine checks
+  that the society's current committee, the maker left out, has enough distinct people to fill every
+  applicable level's approvals, each at a level they may decide (a named person only at their level, a
+  role only by its holders, an unlimited level by any committee member). The refusal names the level
+  that cannot be filled; the subject is left as it was (a superseded round rolls back with it), and the
+  request can be made again once the policy or the committee changes. A policy whose levels limit no
+  one opens its round as before and waits for a decider, so existing payout policies are unchanged.
+
 ```json
 {"levels": [{"thresholdMinor": null, "requiredApprovals": 1, "approverRole": "TREASURER"},
             {"thresholdMinor": 5000000, "requiredApprovals": 2, "approverRole": "COMMITTEE_MEMBER"}]}

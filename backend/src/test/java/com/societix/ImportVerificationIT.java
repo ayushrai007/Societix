@@ -934,6 +934,96 @@ class ImportVerificationIT {
     }
 
     @Test
+    void aPolicyNamingOnePersonAtTwoLevelsIsRefusedSinceEachPersonDecidesOncePerRound() throws Exception {
+        Society society = society();
+        Member committee = fixtures.member(society.tenant(), "COMMITTEE_MEMBER");
+        String secretary = society.secretary().userId().toString();
+        definePolicy(society.secretary(), "[{\"requiredApprovals\": 1, \"approverUserId\": \"" + secretary + "\"},"
+                + " {\"requiredApprovals\": 1, \"approverUserId\": \"" + secretary + "\"}]")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("same approverUserId")));
+        // The same for a payout policy, even when the later level applies only above a threshold.
+        mockMvc.perform(put("/api/v1/approvals/policies/PAYOUT").with(fixtures.as(society.secretary()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"levels\": [{\"requiredApprovals\": 1, \"approverUserId\": \"" + secretary + "\"},"
+                                + " {\"thresholdMinor\": 100000, \"requiredApprovals\": 1, \"approverUserId\": \""
+                                + secretary + "\"}]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("same approverUserId")));
+        mockMvc.perform(get("/api/v1/approvals/policies/{type}", SIGN_OFF).with(fixtures.as(society.secretary())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1));
+
+        // Two different people, one at each level, is a policy that can be completed.
+        definePolicy(society.secretary(), "[{\"requiredApprovals\": 1, \"approverUserId\": \"" + secretary + "\"},"
+                + " {\"requiredApprovals\": 1, \"approverUserId\": \"" + committee.userId() + "\"}]")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(2));
+    }
+
+    /**
+     * A sign-off that no one could complete is refused with 409 and never opened, so nothing is left
+     * pending: the run stays an ordinary unaccepted MISMATCHED run, and once the policy is fixed it is
+     * signed off and the period closes.
+     */
+    @Test
+    void aSignOffNoOneCouldCompleteIsNeverOpenedSoItCannotHoldThePeriodCloseForGood() throws Exception {
+        Mismatch mismatch = mismatchAcrossAPeriod();
+        Society society = mismatch.society();
+        Member treasurer = society.treasurer();
+        String secretary = society.secretary().userId().toString();
+
+        // The named approver is the treasurer who asks: the maker never decides.
+        definePolicy(society.secretary(), "[{\"requiredApprovals\": 1, \"approverUserId\": \""
+                + treasurer.userId() + "\"}]").andExpect(status().isOk());
+        accept(treasurer, mismatch.job(), mismatch.run(), 0, WHY, UUID.randomUUID().toString())
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("names the person making this request")));
+        nothingIsPending(mismatch);
+
+        // Only treasurers sign off, and the society's one treasurer is the maker.
+        definePolicy(society.secretary(), "[{\"requiredApprovals\": 1, \"approverRole\": \"TREASURER\"}]")
+                .andExpect(status().isOk());
+        accept(treasurer, mismatch.job(), mismatch.run(), 0, WHY, UUID.randomUUID().toString())
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("Level 1")))
+                .andExpect(jsonPath("$.detail").value(containsString("cannot be completed")));
+        nothingIsPending(mismatch);
+
+        // A secretary, then the secretary by name: the society's one secretary can fill only one of them.
+        definePolicy(society.secretary(), "[{\"requiredApprovals\": 1, \"approverRole\": \"SECRETARY\"},"
+                + " {\"requiredApprovals\": 1, \"approverUserId\": \"" + secretary + "\"}]")
+                .andExpect(status().isOk());
+        accept(treasurer, mismatch.job(), mismatch.run(), 0, WHY, UUID.randomUUID().toString())
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("cannot be completed")));
+        nothingIsPending(mismatch);
+
+        // With a policy someone can complete, the same request opens a round, is signed off, and the period closes.
+        definePolicy(society.secretary(), "[{\"requiredApprovals\": 1, \"approverUserId\": \"" + secretary + "\"}]")
+                .andExpect(status().isOk());
+        UUID round = UUID.fromString(requested(treasurer, mismatch.job(), mismatch.run()).get("roundId").asString());
+        decide(society.secretary(), round, "APPROVE", 1, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"));
+        assertThat(run(treasurer, mismatch.job(), mismatch.run()).get("status").asString()).isEqualTo("ACCEPTED");
+        startClose(mismatch).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CLOSING"));
+    }
+
+    /** No round, no acceptance request and nothing in anyone's inbox: only the import itself holds the close. */
+    private void nothingIsPending(Mismatch mismatch) throws Exception {
+        Society society = mismatch.society();
+        assertThat(fixtures.count(society.tenant(), "approval_round", "subject_type = ?", SIGN_OFF)).isZero();
+        assertThat(fixtures.count(society.tenant(), "import_verification_acceptance_request", "true")).isZero();
+        JsonNode unchanged = run(society.treasurer(), mismatch.job(), mismatch.run());
+        assertThat(unchanged.get("status").asString()).isEqualTo("MISMATCHED");
+        assertThat(unchanged.get("acceptance").isNull()).isTrue();
+        assertThat(unchanged.get("signOff").isNull()).isTrue();
+        assertThat(inbox(society.secretary())).isEmpty();
+        closeIsRefused(mismatch);
+    }
+
+    @Test
     void aNewerRunClosesThePendingSignOffRound() throws Exception {
         Mismatch mismatch = mismatchAcrossAPeriod();
         Society society = mismatch.society();
