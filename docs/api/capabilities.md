@@ -10,8 +10,8 @@ method and path, and `GET /api/v1/me/capabilities` returns the keys the caller m
 
 Role rules that the table shows: an `ACCOUNTANT` drafts money commands (requests a payout,
 creates or edits a vendor, proposes bank details) but never approves or executes one. A
-`FACILITY_MANAGER` has no finance access; the helpdesk, amenity, asset and gate endpoints it
-will use do not exist yet.
+`FACILITY_MANAGER` manages assets and categories without finance access. Only the committee
+can change purchase cost, depreciation and ledger account. Auditors can read these fields.
 
 | Action | PLATFORM_ADMIN | SECRETARY | TREASURER | COMMITTEE_MEMBER | OWNER | TENANT | GUARD | AUDITOR | FACILITY_MANAGER | ACCOUNTANT |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -31,6 +31,14 @@ will use do not exist yet.
 | `PUT /api/v1/approvals/policies/{subjectType}` | | yes | | | | | | | | |
 | `GET /api/v1/approvals/{roundId}` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/approvals/{roundId}/decisions` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/asset-categories` | | yes | yes | yes | | | | yes | yes | |
+| `POST /api/v1/asset-categories` | | yes | yes | yes | | | | | yes | |
+| `GET /api/v1/asset-categories/{categoryId}` | | yes | yes | yes | | | | yes | yes | |
+| `GET /api/v1/assets` | | yes | yes | yes | | | | yes | yes | |
+| `POST /api/v1/assets` | | yes | yes | yes | | | | | yes | |
+| `GET /api/v1/assets/{assetId}` | | yes | yes | yes | | | | yes | yes | |
+| `PATCH /api/v1/assets/{assetId}` | | yes | yes | yes | | | | | yes | |
+| `POST /api/v1/assets/{assetId}/retire` | | yes | yes | yes | | | | | yes | |
 | `GET /api/v1/audit-log` | | | | | | | | yes | | |
 | `GET /api/v1/audit-log/checkpoint` | | | | | | | | yes | | |
 | `POST /api/v1/audit-log/verification` | | | | | | | | yes | | |
@@ -59,6 +67,7 @@ will use do not exist yet.
 | `POST /api/v1/committee/delegations` | | yes | | | | | | | | |
 | `GET /api/v1/committee/delegations/{delegationId}` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/committee/delegations/{delegationId}/revoke` | | yes | | | | | | | | |
+| `POST /api/v1/copilot/answers` | | yes | yes | yes | yes | yes | yes | yes | | |
 | `GET /api/v1/copilot/knowledge/search` | | yes | yes | yes | yes | yes | yes | yes | | |
 | `POST /api/v1/copilot/queries` | | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `GET /api/v1/copilot/query-templates` | | yes | yes | yes | yes | yes | yes | yes | yes | yes |
@@ -91,6 +100,8 @@ will use do not exist yet.
 | `POST /api/v1/gate/visits/{visitId}/exit` | | | | | | | yes | | | |
 | `PUT /api/v1/gate/visits/{visitId}/fallback` | | yes | yes | yes | | | yes | | | |
 | `POST /api/v1/gate/visits/{visitId}/holds` | | yes | | | | | | | | |
+| `PUT /api/v1/gate/worker-entries/{entryId}` | | | | | | | yes | | | |
+| `POST /api/v1/gate/worker-entries/{entryId}/exit` | | | | | | | yes | | | |
 | `GET /api/v1/governance/notice-policy` | | yes | yes | yes | | | | yes | | |
 | `PUT /api/v1/governance/notice-policy` | | yes | | | | | | | | |
 | `GET /api/v1/governance/voting-policy` | | yes | yes | yes | | | | yes | | |
@@ -127,6 +138,7 @@ will use do not exist yet.
 | `POST /api/v1/me/notices/{noticeId}/read` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `GET /api/v1/me/vehicles` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/me/visits` | | yes | yes | yes | yes | yes | | yes | | |
+| `GET /api/v1/me/workers` | | yes | yes | yes | yes | yes | | | | |
 | `POST /api/v1/meetings` | | yes | | | | | | | | |
 | `GET /api/v1/meetings/{meetingId}` | | yes | yes | yes | | | | yes | | |
 | `DELETE /api/v1/meetings/{meetingId}/attendance/{membershipId}` | | yes | yes | yes | | | | | | |
@@ -237,3 +249,13 @@ will use do not exist yet.
 | `POST /api/v1/vendors/{vendorId}/bank-revisions/{revisionId}/approve` | | | | yes | | | | | | |
 | `POST /api/v1/vendors/{vendorId}/deactivate` | | | yes | | | | | | | |
 | `GET /api/v1/vendors/{vendorId}/outstanding` | | yes | yes | yes | | | | yes | | |
+| `GET /api/v1/workers` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/workers` | | yes | yes | yes | yes | yes | | | | |
+| `GET /api/v1/workers/{workerId}` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/workers/{workerId}/assignments` | | yes | yes | yes | yes | yes | | | | |
+| `DELETE /api/v1/workers/{workerId}/assignments/{assignmentId}` | | yes | yes | yes | yes | yes | | | | |
+| `POST /api/v1/workers/{workerId}/deactivate` | | yes | yes | yes | | | | | | |
+| `POST /api/v1/workers/{workerId}/decision` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/workers/{workerId}/entries` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/workers/{workerId}/passcode` | | yes | yes | yes | | | | | | |
+| `POST /api/v1/workers/{workerId}/phone-reveal` | | yes | | | | | | | | |

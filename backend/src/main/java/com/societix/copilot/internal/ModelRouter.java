@@ -30,7 +30,7 @@ import java.util.concurrent.TimeUnit;
  *   <li>tries the use case's models in order, each under its own concurrency limit, retrying only timeouts,
  *       throttling and 5xx with capped exponential backoff, never sooner than the provider's Retry-After, and
  *       moving on to the next model when that pause cannot fit in the deadline;
- *   <li>stops at the use case's deadline, cancelling the attempt in flight, so the caller always gets a
+ *   <li>stops at the use case's deadline, or the request's when that is shorter, cancelling the attempt in flight, so the caller always gets a
  *       result or a typed failure in time.
  * </ol>
  */
@@ -77,7 +77,8 @@ final class ModelRouter implements TextGenerator, AutoCloseable {
             throw new IllegalArgumentException("No copilot model is configured for this use case");
         }
         long started = System.nanoTime();
-        long deadline = started + plan.deadline().toNanos();
+        Duration budget = request.deadline() == null ? plan.deadline() : min(request.deadline(), plan.deadline());
+        long deadline = started + budget.toNanos();
         for (GenerationContextChunk chunk : request.contextChunks()) {
             if (!allowedContextKinds.contains(chunk.kind())) {
                 return finish(request, started, new GenerationFailure(Reason.REFUSED_BY_GUARD,
@@ -108,7 +109,7 @@ final class ModelRouter implements TextGenerator, AutoCloseable {
         }
         GenerationFailure cutOff =
                 new GenerationFailure(Reason.TIMEOUT, "No model answered before the use case deadline");
-        outcome.completeOnTimeout(cutOff, plan.deadline().plus(SAFETY_MARGIN).toNanos(), TimeUnit.NANOSECONDS);
+        outcome.completeOnTimeout(cutOff, budget.plus(SAFETY_MARGIN).toNanos(), TimeUnit.NANOSECONDS);
         return outcome.whenComplete((result, ignored) -> {
             if (result == cutOff) {
                 task.cancel(true);
