@@ -26,6 +26,11 @@ will use do not exist yet.
 | `POST /api/v1/accounting-periods/{periodId}/confirm-close` | | yes | | | | | | yes | | |
 | `POST /api/v1/accounting-periods/{periodId}/reject-close` | | yes | yes | | | | | yes | | |
 | `POST /api/v1/accounting-periods/{periodId}/start-close` | | | yes | | | | | | | |
+| `GET /api/v1/approvals/inbox` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/approvals/policies/{subjectType}` | | yes | yes | yes | | | | yes | | |
+| `PUT /api/v1/approvals/policies/{subjectType}` | | yes | | | | | | | | |
+| `GET /api/v1/approvals/{roundId}` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/approvals/{roundId}/decisions` | | yes | yes | yes | | | | | | |
 | `GET /api/v1/audit-log` | | | | | | | | yes | | |
 | `GET /api/v1/audit-log/checkpoint` | | | | | | | | yes | | |
 | `POST /api/v1/audit-log/verification` | | | | | | | | yes | | |

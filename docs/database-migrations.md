@@ -53,7 +53,8 @@ backend/src/main/resources/db/migration/
 ├── V47__create_polls.sql              # SOC-167 non-binding polls and their responses
 ├── V48__create_live_quorum.sql        # SOC-161 vote weighting, voter pools, frozen voter roll, attendance
 ├── V49__create_copilot_query_layer.sql # SOC-182 copilot views and the copilot query log
-└── V50__create_knowledge_index.sql # SOC-180 pgvector knowledge index of help articles
+├── V50__create_knowledge_index.sql # SOC-180 pgvector knowledge index of help articles
+└── V51__create_approval_chains.sql    # SOC-114 versioned approval policies, levels, rounds and decisions
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -105,6 +106,7 @@ Recent and reserved versions:
 | V48 | SOC-161 ([#79](https://github.com/ayushrai007/Societix/pull/79)) | `V48__create_live_quorum.sql`: society vote weighting, a voter pool and optional quorum per meeting, the voter roll frozen with the notice, attendance, and the `COMMITTEE_ELECTION` meeting type |
 | V49 | SOC-182 ([#81](https://github.com/ayushrai007/Societix/pull/81)) | `V49__create_copilot_query_layer.sql`: `copilot_view_ledger_activity`, a `security_invoker` view the runtime role may only read, and `copilot_query_log`, insert-only, with each query's outcome and the SHA-256 and length of its request. It merges after V48 (SOC-161, #79). |
 | V50 | SOC-180 ([#82](https://github.com/ayushrai007/Societix/pull/82); merges after SOC-182's V49, [#81](https://github.com/ayushrai007/Societix/pull/81)) | `V50__create_knowledge_index.sql`: the `vector` extension, `knowledge_source` and `knowledge_chunk` with `vector(1024)` embeddings and an HNSW cosine index, read policy `tenant_id IS NULL OR tenant_id = app.tenant_id`, the `knowledge_store_help_chunk` and `knowledge_prune_help_chunks` definer functions, and the first four HELP articles ([API](api/knowledge-index.md)) |
+| V51 | SOC-114 ([#83](https://github.com/ayushrai007/Societix/pull/83), stacked on #75; merges after #76's V46 and the V47–V50 PRs) | `V51__create_approval_chains.sql`: `approval_policy` (versioned per subject type), `approval_level` (threshold and required approvals), `approval_round` (pins the policy version, one pending round per subject) and `approval_decision` (round version, the `Idempotency-Key` it was made under, a check that the decider is never the round's maker); forced RLS; the runtime role may update only a round's progress columns |
 
 ### Order of the reserved versions
 
