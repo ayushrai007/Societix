@@ -85,7 +85,8 @@ class ErdDiagramIT {
                 "bank_signatory"));
         modules.put("gate", List.of("gate_entry_point", "gate_device", "gate_guard_shift", "gate_policy",
                 "gate_visit", "gate_operation", "gate_visit_recipient", "gate_delivery_preference", "gate_parcel",
-                "gate_visit_hold", "vehicle", "vehicle_tag", "parking_area", "parking_slot", "parking_allotment"));
+                "gate_visit_hold", "vehicle", "vehicle_tag", "parking_area", "parking_slot", "parking_allotment",
+                "worker", "worker_assignment", "worker_credential", "worker_entry", "worker_entry_request"));
         return modules;
     }
 

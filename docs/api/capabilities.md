@@ -100,6 +100,8 @@ can change purchase cost, depreciation and ledger account. Auditors can read the
 | `POST /api/v1/gate/visits/{visitId}/exit` | | | | | | | yes | | | |
 | `PUT /api/v1/gate/visits/{visitId}/fallback` | | yes | yes | yes | | | yes | | | |
 | `POST /api/v1/gate/visits/{visitId}/holds` | | yes | | | | | | | | |
+| `PUT /api/v1/gate/worker-entries/{entryId}` | | | | | | | yes | | | |
+| `POST /api/v1/gate/worker-entries/{entryId}/exit` | | | | | | | yes | | | |
 | `GET /api/v1/governance/notice-policy` | | yes | yes | yes | | | | yes | | |
 | `PUT /api/v1/governance/notice-policy` | | yes | | | | | | | | |
 | `GET /api/v1/governance/voting-policy` | | yes | yes | yes | | | | yes | | |
@@ -136,6 +138,7 @@ can change purchase cost, depreciation and ledger account. Auditors can read the
 | `POST /api/v1/me/notices/{noticeId}/read` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `GET /api/v1/me/vehicles` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/me/visits` | | yes | yes | yes | yes | yes | | yes | | |
+| `GET /api/v1/me/workers` | | yes | yes | yes | yes | yes | | | | |
 | `POST /api/v1/meetings` | | yes | | | | | | | | |
 | `GET /api/v1/meetings/{meetingId}` | | yes | yes | yes | | | | yes | | |
 | `DELETE /api/v1/meetings/{meetingId}/attendance/{membershipId}` | | yes | yes | yes | | | | | | |
@@ -237,3 +240,13 @@ can change purchase cost, depreciation and ledger account. Auditors can read the
 | `POST /api/v1/vendors/{vendorId}/bank-revisions/{revisionId}/approve` | | | | yes | | | | | | |
 | `POST /api/v1/vendors/{vendorId}/deactivate` | | | yes | | | | | | | |
 | `GET /api/v1/vendors/{vendorId}/outstanding` | | yes | yes | yes | | | | yes | | |
+| `GET /api/v1/workers` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/workers` | | yes | yes | yes | yes | yes | | | | |
+| `GET /api/v1/workers/{workerId}` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/workers/{workerId}/assignments` | | yes | yes | yes | yes | yes | | | | |
+| `DELETE /api/v1/workers/{workerId}/assignments/{assignmentId}` | | yes | yes | yes | yes | yes | | | | |
+| `POST /api/v1/workers/{workerId}/deactivate` | | yes | yes | yes | | | | | | |
+| `POST /api/v1/workers/{workerId}/decision` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/workers/{workerId}/entries` | | yes | yes | yes | | | | yes | | |
+| `POST /api/v1/workers/{workerId}/passcode` | | yes | yes | yes | | | | | | |
+| `POST /api/v1/workers/{workerId}/phone-reveal` | | yes | | | | | | | | |
