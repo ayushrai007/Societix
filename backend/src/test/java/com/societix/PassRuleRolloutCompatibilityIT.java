@@ -88,6 +88,7 @@ class PassRuleRolloutCompatibilityIT {
     private static Resolution expired;
     private static Resolution guarded;
     private static byte[] closedMotionDigest;
+    private static final Map<String, String> V56_COLUMNS = new LinkedHashMap<>();
     private static final Map<String, String> rowsOnV56 = new LinkedHashMap<>();
     private static final Map<String, String> rowsAfterUpgrade = new LinkedHashMap<>();
 
@@ -99,6 +100,7 @@ class PassRuleRolloutCompatibilityIT {
     @Test
     void theUpgradeMarksEveryExistingResolutionAndChangesNothingElse() {
         assertThat(rowsOnV56).hasSize(5).doesNotContainValue(null);
+        assertThat(V56_COLUMNS.get("governance_resolution")).contains("closes_at").doesNotContain("pass_rule");
         assertThat(rowsAfterUpgrade).as("every V56 column of every row, before and after").isEqualTo(rowsOnV56);
 
         JdbcTemplate owner = owner();
@@ -379,14 +381,16 @@ class PassRuleRolloutCompatibilityIT {
         }
     }
 
-    /** Every row of the e-voting tables, without the columns V66 adds. */
+    /** Every row of the e-voting tables, in the columns V56 gave them; the first call, on V56, records those. */
     private static void snapshot(JdbcTemplate owner, Map<String, String> rows) {
         for (String table : List.of("governance_resolution", "governance_ballot_participation", "governance_ballot",
                 "governance_resolution_tally", "governance_ballot_rejection")) {
-            rows.put(table, owner.queryForObject("""
-                    SELECT string_agg(r.kept::text, E'\\n' ORDER BY r.kept::text) FROM (SELECT to_jsonb(t) - '{before_pass_rules,
-                        pass_rule,pass_base,pass_numerator,pass_denominator,quorum_required,outcome}'::text[] AS kept FROM %s t) r
-                    """.formatted(table), String.class));
+            String columns = V56_COLUMNS.computeIfAbsent(table, name -> owner.queryForObject("""
+                    SELECT string_agg(attname, ', ' ORDER BY attnum) FROM pg_attribute
+                    WHERE attrelid = ?::regclass AND attnum > 0 AND NOT attisdropped
+                    """, String.class, name));
+            rows.put(table, owner.queryForObject("SELECT string_agg(r::text, E'\\n' ORDER BY r::text) FROM (SELECT " + columns
+                    + " FROM " + table + ") r", String.class));
         }
     }
 
