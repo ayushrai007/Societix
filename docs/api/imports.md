@@ -19,6 +19,7 @@ Another society's job returns `404`. Errors are `application/problem+json`
 | `POST /api/v1/imports`, `PUT /api/v1/imports/{id}/mappings`, `POST /api/v1/imports/{id}/commit` | `TREASURER` or `SECRETARY` |
 | `GET /api/v1/imports/{id}`, `GET .../ledgers`, `GET .../errors` | `TREASURER`, `SECRETARY` or `AUDITOR` |
 | `POST /api/v1/imports/{id}/verifications`, `POST .../verifications/{runId}/accept` (SOC-202) | `TREASURER` |
+| Sign-off decisions on an acceptance: `POST /api/v1/approvals/{roundId}/decisions` | whoever the society's `IMPORT_VERIFICATION_ACCEPTANCE` policy names at the round's level, never the requesting treasurer ([approvals](approvals.md)) |
 | `GET /api/v1/imports/{id}/verifications`, `GET .../verifications/{runId}`, `GET .../{runId}/lines` (SOC-202) | `TREASURER`, `SECRETARY`, `AUDITOR` or `ACCOUNTANT`, the readers of the ledger reports |
 
 ## Upload and preview: `POST /api/v1/imports`
@@ -176,7 +177,7 @@ counts as verified.
   "id": "…", "importId": "…", "runNumber": 1, "status": "MISMATCHED", "version": 0, "latest": true,
   "fileSha256": "…", "openingDate": "2026-12-01", "lastDate": "2026-12-02", "runOn": "2026-12-26",
   "counts": {"lines": 12, "matched": 11, "mismatched": 1, "unverifiable": 0},
-  "createdBy": "…", "createdAt": "…", "acceptance": null
+  "createdBy": "…", "createdAt": "…", "acceptance": null, "signOff": null
 }
 ```
 
@@ -222,8 +223,10 @@ pages its lines in order (`status` filters, for example `MISMATCHED`). A line:
 ### Accepting differences: `POST /api/v1/imports/{id}/verifications/{runId}/accept`
 
 `{"expectedVersion": 0, "reason": "…"}` (1 to 1000 characters) with an `Idempotency-Key`. A treasurer
-records why the latest run's differences are accepted; the run becomes `ACCEPTED` with `acceptance`
-(who, when, why) and `version` goes up by one. The lines do not change: acceptance explains a
+records why the latest run's differences are accepted. Under the default sign-off policy the run becomes
+`ACCEPTED` at once (`200`) with `acceptance` (who, when, why) and `version` goes up by one. When the
+society's policy asks for other sign-offs, the answer is `202` with the run still `MISMATCHED` and a
+pending `signOff` round (below). The lines do not change: acceptance explains a
 discrepancy, it never removes one. The run and every acceptance are in the audit chain
 (`IMPORT_VERIFICATION_RECORDED`, `IMPORT_MISMATCH_ACCEPTED`).
 
@@ -232,10 +235,64 @@ discrepancy, it never removes one. The run and every acceptance are in the audit
 | `409 SOC-409-STALE-VERSION` | `expectedVersion` is not the run's version |
 | `409 SOC-409-CONFLICT-IMPORT` | A later run exists |
 | `409 SOC-409-INVALID-TRANSITION-IMPORT` | The run is `VERIFIED` (nothing to accept) or already `ACCEPTED` |
+| `409` | The sign-off policy could never be completed: a level names the requesting treasurer, or the committee, the treasurer aside, has too few people to fill its levels ([approvals](approvals.md)). No round opens and the run stays an ordinary unaccepted `MISMATCHED` run; ask again once the policy is fixed |
+
+### Sign-off on an acceptance [Decided 2026-12-26]
+
+**Decided by the product owner on 2026-12-26:** who signs off an acceptance is configurable, "like the
+hierarchy thing": a society can choose who else must sign off (for example the secretary) or a hierarchy
+of sign-offs. It reuses the SOC-114 approval chains ([approvals](approvals.md)) with the subject type
+`IMPORT_VERIFICATION_ACCEPTANCE`; the secretary sets it with
+`PUT /api/v1/approvals/policies/IMPORT_VERIFICATION_ACCEPTANCE`, as for payouts.
+
+- **The treasurer's request is their own sign-off.** The requesting treasurer is the round's maker, and the
+  policy's levels are who else must sign off, in order. A level may name a committee role
+  (`approverRole`) or one person (`approverUserId`) and how many approvals it needs. Thresholds do not
+  apply: an acceptance has no amount, so every level applies.
+- **The default is today's rule.** A society that never set the policy gets version 1 with no levels: the
+  treasurer accepts alone, no round opens and `signOff` stays `null`. `{"levels": []}` goes back to it.
+- **Example**, the secretary and then two committee members:
+
+  ```json
+  {"levels": [{"requiredApprovals": 1, "approverRole": "SECRETARY"},
+              {"requiredApprovals": 2, "approverRole": "COMMITTEE_MEMBER"}]}
+  ```
+
+- **While the round is pending** the run stays `MISMATCHED`, so the import still holds its periods' close.
+  The round is in the approvals inbox of whoever its current level allows; the maker never decides on it,
+  and a person decides once per round. `signOff` on the run shows it:
+
+  ```json
+  "signOff": {"roundId": "…", "status": "PENDING", "version": 2, "currentLevel": 2, "finalLevel": 2,
+              "requiredApprovals": 2, "approvalsAtLevel": 1, "approverRole": "COMMITTEE_MEMBER",
+              "approverUserId": null, "requestedBy": "…", "reason": "…", "requestedAt": "…"}
+  ```
+
+- **Approved.** The decision that approves the last level accepts the run in the same transaction: it
+  becomes `ACCEPTED` with the requesting treasurer as `acceptedBy` and their reason, and is audited as
+  `IMPORT_MISMATCH_ACCEPTED`, exactly as a direct acceptance. That transaction takes the same locks as a
+  request, in the same order (import job, society period lock, run, round), so the acceptance is
+  published under the period lock like any other.
+- **Rejected.** A rejection (with a reason) ends the round; the run stays `MISMATCHED` and is not
+  accepted. The treasurer may ask again, which opens a new round.
+- **Superseded.** A new verification run closes the previous run's pending round (`CLOSED`): the older
+  run can no longer be accepted, and its sign-offs never count for the new one. Asking again with another
+  reason, or by another treasurer, supersedes the pending round and approval starts again; asking again
+  with the same reason returns the same round.
+- **Rounds pin their policy.** A policy change applies to the next request; a pending round keeps the
+  version it opened under.
+- **Never a round no one can complete.** A policy naming one person at two levels is refused when it is
+  set (`400`). A request whose round could not be completed, because a level names the requesting
+  treasurer or the committee has too few other people for its levels, is refused with `409` before the
+  round opens, so no sign-off is left pending for good: the period's close waits only on the import being
+  verified or accepted, and the same request succeeds once the policy is fixed.
+- The database refuses to accept a run while it has a pending sign-off round (V65), and keeps each
+  round's request (who asked and why) in the insert-only `import_verification_acceptance_request`.
 
 ### Closing the imported periods
 
-An import counts as verified when its latest run is `VERIFIED` or `ACCEPTED`. Until then, an accounting
+An import counts as verified when its latest run is `VERIFIED` or `ACCEPTED`. A run waiting for sign-off
+is still `MISMATCHED` and does not count. Until then, an accounting
 period that overlaps its dates (opening date to last imported date) **cannot start closing or be
 confirmed closed**: `409 SOC-409-CONFLICT-ACCOUNTING-PERIOD` naming the import. The treasury close asks a
 `PeriodCloseGuard` that the migration module implements, so treasury does not depend on migration.

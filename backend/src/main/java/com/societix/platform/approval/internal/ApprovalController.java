@@ -130,19 +130,21 @@ public class ApprovalController {
             @NotNull Long expectedVersion,
             @Size(max = 500) String reason) {}
 
-    public record PolicyRequest(@NotNull @Size(min = 1, max = 10) List<ApprovalLevelSpec> levels) {}
+    /** An empty list is valid only for a subject type whose default policy is empty; the engine checks. */
+    public record PolicyRequest(@NotNull @Size(max = 10) List<ApprovalLevelSpec> levels) {}
 
     public record InboxPage(List<RoundResponse> items, String nextCursor) {}
 
     public record RoundResponse(
             UUID id, String subjectType, UUID subjectId, Long amountMinor, UUID makerId, UUID policyId,
             int policyVersion, String status, int currentLevel, int finalLevel, int requiredApprovals,
-            int approvalsAtLevel, long version, Instant openedAt) {
+            int approvalsAtLevel, String approverRole, UUID approverUserId, long version, Instant openedAt) {
 
         static RoundResponse from(ApprovalRound round) {
             return new RoundResponse(round.id(), round.subjectType(), round.subjectId(), round.amountMinor(),
                     round.makerId(), round.policyId(), round.policyVersion(), round.status().name(),
                     round.currentLevel(), round.finalLevel(), round.requiredApprovals(), round.approvalsAtLevel(),
+                    round.approverRole() == null ? null : round.approverRole().name(), round.approverUserId(),
                     round.version(), round.openedAt());
         }
     }

@@ -1,11 +1,17 @@
 package com.societix.platform.approval;
 
 import com.societix.platform.approval.internal.ApprovalRepository;
+import com.societix.platform.identity.domain.Role;
 import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.web.StaleVersionException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
@@ -15,9 +21,18 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * The approval engine (SOC-114). A subject type with no policy gets the default policy on first use:
- * one level that applies to every amount and needs one approval, which is the SOC-106 maker-checker
- * rule. Work on one subject is serialized with a transaction-scoped advisory lock.
+ * The approval engine (SOC-114). A subject type with no policy gets its default policy on first use:
+ * unless its handler says otherwise, one level that applies to every amount and needs one approval,
+ * which is the SOC-106 maker-checker rule. A level may limit who approves at it to one committee role or
+ * one person. Work on one subject is serialized with a transaction-scoped advisory lock.
+ *
+ * <p>A round never opens when no one could complete it, since a round that can only stay pending holds its
+ * subject (and, for a sign-off, a period close) for good. Each person decides once per round and the maker
+ * never decides, so a policy is refused when it names one person at two levels ({@link #definePolicy},
+ * {@code 400}), and a round is refused with {@code 409} when a level that limits who approves names the
+ * maker, or when the society's committee, the maker aside, has too few distinct people to fill every
+ * level that applies ({@link #openIfRequired}). A policy whose levels limit no one opens as before: any
+ * committee decider may approve, and the round waits for one.
  */
 @Service
 public class ApprovalEngine {
@@ -40,14 +55,20 @@ public class ApprovalEngine {
     // ---- policies ------------------------------------------------------------------------------------
 
     /**
-     * Stores a new policy version. Level 1 applies to every amount; each later level needs a threshold
-     * no lower than the one before. Rounds already open keep the version they pinned.
+     * Stores a new policy version. Level 1 applies to every amount; a later level applies to every amount
+     * too, or above a threshold no lower than the one before. Rounds already open keep the version they
+     * pinned.
      */
     @Transactional
     public ApprovalPolicyView definePolicy(UUID tenantId, UUID actorId, String subjectType, List<ApprovalLevelSpec> levels) {
         tenantSql.setTenant(tenantId);
         String type = subjectType(subjectType);
-        validate(levels);
+        validate(levels, handler(type));
+        for (ApprovalLevelSpec level : levels) {
+            if (level.approverUserId() != null && !repository.isCommitteeMember(level.approverUserId())) {
+                throw badRequest("approverUserId must be an approved member of the society with a committee role");
+            }
+        }
         repository.lock("approval-policy:" + tenantId + ":" + type);
         UUID id = UUID.randomUUID();
         repository.insertPolicy(tenantId, id, type, repository.nextPolicyVersion(type), actorId, levels);
@@ -68,9 +89,15 @@ public class ApprovalEngine {
         repository.lock("approval-policy:" + tenantId + ":" + type);
         return repository.currentPolicy(type).orElseGet(() -> {
             UUID id = UUID.randomUUID();
-            repository.insertPolicy(tenantId, id, type, 1, null, DEFAULT_LEVELS);
+            ApprovalSubjectHandler handler = handler(type);
+            repository.insertPolicy(tenantId, id, type, 1, null, handler == null ? DEFAULT_LEVELS : handler.defaultLevels());
             return repository.policy(id);
         });
+    }
+
+    private ApprovalSubjectHandler handler(String type) {
+        return handlers.orderedStream().filter(candidate -> candidate.subjectType().equals(type)).findFirst()
+                .orElse(null);
     }
 
     // ---- rounds --------------------------------------------------------------------------------------
@@ -83,6 +110,18 @@ public class ApprovalEngine {
     @Transactional
     public ApprovalRound open(UUID tenantId, String subjectType, UUID subjectId, String subjectDigest, Long amountMinor,
             UUID makerId) {
+        return openIfRequired(tenantId, subjectType, subjectId, subjectDigest, amountMinor, makerId)
+                .orElseThrow(() -> new IllegalStateException("The " + subjectType + " policy has no levels"));
+    }
+
+    /**
+     * As {@link #open}, except that when the current policy has no levels, so the maker's own request is
+     * enough, no round opens and the answer is empty. A pending round for another subject is still
+     * superseded; a pending round for this one stays, under the version it pinned.
+     */
+    @Transactional
+    public Optional<ApprovalRound> openIfRequired(UUID tenantId, String subjectType, UUID subjectId,
+            String subjectDigest, Long amountMinor, UUID makerId) {
         tenantSql.setTenant(tenantId);
         String type = subjectType(subjectType);
         repository.lock(subjectLock(tenantId, type, subjectId));
@@ -92,16 +131,22 @@ public class ApprovalEngine {
             ApprovalRound round = pending.get();
             if (round.subjectDigest().equals(subjectDigest) && round.makerId().equals(makerId)
                     && java.util.Objects.equals(round.amountMinor(), amountMinor)) {
-                return round;
+                return Optional.of(round);
             }
             repository.advance(round.id(), round.version(), ApprovalRoundStatus.SUPERSEDED, round.currentLevel(), now);
         }
         ApprovalPolicyView policy = policyFor(tenantId, type);
+        if (policy.levels().isEmpty()) {
+            return Optional.empty();
+        }
         int finalLevel = applicableLevels(policy.levels(), amountMinor);
+        // Refused here, in the caller's transaction, so nothing is left pending: a superseded round above
+        // rolls back with the refusal.
+        checkCompletable(type, policy.levels().subList(0, finalLevel), makerId);
         UUID id = UUID.randomUUID();
         repository.insertRound(tenantId, id, type, subjectId, subjectDigest, amountMinor, makerId, policy.id(),
                 finalLevel, now);
-        return repository.round(id).orElseThrow();
+        return repository.round(id);
     }
 
     @Transactional(readOnly = true)
@@ -130,8 +175,8 @@ public class ApprovalEngine {
             throw new StaleVersionException("approval round", seen.version());
         }
         check(seen, deciderId, decision, reason);
-        ApprovalSubjectHandler handler = handlers.orderedStream()
-                .filter(candidate -> candidate.subjectType().equals(seen.subjectType())).findFirst().orElse(null);
+        checkEligible(seen, deciderId);
+        ApprovalSubjectHandler handler = handler(seen.subjectType());
         if (handler == null) {
             repository.lock(subjectLock(tenantId, seen.subjectType(), seen.subjectId()));
             ApprovalRound round = repository.round(roundId).orElseThrow(ApprovalEngine::notFound);
@@ -178,6 +223,7 @@ public class ApprovalEngine {
         repository.lock(subjectLock(tenantId, subject[0], UUID.fromString(subject[1])));
         ApprovalRound round = repository.round(roundId).orElseThrow(ApprovalEngine::notFound);
         check(round, deciderId, decision, reason);
+        checkEligible(round, deciderId);
         Instant now = now();
         repository.insertDecision(round, deciderId, decision.name(), reason == null ? null : reason.trim(), now,
                 idempotencyKey);
@@ -248,6 +294,81 @@ public class ApprovalEngine {
         }
     }
 
+    /** At a level limited to one person or one role, only that person or a holder of that role decides. */
+    private void checkEligible(ApprovalRound round, UUID deciderId) {
+        if (round.approverUserId() != null && !round.approverUserId().equals(deciderId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Level " + round.currentLevel() + " of this approval round is for one named person");
+        }
+        if (round.approverRole() != null && !repository.holdsRole(deciderId, round.approverRole())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Level " + round.currentLevel() + " of this approval round needs a " + round.approverRole().name());
+        }
+    }
+
+    /**
+     * Refuses a round that no one could complete. Only levels that limit who approves are checked, so a
+     * policy that limits no one behaves as before. A level naming the maker can never be decided. Otherwise
+     * the applicable levels' approvals need that many distinct deciders, each eligible at the level they
+     * fill and none of them the maker, from the society's current committee (each person decides once
+     * per round): a matching of approvals to people, found by augmenting paths.
+     */
+    private void checkCompletable(String type, List<ApprovalLevelSpec> levels, UUID makerId) {
+        if (levels.stream().allMatch(level -> level.approverRole() == null && level.approverUserId() == null)) {
+            return;
+        }
+        for (int i = 0; i < levels.size(); i++) {
+            if (makerId.equals(levels.get(i).approverUserId())) {
+                throw new ApprovalConflictException("Level " + (i + 1) + " of the " + type + " policy names the"
+                        + " person making this request, who cannot decide on their own request, so the round could"
+                        + " never be completed and is not opened; change the policy, or have someone else ask");
+            }
+        }
+        Map<UUID, Set<Role>> committee = new HashMap<>(repository.committeeRoles());
+        committee.remove(makerId);
+        List<UUID> people = new ArrayList<>(committee.keySet());
+        List<Integer> slots = new ArrayList<>();
+        for (int i = 0; i < levels.size(); i++) {
+            for (int n = 0; n < levels.get(i).requiredApprovals(); n++) {
+                slots.add(i);
+            }
+        }
+        int[] filledBy = new int[people.size()];
+        Arrays.fill(filledBy, -1);
+        for (int slot = 0; slot < slots.size(); slot++) {
+            if (!assign(slot, slots, levels, people, committee, filledBy, new boolean[people.size()])) {
+                int level = slots.get(slot);
+                throw new ApprovalConflictException("Level " + (level + 1) + " of the " + type + " policy cannot be"
+                        + " completed: each person decides once per round and the maker never does, and the"
+                        + " committee has too few other people who may decide at every level that applies, so the"
+                        + " round is not opened; change the policy or the committee, then ask again");
+            }
+        }
+    }
+
+    private static boolean assign(int slot, List<Integer> slots, List<ApprovalLevelSpec> levels, List<UUID> people,
+            Map<UUID, Set<Role>> committee, int[] filledBy, boolean[] tried) {
+        ApprovalLevelSpec level = levels.get(slots.get(slot));
+        for (int person = 0; person < people.size(); person++) {
+            if (tried[person] || !eligible(level, people.get(person), committee.get(people.get(person)))) {
+                continue;
+            }
+            tried[person] = true;
+            if (filledBy[person] < 0 || assign(filledBy[person], slots, levels, people, committee, filledBy, tried)) {
+                filledBy[person] = slot;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean eligible(ApprovalLevelSpec level, UUID person, Set<Role> roles) {
+        if (level.approverUserId() != null) {
+            return level.approverUserId().equals(person);
+        }
+        return level.approverRole() == null || roles.contains(level.approverRole());
+    }
+
     /** The number of levels that apply to the amount: level 1 always, later ones above their threshold. */
     static int applicableLevels(List<ApprovalLevelSpec> levels, Long amountMinor) {
         int applicable = 1;
@@ -262,24 +383,49 @@ public class ApprovalEngine {
         return applicable;
     }
 
-    private static void validate(List<ApprovalLevelSpec> levels) {
-        if (levels == null || levels.isEmpty() || levels.size() > 10) {
-            throw badRequest("A policy needs between 1 and 10 levels");
+    private static void validate(List<ApprovalLevelSpec> levels, ApprovalSubjectHandler handler) {
+        boolean emptyAllowed = handler != null && handler.defaultLevels().isEmpty();
+        if (levels == null || (levels.isEmpty() && !emptyAllowed) || levels.size() > 10) {
+            throw badRequest(emptyAllowed ? "A policy has at most 10 levels" : "A policy needs between 1 and 10 levels");
         }
-        if (levels.getFirst().thresholdMinor() != null) {
-            throw badRequest("Level 1 applies to every amount and takes no threshold");
-        }
-        long previous = -1;
+        boolean hasAmount = handler == null || handler.hasAmount();
+        Long previous = null;
         for (int i = 0; i < levels.size(); i++) {
             ApprovalLevelSpec level = levels.get(i);
             if (level == null || level.requiredApprovals() < 1 || level.requiredApprovals() > 20) {
                 throw badRequest("Each level needs between 1 and 20 approvals");
             }
-            if (i > 0) {
-                if (level.thresholdMinor() == null || level.thresholdMinor() < 0 || level.thresholdMinor() < previous) {
-                    throw badRequest("Levels after the first need thresholds that do not decrease");
+            Long threshold = level.thresholdMinor();
+            if (threshold != null && !hasAmount) {
+                throw badRequest("This subject type has no amount, so its levels take no threshold");
+            }
+            if (i == 0 && threshold != null) {
+                throw badRequest("Level 1 applies to every amount and takes no threshold");
+            }
+            if (threshold == null && previous != null) {
+                throw badRequest("A level without a threshold cannot follow one with a threshold");
+            }
+            if (threshold != null && (threshold < 0 || (previous != null && threshold < previous))) {
+                throw badRequest("Levels after the first need thresholds that do not decrease");
+            }
+            if (threshold != null) {
+                previous = threshold;
+            }
+            if (level.approverRole() != null && level.approverUserId() != null) {
+                throw badRequest("A level names an approverRole or an approverUserId, not both");
+            }
+            if (level.approverRole() != null && !Role.COMMITTEE_ROLES.contains(level.approverRole())) {
+                throw badRequest("approverRole must be SECRETARY, TREASURER or COMMITTEE_MEMBER");
+            }
+            if (level.approverUserId() != null && level.requiredApprovals() != 1) {
+                throw badRequest("A level for one named person needs exactly one approval");
+            }
+            // Each person decides once per round, so the later of two levels naming them could never finish.
+            for (int j = 0; j < i; j++) {
+                if (level.approverUserId() != null && level.approverUserId().equals(levels.get(j).approverUserId())) {
+                    throw badRequest("Levels " + (j + 1) + " and " + (i + 1) + " name the same approverUserId; each"
+                            + " person decides once per round, so level " + (i + 1) + " could never be completed");
                 }
-                previous = level.thresholdMinor();
             }
         }
     }

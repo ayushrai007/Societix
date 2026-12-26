@@ -6,6 +6,11 @@ import com.societix.migration.source.SourceLedger;
 import com.societix.migration.source.SourceReadResult;
 import com.societix.migration.source.SourceVoucher;
 import com.societix.platform.BadRequestException;
+import com.societix.platform.approval.ApprovalConflictException;
+import com.societix.platform.approval.ApprovalDecisionType;
+import com.societix.platform.approval.ApprovalEngine;
+import com.societix.platform.approval.ApprovalRound;
+import com.societix.platform.approval.ApprovalRoundStatus;
 import com.societix.platform.error.ProblemCode;
 import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.jobs.BusinessCalendar;
@@ -15,6 +20,7 @@ import com.societix.treasury.posting.HistoryLedgerReads;
 import com.societix.treasury.posting.HistoryLedgerReads.ImportedSource;
 import com.societix.treasury.posting.HistoryLedgerReads.PeriodEnd;
 import com.societix.treasury.posting.PeriodCloseLock;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -41,6 +47,13 @@ import org.springframework.transaction.annotation.Transactional;
  * close lock and then the period row, and its guard only reads, so neither waits for the other in a cycle.
  * A close step that holds the lock first commits against the run that was latest before it; the run
  * published after it is then the latest run and holds every later close of those periods.
+ *
+ * <p>Accepting a mismatched run needs the sign-offs of the society's {@value VerificationSignOffHandler#SUBJECT_TYPE}
+ * approval policy (SOC-114). The requesting treasurer is the round's maker; with the default policy, which has
+ * no levels, no round opens and the treasurer's request accepts the run, as before. Otherwise the run is
+ * accepted only when the round is approved, in the transaction of the last sign-off, which takes the same
+ * locks in the same order as a request: the import job, the period close lock, the run, then the round. A new
+ * run closes the previous run's pending round.
  */
 @Service
 public class ImportVerificationService {
@@ -52,6 +65,7 @@ public class ImportVerificationService {
     private final HistoryLedgerReads ledger;
     private final BusinessCalendar calendar;
     private final PeriodCloseLock closes;
+    private final ApprovalEngine approvals;
 
     public ImportVerificationService(
             TenantSql tenantSql,
@@ -60,7 +74,8 @@ public class ImportVerificationService {
             HistoryImportService imports,
             HistoryLedgerReads ledger,
             BusinessCalendar calendar,
-            PeriodCloseLock closes) {
+            PeriodCloseLock closes,
+            ApprovalEngine approvals) {
         this.tenantSql = tenantSql;
         this.jobs = jobs;
         this.runs = runs;
@@ -68,12 +83,16 @@ public class ImportVerificationService {
         this.ledger = ledger;
         this.calendar = calendar;
         this.closes = closes;
+        this.approvals = approvals;
     }
 
     public record Page<T>(List<T> items, String nextCursor) {}
 
+    /** A run with its latest sign-off round and that round's request, when acceptance went through one. */
+    record RunView(VerificationRun run, ApprovalRound signOff, ImportVerificationRepository.AcceptanceRequest request) {}
+
     @Transactional
-    public VerificationRun verify(UUID tenantId, UUID actorId, UUID jobId, byte[] file) {
+    public RunView verify(UUID tenantId, UUID actorId, UUID jobId, byte[] file) {
         tenantSql.setTenant(tenantId);
         // The job's lock numbers its runs one at a time.
         ImportJob job = jobs.lock(jobId).orElseThrow(ImportNotFoundException::new);
@@ -141,6 +160,7 @@ public class ImportVerificationService {
 
         // Taken here, not before the reads, so a long comparison does not hold period closes back.
         closes.holdCloses(tenantId);
+        Optional<UUID> previous = runs.latestRunId(jobId);
         int matched = (int) lines.stream().filter(line -> line.status() == LineStatus.MATCHED).count();
         int mismatched = (int) lines.stream().filter(line -> line.status() == LineStatus.MISMATCHED).count();
         int unverifiable = lines.size() - matched - mismatched;
@@ -150,15 +170,18 @@ public class ImportVerificationService {
                 0, job.fileSha256(), openingDate, openingDate == null ? null : lastDate, calendar.today(tenantId),
                 lines.size(), matched, mismatched, unverifiable, actorId, null, null, null, null, true);
         runs.insert(tenantId, run, lines);
-        return runs.find(jobId, run.id()).orElseThrow();
+        // The previous run can no longer be accepted, so a sign-off waiting on it ends here.
+        previous.ifPresent(earlier -> approvals.close(tenantId, VerificationSignOffHandler.SUBJECT_TYPE, earlier));
+        return view(tenantId, runs.find(jobId, run.id()).orElseThrow());
     }
 
     /**
-     * Records a treasurer's reason for accepting the latest run's differences. The lines stay as they are:
-     * acceptance explains a discrepancy, it never removes one.
+     * Records a treasurer's reason for accepting the latest run's differences, or, when the society's policy
+     * needs other sign-offs, opens the round that collects them. The lines stay as they are: acceptance
+     * explains a discrepancy, it never removes one.
      */
     @Transactional
-    public VerificationRun accept(
+    public RunView accept(
             UUID tenantId, UUID actorId, UUID jobId, UUID runId, long expectedVersion, String reason) {
         tenantSql.setTenant(tenantId);
         if (reason == null || reason.isBlank() || reason.strip().length() > 1000) {
@@ -179,26 +202,76 @@ public class ImportVerificationService {
             throw new ImportConflictException(ProblemCode.INVALID_TRANSITION,
                     "The verification run is " + run.status() + "; only a MISMATCHED run can be accepted");
         }
-        runs.accept(runId, actorId, reason.strip());
-        return runs.find(jobId, runId).orElseThrow();
+        String why = reason.strip();
+        Optional<ApprovalRound> round = approvals.openIfRequired(
+                tenantId, VerificationSignOffHandler.SUBJECT_TYPE, runId, digest(runId, why), null, actorId);
+        if (round.isPresent()) {
+            runs.insertAcceptanceRequest(tenantId, round.get().id(), runId, actorId, why);
+        } else {
+            runs.accept(runId, actorId, why);
+        }
+        return view(tenantId, runs.find(jobId, runId).orElseThrow());
+    }
+
+    /**
+     * A sign-off decision from the approvals inbox. It takes the request's locks, records the decision, and
+     * accepts the run when the decision approves the round, with the requesting treasurer's reason.
+     */
+    @Transactional
+    public void decideAcceptance(
+            UUID tenantId, ApprovalRound round, UUID deciderId, ApprovalDecisionType decision, String reason) {
+        tenantSql.setTenant(tenantId);
+        // Called from the approvals inbox, so failures are the engine's 409s rather than the import API's.
+        UUID jobId = runs.findById(round.subjectId()).orElseThrow(ImportVerificationService::gone).jobId();
+        jobs.lock(jobId).orElseThrow(ImportVerificationService::gone);
+        closes.holdCloses(tenantId);
+        VerificationRun run = runs.lock(jobId, round.subjectId()).orElseThrow(ImportVerificationService::gone);
+        ApprovalRound decided = approvals.record(tenantId, round.id(), deciderId, decision, reason);
+        if (decided.status() != ApprovalRoundStatus.APPROVED) {
+            return;
+        }
+        // A newer run closes this round, so these hold; checked again so nothing accepts a stale run.
+        if (!run.latest() || run.status() != VerificationRun.Status.MISMATCHED) {
+            throw new ApprovalConflictException(
+                    "The verification run is no longer the latest MISMATCHED run, so it cannot be accepted");
+        }
+        ImportVerificationRepository.AcceptanceRequest request = runs.acceptanceRequest(round.id())
+                .orElseThrow(() -> new IllegalStateException("A sign-off round has no acceptance request"));
+        runs.accept(run.id(), request.requestedBy(), request.reason());
+    }
+
+    private static ApprovalConflictException gone() {
+        return new ApprovalConflictException("The verification run of this sign-off round is not available");
+    }
+
+    private RunView view(UUID tenantId, VerificationRun run) {
+        Optional<ApprovalRound> round = approvals.latest(tenantId, VerificationSignOffHandler.SUBJECT_TYPE, run.id());
+        return new RunView(run, round.orElse(null),
+                round.flatMap(found -> runs.acceptanceRequest(found.id())).orElse(null));
+    }
+
+    /** What a sign-off approves: this run's differences, for this reason. A new reason starts again. */
+    private static String digest(UUID runId, String reason) {
+        return HistoryImportService.sha256((runId + "\n" + reason).getBytes(StandardCharsets.UTF_8));
     }
 
     @Transactional(readOnly = true)
-    public VerificationRun run(UUID tenantId, UUID jobId, UUID runId) {
+    public RunView run(UUID tenantId, UUID jobId, UUID runId) {
         tenantSql.setTenant(tenantId);
         jobs.find(jobId).orElseThrow(ImportNotFoundException::new);
-        return runs.find(jobId, runId).orElseThrow(ImportNotFoundException::new);
+        return view(tenantId, runs.find(jobId, runId).orElseThrow(ImportNotFoundException::new));
     }
 
     @Transactional(readOnly = true)
-    public Page<VerificationRun> runs(UUID tenantId, UUID jobId, String cursor, Integer limit) {
+    public Page<RunView> runs(UUID tenantId, UUID jobId, String cursor, Integer limit) {
         tenantSql.setTenant(tenantId);
         jobs.find(jobId).orElseThrow(ImportNotFoundException::new);
         int size = Cursors.limit(limit);
         List<VerificationRun> rows = runs.page(jobId, number(cursor), size + 1);
         boolean more = rows.size() > size;
         List<VerificationRun> items = more ? rows.subList(0, size) : rows;
-        return new Page<>(List.copyOf(items), more ? Cursors.encode(String.valueOf(items.getLast().runNumber())) : null);
+        return new Page<>(items.stream().map(run -> view(tenantId, run)).toList(),
+                more ? Cursors.encode(String.valueOf(items.getLast().runNumber())) : null);
     }
 
     @Transactional(readOnly = true)

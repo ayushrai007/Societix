@@ -32,7 +32,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 /**
  * SOC-202 balance verification of a committed import. The treasurer runs it and may accept a mismatched
- * run with a reason; the committee readers of the ledger reports may read the results.
+ * run with a reason, with the sign-offs the society's policy asks for; the committee readers of the ledger
+ * reports may read the results.
  */
 @RestController
 @RequestMapping("/api/v1/imports/{id}/verifications")
@@ -84,7 +85,7 @@ public class ImportVerificationController {
             @PathVariable UUID id,
             @RequestParam(required = false) String cursor,
             @RequestParam(required = false) Integer limit) {
-        ImportVerificationService.Page<VerificationRun> page =
+        ImportVerificationService.Page<ImportVerificationService.RunView> page =
                 verifications.runs(RequestTenantContext.require(), id, cursor, limit);
         return new ImportJobResponse.PageResponse<>(
                 page.items().stream().map(ImportVerificationResponse::from).toList(), page.nextCursor());
@@ -110,7 +111,11 @@ public class ImportVerificationController {
                 page.items().stream().map(ImportVerificationResponse.LineResponse::from).toList(), page.nextCursor());
     }
 
-    /** Accepts the latest mismatched run's differences with a reason. The lines stay as they are. */
+    /**
+     * Accepts the latest mismatched run's differences with a reason ({@code 200}), or, when the society's
+     * sign-off policy needs others too, opens the sign-off round and answers {@code 202} with the run still
+     * {@code MISMATCHED}. The lines stay as they are.
+     */
     @PostMapping("/{runId}/accept")
     @PreAuthorize(TREASURER)
     public ResponseEntity<ImportVerificationResponse> accept(
@@ -123,8 +128,12 @@ public class ImportVerificationController {
         UUID user = userId(jwt);
         return idempotent.run(society, "POST /api/v1/imports/{id}/verifications/{runId}/accept", idempotencyKey,
                 List.of(user, id, runId, body), ImportVerificationResponse.class,
-                () -> ResponseEntity.ok(ImportVerificationResponse.from(verifications.accept(
-                        society, user, id, runId, body.expectedVersion(), body.reason()))));
+                () -> {
+                    ImportVerificationResponse response = ImportVerificationResponse.from(verifications.accept(
+                            society, user, id, runId, body.expectedVersion(), body.reason()));
+                    return ResponseEntity.status(response.status() == VerificationRun.Status.ACCEPTED
+                            ? HttpStatus.OK : HttpStatus.ACCEPTED).body(response);
+                });
     }
 
     private byte[] bytes(MultipartFile file) {
