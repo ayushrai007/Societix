@@ -1318,7 +1318,7 @@ _Bookable shared facilities with versioned policies, conflict-safe bookings, fee
 
 ### SOC-240 — Amenity resources, slots and versioned policy
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Amenities  |  **Labels:** `phase-3,amenities,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Amenities  |  **Labels:** `phase-3,amenities,nbh-review`
 
 **Description:** Amenities are absent from every Societix document although they are the most-used resident feature after gate and dues in most societies (inferred). Decision recorded in docs/04-the-6-modules.md: ship exclusive-slot booking with optional approval and fee after billing and receipts. Add amenity, amenity_unit (court 1, court 2), weekly slot templates, a versioned policy of about ten fields, and closures; store slot times as local time plus the society zone. (Review items: AMN-01, AMN-02.)
 

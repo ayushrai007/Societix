@@ -216,7 +216,8 @@ deliberate, smaller modules, built only on top of the shared records (units, own
   tickets only through its `open-tickets` interface. Tickets can be raised, assigned and moved
   through open, in progress, resolved and closed. Still planned: richer complaint tickets
   (SOC-221), and assignment rules, SLA timers and up to three escalation levels (SOC-222).
-- **Amenities** *(Planned, SOC-240..242)*: booking the clubhouse, courts or guest rooms by slot,
+- **Amenities** *(Built, SOC-240; Planned, SOC-241/242)*: amenities, units, weekly slots, closures
+  and versioned booking rules are built ([API](api/amenities.md)). Still planned: booking the clubhouse, courts or guest rooms by slot,
   with optional approval, fees and refundable deposits. **Scope decision:** not in the first paid
   release; built after billing and receipts, because paid bookings need receipts and deposits.
 - **Assets & maintenance** *(Planned, SOC-260/261)*: an asset register and planned service

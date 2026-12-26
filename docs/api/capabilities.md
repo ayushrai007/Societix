@@ -26,6 +26,21 @@ will use do not exist yet.
 | `POST /api/v1/accounting-periods/{periodId}/confirm-close` | | yes | | | | | | yes | | |
 | `POST /api/v1/accounting-periods/{periodId}/reject-close` | | yes | yes | | | | | yes | | |
 | `POST /api/v1/accounting-periods/{periodId}/start-close` | | | yes | | | | | | | |
+| `GET /api/v1/amenities` | | yes | yes | yes | yes | yes | | yes | yes | |
+| `POST /api/v1/amenities` | | yes | yes | yes | | | | | yes | |
+| `GET /api/v1/amenities/{amenityId}` | | yes | yes | yes | yes | yes | | yes | yes | |
+| `PATCH /api/v1/amenities/{amenityId}` | | yes | yes | yes | | | | | yes | |
+| `GET /api/v1/amenities/{amenityId}/availability` | | yes | yes | yes | yes | yes | | yes | yes | |
+| `GET /api/v1/amenities/{amenityId}/closures` | | yes | yes | yes | yes | yes | | yes | yes | |
+| `POST /api/v1/amenities/{amenityId}/closures` | | yes | yes | yes | | | | | yes | |
+| `POST /api/v1/amenities/{amenityId}/closures/{closureId}/cancel` | | yes | yes | yes | | | | | yes | |
+| `GET /api/v1/amenities/{amenityId}/policies` | | yes | yes | yes | yes | yes | | yes | yes | |
+| `POST /api/v1/amenities/{amenityId}/policies` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/amenities/{amenityId}/policies/{version}` | | yes | yes | yes | yes | yes | | yes | yes | |
+| `POST /api/v1/amenities/{amenityId}/slot-templates` | | yes | yes | yes | | | | | yes | |
+| `POST /api/v1/amenities/{amenityId}/slot-templates/{slotTemplateId}/deactivate` | | yes | yes | yes | | | | | yes | |
+| `POST /api/v1/amenities/{amenityId}/units` | | yes | yes | yes | | | | | yes | |
+| `POST /api/v1/amenities/{amenityId}/units/{unitId}/deactivate` | | yes | yes | yes | | | | | yes | |
 | `GET /api/v1/audit-log` | | | | | | | | yes | | |
 | `GET /api/v1/audit-log/checkpoint` | | | | | | | | yes | | |
 | `POST /api/v1/audit-log/verification` | | | | | | | | yes | | |
