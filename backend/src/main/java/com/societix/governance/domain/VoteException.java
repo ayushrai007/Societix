@@ -60,6 +60,33 @@ public class VoteException extends RuntimeException {
                 "The idempotency key is already used for another resolution", null);
     }
 
+    /** SOC-163: a fund does not hold what the resolution proposes to spend from it, so it is not put. */
+    public static VoteException insufficientFunds(String accountCode, long amountMinor, long balanceMinor) {
+        return new VoteException(ProblemCode.CONFLICT, RESOLUTION, "Fund balance too low",
+                "Fund " + accountCode + " holds " + balanceMinor + " paise, less than the " + amountMinor
+                        + " paise the resolution proposes to spend from it", null);
+    }
+
+    /** SOC-163: a posting between the check and the freeze left a fund short; nothing was put. */
+    public static VoteException fundsChanged() {
+        return new VoteException(ProblemCode.CONFLICT, RESOLUTION, "Fund balance too low",
+                "A fund's balance changed while the resolution was being put and no longer covers the amount;"
+                        + " nothing was put. Check the balances and try again", null);
+    }
+
+    /** SOC-163: the fund balances are for the voters on the frozen roll and the committee and auditors. */
+    public static VoteException fundsForbidden() {
+        return new VoteException(ProblemCode.FORBIDDEN, RESOLUTION, "Not allowed",
+                "A resolution's fund balances are shown to the voters on its meeting's frozen roll, the committee"
+                        + " and auditors", null);
+    }
+
+    /** SOC-163: the resolution proposes no spending, so it has no fund balances. */
+    public static VoteException noSpending() {
+        return new VoteException(ProblemCode.NOT_FOUND, RESOLUTION, "No spending",
+                "The resolution does not propose spending from a fund", null);
+    }
+
     public static VoteException commitmentUsed() {
         return new VoteException(ProblemCode.CONFLICT, BALLOT, "Commitment already used",
                 "A ballot with this commitment is already in the ballot box; use a new random nonce", null);

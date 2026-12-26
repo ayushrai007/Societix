@@ -35,7 +35,9 @@ public interface AuditLog {
         PAYOUT_EXECUTED, VOTE_RECORDED, DATA_DELETED, COMMITTEE_ACCESS_TRANSFERRED, BANK_SIGNATORIES_CHANGED,
         COMMITTEE_DELEGATION_GRANTED, COMMITTEE_DELEGATION_REVOKED, ACCESS_LOG_CHECKPOINT, SOCIETY_SETTING_CHANGED,
         // SOC-162 (V56): a resolution opened, a refused cast, and a tally pinned by its digest.
-        RESOLUTION_OPENED, VOTE_REJECTED, RESOLUTION_TALLIED }
+        RESOLUTION_OPENED, VOTE_REJECTED, RESOLUTION_TALLIED,
+        // SOC-163 (V68): a capex resolution's opening fund balances, pinned by the digest of its lines.
+        RESOLUTION_SPENDING_FROZEN }
 
     /**
      * The record an entry is about and the membership that acted (SOC-42). These are search fields

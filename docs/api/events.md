@@ -38,6 +38,8 @@ collects them, and:
 | `governance.document.superseded` | 1 | `governance` | `DocumentService` | The SOC-180 knowledge index (not built yet) | `AWAITING_CONSUMER` |
 | `governance.poll.closed` | 1 | `governance` | `PollService` | None; the poll row is the record | `AUDIT_ONLY` |
 | `governance.poll.created` | 1 | `governance` | `PollService` | None; the poll row is the record | `AUDIT_ONLY` |
+| `governance.resolution.spending-decided` | 1 | `governance` | `ResolutionService` | None; the tally is the record | `AUDIT_ONLY` |
+| `governance.resolution.spending-proposed` | 1 | `governance` | `ResolutionService` | None; the frozen spending lines are the record | `AUDIT_ONLY` |
 | `helpdesk.ticket.assigned` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
 | `helpdesk.ticket.raised` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
 | `helpdesk.ticket.status-changed` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
@@ -378,9 +380,22 @@ event, so who chose what never leaves the poll tables. Both payloads carry `bind
 
 See [polls](polls.md).
 
-## E-voting (SOC-162): no events
+## `governance.resolution.spending-*` (SOC-163)
 
-Resolutions, ballots and tallies write no outbox event yet. An event per cast would put who voted on
+**Producer:** `governance.internal.ResolutionService`. Both are `AUDIT_ONLY`, written only for a capex
+resolution (one that proposes spending from funds). Neither carries a voter, a ballot or a participation.
+
+| Event type | Written when | Payload |
+|---|---|---|
+| `governance.resolution.spending-proposed` | A capex resolution is put. | `resolutionId`, `meetingId`, `totalMinor`, `funds` (each `accountCode`, `amountMinor`, `balanceAtOpeningMinor`, `balanceAsOf`) |
+| `governance.resolution.spending-decided` | A capex resolution is closed and tallied. | `resolutionId`, `outcome` (`PASSED` or `FAILED`), `totalMinor`, `funds` (each `accountCode`, `amountMinor`) |
+
+A future treasury consumer (a payout drawn against a passed resolution) can subscribe to the second; until
+then neither moves money. See [e-voting](e-voting.md#spending-from-a-fund-soc-163).
+
+## E-voting (SOC-162): no events for ballots
+
+Ballots and casts write no outbox event. An event per cast would put who voted on
 the outbox and, with its timing, next to the ballot box; the audit chain already records each
 participation (`VOTE_RECORDED`) and the tally. A `governance.resolution.tallied` event for notifying
 members of the result is a follow-up (see [e-voting](e-voting.md)).

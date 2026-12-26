@@ -4,6 +4,7 @@ import com.societix.governance.domain.BallotCrypto;
 import com.societix.governance.domain.BallotRejection;
 import com.societix.governance.domain.PassRule;
 import com.societix.governance.domain.Resolution;
+import com.societix.governance.domain.ResolutionSpending;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -32,7 +33,7 @@ public class ResolutionRepository {
     private static final String COLUMNS = """
             id, tenant_id, meeting_id, title, body, options::text AS options, opens_at, closes_at, status, created_by,
             created_at, idempotency_key, closed_at, closed_by, version, pass_rule, pass_base, pass_numerator,
-            pass_denominator, quorum_required
+            pass_denominator, quorum_required, spend_minor
             """;
 
     /** A line of the frozen roll the caller may vote for. */
@@ -77,15 +78,59 @@ public class ResolutionRepository {
         return jdbc.update("""
                 INSERT INTO governance_resolution (id, tenant_id, meeting_id, title, body, options, opens_at, closes_at,
                     created_by, created_at, idempotency_key, pass_rule, pass_base, pass_numerator, pass_denominator,
-                    quorum_required)
-                VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    quorum_required, spend_minor)
+                VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
                 """,
                 resolution.id(), resolution.tenantId(), resolution.meetingId(), resolution.title(), resolution.body(),
                 jsonMapper.writeValueAsString(resolution.options()), Timestamp.from(resolution.opensAt()),
                 Timestamp.from(resolution.closesAt()), resolution.createdBy(), Timestamp.from(resolution.createdAt()),
                 resolution.idempotencyKey(), rule.type().name(), rule.base().name(), rule.numerator(),
-                rule.denominator(), resolution.quorumRequired()) == 1;
+                rule.denominator(), resolution.quorumRequired(), resolution.spendMinor()) == 1;
+    }
+
+    /**
+     * Writes a capex resolution's lines in one statement; the database copies each fund's code and name and
+     * reads its balance and the time from the ledger (V68), and refuses a line the balance does not cover.
+     */
+    public List<ResolutionSpending.Line> insertSpending(UUID tenantId, UUID resolutionId, List<Long> accountIds,
+                                                       List<Long> amounts) {
+        return jdbc.query("""
+                INSERT INTO governance_resolution_spend (tenant_id, resolution_id, ledger_account_id, amount_minor)
+                SELECT ?, ?, line.account_id, line.amount_minor
+                FROM unnest(?::bigint[], ?::bigint[]) AS line (account_id, amount_minor)
+                RETURNING ledger_account_id, account_code, account_name, amount_minor, balance_at_opening_minor,
+                    balance_as_of
+                """, statement -> {
+                    statement.setObject(1, tenantId);
+                    statement.setObject(2, resolutionId);
+                    statement.setArray(3, statement.getConnection().createArrayOf("bigint", accountIds.toArray()));
+                    statement.setArray(4, statement.getConnection().createArrayOf("bigint", amounts.toArray()));
+                }, (rs, row) -> spendingLine(rs));
+    }
+
+    /** A capex resolution's frozen lines, empty for one that spends nothing. */
+    public List<ResolutionSpending.Line> spending(UUID tenantId, UUID resolutionId) {
+        return jdbc.query("""
+                SELECT ledger_account_id, account_code, account_name, amount_minor, balance_at_opening_minor,
+                    balance_as_of
+                FROM governance_resolution_spend WHERE tenant_id = ? AND resolution_id = ?
+                ORDER BY ledger_account_id
+                """, (rs, row) -> spendingLine(rs), tenantId, resolutionId);
+    }
+
+    public Optional<Long> spendingAuditPosition(UUID tenantId, UUID resolutionId, UUID operationId) {
+        return jdbc.queryForList("""
+                SELECT chain_position FROM audit_log
+                WHERE tenant_id = ? AND action = 'RESOLUTION_SPENDING_FROZEN' AND operation_id = ?
+                  AND resource_type = 'governance_resolution' AND resource_id = ?
+                """, Long.class, tenantId, operationId, resolutionId).stream().findFirst();
+    }
+
+    private static ResolutionSpending.Line spendingLine(ResultSet rs) throws SQLException {
+        return new ResolutionSpending.Line(rs.getLong("ledger_account_id"), rs.getString("account_code"),
+                rs.getString("account_name"), rs.getLong("amount_minor"), rs.getLong("balance_at_opening_minor"),
+                rs.getTimestamp("balance_as_of").toInstant());
     }
 
     public Optional<Resolution> find(UUID tenantId, UUID id) {
@@ -347,7 +392,8 @@ public class ResolutionRepository {
                 rs.getObject("closed_by", UUID.class),
                 rs.getLong("version"),
                 passRule(rs),
-                rs.getInt("quorum_required"));
+                rs.getInt("quorum_required"),
+                rs.getObject("spend_minor", Long.class));
     }
 
     private static PassRule passRule(ResultSet rs) throws SQLException {

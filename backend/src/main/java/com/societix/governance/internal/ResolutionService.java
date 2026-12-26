@@ -7,20 +7,27 @@ import com.societix.governance.domain.BallotCrypto;
 import com.societix.governance.domain.BallotRejection;
 import com.societix.governance.domain.PassRule;
 import com.societix.governance.domain.Resolution;
+import com.societix.governance.domain.ResolutionSpending;
 import com.societix.governance.domain.VoteException;
 import com.societix.governance.domain.VoterRoll;
 import com.societix.platform.audit.AuditLog;
 import com.societix.platform.identity.access.MembershipAccess;
 import com.societix.platform.identity.domain.TenantSql;
+import com.societix.platform.outbox.OutboxEvent;
+import com.societix.platform.outbox.OutboxWriter;
 import com.societix.platform.paging.CursorPage;
 import com.societix.platform.paging.Cursors;
+import com.societix.treasury.funds.FundBalances;
+import com.societix.treasury.funds.UnknownFundException;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,6 +35,9 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Secret, verifiable e-voting on resolutions (SOC-162).
@@ -40,6 +50,10 @@ import org.springframework.transaction.annotation.Transactional;
  * commitment). Nothing returned, logged, audited or kept for idempotency carries the choice next to the
  * voter. The close computes the tally from the ballots, has the database check it, and pins its digest,
  * which covers the Merkle root of every ballot, into the audit chain.
+ *
+ * <p>A capex resolution (SOC-163) also names the funds it spends from. Their balances come from the treasury
+ * ledger through {@link FundBalances}: checked and frozen when it is put (one that a fund does not cover is
+ * refused), and read live whenever its funds are viewed.
  */
 @Service
 public class ResolutionService {
@@ -53,23 +67,43 @@ public class ResolutionService {
     private final ResolutionRepository resolutions;
     private final MembershipAccess memberships;
     private final AuditLog auditLog;
+    private final FundBalances funds;
+    private final OutboxWriter outbox;
+    private final JsonMapper jsonMapper;
 
     public ResolutionService(TenantSql tenantSql, MeetingRepository meetings, LiveQuorumRepository quorum,
-                             ResolutionRepository resolutions, MembershipAccess memberships, AuditLog auditLog) {
+                             ResolutionRepository resolutions, MembershipAccess memberships, AuditLog auditLog,
+                             FundBalances funds, OutboxWriter outbox, JsonMapper jsonMapper) {
         this.tenantSql = tenantSql;
         this.meetings = meetings;
         this.quorum = quorum;
         this.resolutions = resolutions;
         this.memberships = memberships;
         this.auditLog = auditLog;
+        this.funds = funds;
+        this.outbox = outbox;
+        this.jsonMapper = jsonMapper;
     }
 
     /**
      * What the Secretary puts. {@code passRule} is required: every resolution is binding (decided 2026-12-26);
-     * a null one is refused.
+     * a null one is refused. {@code spending} is null unless the resolution proposes spending from funds
+     * (SOC-163): then each fund by its account code and the amount from it.
      */
     public record Details(String title, String body, List<String> options, Instant opensAt, Instant closesAt,
-                          PassRule passRule) {}
+                          PassRule passRule, List<ResolutionSpending.Request> spending) {}
+
+    /**
+     * A capex resolution's funds (SOC-163): the lines frozen when it was put, each fund's live balance read
+     * from the treasury ledger now, and where the frozen lines sit in the audit chain.
+     */
+    public record Funds(Resolution resolution, ResolutionSpending spending, FundBalances.Snapshot live,
+                        Long auditChainPosition) {
+
+        public boolean inAuditChain() {
+            return auditChainPosition != null;
+        }
+    }
 
     /** What the voter is told after a cast: which line voted, never how. */
     public record Cast(UUID resolutionId, UUID unitId, String unitLabel, int weight, Instant castAt) {}
@@ -100,6 +134,7 @@ public class ResolutionService {
             throw VoteException.invalid("Every resolution is binding, so it needs a passRule: SIMPLE_MAJORITY or"
                     + " SPECIAL_MAJORITY");
         }
+        Map<String, Long> spending = spending(details.spending());
         String key = idempotencyKey.trim();
         Optional<Resolution> existing = resolutions.findByIdempotencyKey(tenantId, key);
         if (existing.isPresent()) {
@@ -124,15 +159,142 @@ public class ResolutionService {
         if (!closesAt.isAfter(opensAt) || !closesAt.isAfter(now)) {
             throw VoteException.invalid("closesAt must be after opensAt and in the future");
         }
+        Map<String, FundBalances.Fund> fundsByCode = spending == null ? Map.of() : coveredFunds(tenantId, spending);
+        Long spendMinor = spending == null ? null : spending.values().stream().reduce(0L, Math::addExact);
         Resolution resolution = new Resolution(UUID.randomUUID(), tenantId, meetingId, details.title().trim(),
                 details.body() == null ? "" : details.body().trim(), options, opensAt, closesAt, Resolution.Status.OPEN,
-                actorId, now, key, null, null, 0, details.passRule(), roll.quorumRequired());
+                actorId, now, key, null, null, 0, details.passRule(), roll.quorumRequired(), spendMinor);
         if (!resolutions.insert(resolution)) {
             return matching(resolutions.findByIdempotencyKey(tenantId, key).orElseThrow(VoteException::idempotencyConflict),
                     actorId, meetingId, details);
         }
         auditLog.append(tenantId, AuditLog.Action.RESOLUTION_OPENED, resolution.id(), RESOURCE_TYPE, resolution.id());
+        if (spending != null) {
+            freezeSpending(tenantId, resolution, spending, fundsByCode);
+        }
         return resolution;
+    }
+
+    /** A capex resolution's frozen lines; empty for one that spends nothing. Any member may read them. */
+    @Transactional(readOnly = true)
+    public List<ResolutionSpending.Line> spendingLines(UUID tenantId, Resolution resolution) {
+        tenantSql.setTenant(tenantId);
+        return resolution.spendMinor() == null ? List.of() : resolutions.spending(tenantId, resolution.id());
+    }
+
+    /**
+     * A capex resolution's opening and live fund balances, for the voters on the meeting's frozen roll and the
+     * committee and auditors ({@code committeeOrAuditor}); anyone else is refused. The live balances are read
+     * from the treasury ledger in this transaction, so they are as of now.
+     */
+    @Transactional(readOnly = true)
+    public Funds funds(UUID tenantId, UUID identityId, boolean committeeOrAuditor, UUID resolutionId) {
+        tenantSql.setTenant(tenantId);
+        Resolution resolution = resolution(tenantId, resolutionId);
+        if (!committeeOrAuditor) {
+            UUID membership = memberships.approvedMembershipOf(tenantId, identityId)
+                    .orElseThrow(VoteException::fundsForbidden);
+            if (resolutions.rollLines(tenantId, resolution.meetingId(), membership).isEmpty()) {
+                throw VoteException.fundsForbidden();
+            }
+        }
+        if (resolution.spendMinor() == null) {
+            throw VoteException.noSpending();
+        }
+        ResolutionSpending spending = new ResolutionSpending(resolution.spendMinor(),
+                resolutions.spending(tenantId, resolutionId));
+        FundBalances.Snapshot live = funds.balances(tenantId,
+                spending.lines().stream().map(ResolutionSpending.Line::ledgerAccountId).toList());
+        Long position = resolutions.spendingAuditPosition(tenantId, resolutionId, spending.auditOperationId(resolutionId))
+                .orElse(null);
+        return new Funds(resolution, spending, live, position);
+    }
+
+    /** The requested lines by account code, checked; null when the resolution spends nothing. */
+    private static Map<String, Long> spending(List<ResolutionSpending.Request> requests) {
+        if (requests == null) {
+            return null;
+        }
+        if (requests.isEmpty() || requests.size() > ResolutionSpending.MAX_FUNDS) {
+            throw VoteException.invalid("A resolution that spends names 1 to " + ResolutionSpending.MAX_FUNDS
+                    + " funds");
+        }
+        Map<String, Long> lines = new TreeMap<>();
+        long total = 0;
+        for (ResolutionSpending.Request request : requests) {
+            String code = request == null || request.accountCode() == null ? "" : request.accountCode().trim();
+            if (code.isEmpty() || request.amountMinor() <= 0) {
+                throw VoteException.invalid("Each fund is named by its account code, with an amount above zero");
+            }
+            if (lines.put(code, request.amountMinor()) != null) {
+                throw VoteException.invalid("Each fund is named once: " + code);
+            }
+            try {
+                total = Math.addExact(total, request.amountMinor());
+            } catch (ArithmeticException tooLarge) {
+                throw VoteException.invalid("The amounts to spend add up to more than can be recorded");
+            }
+        }
+        return lines;
+    }
+
+    /**
+     * Each requested fund from the treasury ledger now, refused when it is not an active fund account or its
+     * balance does not cover the amount. The database checks the balance again when it freezes the line.
+     */
+    private Map<String, FundBalances.Fund> coveredFunds(UUID tenantId, Map<String, Long> spending) {
+        FundBalances.Snapshot snapshot;
+        try {
+            snapshot = funds.activeFunds(tenantId, spending.keySet());
+        } catch (UnknownFundException unknown) {
+            throw VoteException.invalid("A resolution spends only from the society's active fund accounts; not a"
+                    + " fund: " + String.join(", ", unknown.accountCodes()));
+        }
+        Map<String, FundBalances.Fund> byCode = new TreeMap<>();
+        for (FundBalances.Fund fund : snapshot.funds()) {
+            byCode.put(fund.accountCode(), fund);
+            long amount = spending.get(fund.accountCode());
+            if (amount > fund.balanceMinor()) {
+                throw VoteException.insufficientFunds(fund.accountCode(), amount, fund.balanceMinor());
+            }
+        }
+        return byCode;
+    }
+
+    /**
+     * Writes the lines, which the database freezes with the balances it reads from the ledger in that
+     * statement; pins them in the audit chain and records the proposal on the outbox.
+     */
+    private void freezeSpending(UUID tenantId, Resolution resolution, Map<String, Long> spending,
+                                Map<String, FundBalances.Fund> fundsByCode) {
+        List<String> codes = List.copyOf(spending.keySet());
+        List<ResolutionSpending.Line> lines;
+        try {
+            lines = resolutions.insertSpending(tenantId, resolution.id(),
+                    codes.stream().map(code -> fundsByCode.get(code).accountId()).toList(),
+                    codes.stream().map(spending::get).toList());
+        } catch (DataAccessException refused) {
+            if (String.valueOf(refused.getMostSpecificCause().getMessage()).contains("exceeds the fund")) {
+                throw VoteException.fundsChanged();
+            }
+            throw refused;
+        }
+        ResolutionSpending frozen = new ResolutionSpending(resolution.spendMinor(), lines);
+        auditLog.append(tenantId, AuditLog.Action.RESOLUTION_SPENDING_FROZEN, frozen.auditOperationId(resolution.id()),
+                RESOURCE_TYPE, resolution.id());
+        ObjectNode payload = jsonMapper.createObjectNode()
+                .put("resolutionId", resolution.id().toString())
+                .put("meetingId", resolution.meetingId().toString())
+                .put("totalMinor", frozen.totalMinor());
+        ArrayNode fundLines = payload.putArray("funds");
+        for (ResolutionSpending.Line line : frozen.lines()) {
+            fundLines.addObject()
+                    .put("accountCode", line.accountCode())
+                    .put("amountMinor", line.amountMinor())
+                    .put("balanceAtOpeningMinor", line.balanceAtOpeningMinor())
+                    .put("balanceAsOf", line.balanceAsOf().toString());
+        }
+        outbox.append(new OutboxEvent(tenantId, GovernanceEventTypes.SPENDING_PROPOSED, payload));
     }
 
     @Transactional(readOnly = true)
@@ -303,6 +465,17 @@ public class ResolutionService {
                 ballotWeight, participation[0], participation[1], weights, counts, root, digest, operation, now, actorId,
                 outcome));
         auditLog.append(tenantId, AuditLog.Action.RESOLUTION_TALLIED, operation, RESOURCE_TYPE, resolutionId);
+        if (current.spendMinor() != null) {
+            ObjectNode payload = jsonMapper.createObjectNode()
+                    .put("resolutionId", resolutionId.toString())
+                    .put("outcome", outcome.name())
+                    .put("totalMinor", current.spendMinor());
+            ArrayNode fundLines = payload.putArray("funds");
+            for (ResolutionSpending.Line line : resolutions.spending(tenantId, resolutionId)) {
+                fundLines.addObject().put("accountCode", line.accountCode()).put("amountMinor", line.amountMinor());
+            }
+            outbox.append(new OutboxEvent(tenantId, GovernanceEventTypes.SPENDING_DECIDED, payload));
+        }
         logger.atInfo()
                 .addKeyValue("resolutionId", resolutionId)
                 .addKeyValue("ballots", ballots.size())
@@ -427,11 +600,22 @@ public class ResolutionService {
                 && existing.options().equals(details.options().stream().map(String::trim).toList())
                 && Objects.equals(existing.passRule(), details.passRule())
                 && existing.closesAt().equals(details.closesAt().truncatedTo(ChronoUnit.MICROS))
-                && (details.opensAt() == null || existing.opensAt().equals(details.opensAt().truncatedTo(ChronoUnit.MICROS)));
+                && (details.opensAt() == null || existing.opensAt().equals(details.opensAt().truncatedTo(ChronoUnit.MICROS)))
+                && Objects.equals(requestedSpending(existing), spending(details.spending()));
         if (!same) {
             throw VoteException.idempotencyConflict();
         }
         return existing;
+    }
+
+    private Map<String, Long> requestedSpending(Resolution existing) {
+        if (existing.spendMinor() == null) {
+            return null;
+        }
+        Map<String, Long> lines = new TreeMap<>();
+        resolutions.spending(existing.tenantId(), existing.id())
+                .forEach(line -> lines.put(line.accountCode(), line.amountMinor()));
+        return lines;
     }
 
     private static Instant now() {

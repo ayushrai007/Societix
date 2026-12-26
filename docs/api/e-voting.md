@@ -70,6 +70,7 @@ JSON in lower case. `BallotCrypto` implements them and `BallotCryptoTest` pins t
 | `GET` | `/api/v1/resolutions/{id}/tally` | any member | `409` until closed; re-checked on every read |
 | `GET` | `/api/v1/resolutions/{id}/ballots?limit=&cursor=` | any member | `409` until closed; every ballot in commitment order |
 | `GET` | `/api/v1/resolutions/{id}/receipts/{commitment}` | any member | one ballot by its commitment; the proof once tallied |
+| `GET` | `/api/v1/resolutions/{id}/funds` | anyone on the frozen roll, committee or `AUDITOR` | a capex resolution's fund balances, frozen at opening and live ([below](#spending-from-a-fund-soc-163)) |
 
 "Any member" is any authenticated user of the society (`isAuthenticated()`); casting is then decided by
 the roll alone.
@@ -192,22 +193,79 @@ proof: [{side: LEFT|RIGHT, hash}]}`. Fold the leaf with each step (`node(hash, v
 `node(value, hash)` for `RIGHT`) and compare with `merkleRoot`. A commitment not in the box is
 `404 SOC-404-NOT-FOUND-BALLOT`.
 
+### Spending from a fund (SOC-163)
+
+A resolution may propose spending from the society's funds: ledger accounts marked as funds, such as `3100`
+Sinking Fund or `3200` Repair & Maintenance Fund. The Secretary names each fund by its account code and the
+amount from it, in paise:
+
+```json
+{"title": "Replace the lifts", "options": ["For", "Against", "Abstain"], "closesAt": "2027-01-04T12:30:00Z",
+ "passRule": {"type": "SPECIAL_MAJORITY"},
+ "spending": {"funds": [{"accountCode": "3100", "amountMinor": 1500000}, {"accountCode": "3200", "amountMinor": 250000}]}}
+```
+
+- 1 to 10 funds, each named once, each an **active fund account**, each amount above zero. Left out, the
+  resolution spends nothing and is as before.
+- **Each fund must cover its own amount when the resolution is put.** The service reads each balance from
+  the treasury ledger and refuses the resolution with `409 SOC-409-CONFLICT-RESOLUTION` when an amount is
+  more than its fund holds; nothing is put. A fund's balance is the credits less the debits of every posted
+  entry on that account (funds are credit-normal equity), from the database function `ledger_fund_balance`.
+  Only the account itself counts, not accounts below it. Other open or passed resolutions on the same fund
+  are not subtracted (no earmarking yet).
+- **Frozen at opening.** The database writes the lines in the statement that reads the balances, copying
+  each account's code and name and storing its balance and the time it was read; it refuses a line over the
+  balance again there, so a posting that lands between the service's check and the write is still caught
+  (`409 SOC-409-CONFLICT-RESOLUTION`, nothing put). The lines add up to the resolution's `spend_minor`, are
+  written only in the transaction that puts it, and never change. The `RESOLUTION_SPENDING_FROZEN` audit
+  entry's operation id is the first 16 bytes of SHA-256(`"societix:resolution-spending:v1"` 0x00 ||
+  resolution id || total || for each line in account id order: account id, amount, opening balance, read
+  time in epoch microseconds; every number 8 bytes big-endian), so the chain pins the opening balances.
+- **Every reader sees what is proposed**: the resolution's answer carries
+  `spending: {totalAmountMinor, funds: [{accountCode, accountName, amountMinor}]}` (`null` when it spends
+  nothing), never a balance.
+- **Voters see the live balance.** `GET /resolutions/{id}/funds` is for those on the meeting's frozen roll,
+  the committee (`SECRETARY`, `TREASURER`, `COMMITTEE_MEMBER`) and `AUDITOR`. It reads each fund's balance
+  from the treasury ledger for that answer (through treasury's `FundBalances` interface, never a copy) and
+  shows it beside the frozen one:
+
+```json
+{"resolutionId": "…", "status": "OPEN", "totalAmountMinor": 60000,
+ "atOpening": {"asOf": "2027-01-02T10:00:00.123456Z", "covered": true,
+               "funds": [{"accountCode": "3100", "accountName": "Sinking Fund", "amountMinor": 60000,
+                          "balanceMinor": 100000, "covered": true, "shortfallMinor": 0}]},
+ "live": {"asOf": "2027-01-03T08:15:00.654321Z", "covered": false,
+          "funds": [{"accountCode": "3100", "accountName": "Sinking Fund", "amountMinor": 60000,
+                     "balanceMinor": 50000, "covered": false, "shortfallMinor": 10000}]},
+ "auditOperationId": "…", "auditChainPosition": 12, "inAuditChain": true}
+```
+
+  A fund drawn down after opening shows `live.covered: false` and its shortfall; the vote goes on (the
+  members decide with the real number). The live balances are still read after the close.
+- **Recorded and audited.** The tally and its `RESOLUTION_TALLIED` entry are as for any resolution. The
+  outbox records `governance.resolution.spending-proposed` when it is put and
+  `governance.resolution.spending-decided` (with the outcome) when it is tallied, both audit-only
+  ([events](events.md)). A `PASSED` capex resolution approves the spending; it moves no money. A payout
+  still goes through the maker-checker payout and approval chain.
+
 ### Errors
 
 | Code | When |
 |---|---|
 | `400 SOC-400-VALIDATION` | no `passRule` (or another malformed body, such as a `numerator` or `denominator` too large for a 32-bit integer): request validation |
-| `400 SOC-400-VALIDATION-RESOLUTION` | bad options or window; a pass rule that is malformed (a fraction not above one half or above one, a numerator below 1, a denominator outside 1 to 100, a fraction with only one part, a simple majority with a fraction or another base); not 2 or 3 options; option out of range; nonce or commitment not 32 bytes; the commitment does not open; `unitId` missing for a voter with several flats |
+| `400 SOC-400-VALIDATION-RESOLUTION` | a `spending` fund that is not an active fund account, named twice, or amounts that add up past what can be recorded; bad options or window; a pass rule that is malformed (a fraction not above one half or above one, a numerator below 1, a denominator outside 1 to 100, a fraction with only one part, a simple majority with a fraction or another base); not 2 or 3 options; option out of range; nonce or commitment not 32 bytes; the commitment does not open; `unitId` missing for a voter with several flats |
 | `403 SOC-403-FORBIDDEN-BALLOT` | not an approved member (checked again under a lock when the ballot is written, so a suspension that commits during the cast counts), or not on the frozen roll (for that unit). Logged. |
 | `409 SOC-409-CONFLICT-BALLOT` | the roll line already voted (logged), or the commitment is already in the box (reuse of a nonce) |
 | `409 SOC-409-INVALID-TRANSITION-BALLOT` | before the window opens, after it ends, or once closed, by the server's clock or, when the ballot is written, the database's. Logged. |
 | `409 SOC-409-INVALID-TRANSITION-RESOLUTION` | a resolution on a meeting whose roll is not frozen; a close before the window ends and before everyone voted; a tally or ballots before the close |
+| `409 SOC-409-CONFLICT-RESOLUTION` | a fund's balance does not cover the amount proposed from it (when the resolution is put); nothing is put |
+| `403 SOC-403-FORBIDDEN-RESOLUTION` | `/funds` for someone neither on the frozen roll nor on the committee or an auditor |
 | `409 SOC-409-STALE-VERSION` | the close's `If-Match` is not the resolution's version |
-| `404 SOC-404-NOT-FOUND-RESOLUTION` | no such resolution or meeting in the caller's society |
+| `404 SOC-404-NOT-FOUND-RESOLUTION` | no such resolution or meeting in the caller's society; `/funds` for a resolution that spends nothing |
 
 ## What the database guarantees
 
-- **Forced RLS** on all five tables; the runtime role has no `DELETE` on any of them.
+- **Forced RLS** on all six tables (with SOC-163's `governance_resolution_spend`); the runtime role has no `DELETE` on any of them.
 - **No link in storage.** `governance_ballot` has only `tenant_id`, `resolution_id`, `commitment`,
   `option_index`, `weight` and `nonce`. No foreign key or view leads from it to a voter. The runtime role
   may `INSERT` into it but not `SELECT`, so it cannot read its rows' system columns (transaction ids, heap
@@ -269,4 +327,6 @@ anonymous cast.
 
 - The resident app's voting screens, including computing the commitment on the device.
 - An event to tell members the result; cancelling or amending a resolution; adjourned meetings.
-- Capex resolutions with live fund balances (SOC-163).
+- Earmarking: a capex resolution does not reserve its amount, so two open or passed resolutions can each be
+  covered by the same balance (SOC-163 decision). Quotations (SOC-115) as attachments to a capex resolution.
+- Linking a passed capex resolution to the payouts that spend it.
