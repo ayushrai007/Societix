@@ -40,7 +40,7 @@ nothing to answer from. The help slice also builds the evaluation harness before
 
 ### AI-02 · Conversations with citations and abstention
 
-Built in SOC-181 part 3 (V69). Messages store the text encrypted, and a reply's citations as `/answers`
+Built in SOC-181 part 3 (V71). Messages store the text encrypted, and a reply's citations as `/answers`
 returns them; retention is 30 days after the last message.
 - `copilot_conversation(tenant_id, id, membership_id, started_at)`.
 - `copilot_message(tenant_id, conversation_id, seq, author ∈ {USER, ASSISTANT}, body,
