@@ -5,6 +5,7 @@ import com.societix.governance.data.MeetingRepository;
 import com.societix.governance.data.ResolutionRepository;
 import com.societix.governance.domain.BallotCrypto;
 import com.societix.governance.domain.BallotRejection;
+import com.societix.governance.domain.PassRule;
 import com.societix.governance.domain.Resolution;
 import com.societix.governance.domain.VoteException;
 import com.societix.platform.audit.AuditLog;
@@ -17,6 +18,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -61,18 +63,24 @@ public class ResolutionService {
         this.auditLog = auditLog;
     }
 
-    public record Details(String title, String body, List<String> options, Instant opensAt, Instant closesAt) {}
+    /** What the Secretary puts. {@code passRule} is null for a resolution that only gives totals. */
+    public record Details(String title, String body, List<String> options, Instant opensAt, Instant closesAt,
+                          PassRule passRule) {}
 
     /** What the voter is told after a cast: which line voted, never how. */
     public record Cast(UUID resolutionId, UUID unitId, String unitLabel, int weight, Instant castAt) {}
 
-    /** A tally with its live re-check against the ballot box and the audit chain. */
+    /**
+     * A tally with its live re-check against the ballot box and the audit chain. {@code outcomeMatches}: the
+     * frozen pass rule, applied again to the totals the ballots give, gives the stored outcome.
+     */
     public record Tally(Resolution resolution, ResolutionRepository.Tally stored, Long auditChainPosition,
                         boolean ballotsMatchCommitments, boolean totalsMatch, boolean merkleRootMatches,
-                        boolean digestMatches) {
+                        boolean digestMatches, boolean outcomeMatches) {
 
         public boolean verified() {
-            return ballotsMatchCommitments && totalsMatch && merkleRootMatches && digestMatches && auditChainPosition != null;
+            return ballotsMatchCommitments && totalsMatch && merkleRootMatches && digestMatches && outcomeMatches
+                    && auditChainPosition != null;
         }
     }
 
@@ -99,6 +107,10 @@ public class ResolutionService {
                 || new HashSet<>(options.stream().map(String::toLowerCase).toList()).size() != options.size()) {
             throw VoteException.invalid("A resolution needs 2 to 10 distinct options of 1 to 100 characters");
         }
+        if (details.passRule() != null && !PassRule.fits(options.size())) {
+            throw VoteException.invalid("A resolution with a pass rule is a motion: its options are, in order, for,"
+                    + " against and optionally abstain");
+        }
         Instant now = now();
         Instant opensAt = details.opensAt() == null ? now : details.opensAt().truncatedTo(ChronoUnit.MICROS);
         Instant closesAt = details.closesAt().truncatedTo(ChronoUnit.MICROS);
@@ -107,7 +119,7 @@ public class ResolutionService {
         }
         Resolution resolution = new Resolution(UUID.randomUUID(), tenantId, meetingId, details.title().trim(),
                 details.body() == null ? "" : details.body().trim(), options, opensAt, closesAt, Resolution.Status.OPEN,
-                actorId, now, key, null, null, 0);
+                actorId, now, key, null, null, 0, details.passRule());
         if (!resolutions.insert(resolution)) {
             return matching(resolutions.findByIdempotencyKey(tenantId, key).orElseThrow(VoteException::idempotencyConflict),
                     actorId, meetingId, details);
@@ -279,13 +291,16 @@ public class ResolutionService {
         byte[] digest = BallotCrypto.tallyDigest(resolutionId, root, rollWeight, ballots.size(), ballotWeight,
                 participation[0], participation[1], weights, counts);
         UUID operation = BallotCrypto.auditOperationId(digest);
+        PassRule.Outcome outcome = current.passRule() == null ? null : current.passRule().outcome(weights, rollWeight);
         resolutions.insertTally(tenantId, new ResolutionRepository.Tally(resolutionId, rollWeight, ballots.size(),
-                ballotWeight, participation[0], participation[1], weights, counts, root, digest, operation, now, actorId));
+                ballotWeight, participation[0], participation[1], weights, counts, root, digest, operation, now, actorId,
+                outcome));
         auditLog.append(tenantId, AuditLog.Action.RESOLUTION_TALLIED, operation, RESOURCE_TYPE, resolutionId);
         logger.atInfo()
                 .addKeyValue("resolutionId", resolutionId)
                 .addKeyValue("ballots", ballots.size())
                 .addKeyValue("rollWeight", rollWeight)
+                .addKeyValue("outcome", outcome)
                 .log("Resolution closed and tallied");
         return verify(tenantId, resolution(tenantId, resolutionId));
     }
@@ -372,8 +387,10 @@ public class ResolutionService {
                 stored.optionWeights(), stored.optionBallots());
         boolean digestMatches = MessageDigest.isEqual(digest, stored.tallyDigest())
                 && BallotCrypto.auditOperationId(digest).equals(stored.auditOperationId());
+        boolean outcomeMatches = Objects.equals(stored.outcome(), resolution.passRule() == null ? null
+                : resolution.passRule().outcome(weights, stored.rollWeight()));
         Long position = resolutions.tallyAuditPosition(tenantId, resolution.id(), stored.auditOperationId()).orElse(null);
-        return new Tally(resolution, stored, position, opens, totals, rootMatches, digestMatches);
+        return new Tally(resolution, stored, position, opens, totals, rootMatches, digestMatches, outcomeMatches);
     }
 
     private Resolution resolution(UUID tenantId, UUID resolutionId) {
@@ -401,6 +418,7 @@ public class ResolutionService {
                 && existing.meetingId().equals(meetingId)
                 && existing.title().equals(details.title().trim())
                 && existing.options().equals(details.options().stream().map(String::trim).toList())
+                && Objects.equals(existing.passRule(), details.passRule())
                 && existing.closesAt().equals(details.closesAt().truncatedTo(ChronoUnit.MICROS))
                 && (details.opensAt() == null || existing.opensAt().equals(details.opensAt().truncatedTo(ChronoUnit.MICROS)));
         if (!same) {

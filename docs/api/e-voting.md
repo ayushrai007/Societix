@@ -80,8 +80,36 @@ Create:
  "opensAt": "2027-01-04T04:30:00Z", "closesAt": "2027-01-04T12:30:00Z"}
 ```
 
-`opensAt` defaults to now. `closesAt` must be after `opensAt` and in the future. The wording, options
-and window never change.
+`opensAt` defaults to now. `closesAt` must be after `opensAt` and in the future. The wording, options,
+window and pass rule never change.
+
+### Pass rules
+
+**[Decided 2026-12-26]** Kanha chose to support both a simple and a special majority. `passRule` is
+optional; a resolution with one is a motion, whose options are, in order, for (0), against (1) and
+optionally abstain (2), so it has 2 or 3 options. Without one, the tally gives totals only.
+
+```json
+{"title": "Amend bye-law 5", "options": ["For", "Against", "Abstain"], "closesAt": "2027-01-04T12:30:00Z",
+ "passRule": {"type": "SPECIAL_MAJORITY", "numerator": 2, "denominator": 3, "base": "VOTES_CAST"}}
+```
+
+| `type` | Passes when | Fields |
+|---|---|---|
+| `SIMPLE_MAJORITY` | `FOR > AGAINST` | `base` is always `VOTES_CAST`; no fraction |
+| `SPECIAL_MAJORITY` | `base > 0` and `FOR × denominator ≥ numerator × base` | `numerator`/`denominator` default to 2/3, must be above 1/2 and at most 1, `denominator ≤ 100`; `base` defaults to `VOTES_CAST` |
+
+- `VOTES_CAST` = `FOR + AGAINST` (the members present and voting); `ROLL_WEIGHT` = the frozen roll's whole
+  weight. The base is stored with the rule.
+- All weights are the roll lines' weights. Abstentions are never votes cast: with `VOTES_CAST` they count
+  only toward turnout; with `ROLL_WEIGHT` they, like not voting, fall short of the fraction.
+- **A tie fails**, under either rule, and so does a resolution with no for or against votes. The chair's
+  casting vote is not modelled in a secret ballot.
+- Exactly the fraction passes ("not less than two thirds"). The comparison is in integers.
+
+The rule is frozen with the resolution: the guard trigger refuses any change to it, and the runtime role
+has no `UPDATE` on its columns. The resolution's answer carries `passRule` (`type`, `base`, `numerator`,
+`denominator`, and `formula`, the test in words), or `null`.
 
 Cast:
 
@@ -105,10 +133,23 @@ The tally:
 {"resolutionId": "uuid", "status": "CLOSED", "rollWeight": 4, "ballotCount": 4, "ballotWeight": 4,
  "participationCount": 4, "participationWeight": 4,
  "options": [{"option": 0, "label": "For", "weight": 3, "ballots": 3}, ...],
+ "result": {"passRule": {"type": "SIMPLE_MAJORITY", "base": "VOTES_CAST", "numerator": null,
+                         "denominator": null, "formula": "FOR > AGAINST; abstentions are not counted; a tie fails"},
+            "forWeight": 3, "againstWeight": 1, "abstainWeight": 0, "baseWeight": 4, "outcome": "PASSED"},
  "merkleRoot": "hex", "tallyDigest": "hex", "auditOperationId": "uuid", "auditChainPosition": 57,
  "verification": {"ballotsMatchCommitments": true, "totalsMatch": true, "merkleRootMatches": true,
-                  "digestMatches": true, "inAuditChain": true, "verified": true}}
+                  "digestMatches": true, "outcomeMatches": true, "inAuditChain": true, "verified": true}}
 ```
+
+`result` is `null` for a resolution without a pass rule. The outcome is applied at the close and stored;
+the database refuses a tally whose outcome is not what the frozen rule gives for its totals, or whose roll
+weight is not the frozen roll's. Every read applies the rule again to the totals recomputed from the
+published ballots (`outcomeMatches`). The outcome is not hashed into the tally digest: anyone recomputes
+it from the digest's totals and the rule.
+
+**Who sees results. [Decided 2026-12-26]** Kanha: any signed-in member of the society, tenants included,
+sees the tally, its rule and outcome, the published ballots and receipts. This is `isAuthenticated()`
+within the token's society; another society gets `404`.
 
 Close rules: once the window has ended, or earlier once every roll line has voted; otherwise `409`.
 Closing a closed resolution returns its tally.
@@ -122,7 +163,7 @@ proof: [{side: LEFT|RIGHT, hash}]}`. Fold the leaf with each step (`node(hash, v
 
 | Code | When |
 |---|---|
-| `400 SOC-400-VALIDATION-RESOLUTION` | bad options or window; option out of range; nonce or commitment not 32 bytes; the commitment does not open; `unitId` missing for a voter with several flats |
+| `400 SOC-400-VALIDATION-RESOLUTION` | bad options or window; a pass rule that is malformed (a fraction not above one half, a simple majority with a fraction or another base) or on a resolution without 2 or 3 options; option out of range; nonce or commitment not 32 bytes; the commitment does not open; `unitId` missing for a voter with several flats |
 | `403 SOC-403-FORBIDDEN-BALLOT` | not an approved member (checked again under a lock when the ballot is written, so a suspension that commits during the cast counts), or not on the frozen roll (for that unit). Logged. |
 | `409 SOC-409-CONFLICT-BALLOT` | the roll line already voted (logged), or the commitment is already in the box (reuse of a nonce) |
 | `409 SOC-409-INVALID-TRANSITION-BALLOT` | before the window opens, after it ends, or once closed, by the server's clock or, when the ballot is written, the database's. Logged. |
@@ -151,9 +192,10 @@ proof: [{side: LEFT|RIGHT, hash}]}`. Fold the leaf with each step (`node(hash, v
   constraint refuses a ballot whose commitment does not open to its option.
 - **Balanced box.** A deferred constraint trigger checks at every commit that a resolution has as many
   ballots as participations, with the same total weight.
-- **Frozen tally.** Written once, only for a closed resolution, only with the totals its ballots give;
-  never changed.
-- **Resolutions** exist only for a frozen roll (foreign key) and change only to close, once.
+- **Frozen tally.** Written once, only for a closed resolution, only with the totals its ballots give,
+  the frozen roll's weight and the outcome its pass rule gives (V66); never changed.
+- **Resolutions** exist only for a frozen roll (foreign key) and change only to close, once; the pass rule
+  is frozen with them (V66).
 
 ## Trust model and limits
 
@@ -161,7 +203,8 @@ Secrecy here means: no one can learn how a member voted from anything the system
 no reader of the API (members, the committee, auditors) can. It does not mean the server never sees the
 choice.
 
-- **The server sees the choice at cast time.** The request carries the option and the nonce so the
+- **The server sees the choice at cast time** (**[Decided 2026-12-26]** Kanha: enough for now, since it
+  is never stored with the voter). The request carries the option and the nonce so the
   database can check the commitment and count without a reveal phase. Someone who can watch the running
   application or its request bodies at that moment can see who chose what. The application logs no request
   bodies today, and the body of `POST /resolutions/{id}/ballots` must never be logged. The commitment is computed on the voter's device
@@ -191,7 +234,6 @@ anonymous cast.
 ## Not done yet
 
 - The resident app's voting screens, including computing the commitment on the device.
-- A pass rule per resolution (simple majority, special resolution) and whether the quorum must be met
-  when the vote closes; the tally gives totals only.
+- Whether the meeting's quorum must be met by the votes cast; a pass rule tests only the votes.
 - An event to tell members the result; cancelling or amending a resolution; adjourned meetings.
 - Capex resolutions with live fund balances (SOC-163).

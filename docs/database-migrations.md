@@ -57,7 +57,8 @@ backend/src/main/resources/db/migration/
 ├── V51__create_approval_chains.sql    # SOC-114 versioned approval policies, levels, rounds and decisions
 ├── V52__create_history_imports.sql   # SOC-200 part 2 import jobs, ledger mappings, read errors
 ├── V53__create_society_documents.sql # SOC-165 document folders, documents and versions
-└── V56__create_secret_e_voting.sql    # SOC-162 resolutions, who voted, the unlinkable ballot box, tallies, refused casts
+├── V56__create_secret_e_voting.sql    # SOC-162 resolutions, who voted, the unlinkable ballot box, tallies, refused casts
+└── V66__add_resolution_pass_rules.sql # SOC-162 follow-up: simple and special majority pass rules, tally outcome
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
@@ -113,6 +114,7 @@ Recent and reserved versions:
 | V52 | SOC-200 part 2 ([#85](https://github.com/ayushrai007/Societix/pull/85)) | `V52__create_history_imports.sql`: `import_job` (kind, status, version, file SHA-256 and size, creator, counts), `import_ledger_mapping` (source ledger → account, unit or bill head placeholder) and `import_row_error` (location and message only), all with forced RLS and tenant-qualified keys. No file or raw rows yet; SOC-52 storage (#69) has landed, so they can follow. Merges after V51 (#83). |
 | V53 | SOC-165 ([#89](https://github.com/ayushrai007/Societix/pull/89)) | `V53__create_society_documents.sql`: document folders with a visibility, documents and their append-only versions with `effective_from` and `superseded_by`, under forced tenant RLS; triggers keep version numbers contiguous, effective dates in order, a version's only change its one-time `superseded_by`, and nothing removable. Uses the existing `DOCUMENT` file purpose, so V37 is unchanged. Runs after V41 to V52 |
 | V56 | SOC-162 ([#91](https://github.com/ayushrai007/Societix/pull/91)) | `V56__create_secret_e_voting.sql`: `governance_resolution` (only on a frozen voter roll, never changed except to close once), `governance_ballot_participation` (who voted: one per roll line and one per unit), `governance_ballot` (what was voted: choice, weight, nonce and a commitment the database checks; no voter, unit, time or sequence; the runtime role may insert but never read it), `governance_resolution_tally` (written once at the close, checked against the ballots), `governance_ballot_rejection` (refused casts, never the choice), a commit-time check that ballots and participations balance, the read functions for a closed resolution's ballots and for one receipt, and the `RESOLUTION_OPENED`, `VOTE_REJECTED` and `RESOLUTION_TALLIED` audit actions. V51 to V55 are reserved by open PRs (#83, #85, #89, #90, #88), so this merges after V55. |
+| V66 | SOC-162 follow-up (stacked on [#91](https://github.com/ayushrai007/Societix/pull/91); merges after V65, since V63 to V65 are taken by other follow-ups) | `V66__add_resolution_pass_rules.sql`: the pass rule on `governance_resolution` (`pass_rule`, `pass_base`, `pass_numerator`, `pass_denominator`; checked in shape, only on a 2- or 3-option motion), frozen by V56's guard trigger (replaced with the rule columns added), `outcome` on `governance_resolution_tally`, the `governance_pass_outcome` function and a tally trigger that refuses an outcome the rule does not give or a roll weight that is not the frozen roll's ([API](api/e-voting.md#pass-rules)) |
 
 ### Order of the reserved versions
 

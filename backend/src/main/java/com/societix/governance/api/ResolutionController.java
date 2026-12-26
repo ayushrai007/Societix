@@ -3,6 +3,7 @@ package com.societix.governance.api;
 import com.societix.governance.data.ResolutionRepository;
 import com.societix.governance.domain.BallotCrypto;
 import com.societix.governance.domain.BallotRejection;
+import com.societix.governance.domain.PassRule;
 import com.societix.governance.domain.Resolution;
 import com.societix.governance.domain.VoteException;
 import com.societix.governance.internal.BallotRejectionLog;
@@ -61,12 +62,34 @@ public class ResolutionController {
         this.idempotent = idempotent;
     }
 
+    /**
+     * Put with the resolution and frozen with it. {@code base} and the fraction apply to a special majority:
+     * {@code VOTES_CAST} and two thirds unless given.
+     */
+    public record PassRuleRequest(@NotNull PassRule.Type type, PassRule.Base base, Integer numerator, Integer denominator) {
+
+        PassRule toRule() {
+            return new PassRule(type, base, numerator, denominator);
+        }
+    }
+
     public record CreateResolutionRequest(
             @NotBlank @Size(max = 200) String title,
             @Size(max = 10000) String body,
             @NotNull @Size(min = 2, max = 10) List<@NotNull String> options,
             Instant opensAt,
-            @NotNull Instant closesAt) {}
+            @NotNull Instant closesAt,
+            @Valid PassRuleRequest passRule) {}
+
+    /** The frozen pass rule, with the test it applies in words. */
+    public record PassRuleResponse(PassRule.Type type, PassRule.Base base, Integer numerator, Integer denominator,
+                                   String formula) {
+
+        static PassRuleResponse from(PassRule rule) {
+            return rule == null ? null : new PassRuleResponse(rule.type(), rule.base(), rule.numerator(),
+                    rule.denominator(), rule.formula());
+        }
+    }
 
     /**
      * A ballot. {@code commitment} = SHA-256("societix:ballot:v1" 0x00 || resolution id || option || nonce),
@@ -81,13 +104,13 @@ public class ResolutionController {
     public record ResolutionResponse(
             UUID id, UUID meetingId, String title, String body, boolean binding, List<String> options, Instant opensAt,
             Instant closesAt, Resolution.Status status, boolean acceptingBallots, UUID createdBy, Instant createdAt,
-            Instant closedAt, long version) {
+            Instant closedAt, long version, PassRuleResponse passRule) {
 
         static ResolutionResponse from(Resolution resolution) {
             return new ResolutionResponse(resolution.id(), resolution.meetingId(), resolution.title(), resolution.body(),
                     true, resolution.options(), resolution.opensAt(), resolution.closesAt(), resolution.status(),
                     resolution.acceptsBallotsAt(Instant.now()), resolution.createdBy(), resolution.createdAt(),
-                    resolution.closedAt(), resolution.version());
+                    resolution.closedAt(), resolution.version(), PassRuleResponse.from(resolution.passRule()));
         }
     }
 
@@ -108,13 +131,33 @@ public class ResolutionController {
 
     public record Verification(
             boolean ballotsMatchCommitments, boolean totalsMatch, boolean merkleRootMatches, boolean digestMatches,
-            boolean inAuditChain, boolean verified) {}
+            boolean outcomeMatches, boolean inAuditChain, boolean verified) {}
+
+    /**
+     * The frozen rule applied to the totals: the for, against and abstain weights, the weight the rule is
+     * measured against ({@code baseWeight}) and the outcome.
+     */
+    public record ResultResponse(
+            PassRuleResponse passRule, int forWeight, int againstWeight, int abstainWeight, int baseWeight,
+            PassRule.Outcome outcome) {
+
+        static ResultResponse from(Resolution resolution, ResolutionRepository.Tally stored) {
+            PassRule rule = resolution.passRule();
+            if (rule == null) {
+                return null;
+            }
+            int[] weights = stored.optionWeights();
+            return new ResultResponse(PassRuleResponse.from(rule), weights[PassRule.FOR], weights[PassRule.AGAINST],
+                    weights.length > PassRule.ABSTAIN ? weights[PassRule.ABSTAIN] : 0,
+                    rule.baseWeight(weights, stored.rollWeight()), stored.outcome());
+        }
+    }
 
     public record TallyResponse(
             UUID resolutionId, String title, Resolution.Status status, Instant closedAt, int rollWeight, int ballotCount,
             int ballotWeight, int participationCount, int participationWeight, List<OptionTotal> options,
-            String merkleRoot, String tallyDigest, UUID auditOperationId, Long auditChainPosition, Instant talliedAt,
-            Verification verification) {
+            ResultResponse result, String merkleRoot, String tallyDigest, UUID auditOperationId, Long auditChainPosition,
+            Instant talliedAt, Verification verification) {
 
         static TallyResponse from(ResolutionService.Tally tally) {
             Resolution resolution = tally.resolution();
@@ -126,11 +169,11 @@ public class ResolutionController {
             }
             return new TallyResponse(resolution.id(), resolution.title(), resolution.status(), resolution.closedAt(),
                     stored.rollWeight(), stored.ballotCount(), stored.ballotWeight(), stored.participationCount(),
-                    stored.participationWeight(), options, HEX.formatHex(stored.merkleRoot()),
-                    HEX.formatHex(stored.tallyDigest()), stored.auditOperationId(), tally.auditChainPosition(),
-                    stored.talliedAt(), new Verification(tally.ballotsMatchCommitments(), tally.totalsMatch(),
-                            tally.merkleRootMatches(), tally.digestMatches(), tally.auditChainPosition() != null,
-                            tally.verified()));
+                    stored.participationWeight(), options, ResultResponse.from(resolution, stored),
+                    HEX.formatHex(stored.merkleRoot()), HEX.formatHex(stored.tallyDigest()), stored.auditOperationId(),
+                    tally.auditChainPosition(), stored.talliedAt(), new Verification(tally.ballotsMatchCommitments(),
+                            tally.totalsMatch(), tally.merkleRootMatches(), tally.digestMatches(), tally.outcomeMatches(),
+                            tally.auditChainPosition() != null, tally.verified()));
         }
     }
 
@@ -155,7 +198,8 @@ public class ResolutionController {
                 List.of(actor, meetingId, request), ResolutionResponse.class, () -> {
                     Resolution resolution = resolutions.create(tenant, actor, meetingId, idempotencyKey,
                             new ResolutionService.Details(request.title(), request.body(), request.options(),
-                                    request.opensAt(), request.closesAt()));
+                                    request.opensAt(), request.closesAt(),
+                                    request.passRule() == null ? null : request.passRule().toRule()));
                     return ResponseEntity.created(URI.create("/api/v1/resolutions/" + resolution.id()))
                             .body(ResolutionResponse.from(resolution));
                 });
