@@ -1051,11 +1051,11 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 - **Points:** 5  |  **Priority:** High  |  **Sprint:** W7  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
 
-**Description:** The hardest governance piece: online ballots that are secret (no one sees how you voted) yet verifiable (the count can be proven correct and not tampered with). Build as a PAIR. Uses a commit-reveal scheme + the hash-chained audit log - see the archived e-voting deep-dive. Don't start this in a phase's last sprint. Review delta: eligibility comes from the frozen voter roll (unit ownership), not from roles.
+**Description:** The hardest governance piece: online ballots that are secret (no member, committee member or auditor sees how you voted) yet verifiable (the count can be proven correct and not tampered with). Build as a PAIR. Uses a commit-reveal scheme + the hash-chained audit log - see the archived e-voting deep-dive. Don't start this in a phase's last sprint. Review delta: eligibility comes from the frozen voter roll (unit ownership), not from roles.
 
 **Acceptance criteria:**
 - an eligible owner casts exactly one weighted vote per unit
-- the tally is verifiable without revealing individual votes
+- the tally is verifiable without revealing individual votes to members, the committee or auditors (accepted for this release, 2026-12-27: the server sees the choice as it is cast, and someone with full database access can match a ballot to its voter)
 - duplicate or ineligible votes are rejected and logged
 - eligibility is checked against the frozen voter roll, never against roles
 

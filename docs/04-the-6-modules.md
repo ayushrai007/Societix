@@ -73,8 +73,9 @@ counting by show-of-hands is disputable.
   proposed): only delivery to the registered channel would be the proof, and "read" extra evidence.
 - Tracks attendance live so the committee knows when **quorum** is met and voting can begin
   (including votes delegated to others — **proxies**).
-- Runs **secret, verifiable online voting**: your vote is private, but the final count can be proven
-  correct and can't be tampered with. (The clever cryptography for this is in the archive — you don't
+- Runs **secret, verifiable online voting**: no member, committee member or auditor can see how you
+  voted, but the final count can be proven correct and can't be tampered with unnoticed. (In this release someone with full database access
+  could still match a vote to its voter: [who it is secret from](api/e-voting.md#trust-model-and-limits).) (The clever cryptography for this is in the archive — you don't
   need it to understand the feature.)
 - Produces a clean **handover pack** when one committee hands over to the next *(In PR #39,
   SOC-164)*.

@@ -11,7 +11,9 @@ import java.util.UUID;
 
 /**
  * The hashes of secret, verifiable e-voting (SOC-162), all SHA-256 with fixed-width big-endian fields so
- * any client or auditor can recompute them. docs/api/e-voting.md gives the same byte layouts.
+ * any client or auditor can recompute them. docs/api/e-voting.md gives the same byte layouts
+ * and says who the vote is secret from: a commitment hides nothing from the server, which receives the
+ * option and the nonce with it.
  *
  * <ul>
  *   <li><b>Commitment</b> = SHA-256("societix:ballot:v1" 0x00 || resolution id (16) || option (int32) ||

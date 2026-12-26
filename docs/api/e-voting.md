@@ -2,10 +2,17 @@
 
 Resolutions (motions) are put to a meeting whose voter roll is frozen ([live quorum](live-quorum.md)).
 Each line of the frozen roll casts one ballot per resolution: with one vote per flat that is one ballot
-per flat, cast by its primary owner. The ballots are secret (nothing stored links a voter to a choice)
-and verifiable (after the close anyone in the society can recompute the totals from the published
-ballots, and each voter can prove their own ballot is counted). Polls ([polls](polls.md)) are separate
-and never binding.
+per flat, cast by its primary owner. The ballots are secret from members, the committee and auditors, and
+verifiable (after the close anyone in the society can recompute the totals from the published ballots,
+and each voter can prove their own ballot is counted). Polls ([polls](polls.md)) are separate and never
+binding.
+
+**Who a vote is secret from.** No table, log, event or API answer puts a choice next to its voter, so
+members, the committee, auditors and other users of the API are never shown how someone voted (very small
+or unanimous totals can still give it away). It is **not** secret from Societix's own operators: the server
+sees the choice as it is cast, and someone with full database access can match a ballot to its voter. That
+limit is accepted for this release; see [the trust model](#trust-model-and-limits). An app or notice that
+calls the vote secret should say who it is secret from.
 
 All endpoints act on the society in the verified token ([request tenancy](request-tenancy.md)).
 
@@ -233,21 +240,24 @@ proof: [{side: LEFT|RIGHT, hash}]}`. Fold the leaf with each step (`node(hash, v
 
 ## Trust model and limits
 
-Secrecy here means: no one can learn how a member voted from anything the system stores or shows, and
-no reader of the API (members, the committee, auditors) can. It does not mean the server never sees the
-choice.
+Secrecy here means that nothing shown to a reader of the API (members, the committee, auditors), and no
+query by the application's own database role, puts a choice next to its voter.
 
-- **The server sees the choice at cast time** (**[Decided 2026-12-26]** Kanha: enough for now, since it
-  is never stored with the voter). The request carries the option and the nonce so the
+**[Decided 2026-12-27]** Kanha: for this release the vote is secret from members, the committee and
+auditors, not from someone with full database access, who can match a ballot to its voter. The server
+seeing the choice at cast time was accepted on 2026-12-26. The first two limits below are those two.
+
+- **The server sees the choice at cast time** (**[Decided 2026-12-26]** Kanha: enough for now, since no
+  table stores it with the voter). The request carries the option and the nonce so the
   database can check the commitment and count without a reveal phase. Someone who can watch the running
   application or its request bodies at that moment can see who chose what. The application logs no request
   bodies today, and the body of `POST /resolutions/{id}/ballots` must never be logged. The commitment is computed on the voter's device
   and the server never makes one, so moving to a scheme where the server sees only the commitment (below)
   does not change the API's shape.
-- **A database superuser can correlate.** The participation and the ballot are written in the same
-  transaction, so someone with superuser access to the live database, its WAL or its backups can match
-  transaction ids. The application's own role cannot. Mixing ballots in batches, or a reveal phase, would
-  remove this.
+- **Someone with full database access can match a ballot to its voter** (accepted for this release). The
+  participation and the ballot are written in the same transaction, so someone with superuser access to the
+  live database, its WAL or its backups can match transaction ids. The application's own role cannot.
+  Mixing ballots in batches, or a reveal phase, would remove this.
 - **Before the close**, a superuser could read the ballot box and see running totals; the API does not
   show them.
 - **Who voted is not secret.** The committee and auditors see the participation list (turnout).

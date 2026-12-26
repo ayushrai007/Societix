@@ -59,7 +59,7 @@ backend/src/main/resources/db/migration/
 ├── V53__create_society_documents.sql # SOC-165 document folders, documents and versions
 ├── V54__create_asset_register.sql    # SOC-260 asset categories, assets, history and retirement
 ├── V55__create_workers.sql           # SOC-125 workers, unit assignments and passcode entries
-├── V56__create_secret_e_voting.sql    # SOC-162 resolutions, who voted, the unlinkable ballot box, tallies, refused casts
+├── V56__create_secret_e_voting.sql    # SOC-162 resolutions, who voted, the ballot box (no voter in it), tallies, refused casts
 └── V66__add_resolution_pass_rules.sql # SOC-162 follow-up: required pass rules, quorum, tally outcome
 ```
 
