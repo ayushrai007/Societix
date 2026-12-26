@@ -19,6 +19,10 @@ eligible decision wins. A locally saved check-in never grants entry while the de
 | PUT `/api/v1/gate/visits/{id}/decision` | Addressed resident | `{"decision":"APPROVED"}` or `{"decision":"DENIED"}`. A matching replay returns the existing decision. |
 | POST `/api/v1/gate/visits/{id}/exit` | Guard | Records exit for an admitted visit, or returns its existing exit on replay. |
 | GET `/api/v1/gate/retention` | Guard | Fetch the latest retention window before uploading queued check-ins. |
+| POST `/api/v1/gate/visits/{id}/holds` | Secretary | Place an incident hold on a visit with a `reason` (an incident reference, at most 200 characters). Returns `201` and the hold. A visit already on hold returns that hold. |
+| GET `/api/v1/gate/holds` | Secretary or Auditor | `{items, nextCursor: null}` for the holds in force, oldest first. |
+| GET `/api/v1/gate/holds/{id}` | Secretary or Auditor | One hold, including a released one. |
+| POST `/api/v1/gate/holds/{id}/release` | Secretary | Release the hold. A retry returns the original release. |
 | PUT `/api/v1/gate/policy` | Secretary | Set a timeout in seconds, timeout action, duty member if needed, delivery default, time zone, optional quiet window and retention days. |
 | PUT `/api/v1/gate/visits/{id}/fallback` | Guard or the designated committee member | Decide a timed-out visit when the configured policy permits it. Supply `decision` and a `reasonCode`. |
 | PUT `/api/v1/me/delivery-preference` | Occupant of the unit | Set `unitId`, `mode` (`ASK`, `LEAVE_AT_GATE`, `ALLOW_TO_DOOR`) and optional `validUntil`. |
@@ -97,8 +101,54 @@ deadline and sets the erasure timestamp. Later replays and pulls cannot restore 
 Retention can be shortened. The tablet uses its device clock and last observed server time. The
 server audits deletion runs and counts early redacted check-ins without visitor identifiers.
 
-Phone, photo, vehicle number and free-text notes are outside this check-in contract. Legal holds
-and restore-time replay of deletion records remain part of SOC-141.
+### What is deleted and what is kept
+
+| Field | Where | At the end of the window |
+| --- | --- | --- |
+| Visitor name | `gate_operation.visitor_name`; the tablet's operation log | Deleted (set to null), with the erasure time recorded |
+| Visitor phone, photo, vehicle number, free-text notes | Not collected. The check-in contract has no such field | Nothing to delete. A ticket that adds one must add it to the purge in the same change |
+| Unit, category, entry point | `gate_visit` | Kept |
+| Arrival, decision, exit and end times | `gate_visit` | Kept |
+| Decision actor and kind, reason code | `gate_visit` | Kept |
+| Operation ids, device id, logical clock, recording guard | `gate_operation` | Kept |
+| Hold reason, who placed and released it | `gate_visit_hold` | Kept. The reason is an incident reference, not personal data |
+
+The window is the society's `retentionDays`, from 1 to 30. A society can shorten it and can never
+lengthen it: a higher value than the current one is ignored.
+
+### Incident holds
+
+A Secretary can place a hold on one visit, for example while a complaint or police matter is open.
+
+- The purge skips a visit while its hold is in force. PostgreSQL also refuses to clear a held name,
+  so a caller that bypasses the purge cannot delete it either.
+- A hold lasts until a Secretary releases it. There is no automatic end. `GET /api/v1/gate/holds`
+  lists the holds in force so a forgotten one stays visible.
+- When a hold is released, the next purge deletes the name if the window has passed.
+- A hold keeps the data at rest only. A sync pull still hides a name past its window, so a held
+  name does not return to a guard's tablet. No endpoint returns a held name; handing it to the
+  police is done by an operator from the database, on a recorded request.
+- The hold row is the explicit record: reason, who placed it and when, who released it and when.
+  A visit has at most one hold in force, and a released hold cannot be changed.
+
+### Purge runs, backups and restore
+
+- **Daily.** The job `gate.visit-maintenance` closes visits with no recorded end after 24 hours and
+  deletes names past their window. Each run that deletes something writes one `DATA_DELETED` entry
+  to the society's [audit log](audit-log.md).
+- **At startup.** The same purge runs before the web server starts
+  (`SOCIETIX_GATE_PURGE_ON_STARTUP`, on by default). A database restored from a backup contains
+  names that had already been deleted; they are deleted again before any request is served.
+- **Backups.** A backup taken before a purge still contains the deleted names. They leave the
+  backups only when those backups expire, so backup retention must not exceed the period the
+  society has been promised. No backup policy is configured yet.
+- **Restore gap.** The purge is recomputed from each visit's times and the society's window. If a
+  society shortened its window after the backup was taken, a restore brings back the longer window,
+  and names between the two windows stay until a Secretary sets the shorter window again. After a
+  restore, an operator must check each society's `retentionDays` against the last known value.
+- **Holds after a restore.** A hold placed after the backup is lost by the restore, so the startup
+  purge deletes that visit's name if its window has passed. Re-place holds before starting the
+  backend, or start it once with `SOCIETIX_GATE_PURGE_ON_STARTUP=false`.
 
 ## Sync and conflict handling
 

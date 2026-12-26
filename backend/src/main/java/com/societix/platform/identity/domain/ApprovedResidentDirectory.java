@@ -63,4 +63,27 @@ public class ApprovedResidentDirectory {
                 identityId);
         return Boolean.TRUE.equals(approved);
     }
+
+    /**
+     * Approved resident identity IDs of {@code societyId} whose membership holds any of {@code roles},
+     * in a stable order (SOC-166 notice audiences).
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<UUID> approvedResidentIdsWithAnyRole(UUID societyId, java.util.Collection<Role> roles) {
+        tenantSql.setTenant(societyId);
+        return jdbcTemplate.queryForList(
+                """
+                SELECT identity_id
+                FROM society_membership
+                WHERE tenant_id = ?
+                  AND membership_type = 'RESIDENT'
+                  AND status = 'APPROVED'
+                  AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(roles) AS held(role)
+                              WHERE held.role = ANY (string_to_array(?, ',')))
+                ORDER BY identity_id
+                """,
+                UUID.class,
+                societyId,
+                String.join(",", roles.stream().map(Role::name).sorted().toList()));
+    }
 }

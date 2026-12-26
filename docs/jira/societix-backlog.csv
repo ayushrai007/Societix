@@ -244,16 +244,16 @@ Story,,M1 Treasury (Money),"[SOC-109] Manual vouchers with types, series and mak
 - voucher numbers are unique per (tenant, type, financial year)
 - a voucher can never be deleted; it is corrected by a reversing voucher
 - posting follows the SOC-100 part 2 period rules
-- a voucher can carry attachmentIds from the private file service (SOC-52), checked to belong to the same society",3,Medium,"phase-1,m1,treasury,nbh-review",Treasury,Backlog,Aditya,To Do
+- a voucher can carry attachmentIds from the private file service (SOC-52), checked to belong to the same society",3,Medium,"phase-1,m1,treasury,nbh-review",Treasury,Backlog,Aditya,In Progress
 Story,,M1 Treasury (Money),[SOC-110] Statutory report pack and fiscal-year statements,"Only trial balance, P&L and balance sheet exist. Add, in order: member statement of account, general ledger with running balance, cash and bank book, receivables ageing, receipt and bill registers, TDS payable by section and PAN, GST output and input summary, and day book. Rename the user-facing P&L to Income & Expenditure (keep the path), add a fiscal-year trial balance with opening and closing per account, and comparative columns. Follow-up of SOC-105.","- each listed report is available, read-only and tenant-scoped, with roles recorded in docs/api/reports.md
 - GET /api/v1/ledger/trial-balance?financialYear=2026-27 returns openingBalanceMinor and closingBalanceMinor per account with balanced and asOf
 - balance sheet and income & expenditure show previous-year comparatives
-- large ranges run as asynchronous report runs (SOC-25)",5,Medium,"phase-1,m1,treasury,reports,nbh-review",Treasury,Backlog,Aditya,To Do
+- large ranges run as asynchronous report runs (SOC-25)",5,Medium,"phase-1,m1,treasury,reports,nbh-review",Treasury,Backlog,Aditya,In Progress
 Story,,M1 Treasury (Money),[SOC-111] Finish the payout lifecycle,"Payouts are merged but cannot complete: their events have no consumer, there is no way to reject, cancel or record a failure, and a checker cannot list payouts awaiting approval. Add REJECTED, CANCELLED, FAILED and RETURNED with reversal journals, list and detail GETs, a provider inbox keyed by (provider, merchant_ref, event_id), and a reconciliation case for a provider success in a closed period. Follow-up of SOC-106.","- GET /api/v1/payouts?status&cursor and GET /api/v1/payouts/{id} (with action history) work for treasurer, committee and auditor
 - a checker can reject with a reason; a maker can cancel before approval; FAILED and RETURNED post reversal journals
 - provider callbacks are stored once per (provider, merchant_ref, event_id) and replays are no-ops
 - a provider success for a payout in a closed period opens a reconciliation case instead of failing
-- treasury.payout.submitted has a consumer (never AUDIT_ONLY) and parked or SUBMITTED payouts are replayed to it; every other treasury.payout.* event has a consumer or the AUDIT_ONLY marker; docs/api/payouts.md and events.md are updated",5,High,"phase-1,m1,treasury,payments,nbh-review",Treasury,Backlog,Aditya,To Do
+- treasury.payout.submitted has a consumer (never AUDIT_ONLY) and parked or SUBMITTED payouts are replayed to it; every other treasury.payout.* event has a consumer or the AUDIT_ONLY marker; docs/api/payouts.md and events.md are updated",5,High,"phase-1,m1,treasury,payments,nbh-review",Treasury,Backlog,Aditya,In Progress
 Story,,M1 Treasury (Money),[SOC-112] Vendor master with approved bank revisions,"Payouts identify a vendor by free text, and PR #39 adds contracts keyed by the same free text. Changing a vendor's bank account is the classic payment-fraud vector. Add vendor (legal name, GSTIN, encrypted PAN, default TDS section, status, payable account) and vendor_bank_revision with maker-checker, and move payouts and contracts to vendor_id plus a bank-revision snapshot at approval. If PR #39 merges first, this ticket also moves vendor_contract to vendor_id and a stored-file id.","- GET/POST /api/v1/vendors, PATCH /api/v1/vendors/{id} (expectedVersion) and POST /api/v1/vendors/{id}/deactivate work and are tenant-isolated
 - a bank revision needs approval by a different user; a payout approved before a bank change must be re-approved
 - vendor_payout (and vendor_contract, if PR #39 has merged) carry vendor_id and vendor_bank_revision_id; legacy vendor_reference is kept as a display column and backfilled
@@ -263,12 +263,12 @@ Story,,M1 Treasury (Money),[SOC-112] Vendor master with approved bank revisions,
 Story,,M1 Treasury (Money),[SOC-113] Vendor bills and payment against bills,"A payout is a standalone amount with no underlying bill, partial payment or advance. Add vendor_bill (unique per vendor invoice number) whose approval posts expense, input tax, TDS payable and vendor payable, and payout_allocation so payouts settle bills.","- POST /api/v1/vendor-bills and POST /api/v1/vendor-bills/{id}/approve work; a duplicate vendor invoice number is rejected
 - approval posts a balanced accrual journal; a payout against bills debits vendor payable and credits bank
 - GET /api/v1/vendors/{id}/outstanding and the vendor ageing report work
-- docs/api/payouts.md shows payouts referencing bills",5,Medium,"phase-2,m1,treasury,vendors,nbh-review",Treasury,Backlog,Aditya,To Do
+- docs/api/payouts.md shows payouts referencing bills",5,Medium,"phase-2,m1,treasury,vendors,nbh-review",Treasury,Backlog,Aditya,In Progress
 Story,,M1 Treasury (Money),[SOC-114] Reusable approval chains and an approvals inbox,"Approvals are hard-coded per workflow. Add versioned approval policies with levels, thresholds and required approvals; pin the policy version on each approval round; reject stale decisions; and give committee members one inbox of everything waiting for them. Migrate SOC-106 payouts to it first with the same default behaviour.","- approval_policy, approval_level, approval_round and approval_decision exist; the maker can never approve
 - an amount above a policy threshold adds a level; a changed subject reopens approval
 - GET /api/v1/approvals/inbox lists pending items for the caller across modules
 - POST /api/v1/approvals/{roundId}/decisions with a stale expectedVersion returns 409
-- SOC-106 payouts run through the engine with unchanged default behaviour",5,Medium,"phase-2,m1,approvals,nbh-review",Treasury,Backlog,Aditya,To Do
+- SOC-106 payouts run through the engine with unchanged default behaviour",5,Medium,"phase-2,m1,approvals,nbh-review",Treasury,Backlog,Aditya,In Progress
 Story,,M1 Treasury (Money),"[SOC-115] Purchase requests, quotations and purchase orders","SOC-183 promises AI tender comparison but no quotation record exists, and capex from the sinking fund needs documented competitive quotes (inferred). Add purchase requests with lines, quotations per vendor, and purchase orders with HSN/SAC and GST lines, approved through SOC-114. Write docs/api/procurement.md with the state diagram before building. Estimated XL: split before starting.","- purchase_request, quotation and purchase_order (with lines) exist with revisions; approvers and commercial terms freeze at submission
 - a rejected request returns to draft as a new revision; cancellation is guarded
 - a receipt cannot exceed the remaining ordered quantity without a separate approval
@@ -314,11 +314,11 @@ Story,,"M4 Gate (Visitors, offline)",[SOC-126] Vehicle register,"SOC-124 (recogn
 - an active registration number is unique per society after normalisation
 - guard and visitor lists show masked registration numbers
 - SOC-124 and SOC-201 can match and import against this table
-- a vehicle has a kind (TWO_WHEELER, FOUR_WHEELER, EV_FOUR_WHEELER, OTHER), the same values SOC-101's PER_ALLOTTED_SLOT basis and SOC-127 slots use, and tags (RFID, FASTAG, STICKER) are stored as hashes with issue and return dates",3,High,"phase-1,m4,gate,parking,nbh-review",Gate,Backlog,Shree,To Do
+- a vehicle has a kind (TWO_WHEELER, FOUR_WHEELER, EV_FOUR_WHEELER, OTHER), the same values SOC-101's PER_ALLOTTED_SLOT basis and SOC-127 slots use, and tags (RFID, FASTAG, STICKER) are stored as hashes with issue and return dates",3,High,"phase-1,m4,gate,parking,nbh-review",Gate,Backlog,Shree,In Progress
 Story,,"M4 Gate (Visitors, offline)","[SOC-127] Parking areas, slots and dated allotments","Parking disputes are common and history matters. Add parking areas (resident or visitor), slots unique per area label, and dated allotments to units with an exclusion constraint against overlap; retire rather than delete. Publish docs/api/parking.md with the allotment state diagram and an ER fragment.","- two overlapping allotments of one slot are rejected by the database
 - POST /api/v1/parking-areas/{id}/slots:bulk creates slots from a prefix and number range
 - retiring an area or slot with an active allotment returns 409
-- docs/api/parking.md holds the ACTIVE -> RELEASED diagram and the area -> slot -> allotment -> unit/vehicle fragment",3,Medium,"phase-2,m4,parking,nbh-review",Gate,Backlog,Shree,To Do
+- docs/api/parking.md holds the ACTIVE -> RELEASED diagram and the area -> slot -> allotment -> unit/vehicle fragment",3,Medium,"phase-2,m4,parking,nbh-review",Gate,Backlog,Shree,In Progress
 Story,,M5 Privacy Shield,[SOC-140] CI check: no ads or third-party trackers,Add an automated check in the build pipeline that fails if any ad/tracking SDK appears in the apps. This enforces our zero-ads promise forever. Why: brand + DPDP law. See docs/04-the-6-modules.md#m5. Review delta: the check also enforces the no-advertising and no-cross-selling rule for transactional and governance flows.,"- a known tracker dependency makes the build fail
 - the check runs on every PR
 - the allowed/blocked list is documented
@@ -333,7 +333,7 @@ Story,,M5 Privacy Shield,[SOC-141] 30-day automatic deletion of visitor data,"Vi
 - the gate tablet removes the personal fields of every locally stored operation (including check-ins pulled from other devices) whose visit is past the society's retention window, using the device clock and the last server time, even while offline; an operation the server has accepted, or one pulled from the server, may be deleted whole, but one the server has not yet accepted is never deleted: it keeps its non-personal fields, is marked as expired and stays queued for upload; a test runs with the network disabled
 - a check-in that expires before its first accepted upload reaches the server exactly once, without personal fields, under its original operation ID and HLC (sync contract in SOC-121)
 - on reconnect the server never sends personal fields for a visit past retention, so a pull cannot restore a purged name; pulled operations carry personal fields only while within the window
-- the server purge covers gate_operation.visitor_name (PR #32, V18)",3,High,"phase-1,m5,privacy",Privacy,W4,Shree,To Do
+- the server purge covers gate_operation.visitor_name (PR #32, V18)",3,High,"phase-1,m5,privacy",Privacy,W4,Shree,In Progress
 Story,,M5 Privacy Shield,[SOC-142] Resident consent and directory masking,"Let residents choose who can see their details (e.g. hide phone number) without losing access to security features. Store granular consent. Where to start: a consent model + applying masking in the directory API. Review deltas: the admin member list returns every verified phone in clear; mask phones by default, add a purpose-limited reveal that writes an access-log row, page the list with filters, and add a resident directory that applies the consent choices. Exports need a separate permission and carry a watermark.","- a resident can hide their phone number from the directory
 - masking doesn't break their gate/visitor access
 - consent choices are stored and auditable
@@ -359,7 +359,7 @@ Story,,M2 Governance & e-AGM,[SOC-161] Live quorum engine,"During a meeting, tra
 - owners and proxies are weighted correctly
 - the UI shows 'quorum met' when the threshold is reached
 - a voter_roll per meeting is frozen when the notice is issued, from unit ownership valid on the record date
-- proxies are proxy_authorisation rows per unit with a validating actor and document",3,High,"phase-2,m2,governance",Governance,W6,Aditya,To Do
+- proxies are proxy_authorisation rows per unit with a validating actor and document (dropped on 2026-12-25: no proxy records, see docs/tasks/SOC-161.md)",3,High,"phase-2,m2,governance",Governance,W6,Aditya,In Progress
 Story,,M2 Governance & e-AGM,"[SOC-162] Secret, verifiable e-voting (PAIR TASK)","The hardest governance piece: online ballots that are secret (no one sees how you voted) yet verifiable (the count can be proven correct and not tampered with). Build as a PAIR. Uses a commit-reveal scheme + the hash-chained audit log - see the archived e-voting deep-dive. Don't start this in a phase's last sprint. Review delta: eligibility comes from the frozen voter roll (unit ownership), not from roles.","- an eligible owner casts exactly one weighted vote per unit
 - the tally is verifiable without revealing individual votes
 - duplicate or ineligible votes are rejected and logged
@@ -383,7 +383,7 @@ Story,,M2 Governance & e-AGM,[SOC-166] General notices and circulars,"A notice e
 Story,,M2 Governance & e-AGM,[SOC-167] Non-binding polls,"Committees run many small opinion checks, and the SOC-162 machinery is wrong for them. Add polls with options, audience, one response per member or unit, open and close times and result visibility, each labelled non-binding in the API and UI.","- POST /api/v1/polls, POST /api/v1/polls/{id}/responses and GET /api/v1/polls/{id}/results work
 - a second response by the same respondent key is rejected
 - every poll is labelled non-binding and can never be used as a resolution
-- results_visibility is LIVE, AFTER_CLOSE or COMMITTEE_ONLY, and one_response_per is MEMBER or UNIT",3,Medium,"phase-2,m2,governance,nbh-review",Governance,Backlog,Aditya,To Do
+- results_visibility is LIVE, AFTER_CLOSE or COMMITTEE_ONLY, and one_response_per is MEMBER or UNIT",3,Medium,"phase-2,m2,governance,nbh-review",Governance,Backlog,Aditya,In Progress
 Story,,M2 Governance & e-AGM,[SOC-168] Minutes as versioned records,"SOC-183 drafts minutes 'editable before saving', but there is nowhere to save them. Add minutes per meeting with revisions and DRAFT, CIRCULATED and CONFIRMED states; circulate through the notice model and freeze a PDF in the document repository on confirmation.","- minutes are stored per meeting with revisions
 - confirmation at a later meeting freezes the text and stores a PDF in the document repository
 - an AI draft from SOC-183 lands as a DRAFT revision that a person edits and approves",2,Medium,"phase-2,m2,governance,nbh-review",Governance,Backlog,Aditya,To Do
@@ -395,7 +395,7 @@ Story,,M3 AI Copilot,[SOC-180] Set up pgvector and the knowledge index,"Enable t
 - search returns the most relevant chunks for a query, tenant-scoped
 - each corpus kind (HELP, LEDGER, BYLAW, NOTICE, MOM, QUOTE) names its owning table, version or effective date and re-index trigger; kinds without a store are not indexed
 - a deleted source, or one covered by an erasure, is removed with its embeddings within 24 hours; a superseded source is removed or flagged as superseded within 24 hours
-- HELP articles are platform rows with tenant_id NULL, readable by every society and written only by a platform migration; the RLS policy allows tenant_id IS NULL OR tenant_id = app.tenant_id for reads only",3,Medium,"phase-2,m3,copilot,ai",Copilot,W5,Aditya,To Do
+- HELP articles are platform rows with tenant_id NULL, readable by every society and written only by a platform migration; the RLS policy allows tenant_id IS NULL OR tenant_id = app.tenant_id for reads only",3,Medium,"phase-2,m3,copilot,ai",Copilot,W5,Aditya,In Progress
 Story,,M3 AI Copilot,[SOC-181] Natural-language financial Q&A (RAG),"Let a committee member ask plain-English questions and get grounded answers with citations, built on retrieval (find relevant data) + generation (AI writes the answer). Must stay within the user's society and answer in under 2.5s (cache repeats). See the archived RAG deep-dive. Review deltas: the first slice answers how-to questions from the HELP corpus with links to screens; financial Q&A follows once billing data exists. Answers cite sources with versions or abstain with an 'ask the committee' handoff; turns are deduplicated by client message id; retrieval is filtered by role and unit; a ticket is created only from a draft the user confirms.","- a NL question returns an answer grounded in the society's own data with citations
 - it never surfaces another society's data
 - a repeated query returns within 2.5s
@@ -409,7 +409,7 @@ Story,,M3 AI Copilot,[SOC-182] Safe natural-language to data queries,"Make the N
 - all generated queries are validated + parameterised + tenant-scoped
 - an injection attempt is blocked and logged
 - every query template is a SELECT-only view run under the runtime role with RLS and the caller's unit scope
-- no copilot tool can write data",3,Medium,"phase-2,m3,copilot,ai",Copilot,W6,Aditya,To Do
+- no copilot tool can write data",3,Medium,"phase-2,m3,copilot,ai",Copilot,W6,Aditya,In Progress
 Story,,M3 AI Copilot,[SOC-183] Auto-draft meeting minutes + tender comparison,"Two smaller copilot features: turn meeting notes into a formatted draft of minutes, and turn a set of vendor quotes into a comparison table. Where to start: a summarise prompt + a structured-extraction prompt. Review deltas: draft minutes land as a DRAFT revision in the minutes record (SOC-168); tender comparison reads structured quotation rows (SOC-115) rather than free text.","- notes produce a readable draft of minutes
 - multiple vendor quotes produce a comparison table
 - outputs are editable by the user before saving
