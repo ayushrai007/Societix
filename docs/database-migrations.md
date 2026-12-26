@@ -59,7 +59,7 @@ backend/src/main/resources/db/migration/
 ├── V53__create_society_documents.sql # SOC-165 document folders, documents and versions
 ├── V54__create_asset_register.sql    # SOC-260 asset categories, assets, history and retirement
 ├── V55__create_workers.sql           # SOC-125 workers, unit assignments and passcode entries
-└── └── V58__create_import_verification.sql # SOC-202 verification runs and lines, audited acceptance
+└── V58__create_import_verification.sql # SOC-202 verification runs and lines, audited acceptance
 ```
 
 V7 and V8 are intentionally unused. Feature branches for SOC-11 (identity), SOC-30 (notifications)
