@@ -22,6 +22,18 @@ public class AccessLog {
 
     private static final Pattern TRACE = Pattern.compile("[0-9a-f]{32}");
 
+    private static final String INSERT = """
+            INSERT INTO access_log
+                (tenant_id, kind, actor_identity_id, actor_membership_id, subject_type, subject_id, purpose, trace_id)
+            VALUES (?, ?, ?,
+                    (SELECT sm.id FROM society_membership sm
+                     WHERE sm.tenant_id = ? AND sm.identity_id = ? AND sm.status = 'APPROVED' LIMIT 1),
+                    ?, ?, ?, ?)
+            """;
+
+    /** The subject of a copilot conversation turn: its {@code copilot_message} row. */
+    private static final String COPILOT_TURN = "copilot_message";
+
     public enum Kind { PHONE_REVEAL, EXPORT, DOWNLOAD, COPILOT_QUERY, DIRECTORY_SEARCH, RETAINED_IMPORT_READ }
 
     /** One access. {@code subjectType} and {@code subjectId} name what was read, or are both null. */
@@ -40,6 +52,31 @@ public class AccessLog {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void record(UUID tenantId, UUID actorIdentityId, Kind kind, String subjectType, UUID subjectId, String purpose) {
+        insert(INSERT, tenantId, actorIdentityId, kind, subjectType, subjectId, purpose);
+    }
+
+    /**
+     * Writes the one {@code COPILOT_QUERY} row of a copilot conversation turn, as {@link #record} does. A
+     * turn may be tried more than once, by a worker that takes it over after another failed or while
+     * another is still running; every try calls this, and the unique index
+     * {@code access_log_one_row_per_copilot_turn} keeps the first row committed. A later try adds nothing
+     * and changes nothing: the row keeps its own time and trace ID. When this returns, the turn's row is
+     * committed or is part of the caller's transaction, so nothing is read without it.
+     *
+     * @return whether this call wrote the row; false when the turn already had it
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean recordCopilotTurn(UUID tenantId, UUID actorIdentityId, UUID turnId, String purpose) {
+        Objects.requireNonNull(turnId, "turnId must not be null");
+        // The conflict target names that index only, so any other violation still fails the call.
+        return insert(INSERT + """
+                ON CONFLICT (tenant_id, subject_id)
+                    WHERE kind = 'COPILOT_QUERY' AND subject_type = 'copilot_message' DO NOTHING
+                """, tenantId, actorIdentityId, Kind.COPILOT_QUERY, COPILOT_TURN, turnId, purpose) == 1;
+    }
+
+    private int insert(String sql, UUID tenantId, UUID actorIdentityId, Kind kind, String subjectType, UUID subjectId,
+                       String purpose) {
         Objects.requireNonNull(tenantId, "tenantId must not be null");
         Objects.requireNonNull(kind, "kind must not be null");
         if (purpose == null || purpose.isBlank()) {
@@ -49,14 +86,7 @@ public class AccessLog {
         // committed, and a write that starts later gets a recorded_at after the sealed day.
         jdbc.queryForObject("SELECT pg_advisory_xact_lock_shared(hashtextextended('societix.access-log:' || ?, 0))::text",
                 String.class, tenantId.toString());
-        jdbc.update("""
-                INSERT INTO access_log
-                    (tenant_id, kind, actor_identity_id, actor_membership_id, subject_type, subject_id, purpose, trace_id)
-                VALUES (?, ?, ?,
-                        (SELECT sm.id FROM society_membership sm
-                         WHERE sm.tenant_id = ? AND sm.identity_id = ? AND sm.status = 'APPROVED' LIMIT 1),
-                        ?, ?, ?, ?)
-                """,
+        return jdbc.update(sql,
                 tenantId, kind.name(), actorIdentityId, tenantId, actorIdentityId,
                 subjectType, subjectId, purpose.strip(), traceId());
     }

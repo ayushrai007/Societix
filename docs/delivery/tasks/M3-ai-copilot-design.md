@@ -16,7 +16,9 @@ goes to the model (in India) only masked for personal data ([Decided 2026-12-26]
 ([`../../api/copilot-answers.md`](../../api/copilot-answers.md)): one synchronous question, retrieval from
 the knowledge index scoped to the caller's readable kinds, at most one SOC-182 template picked by fixed
 word rules, HELP-only context to the model, citations, and a fallback of the passages within a 2.5 s
-deadline. The AI-02 conversation routes below are still to come and can call it per turn.
+deadline. SOC-181 part 3 adds the AI-02 conversation routes and the AI-03 ticket drafts
+([`../../api/copilot-conversations.md`](../../api/copilot-conversations.md)); each turn is answered by the
+`/answers` engine, asynchronously.
 
 **Superseded in the archived spec** (section numbers refer to it):
 
@@ -38,7 +40,8 @@ nothing to answer from. The help slice also builds the evaluation harness before
 
 ### AI-02 · Conversations with citations and abstention
 
-Planned (SOC-181).
+Built in SOC-181 part 3 (V71). Messages store the text encrypted, and a reply's citations as `/answers`
+returns them; retention is 30 days after the last message.
 - `copilot_conversation(tenant_id, id, membership_id, started_at)`.
 - `copilot_message(tenant_id, conversation_id, seq, author ∈ {USER, ASSISTANT}, body,
   client_message_id, status, citations, abstained)`.
@@ -53,7 +56,8 @@ Planned (SOC-181).
 
 ### AI-03 · Handoff by a confirmed ticket draft
 
-Planned (SOC-181). The assistant may return a ticket draft (summary and category). Only an explicit
+Built in SOC-181 part 3 for the society helpdesk destination; the platform support destination waits for
+a support desk. The draft is suggested by fixed rules from the member's question, not by the model. The assistant may return a ticket draft (summary and category). Only an explicit
 `POST /api/v1/copilot/ticket-drafts/{id}/confirm` creates a ticket. There are two destinations:
 
 | Who asks | Destination |
@@ -71,7 +75,7 @@ Ticket: SOC-181 / SOC-182.
 2. No tool can write. Every SOC-182 query template is a SELECT-only view run under the runtime role,
    with RLS in force.
 3. Answers redact other members' names and phone numbers unless the caller holds a committee role.
-4. Every turn writes an `access_log` row (SOC-144).
+4. Every turn writes one `access_log` row (SOC-144), and only one however often the turn is tried (V71).
 5. A test downgrades the caller's role mid-conversation and checks the next answer narrows at once.
 
 ### AI-05 · Corpus sources must exist, be versioned and honour deletion

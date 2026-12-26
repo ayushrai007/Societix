@@ -5,6 +5,7 @@ import com.societix.helpdesk.domain.HelpdeskException;
 import com.societix.helpdesk.domain.Ticket;
 import com.societix.helpdesk.domain.TicketCategory;
 import com.societix.helpdesk.domain.TicketStatus;
+import com.societix.helpdesk.raising.TicketRaising;
 import com.societix.helpdesk.tickets.OpenTicket;
 import com.societix.helpdesk.tickets.OpenTickets;
 import com.societix.platform.identity.access.MembershipAccess;
@@ -12,6 +13,7 @@ import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.outbox.OutboxEvent;
 import com.societix.platform.outbox.OutboxWriter;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -25,12 +27,13 @@ import tools.jackson.databind.json.JsonMapper;
  * ones through {@link OpenTickets}.
  *
  * <p>Any approved member can raise a ticket and read their own; committee members assign and move
- * tickets through {@link TicketStatus}. Every change appends to {@code ticket_event} and writes a
+ * tickets through {@link TicketStatus}. Other modules raise a ticket for a member through
+ * {@link TicketRaising}, such as a copilot ticket draft the member confirmed. Every change appends to {@code ticket_event} and writes a
  * {@code helpdesk.ticket.*} outbox event in the same transaction. Ticket text is never logged or
  * put in events.
  */
 @Service
-public class TicketService implements OpenTickets {
+public class TicketService implements OpenTickets, TicketRaising {
 
     private final TenantSql tenantSql;
     private final TicketRepository tickets;
@@ -77,6 +80,27 @@ public class TicketService implements OpenTickets {
         outbox.append(new OutboxEvent(societyId, "helpdesk.ticket.raised", event(ticket.id(), TicketStatus.OPEN)
                 .put("category", category.name())));
         return require(ticket.id());
+    }
+
+    @Override
+    public List<String> categories() {
+        return Arrays.stream(TicketCategory.values()).map(Enum::name).toList();
+    }
+
+    /** Raises a ticket in the caller's transaction, for a draft the member confirmed in another module. */
+    @Override
+    @Transactional
+    public UUID raise(UUID societyId, UUID userId, String title, String description, String category) {
+        TicketCategory parsed = Arrays.stream(TicketCategory.values())
+                .filter(value -> value.name().equals(category))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Unknown ticket category"));
+        if (title == null || title.isBlank() || title.strip().length() > MAX_TITLE_LENGTH
+                || description == null || description.isBlank() || description.strip().length() > MAX_DESCRIPTION_LENGTH) {
+            throw new IllegalArgumentException("A ticket needs a title of up to " + MAX_TITLE_LENGTH
+                    + " characters and a description of up to " + MAX_DESCRIPTION_LENGTH);
+        }
+        return raise(societyId, userId, title, description, parsed).id();
     }
 
     /**

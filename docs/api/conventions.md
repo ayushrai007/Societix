@@ -176,7 +176,11 @@ The poll endpoints (SOC-167) use
 `SOC-400-VALIDATION-POLL`, `SOC-404-NOT-FOUND-POLL`, `SOC-409-INVALID-TRANSITION-POLL` and the shared codes.
 The copilot answer endpoint (SOC-181) uses `SOC-400-VALIDATION-COPILOT-ANSWER` and
 `SOC-503-SERVICE-UNAVAILABLE-COPILOT-AUDIT` (with `Retry-After`, when the question's access-log row
-cannot be written within the answer deadline).
+cannot be written within the answer deadline). The copilot conversation and ticket-draft endpoints
+(SOC-181 part 3) use `SOC-400-VALIDATION-COPILOT-MESSAGE`, `SOC-400-VALIDATION-COPILOT-TICKET-DRAFT`,
+`SOC-404-NOT-FOUND-COPILOT-CONVERSATION`, `SOC-404-NOT-FOUND-COPILOT-TICKET-DRAFT`,
+`SOC-409-INVALID-TRANSITION-COPILOT-TICKET-DRAFT`, `SOC-503-SERVICE-UNAVAILABLE-COPILOT-CONVERSATION` and
+the shared codes.
 
 New codes are added to `ProblemCode` and this table in the same PR that introduces them.
 

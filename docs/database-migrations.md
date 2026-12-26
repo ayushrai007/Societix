@@ -113,13 +113,15 @@ Recent and reserved versions:
 | V53 | SOC-165 ([#89](https://github.com/ayushrai007/Societix/pull/89)) | `V53__create_society_documents.sql`: document folders with a visibility, documents and their append-only versions with `effective_from` and `superseded_by`, under forced tenant RLS; triggers keep version numbers contiguous, effective dates in order, a version's only change its one-time `superseded_by`, and nothing removable. Uses the existing `DOCUMENT` file purpose, so V37 is unchanged. Runs after V41 to V52 |
 | V54 | SOC-260 ([#90](https://github.com/ayushrai007/Societix/pull/90)) | `V54__create_asset_register.sql`: asset categories, assets and an append-only asset history under forced tenant RLS |
 | V55 | SOC-125 ([#88](https://github.com/ayushrai007/Societix/pull/88)) | `V55__create_workers.sql`: workers, assignments, credentials, entries and request outcomes |
+| V71 | SOC-181 part 3 (stacked on [#101](https://github.com/ayushrai007/Societix/pull/101); [#104](https://github.com/ayushrai007/Societix/pull/104); merges after V70) | `V71__create_copilot_conversations.sql`: `copilot_conversation`, `copilot_message` (encrypted text, `clientMessageId` unique per conversation, turn status and lease, one reply per turn) and `copilot_ticket_draft` (one open or confirmed draft per question, linked to `ticket`), all under forced RLS with column-level update grants and `DELETE` for the retention job; a trigger keeping a decided draft decided; `copilot_turns_due` and `copilot_conversation_retention_tenants`, `SECURITY DEFINER` lists of ids only; and `access_log_one_row_per_copilot_turn`, a partial unique index on `access_log` (V34) that keeps one `COPILOT_QUERY` row per turn |
 
 ### Order of the reserved versions
 
-V1 through V53 have landed. The open PRs hold the next numbers, and they merge in this order on
+V1 through V55 have landed. The open PRs hold the next numbers, and they merge in this order on
 every shared database:
 
-**V53 (#89) → V54 (#90) → V55 (#88) → V56 (#91) → V57 (#93) → V58 (#94) → V59 (#96) → V60 (#97)**
+**V56 (#91) → V57 (#93) → V58 (#94) → V59 (#96) → V60 (#97) → V62 (#98) → V64 (#100) → V65 (#102) →
+V66 (#99) → V67 (#106) → V68 (#103) → V69 (#92) → V70 (#105) → V71 (#104)**
 
 **Why.** The backend keeps Flyway's defaults: `application.yml` sets neither `out-of-order` (default
 `false`) nor `validate-on-migrate` (default `true`). If a database has already run V18 and V17 then
@@ -145,7 +147,10 @@ V21, every one of those still waiting takes a new number.
 **CI does not catch this.** Its tests migrate an empty database, where all the files run in order
 whatever order they merged in. Whoever merges a migration must check this table first.
 
-**New work takes V61 or later.** Once a migration is merged, a change to its schema is always a new migration.
+V71 (SOC-181 part 3, #104) merges after every lower version in the list above; if any of those is
+renumbered above 71, V71 moves above it too.
+
+**New work takes V72 or later.** Once a migration is merged, a change to its schema is always a new migration.
 **Other merge constraints:**
 - #93 (V57) is stacked on #89 (V53), #96 (V59) and #97
   (V60) are stacked on #94, which now targets `master`. Each is retargeted to `master` once the PR below it merges.
