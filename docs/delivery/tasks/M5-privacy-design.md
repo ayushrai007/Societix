@@ -21,7 +21,8 @@ Where this page and the [archived M5 spec](../../archive/modules/module-5-privac
 
 ### GATE-10 · Gate retention, summarised
 
-Planned (SOC-141). Full rules are in [the M4 gate design](M4-gate-design.md#review-deltas-nobrokerhood-comparison-2026-12).
+Built (PR #32 and SOC-141; see [the gate API](../../api/gate.md#visitor-data-retention)). Phone, photo,
+vehicle number and notes are not collected. Full rules are in [the M4 gate design](M4-gate-design.md#review-deltas-nobrokerhood-comparison-2026-12).
 
 | Data | Rule |
 |---|---|
@@ -31,7 +32,8 @@ Planned (SOC-141). Full rules are in [the M4 gate design](M4-gate-design.md#revi
 | Unit, category, entry point, times, decision actor, device event IDs | Kept as non-personal history |
 
 A society may choose a shorter window only. Each purge run is recorded in the SOC-40 audit chain. A
-restore replays purge records before going live.
+restore re-runs the purge at startup, before the web server starts (decided 2026-12-23; an exported
+purge ledger was not built).
 
 ### PLT-13 · DPDP rights as a working service
 

@@ -12,23 +12,27 @@ class GovernanceEventTypes implements EventTypeDeclarations {
 
     /** Acknowledged by {@link GovernanceEventHandlers}; no feature consumes these yet. */
     static final String HISTORY_CONSUMER = "governance-committee-history-v1";
+    /** SOC-167: records only; the poll row is the record, and responses write no event. */
+    static final String POLL_CREATED = "governance.poll.created";
+    static final String POLL_CLOSED = "governance.poll.closed";
 
     @Override
     public List<EventTypeDeclaration> eventTypes() {
-        // SOC-165 documents feed the knowledge index (SOC-180), whose consumer is not built yet. Until it
-        // is, these events retry and are then parked, so SOC-180 can replay them instead of losing them.
-        List<EventTypeDeclaration> documents = List.of(
-                EventTypeDeclaration.awaitingConsumer(DocumentService.PUBLISHED, 1, "governance"),
-                EventTypeDeclaration.awaitingConsumer(DocumentService.SUPERSEDED, 1, "governance"));
-        return Stream.concat(Stream.of(
+        List<EventTypeDeclaration> types = Stream.of(
                         "governance.committee.term.recorded",
                         "governance.committee.handover.created",
                         "governance.committee.handover.pack-generated",
                         "governance.committee.handover.transferred",
                         "governance.committee.handover.acknowledged",
                         "governance.committee.handover.cancelled")
-                .map(type -> EventTypeDeclaration.consumed(type, 1, "governance", HISTORY_CONSUMER)),
-                        documents.stream())
-                .toList();
+                .map(type -> EventTypeDeclaration.consumed(type, 1, "governance", HISTORY_CONSUMER))
+                .collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
+        types.add(EventTypeDeclaration.auditOnly(POLL_CREATED, 1, "governance"));
+        types.add(EventTypeDeclaration.auditOnly(POLL_CLOSED, 1, "governance"));
+        // SOC-165 documents feed the knowledge index (SOC-180), whose document consumer is not built yet.
+        // Until it is, these events retry and are then parked, so it can replay them instead of losing them.
+        types.add(EventTypeDeclaration.awaitingConsumer(DocumentService.PUBLISHED, 1, "governance"));
+        types.add(EventTypeDeclaration.awaitingConsumer(DocumentService.SUPERSEDED, 1, "governance"));
+        return types;
     }
 }

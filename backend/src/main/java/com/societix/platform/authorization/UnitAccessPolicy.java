@@ -157,12 +157,12 @@ public class UnitAccessPolicy {
         matrix.put(UnitRelationshipKind.UNVERIFIED_OWNER, EnumSet.of(
                 UnitPurpose.VIEW_DUES, UnitPurpose.PAY, UnitPurpose.RAISE_TICKET));
         matrix.put(UnitRelationshipKind.OWNER_RESIDENT, EnumSet.of(
-                UnitPurpose.APPROVE_VISITOR, UnitPurpose.RAISE_TICKET, UnitPurpose.BOOK));
+                UnitPurpose.APPROVE_VISITOR, UnitPurpose.RAISE_TICKET, UnitPurpose.BOOK, UnitPurpose.MANAGE_VEHICLES));
         // A tenant must not see the landlord's arrears or vote; they may pay what is billed to them later.
         matrix.put(UnitRelationshipKind.TENANT, EnumSet.of(
-                UnitPurpose.APPROVE_VISITOR, UnitPurpose.RAISE_TICKET, UnitPurpose.BOOK));
+                UnitPurpose.APPROVE_VISITOR, UnitPurpose.RAISE_TICKET, UnitPurpose.BOOK, UnitPurpose.MANAGE_VEHICLES));
         matrix.put(UnitRelationshipKind.FAMILY, EnumSet.of(
-                UnitPurpose.APPROVE_VISITOR, UnitPurpose.RAISE_TICKET, UnitPurpose.BOOK));
+                UnitPurpose.APPROVE_VISITOR, UnitPurpose.RAISE_TICKET, UnitPurpose.BOOK, UnitPurpose.MANAGE_VEHICLES));
         matrix.put(UnitRelationshipKind.CARETAKER, EnumSet.of(UnitPurpose.APPROVE_VISITOR));
         matrix.replaceAll((kind, purposes) -> Set.copyOf(purposes));
         return Map.copyOf(matrix);

@@ -4,6 +4,7 @@ import com.societix.treasury.domain.PayoutConflictException;
 import com.societix.treasury.domain.PostingPeriod;
 import com.societix.treasury.domain.VendorPayout;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -14,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class PayoutLedgerRepository {
 
-    private static final String[] ACCOUNT_CODES = {"1000", "1300", "2100", "5000"};
+    private static final String[] ACCOUNT_CODES = {"1000", "1300", "2000", "2100", "5000"};
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -54,9 +55,26 @@ public class PayoutLedgerRepository {
                     postedBy);
         } catch (DataAccessException exception) {
             if (isPostingPeriodRejection(exception)) {
-                throw new PayoutConflictException("No open accounting period contains the payout date");
+                throw new com.societix.treasury.domain.PayoutPeriodClosedException("No open accounting period contains the payout date");
             }
             throw exception;
+        }
+        // SOC-113: a payout against bills settles what the bills booked as payable.
+        List<Map.Entry<Long, Long>> settled = jdbcTemplate.query(
+                """
+                SELECT bill.payable_account_id, SUM(allocation.amount_minor)
+                FROM payout_allocation allocation
+                JOIN vendor_bill bill ON bill.tenant_id = allocation.tenant_id AND bill.id = allocation.bill_id
+                WHERE allocation.payout_id = ? GROUP BY bill.payable_account_id ORDER BY bill.payable_account_id
+                """,
+                (result, row) -> Map.entry(result.getLong(1), result.getLong(2)),
+                payout.id());
+        if (!settled.isEmpty()) {
+            for (Map.Entry<Long, Long> payable : settled) {
+                debit(transactionId, payout.tenantId(), payable.getKey(), payable.getValue());
+            }
+            credit(transactionId, payout.tenantId(), accounts.get("1000"), payout.netAmountMinor());
+            return transactionId;
         }
         debit(transactionId, payout.tenantId(), accounts.get("5000"), payout.baseAmountMinor());
         if (payout.gstInputTaxMinor() > 0) {
@@ -69,7 +87,48 @@ public class PayoutLedgerRepository {
         return transactionId;
     }
 
-    private boolean isPostingPeriodRejection(DataAccessException exception) {
+    /**
+     * Posts the reversal of a payout's journal: the same lines with debits and credits swapped, linked
+     * to the original by {@code reverses_txn}. Used when an executed payout fails or comes back.
+     */
+    public UUID reverse(VendorPayout payout, PostingPeriod period, String postedBy, String reason) {
+        UUID transactionId = UUID.randomUUID();
+        try {
+            jdbcTemplate.update(
+                    """
+                    INSERT INTO ledger_transaction(
+                        id, tenant_id, txn_date, description, source_type, source_ref,
+                        idempotency_key, reverses_txn, period_id, posted_by)
+                    VALUES (?, ?, ?, ?, 'VENDOR_PAYOUT_REVERSAL', ?, ?, ?, ?, ?)
+                    """,
+                    transactionId,
+                    payout.tenantId(),
+                    period.postingDate(),
+                    "Reversal of vendor payout " + payout.id() + ": " + reason,
+                    payout.id().toString(),
+                    "vendor-payout-reversal:" + payout.id(),
+                    payout.ledgerTransactionId(),
+                    period.periodId(),
+                    postedBy);
+        } catch (DataAccessException exception) {
+            if (isPostingPeriodRejection(exception)) {
+                throw new com.societix.treasury.domain.PayoutPeriodClosedException("No open accounting period accepts the reversal");
+            }
+            throw exception;
+        }
+        jdbcTemplate.update(
+                """
+                INSERT INTO ledger_entry(tenant_id, txn_id, account_id, debit_minor, credit_minor, memo)
+                SELECT tenant_id, ?, account_id, credit_minor, debit_minor, memo
+                FROM ledger_entry WHERE txn_id = ? ORDER BY id
+                """,
+                transactionId,
+                payout.ledgerTransactionId());
+        return transactionId;
+    }
+
+    /** True when the database refused the journal because no open period accepts its date. */
+    public static boolean isPostingPeriodRejection(DataAccessException exception) {
         Throwable cause = exception;
         while (cause != null) {
             if (cause instanceof SQLException sqlException) {

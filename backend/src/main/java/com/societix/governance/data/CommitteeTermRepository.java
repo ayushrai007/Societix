@@ -50,11 +50,13 @@ public class CommitteeTermRepository {
         }
         for (CommitteeTerm.Seat seat : term.seats()) {
             jdbcTemplate.update(
-                    "INSERT INTO committee_term_seat(tenant_id, term_id, membership_id, role) VALUES (?, ?, ?, ?)",
+                    "INSERT INTO committee_term_seat(tenant_id, term_id, membership_id, role, post_title) "
+                            + "VALUES (?, ?, ?, ?, ?)",
                     tenantId,
                     term.id(),
                     seat.membershipId(),
-                    seat.role().name());
+                    seat.role().name(),
+                    seat.postTitle());
         }
         return true;
     }
@@ -103,9 +105,11 @@ public class CommitteeTermRepository {
                         term.recordedByMembershipId(),
                         term.createdAt(),
                         jdbcTemplate.query(
-                                "SELECT membership_id, role FROM committee_term_seat WHERE term_id = ? ORDER BY role, membership_id",
+                                "SELECT membership_id, role, post_title FROM committee_term_seat "
+                                        + "WHERE term_id = ? ORDER BY role, membership_id",
                                 (rs, rowNumber) -> new CommitteeTerm.Seat(
-                                        rs.getObject("membership_id", UUID.class), Role.valueOf(rs.getString("role"))),
+                                        rs.getObject("membership_id", UUID.class), Role.valueOf(rs.getString("role")),
+                                        rs.getString("post_title")),
                                 term.id())))
                 .toList();
     }
