@@ -781,7 +781,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-114 — Reusable approval chains and an approvals inbox
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,approvals,nbh-review`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,approvals,nbh-review`
 
 **Description:** Approvals are hard-coded per workflow. Add versioned approval policies with levels, thresholds and required approvals; pin the policy version on each approval round; reject stale decisions; and give committee members one inbox of everything waiting for them. Migrate SOC-106 payouts to it first with the same default behaviour. (Review items: VEN-03.)
 

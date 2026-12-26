@@ -24,6 +24,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.DatabindException;
 import tools.jackson.databind.exc.UnrecognizedPropertyException;
@@ -149,6 +150,13 @@ public class GlobalExceptionHandler {
     ResponseEntity<ProblemResponse> badRequest(BadRequestException exception, HttpServletRequest request) {
         return ProblemResponse.entity(
                 ProblemCode.VALIDATION, exception.suffix(), exception.title(), exception.getMessage(), request);
+    }
+
+    /** A multipart upload over Spring's limit, such as an import file (SOC-200). */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    ResponseEntity<ProblemResponse> uploadTooLarge(HttpServletRequest request) {
+        return ProblemResponse.entity(
+                ProblemCode.PAYLOAD_TOO_LARGE, null, null, "The uploaded file is too large", request);
     }
 
     @ExceptionHandler(StaleVersionException.class)
