@@ -102,6 +102,7 @@ class ScheduledJobsIT {
                 .containsExactlyInAnyOrder("treasury", "privacy", "treasury.accounting-periods", "gate.visit-maintenance",
                         "platform.file-retention", "treasury.contract-renewal-reminders", "governance.committee-delegations",
                         "treasury.payout-hand-off-replay",
+                        "assets.maintenance-tasks",
                         "platform.access-log-checkpoint");
         assertThat(duePendingCount()).isEqualTo(4);
 

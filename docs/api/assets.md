@@ -128,10 +128,13 @@ moving an asset under a retired parent is refused.
 `kind` is `CREATED`, `UPDATED`, `STATUS_CHANGED` or `RETIRED`. `actor` is the membership that made
 the change.
 
+## Planned maintenance
+
+Service schedules and their tasks (SOC-261) are on their own page: [maintenance](maintenance.md).
+The asset history above still holds only status changes and notes; service visits are tasks.
+
 ## Not built yet
 
-- **Planned service schedules and service tasks** (SOC-261). Until then the history holds status
-  changes and notes, not checklists or service visits.
 - **Depreciation postings.** The rate and the ledger account are recorded; nothing is posted.
 - **Assets and warranties in the committee handover pack.** The register makes this possible; the
   pack does not read it yet.

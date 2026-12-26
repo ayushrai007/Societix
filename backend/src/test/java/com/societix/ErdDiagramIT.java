@@ -74,7 +74,8 @@ class ErdDiagramIT {
                 "governance_resolution", "governance_ballot_participation", "governance_ballot",
                 "governance_resolution_tally", "governance_ballot_rejection"));
         modules.put("helpdesk", List.of("ticket", "ticket_event"));
-        modules.put("assets", List.of("asset_category", "asset", "asset_event"));
+        modules.put("assets", List.of("asset_category", "asset", "asset_event", "maintenance_schedule",
+                "maintenance_task"));
         modules.put("copilot", List.of("copilot_query_log", "knowledge_source", "knowledge_chunk"));
         modules.put("migration", List.of("import_job", "import_ledger_mapping", "import_row_error"));
         modules.put("treasury", List.of(
