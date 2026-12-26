@@ -35,6 +35,7 @@ is finite, so this collection is bounded.
 | billing.vacancy_policy | EXEMPT | EXEMPT, CHARGE | Treasurer |
 | billing.note_approval_threshold_minor | 0 | Nonnegative integer paise | Treasurer |
 | amenity.default_advance_days | null | Nonnegative integer days or null | Secretary |
+| procurement.min_quotations | 3 | Whole number, 1–10 | Secretary |
 
 The note threshold defaults to requiring approval for any positive note. A null start date leaves
 billing unconfigured. SOC-101 will enforce the complete billing activation, scheduling, tax and
@@ -45,7 +46,9 @@ retention job enforce the 30-day ceiling and monotonic shortening, including off
 Notification quiet hours are owned by SOC-33's `society.quiet_hours_start` and `quiet_hours_end`
 settings and dispatch logic. Those domain-owned values have no duplicate editable keys in this
 registry. SOC-240 owns the per-amenity policy; a null amenity default leaves the booking window
-to that policy.
+to that policy. A purchase request (SOC-115) needs `procurement.min_quotations` quotations that are
+not rejected before it can be submitted; each submission records the value and its version
+([procurement](procurement.md)).
 
 ## Version and audit semantics
 

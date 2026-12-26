@@ -273,7 +273,7 @@ Story,,M1 Treasury (Money),"[SOC-115] Purchase requests, quotations and purchase
 - a rejected request returns to draft as a new revision; cancellation is guarded
 - a receipt cannot exceed the remaining ordered quantity without a separate approval
 - SOC-183 can read structured quotation rows for a request
-- docs/api/procurement.md holds the state diagram",8,Medium,"phase-2,m1,procurement,nbh-review",Treasury,Backlog,Aditya,To Do
+- docs/api/procurement.md holds the state diagram",8,Medium,"phase-2,m1,procurement,nbh-review",Treasury,Backlog,Aditya,In Progress
 Story,,"M4 Gate (Visitors, offline)",[SOC-120] Gate app shell with local on-device storage,"Create the React Native gate tablet app that stores visitor records in a small on-device database first (works with no internet). See docs/04-the-6-modules.md#m4. Pairs with SOC-121 for sync. Review delta: name entrances (entry_point) and record guard shifts on a shared device, with re-authentication at handover, so two gates can be reconciled.","- the app runs on a tablet and stores a check-in locally
 - works with the network switched off
 - local records persist across app restarts

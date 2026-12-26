@@ -794,7 +794,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-115 — Purchase requests, quotations and purchase orders
 
-- **Points:** 8  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,procurement,nbh-review`
+- **Points:** 8  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,procurement,nbh-review`
 
 **Description:** SOC-183 promises AI tender comparison but no quotation record exists, and capex from the sinking fund needs documented competitive quotes (inferred). Add purchase requests with lines, quotations per vendor, and purchase orders with HSN/SAC and GST lines, approved through SOC-114. Write docs/api/procurement.md with the state diagram before building. Estimated XL: split before starting. (Review items: VEN-04.)
 

@@ -3,7 +3,8 @@
 SOC-114 replaces per-workflow approval rules with one engine. A society keeps versioned approval
 policies per subject type. Each approval round pins the policy version it opened under. Committee
 members see everything waiting for them in one inbox. Payouts (SOC-106) are the first subject type:
-`PAYOUT`.
+`PAYOUT`. Purchase requests (SOC-115) are the second: `PURCHASE_REQUEST`, opened when a request is
+submitted, with the selected quotation's total as the amount ([procurement](procurement.md)).
 
 All endpoints need a verified Firebase ID token with Societix `tenantId`, `userId`, `roles` and
 `authorizationVersion` claims and an approved membership in that society. The society is always the

@@ -28,6 +28,9 @@ class SettingKeyTest {
         invalid(SettingKey.BILLING_START_ON, "\"2027-02-29\"");
         invalid(SettingKey.BILLING_NOTE_APPROVAL_THRESHOLD, "-1");
         invalid(SettingKey.AMENITY_ADVANCE_DAYS, "-1");
+        invalid(SettingKey.PROCUREMENT_MIN_QUOTATIONS, "0");
+        invalid(SettingKey.PROCUREMENT_MIN_QUOTATIONS, "11");
+        invalid(SettingKey.PROCUREMENT_MIN_QUOTATIONS, "null");
         assertThatThrownBy(() -> SettingKey.fromKey("unregistered"))
                 .isInstanceOf(BadRequestException.class);
         assertThatThrownBy(() -> SettingKey.fromKey("gate.visitor_retention_days"))

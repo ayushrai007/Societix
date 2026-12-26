@@ -188,6 +188,20 @@ can change purchase cost, depreciation and ledger account. Auditors can read the
 | `POST /api/v1/polls/{pollId}/responses` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/polls/{pollId}/responses/mine` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/polls/{pollId}/results` | | yes | yes | yes | yes | yes | | yes | | |
+| `GET /api/v1/purchase-requests` | | yes | yes | yes | | | | yes | | yes |
+| `POST /api/v1/purchase-requests` | | yes | yes | | | | | | | yes |
+| `GET /api/v1/purchase-requests/{requestId}` | | yes | yes | yes | | | | yes | | yes |
+| `PUT /api/v1/purchase-requests/{requestId}` | | yes | yes | | | | | | | yes |
+| `POST /api/v1/purchase-requests/{requestId}/cancel` | | yes | yes | | | | | | | yes |
+| `GET /api/v1/purchase-requests/{requestId}/quotations` | | yes | yes | yes | | | | yes | | yes |
+| `POST /api/v1/purchase-requests/{requestId}/quotations` | | yes | yes | | | | | | | yes |
+| `GET /api/v1/purchase-requests/{requestId}/quotations/{quotationId}` | | yes | yes | yes | | | | yes | | yes |
+| `PUT /api/v1/purchase-requests/{requestId}/quotations/{quotationId}` | | yes | yes | | | | | | | yes |
+| `GET /api/v1/purchase-requests/{requestId}/quotations/{quotationId}/document` | | yes | yes | yes | | | | yes | | yes |
+| `POST /api/v1/purchase-requests/{requestId}/quotations/{quotationId}/reconfirm` | | yes | yes | | | | | | | yes |
+| `POST /api/v1/purchase-requests/{requestId}/quotations/{quotationId}/status` | | yes | yes | | | | | | | yes |
+| `GET /api/v1/purchase-requests/{requestId}/revisions/{revision}` | | yes | yes | yes | | | | yes | | yes |
+| `POST /api/v1/purchase-requests/{requestId}/submit` | | yes | yes | | | | | | | yes |
 | `POST /api/v1/societies` | yes | | | | | | | | | |
 | `GET /api/v1/societies/{societyId}/first-secretary-candidates` | yes | | | | | | | | | |
 | `POST /api/v1/societies/{societyId}/membership-requests/{membershipId}/appoint-first-secretary` | yes | | | | | | | | | |
