@@ -63,6 +63,15 @@ will use do not exist yet.
 | `GET /api/v1/copilot/knowledge/search` | | yes | yes | yes | yes | yes | yes | yes | | |
 | `POST /api/v1/copilot/queries` | | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `GET /api/v1/copilot/query-templates` | | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `GET /api/v1/document-folders` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/document-folders` | | yes | | | | | | | | |
+| `GET /api/v1/document-folders/{folderId}` | | yes | yes | yes | yes | yes | | yes | | |
+| `GET /api/v1/documents` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/documents` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/documents/{documentId}` | | yes | yes | yes | yes | yes | | yes | | |
+| `GET /api/v1/documents/{documentId}/download` | | yes | yes | yes | yes | yes | | yes | | |
+| `POST /api/v1/documents/{documentId}/versions` | | yes | yes | yes | | | | | | |
+| `GET /api/v1/documents/{documentId}/versions/{version}` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/gate/entry-points` | | yes | | | | | yes | | | |
 | `POST /api/v1/gate/entry-points` | | yes | | | | | | | | |
 | `GET /api/v1/gate/holds` | | yes | | | | | | yes | | |

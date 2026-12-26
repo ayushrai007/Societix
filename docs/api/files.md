@@ -186,8 +186,10 @@ without changing any caller. Settings are in the
 
 ## Not built yet
 
-- No record owns files yet. Ticket attachments (SOC-221), society documents (SOC-165) and bill
-  documents (SOC-101) add the first owning endpoints.
+- Society document versions (SOC-165) are the first owner: each version owns one `DOCUMENT` file as
+  `("society_document_version", versionId)`, and `GET /api/v1/documents/{id}/download` issues its
+  grants ([society documents](documents.md)). Ticket attachments (SOC-221) and bill documents
+  (SOC-101) add the next owning endpoints.
 - Societix-generated files (`BILL_PDF`, `REPORT_EXPORT`) need a server-side writer, which arrives
   with SOC-101 and SOC-25.
 - No antivirus engine (SOC-57) and no cloud storage adapter (SOC-56).
