@@ -247,6 +247,25 @@ class TallyXmlReaderTest {
                 .satisfies(error -> assertThat(error.message()).contains("CLOSINGBALANCE"));
     }
 
+    @Test
+    void marksTheProfitAndLossLedgerByItsReservedNameOrItsName() {
+        String xml = "<ENVELOPE><BODY><IMPORTDATA><REQUESTDATA>"
+                + "<TALLYMESSAGE><LEDGER NAME=\"Surplus Account\" RESERVEDNAME=\"Profit &amp; Loss A/c\">"
+                + "<GUID>l-pl</GUID><OPENINGBALANCE>300.00</OPENINGBALANCE></LEDGER></TALLYMESSAGE>"
+                + "<TALLYMESSAGE><LEDGER NAME=\"Income &amp; Expenditure A/c\"><GUID>l-ie</GUID></LEDGER></TALLYMESSAGE>"
+                + "<TALLYMESSAGE><LEDGER NAME=\"Cash\" RESERVEDNAME=\"Cash\"><GUID>l-c</GUID>"
+                + "<OPENINGBALANCE>-300.00</OPENINGBALANCE></LEDGER></TALLYMESSAGE>"
+                + "</REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>";
+
+        SourceReadResult result = reader.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(result.errors()).isEmpty();
+        assertThat(result.ledgers()).extracting(SourceLedger::name, SourceLedger::profitAndLoss).containsExactly(
+                org.assertj.core.groups.Tuple.tuple("Surplus Account", true),
+                org.assertj.core.groups.Tuple.tuple("Income & Expenditure A/c", true),
+                org.assertj.core.groups.Tuple.tuple("Cash", false));
+    }
+
     private static void assertNoNarrationInErrors(SourceReadResult result) {
         assertThat(result.errors().toString()).doesNotContain("PRIVATE-NARRATION-TEXT");
     }

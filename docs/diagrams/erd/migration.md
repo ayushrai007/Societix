@@ -51,6 +51,7 @@ erDiagram
         text account_code
         uuid unit_id FK
         text bill_head
+        bool profit_and_loss
     }
     import_manual_period {
         uuid tenant_id PK, FK, UK

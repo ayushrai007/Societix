@@ -31,6 +31,10 @@ public record ImportJobResponse(
      * What the commit would do now, or what it did.
      *
      * @param createdPeriods how many earlier periods the commit created; null before it
+     * @param earlierYearsNetMinor for a later file, the ledger's income and expense accounts' net balance from
+     *     before the file's financial year, debit positive (a surplus is negative); null otherwise
+     * @param blockers why the commit would be refused now
+     * @param notices what the commit still checks that the preview cannot, without the file
      */
     public record PlanResponse(
             LocalDate openingDate,
@@ -39,7 +43,9 @@ public record ImportJobResponse(
             Integer createdPeriods,
             PageResponse<PeriodResponse> earlierPeriods,
             PageResponse<OpeningLine> openingComparison,
-            List<String> blockers) {}
+            Long earlierYearsNetMinor,
+            List<String> blockers,
+            List<String> notices) {}
 
     public record PeriodResponse(LocalDate startsOn, LocalDate endsOn, String mode, Long periodId) {}
 
@@ -75,12 +81,14 @@ public record ImportJobResponse(
             MappingTarget targetKind,
             String accountCode,
             UUID unitId,
-            String billHead) {
+            String billHead,
+            boolean profitAndLoss) {
 
         static LedgerResponse from(LedgerMapping ledger) {
             return new LedgerResponse(
                     ledger.sourceName(), ledger.openingBalanceMinor(), ledger.voucherCount(), ledger.required(),
-                    ledger.mapped(), ledger.target(), ledger.accountCode(), ledger.unitId(), ledger.billHead());
+                    ledger.mapped(), ledger.target(), ledger.accountCode(), ledger.unitId(), ledger.billHead(),
+                    ledger.profitAndLoss());
         }
     }
 
@@ -110,6 +118,6 @@ public record ImportJobResponse(
                 errors(preview.errors()), page(preview.skippedVouchers()),
                 new PlanResponse(plan.openingDate(), plan.openingTreatment(), plan.openingDifferences(),
                         job.createdPeriodCount(), periods(plan.earlierPeriods()), page(plan.openingComparison()),
-                        plan.blockers()));
+                        plan.earlierYearsNetMinor(), plan.blockers(), plan.notices()));
     }
 }

@@ -52,22 +52,27 @@ The file is read with the part-1 readers (`com.societix.migration.source`) and *
                                   "voucherNumber": "2", "date": "2026-12-02"}], "nextCursor": null},
   "plan": {"openingDate": "2026-12-01", "openingTreatment": "POSTED", "openingDifferences": 0, "createdPeriods": null,
            "earlierPeriods": {"items": [], "nextCursor": null},
-           "openingComparison": {"items": [], "nextCursor": null},
-           "blockers": ["A source ledger with a balance or used by a voucher being posted is unmapped"]}
+           "openingComparison": {"items": [], "nextCursor": null}, "earlierYearsNetMinor": null,
+           "blockers": ["A source ledger with a balance or used by a voucher being posted is unmapped"],
+           "notices": []}
 }
 ```
 
 - **Ledgers.** One row per source ledger: every Tally master ledger, and every ledger name used by a
   voucher (a sheet's only ledgers). Each item is `sourceLedger`, `openingBalanceMinor` (paise, debit
   positive), `voucherCount` (postable vouchers that use it), `required`, `mapped`, `targetKind`,
-  `accountCode`, `unitId`, `billHead`. A ledger is **required** when it has a non-zero opening balance
-  or any postable voucher, even when its balance is zero (decided 2026-12-26).
+  `accountCode`, `unitId`, `billHead` and `profitAndLoss` (the ledger that carries the accumulated surplus,
+  see [Several files](#earlier-financial-years-soc-200-part-3)). A ledger is **required** when it has a
+  non-zero opening balance or any postable voucher, even when its balance is zero (decided 2026-12-26).
 - **Errors** carry a location and a message only. The readers never quote narration or field values,
   which may hold residents' personal data.
 - **Counts.** `vouchers` counts postable vouchers; cancelled ones and year-end closing entries are counted
   apart (`cancelledVouchers`, `yearEndClosingVouchers`), listed in `skippedVouchers` and never posted.
 - **Plan** is what the commit would do now; see [Earlier financial years](#earlier-financial-years-soc-200-part-3).
   `blockers` lists every reason the commit would be refused now, in words; it is empty once committed.
+  `notices` lists what only the commit can check, because the preview has no file: today, that vouchers
+  dated on or before the end of a `CLOSED` period are accepted only if each is already in the ledger
+  unchanged.
   `complete: false` means reading stopped early (a malformed file or a limit); such a job can never be
   committed.
 - The status is always `PREVIEWED` here: the job is created and read in the same request. `202` keeps
@@ -135,11 +140,13 @@ Refused, in this order, with nothing posted:
 | `409 SOC-409-CONFLICT-IMPORT` | A required ledger (non-zero balance, or used by a voucher being posted even with a zero balance) is unmapped |
 | `409 SOC-409-CONFLICT-IMPORT` | A mapped account is no longer active |
 | `400 SOC-400-VALIDATION-IMPORT` | `openingDate` is after the first voucher, or missing when there are opening balances but no vouchers |
-| `409 SOC-409-CONFLICT-IMPORT` | The society has any `CLOSED` accounting period (decided 2026-12-26) |
 | `409 SOC-409-CONFLICT-IMPORT` | The file starts before a history that is already committed (history is imported oldest file first) |
-| `409 SOC-409-CONFLICT-IMPORT` | A later file's opening balances differ from the ledger before its opening date; the detail names up to five accounts with both amounts |
+| `409 SOC-409-CONFLICT-IMPORT` | A later file's earlier years' surplus cannot be compared: the ledger's income and expense accounts hold a net from before its financial year and the file has no recognised Profit & Loss ledger, or it is unmapped, mapped to more than one account, or mapped to an account that is not `EQUITY` |
+| `409 SOC-409-CONFLICT-IMPORT` | A later file's opening balances differ from the ledger on its opening date (rule 3); the detail names up to five accounts with both amounts |
 | `409 SOC-409-CONFLICT-IMPORT` | The earlier periods cannot be added: manual ranges leave a gap or overlap or are missing, ranges were listed for a generated year, a generated year cannot join up with the earliest period, a period is `CLOSING`, or the society has no period at all |
-| `409 SOC-409-CONFLICT-IMPORT` | A new journal's date that no `OPEN` accounting period accepts, after the earlier periods are added. A journal already posted with the same date and lines needs no open period, so an export that repeats unchanged vouchers from a closing period still imports its new ones. Imports never move an entry to the current period (R7.5 does not apply). |
+| `409 SOC-409-CONFLICT-IMPORT` | The commit would add earlier periods while any period is `CLOSED`; they would come before its end. The detail names the earliest `CLOSED` period (decided 2026-12-26) |
+| `409 SOC-409-CONFLICT-IMPORT` | A new journal (one not already in the ledger with the same date and lines) is dated on or before the end of a `CLOSED` period. The detail names that period and the date (decided 2026-12-26) |
+| `409 SOC-409-CONFLICT-IMPORT` | A new journal's date that no `OPEN` accounting period accepts, after the earlier periods are added. A journal already posted with the same date and lines needs no open period, so an export that repeats unchanged vouchers from a closing or closed period still imports its new ones. Imports never move an entry to the current period (R7.5 does not apply). |
 | `409 SOC-409-CONFLICT-IMPORT` | A source key that was posted before with different content (never overwritten; a correction is a reversal) |
 
 What it does, in one transaction: it adds the [earlier financial years' periods](#earlier-financial-years-soc-200-part-3)
@@ -187,9 +194,16 @@ financial year a `treasury.period.created` outbox event with `importJobId`. Befo
 `earlierPeriods` lists `{startsOn, endsOn, mode, periodId: null}` for each period it would add; after it,
 the periods it added. A file whose dates are all inside the existing periods adds none.
 
-**Closed periods.** Once the society has any `CLOSED` period, no commit is accepted (`409`): older
-history would change the balances that period was closed on. While a period is `CLOSING`, no earlier
-period is added, so periods still close in date order. The earlier periods are then closed with the usual
+**Closed periods.** A commit is refused (`409`, naming the period) only when it would create periods or
+post entries on or before the end of a `CLOSED` period, because that would change the balances the period
+was closed on (decided 2026-12-26). So once any period is `CLOSED`, no earlier period is added; a new
+journal dated on or before the end of a `CLOSED` period is refused; and everything else still imports: a
+later per-year file whose dates all come after the closed periods, and an overlapping export that repeats
+unchanged vouchers from a closed period (they are already in the ledger, so nothing is posted for them).
+The preview shows the first two as `blockers` where it can tell (earlier periods, and the earliest file's
+opening journal), and, since it has no file to tell which vouchers are already posted, a `notices` line
+when the file's first date is on or before the end of a `CLOSED` period. While a period is `CLOSING`, no
+earlier period is added, so periods still close in date order. The earlier periods are then closed with the usual
 maker-checker steps, in date order, and only once the import is verified or its differences accepted
 (SOC-202).
 
@@ -197,18 +211,38 @@ maker-checker steps, in date order, and only once the import is verified or its 
 society has no other committed import, or its opening journal is already in the ledger with the same date
 and lines (the same file again). A later Tally file posts no opening journal; `openingTreatment` is
 `COMPARED`, and `openingComparison` lists, per account, its opening balances summed through its mapping
-against every ledger entry dated before its opening date:
+against the ledger on its opening date. Tally starts each financial year with its income and expenditure
+ledgers at zero and carries the earlier years' net result in its Profit & Loss ledger, while Societix keeps
+income and expense accounts running and posts no closing journal (R5.4). So each account is compared by
+its type in the society's ledger (`basis`, decided 2026-12-26):
+
+| `basis` | Account | Ledger amount compared |
+|---|---|---|
+| `BALANCE` | `ASSET`, `LIABILITY`, `EQUITY` | the balance from every entry before the opening date |
+| `MOVEMENT_SINCE_YEAR_START` | `INCOME`, `EXPENSE` | the movement from 1 April of the opening date's financial year to the day before the opening date (zero at a year start) |
+| `BALANCE_WITH_EARLIER_YEARS_NET` | the surplus account | its balance before the opening date plus `earlierYearsNetMinor`: every income and expense account's balance from entries before that 1 April |
 
 ```json
-{"accountCode": "IMP-BANK", "sourceBalanceMinor": 160000, "ledgerBalanceMinor": 150000, "differenceMinor": -10000}
+{"accountCode": "IMP-BANK", "basis": "BALANCE", "sourceBalanceMinor": 160000, "ledgerBalanceMinor": 150000,
+ "differenceMinor": -10000}
 ```
 
-Every account with either balance has a line. Any non-zero `differenceMinor` blocks the commit. A ledger
+**The Profit & Loss ledger and the surplus account.** The Tally reader marks one ledger as the Profit &
+Loss ledger (`profitAndLoss: true`): the ledger whose `RESERVEDNAME` attribute is Tally's reserved
+`Profit & Loss A/c`, or, without that attribute, a ledger named `Profit & Loss` or `Income & Expenditure`
+(ignoring case and punctuation, `&` or `and`, and a trailing `A/c` or `Account`), as societies often rename
+it. It is mapped like any ledger, `ACCOUNT` to the society's **surplus account**, which must be an
+`EQUITY` account. A later file's preview says so, and the commit is refused, when the ledger's
+`earlierYearsNetMinor` is not zero and the file has no recognised Profit & Loss ledger or it is unmapped,
+or whenever it is mapped to more than one account or to an account that is not `EQUITY`. The amounts the
+three bases move between income and expense and the surplus account cancel out, so the compared amounts
+balance whenever the ledger does. `plan.earlierYearsNetMinor` is debit positive (a surplus is negative), and
+null for a file that is not compared.
+
+Every account with either amount has a line. Any non-zero `differenceMinor` blocks the commit. A ledger
 sheet states no opening balances, so its treatment is `NONE` and nothing is compared. A file that starts
 before the history already committed is refused, because that history's opening journal cannot be
-removed. Note that Tally starts each year with income and expenditure ledgers at zero while Societix keeps
-those accounts running (no closing journal, R5.4), so a real later Tally file differs on them; see
-[Problems found in part 3](../delivery/tasks/SOC-200-history-import.md#problems-found-in-part-3).
+removed (history is imported oldest file first; rule 3's bases do not change that).
 
 **Year-end closing entries** are left out and listed in `skippedVouchers` with `reason`
 `YEAR_END_CLOSING` (cancelled vouchers with `CANCELLED`): source key, type, number and date, never
@@ -260,10 +294,17 @@ may map to one account). Amounts are paise, **debit positive**.
 
 | Checkpoint | Date | Source | Ledger |
 |---|---|---|---|
-| `OPENING` | the import's opening date (its opening journal's, or a later file's compared date), else the first voucher's | the opening balances | every entry before that date plus the import's opening journal. A later file posted none, so its line compares balances only |
+| `OPENING` | the import's opening date (its opening journal's, or a later file's compared date), else the first voucher's | the opening balances; for a later file, plus what the ledger carries beyond its compared amounts (below) | every entry before that date plus the import's opening journal. A later file posted none, so its line compares balances only |
 | `PERIOD_END` | every accounting period end between the opening and last dates | opening plus vouchers to that date; debits and credits since the previous checkpoint | every entry to that date; debits and credits since the previous checkpoint, without the opening journal |
 | `LAST_DATE` | the last imported date, when no period ends on it | as above | as above |
 | `STATED_CLOSING` | the last imported date, when the file states closing balances | Tally's own `CLOSINGBALANCE` per ledger (a ledger record without one states zero) | the balance on that date |
+
+**A later file's carried amounts.** Its opening balances were compared by basis (rule 3), so its source's
+running balances would differ from the ledger's on every income and expense account and on the surplus
+account. Before comparing, verification adds to the source's opening balance what the ledger holds before
+the opening date beyond the compared amount: an income or expense account's balance from before the
+financial year, and, on the surplus account, the negated `earlierYearsNetMinor`. These amounts cancel out,
+and every later checkpoint then compares running balances as for any import.
 
 A line is `MATCHED` only when debits, credits and balance all agree (`STATED_CLOSING` compares the
 balance), so entries that cancel each other out inside a period still show. Otherwise it is

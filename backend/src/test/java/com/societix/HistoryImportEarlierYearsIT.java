@@ -39,9 +39,10 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * SOC-200 part 3: earlier financial years through the import path, with the rules the product owner
- * decided on 2026-12-26 (periods in the society's mode, no commit once a period is CLOSED, later files'
- * opening balances compared and not posted, zero-balance ledgers used by vouchers mapped, year-end
- * closing entries listed and not posted).
+ * decided on 2026-12-26 (periods in the society's mode; nothing created or posted on or before the end of a
+ * CLOSED period; later files' opening balances compared and not posted, income and expense by movement since
+ * the year start and the earlier years' surplus through the Profit & Loss ledger; zero-balance ledgers used
+ * by vouchers mapped; year-end closing entries listed and not posted).
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -83,7 +84,8 @@ class HistoryImportEarlierYearsIT {
         fixtures.inTenant(tenant, () -> {
             jdbcTemplate.update("INSERT INTO ledger_account(tenant_id, code, name, type, normal_side) VALUES "
                     + "(?, 'IMP-BANK', 'Bank', 'ASSET', 'D'), (?, 'IMP-DUES', 'Member dues', 'ASSET', 'D'), "
-                    + "(?, 'IMP-INCOME', 'Maintenance income', 'INCOME', 'C')", tenant, tenant, tenant);
+                    + "(?, 'IMP-INCOME', 'Maintenance income', 'INCOME', 'C'), "
+                    + "(?, 'IMP-SURPLUS', 'Accumulated surplus', 'EQUITY', 'C')", tenant, tenant, tenant, tenant);
             return null;
         });
         if ("MANUAL".equals(mode)) {
@@ -155,13 +157,25 @@ class HistoryImportEarlierYearsIT {
     }
 
     /**
-     * The next year's file. Its opening balances are the ledger's balances after the first year (Bank 1,500.00
-     * Dr, Corpus Fund 1,000.00 Cr, A-101 200.00 Cr, Maintenance Charges 300.00 Cr), unless {@code bank} and
-     * {@code corpus} say otherwise; one 100.00 receipt on the 10th.
+     * The next year's file, as Tally writes it: Bank 1,500.00 Dr, Corpus Fund 1,000.00 Cr and A-101 200.00 Cr
+     * (unless {@code bank} and {@code corpus} say otherwise), Maintenance Charges restarted at zero, and the
+     * first year's 300.00 surplus carried in the Profit & Loss ledger, here renamed "Income and Expenditure" as
+     * societies do; one 100.00 receipt on the 10th.
      */
     private static byte[] nextYear(LocalDate year, String bank, String corpus) {
-        return tally(openings("Bank", bank, "Corpus Fund", corpus, "A-101", "200.00", "Maintenance Charges", "300.00"),
+        return nextYear(year, bank, corpus, "Income and Expenditure");
+    }
+
+    private static byte[] nextYear(LocalDate year, String bank, String corpus, String surplusLedger) {
+        return tally(openings("Bank", bank, "Corpus Fund", corpus, "A-101", "200.00", "Maintenance Charges", null,
+                        surplusLedger, "300.00"),
                 voucher("b-1", "Receipt", year.plusDays(9), "Bank", "A-101", "100.00"));
+    }
+
+    /** The same file with one more voucher, inserted before the end of the export. */
+    private static byte[] withVoucher(byte[] file, String voucher) {
+        return new String(file, StandardCharsets.UTF_8).replace("</REQUESTDATA>", voucher + "</REQUESTDATA>")
+                .getBytes(StandardCharsets.UTF_8);
     }
 
     private static final List<Map<String, Object>> MAPPINGS = List.of(
@@ -169,6 +183,11 @@ class HistoryImportEarlierYearsIT {
             Map.of("sourceLedger", "Corpus Fund", "targetKind", "ACCOUNT", "accountCode", "3000"),
             Map.of("sourceLedger", "A-101", "targetKind", "ACCOUNT", "accountCode", "IMP-DUES"),
             Map.of("sourceLedger", "Maintenance Charges", "targetKind", "ACCOUNT", "accountCode", "IMP-INCOME"));
+
+    /** A later year's file also maps its Profit & Loss ledger to the surplus account. */
+    private static final List<Map<String, Object>> NEXT_MAPPINGS = List.of(
+            MAPPINGS.get(0), MAPPINGS.get(1), MAPPINGS.get(2), MAPPINGS.get(3),
+            Map.of("sourceLedger", "Income and Expenditure", "targetKind", "ACCOUNT", "accountCode", "IMP-SURPLUS"));
 
     private static MockMultipartFile file(byte[] content) {
         return new MockMultipartFile("file", "export.xml", MediaType.APPLICATION_XML_VALUE, content);
@@ -208,8 +227,12 @@ class HistoryImportEarlierYearsIT {
 
     /** Uploads as the treasurer, maps, and has the secretary commit. */
     private JsonNode committed(Society society, byte[] content) throws Exception {
+        return committed(society, content, MAPPINGS);
+    }
+
+    private JsonNode committed(Society society, byte[] content, List<Map<String, Object>> mappings) throws Exception {
         UUID job = uploaded(society, "TALLY_XML", content, null);
-        map(society, job, 0, MAPPINGS);
+        map(society, job, 0, mappings);
         return fixtures.read(commit(society, job, 1, content)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("COMMITTED"))
@@ -221,6 +244,26 @@ class HistoryImportEarlierYearsIT {
                         .with(fixtures.as(society.treasurer())))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString());
+    }
+
+    private ResultActions verify(Society society, UUID job, byte[] content) throws Exception {
+        return mockMvc.perform(multipart("/api/v1/imports/{id}/verifications", job).file(file(content))
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .with(fixtures.as(society.treasurer())));
+    }
+
+    /** Closes every period that ends before {@code before}, in date order, as the close's two steps would. */
+    private void closeBefore(Society society, LocalDate before) {
+        List<Long> ids = fixtures.inTenant(society.tenant(), () -> jdbcTemplate.queryForList(
+                "SELECT id FROM accounting_period WHERE ends_on < ? ORDER BY starts_on", Long.class, before));
+        for (long id : ids) {
+            fixtures.inTenant(society.tenant(), () -> jdbcTemplate.update(
+                    "UPDATE accounting_period SET status = 'CLOSING', closing_started_by = ?, closing_started_at = now() "
+                            + "WHERE id = ?", society.treasurer().userId(), id));
+            fixtures.inTenant(society.tenant(), () -> jdbcTemplate.update(
+                    "UPDATE accounting_period SET status = 'CLOSED', closed_by = ?, closed_at = now() WHERE id = ?",
+                    society.secretary().userId(), id));
+        }
     }
 
     private int periodsBefore(Society society, LocalDate date) {
@@ -399,7 +442,8 @@ class HistoryImportEarlierYearsIT {
     }
 
     @Test
-    void aClosingPeriodBlocksEarlierPeriodsAndAnyClosedPeriodRefusesTheCommit() throws Exception {
+    void aClosingPeriodBlocksEarlierPeriodsAndAClosedPeriodRefusesOnlyWhatWouldComeOnOrBeforeItsEnd()
+            throws Exception {
         Society society = society();
         LocalDate month = society.earliest().minusMonths(1);
         long earlier = fixtures.inTenant(society.tenant(), () -> jdbcTemplate.queryForObject(
@@ -421,17 +465,91 @@ class HistoryImportEarlierYearsIT {
         fixtures.inTenant(society.tenant(), () -> jdbcTemplate.update(
                 "UPDATE accounting_period SET status = 'CLOSED', closed_by = ?, closed_at = now() WHERE id = ?",
                 society.secretary().userId(), earlier));
+        String named = "The accounting period " + month + " to " + society.earliest().minusDays(1) + " (id " + earlier
+                + ") is CLOSED";
 
-        // Even history after the closed month is refused once any period is CLOSED.
-        byte[] content = firstYear(society.earliest());
-        UUID job = uploaded(society, "TALLY_XML", content, null);
-        map(society, job, 0, MAPPINGS);
-        assertThat(preview(society, job).get("plan").get("blockers").toString()).contains("CLOSED accounting period");
-        commit(society, job, 1, content)
+        // Earlier periods would come before the closed period's end: shown in the preview, refused with 409.
+        assertThat(preview(society, waiting).get("plan").get("blockers").toString())
+                .contains(named + ", and the import would add earlier accounting periods");
+        commit(society, waiting, 1, older)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("SOC-409-CONFLICT-IMPORT"))
-                .andExpect(jsonPath("$.detail").value(containsString("CLOSED accounting period")));
+                .andExpect(jsonPath("$.detail").value(containsString(named)))
+                .andExpect(jsonPath("$.detail").value(containsString("add earlier accounting periods")));
+        assertThat(periodsBefore(society, month)).isZero();
+
+        // A file whose entries fall inside the closed month is refused, naming the period.
+        byte[] inside = firstYear(month);
+        UUID reaching = uploaded(society, "TALLY_XML", inside, null);
+        map(society, reaching, 0, MAPPINGS);
+        JsonNode plan = preview(society, reaching).get("plan");
+        assertThat(plan.get("blockers").toString()).contains(named + ", and the import would post an entry dated "
+                + month.plusDays(14));
+        assertThat(plan.get("notices").toString()).contains("already in the ledger unchanged");
+        commit(society, reaching, 1, inside)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString(named + ", and the import would post an entry")));
         assertThat(journals(society)).isZero();
+
+        // History after the closed month still imports.
+        byte[] after = firstYear(society.earliest());
+        UUID job = uploaded(society, "TALLY_XML", after, null);
+        map(society, job, 0, MAPPINGS);
+        JsonNode open = preview(society, job).get("plan");
+        assertThat(open.get("blockers")).isEmpty();
+        assertThat(open.get("notices")).isEmpty();
+        commit(society, job, 1, after)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.counts.postedJournals").value(3));
+        assertThat(journals(society)).isEqualTo(3);
+    }
+
+    @Test
+    void aLaterYearsFileImportsAfterTheEarlierYearIsClosedAndAFileReachingIntoThatYearIsRefused() throws Exception {
+        Society society = society();
+        LocalDate first = society.yearsBack(2);
+        LocalDate next = society.yearsBack(1);
+        byte[] firstFile = firstYear(first);
+        committed(society, firstFile);
+        closeBefore(society, next);
+        assertThat(fixtures.count(society.tenant(), "accounting_period", "status = 'CLOSED'")).isEqualTo(12);
+
+        // The next year's file posts after the closed year, compared on its opening date, and verifies.
+        byte[] nextFile = nextYear(next, "-1500.00", "1000.00");
+        UUID job = uploaded(society, "TALLY_XML", nextFile, null);
+        map(society, job, 0, NEXT_MAPPINGS);
+        JsonNode plan = preview(society, job).get("plan");
+        assertThat(plan.get("blockers")).isEmpty();
+        assertThat(plan.get("notices")).isEmpty();
+        commit(society, job, 1, nextFile)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.plan.openingTreatment").value("COMPARED"))
+                .andExpect(jsonPath("$.plan.createdPeriods").value(0))
+                .andExpect(jsonPath("$.counts.postedJournals").value(1));
+        verify(society, job, nextFile)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("VERIFIED"));
+
+        // The first year's export again, unchanged, still imports: every voucher is already in the ledger.
+        JsonNode again = committed(society, firstFile);
+        assertThat(again.get("counts").get("postedJournals").asInt()).isZero();
+        assertThat(again.get("counts").get("alreadyPostedJournals").asInt()).isEqualTo(3);
+
+        // With one more voucher inside the closed year, it is refused and names the period.
+        long closed = fixtures.inTenant(society.tenant(), () -> jdbcTemplate.queryForObject(
+                "SELECT id FROM accounting_period WHERE starts_on = ?", Long.class, first));
+        byte[] reaching = withVoucher(firstFile, voucher("a-3", "Receipt", first.plusDays(20), "Bank", "A-101", "50.00"));
+        UUID refused = uploaded(society, "TALLY_XML", reaching, null);
+        map(society, refused, 0, MAPPINGS);
+        assertThat(preview(society, refused).get("plan").get("notices").toString())
+                .contains("CLOSED accounting period " + first + " to " + first.plusMonths(1).minusDays(1));
+        commit(society, refused, 1, reaching)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-CONFLICT-IMPORT"))
+                .andExpect(jsonPath("$.detail").value(containsString("The accounting period " + first + " to "
+                        + first.plusMonths(1).minusDays(1) + " (id " + closed + ") is CLOSED, and the import would "
+                        + "post an entry dated " + first.plusDays(20))));
+        assertThat(journals(society)).isEqualTo(4);
     }
 
     @Test
@@ -445,10 +563,11 @@ class HistoryImportEarlierYearsIT {
         // Opening balances 100.00 off on Bank and Corpus Fund: shown in the preview, and they block the commit.
         byte[] wrong = nextYear(next, "-1600.00", "1100.00");
         UUID mismatched = uploaded(society, "TALLY_XML", wrong, null);
-        map(society, mismatched, 0, MAPPINGS);
+        map(society, mismatched, 0, NEXT_MAPPINGS);
         JsonNode plan = preview(society, mismatched).get("plan");
         assertThat(plan.get("openingTreatment").asString()).isEqualTo("COMPARED");
         assertThat(plan.get("openingDifferences").asInt()).isEqualTo(2);
+        assertThat(plan.get("earlierYearsNetMinor").asLong()).isEqualTo(-30_000);
         assertThat(plan.get("blockers").toString()).contains("differ from the ledger");
         mockMvc.perform(get("/api/v1/imports/{id}/opening-comparison", mismatched)
                         .with(fixtures.as(society.treasurer())))
@@ -456,16 +575,48 @@ class HistoryImportEarlierYearsIT {
                 .andExpect(jsonPath("$.items[?(@.accountCode == 'IMP-BANK')].sourceBalanceMinor").value(hasItem(160_000)))
                 .andExpect(jsonPath("$.items[?(@.accountCode == 'IMP-BANK')].ledgerBalanceMinor").value(hasItem(150_000)))
                 .andExpect(jsonPath("$.items[?(@.accountCode == 'IMP-BANK')].differenceMinor").value(hasItem(-10_000)))
-                .andExpect(jsonPath("$.items[?(@.accountCode == 'IMP-DUES')].differenceMinor").value(hasItem(0)));
+                .andExpect(jsonPath("$.items[?(@.accountCode == 'IMP-BANK')].basis").value(hasItem("BALANCE")))
+                .andExpect(jsonPath("$.items[?(@.accountCode == 'IMP-DUES')].differenceMinor").value(hasItem(0)))
+                // Income restarts at zero in Tally: compared by its movement since 1 April, which is none.
+                .andExpect(jsonPath("$.items[?(@.accountCode == 'IMP-INCOME')]").isEmpty())
+                // The first year's surplus is carried in the Profit & Loss ledger, mapped to the surplus account.
+                .andExpect(jsonPath("$.items[?(@.accountCode == 'IMP-SURPLUS')].basis")
+                        .value(hasItem("BALANCE_WITH_EARLIER_YEARS_NET")))
+                .andExpect(jsonPath("$.items[?(@.accountCode == 'IMP-SURPLUS')].sourceBalanceMinor").value(hasItem(-30_000)))
+                .andExpect(jsonPath("$.items[?(@.accountCode == 'IMP-SURPLUS')].ledgerBalanceMinor").value(hasItem(-30_000)));
         commit(society, mismatched, 1, wrong)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value(containsString("IMP-BANK: file 160000, ledger 150000")));
         assertThat(journals(society)).isEqualTo(3);
 
-        // The right balances: the opening journal is not posted again (it would conflict with "opening").
+        // The Profit & Loss ledger must be mapped to an EQUITY surplus account: said in the preview, refused.
         byte[] right = nextYear(next, "-1500.00", "1000.00");
+        UUID misplaced = uploaded(society, "TALLY_XML", right, null);
+        assertThat(preview(society, misplaced).get("ledgers").get("items").toString())
+                .contains("\"sourceLedger\":\"Income and Expenditure\"").contains("\"profitAndLoss\":true");
+        map(society, misplaced, 0, List.of(MAPPINGS.get(0), MAPPINGS.get(1), MAPPINGS.get(2), MAPPINGS.get(3),
+                Map.of("sourceLedger", "Income and Expenditure", "targetKind", "ACCOUNT", "accountCode", "IMP-INCOME")));
+        assertThat(preview(society, misplaced).get("plan").get("blockers").toString())
+                .contains("map it to the society's surplus account, an EQUITY account");
+        commit(society, misplaced, 1, right)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("an EQUITY account")));
+
+        // A file whose surplus ledger is not recognised as the Profit & Loss ledger cannot compare it.
+        byte[] unrecognised = nextYear(next, "-1500.00", "1000.00", "Retained Earnings");
+        UUID unknown = uploaded(society, "TALLY_XML", unrecognised, null);
+        map(society, unknown, 0, List.of(MAPPINGS.get(0), MAPPINGS.get(1), MAPPINGS.get(2), MAPPINGS.get(3),
+                Map.of("sourceLedger", "Retained Earnings", "targetKind", "ACCOUNT", "accountCode", "IMP-SURPLUS")));
+        assertThat(preview(society, unknown).get("plan").get("blockers").toString())
+                .contains("a net surplus of 30000 paise").contains("no ledger of the file is recognised as one");
+        commit(society, unknown, 1, unrecognised)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(containsString("recognised as one")));
+        assertThat(journals(society)).isEqualTo(3);
+
+        // The right balances: the opening journal is not posted again (it would conflict with "opening").
         UUID job = uploaded(society, "TALLY_XML", right, null);
-        map(society, job, 0, MAPPINGS);
+        map(society, job, 0, NEXT_MAPPINGS);
         commit(society, job, 1, right)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.plan.openingTreatment").value("COMPARED"))

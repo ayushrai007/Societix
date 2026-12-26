@@ -14,6 +14,8 @@ import com.societix.platform.web.StaleVersionException;
 import com.societix.treasury.posting.EarlierPeriods;
 import com.societix.treasury.posting.EarlierPeriodsConflictException;
 import com.societix.treasury.posting.HistoryLedgerReads;
+import com.societix.treasury.posting.HistoryLedgerReads.AccountPosition;
+import com.societix.treasury.posting.HistoryLedgerReads.PeriodEnd;
 import com.societix.treasury.posting.HistoryPostings;
 import com.societix.treasury.posting.ImportedJournal;
 import com.societix.treasury.posting.ImportedJournalConflictException;
@@ -46,9 +48,11 @@ import org.springframework.transaction.annotation.Transactional;
  * (SOC-52, #69), so the commit takes the same file again and checks its SHA-256 against the job.
  *
  * <p>Part 3 follows the rules the product owner decided on 2026-12-26: earlier periods in the society's own
- * mode; no commit once any period is {@code CLOSED}; only the earliest file's opening balances are posted,
- * and a later file's are compared with the ledger; a ledger used by a voucher being posted must be mapped
- * even with a zero balance; year-end closing entries are listed, never posted.
+ * mode; no commit that would create periods or post entries on or before the end of a {@code CLOSED} period;
+ * only the earliest file's opening balances are posted, and a later file's are compared with the ledger
+ * ({@link LaterFileOpening}: balance-sheet accounts by balance, income and expense accounts by movement since
+ * the year start, the earlier years' surplus through the Profit &amp; Loss ledger); a ledger used by a voucher
+ * being posted must be mapped even with a zero balance; year-end closing entries are listed, never posted.
  *
  * <p>The commit runs in one request and one database transaction, not through {@code JobRuns}:
  * {@code JobRuns} claims occurrences of recurring jobs and retries them in the background, while a
@@ -93,7 +97,10 @@ public class HistoryImportService {
     /**
      * What the commit would do now (or, once committed, what it did).
      *
+     * @param earlierYearsNetMinor for a later file, the income and expense accounts' net balance from entries
+     *     before its financial year, debit positive; null otherwise
      * @param blockers why the commit would be refused now; empty once committed
+     * @param notices what the commit checks that the preview cannot, since it has no file; empty once committed
      */
     public record Plan(
             LocalDate openingDate,
@@ -101,7 +108,9 @@ public class HistoryImportService {
             int openingDifferences,
             Page<PlannedPeriod> earlierPeriods,
             Page<OpeningLine> openingComparison,
-            List<String> blockers) {}
+            Long earlierYearsNetMinor,
+            List<String> blockers,
+            List<String> notices) {}
 
     public record Mapping(String sourceLedger, MappingTarget targetKind, String accountCode, UUID unitId, String billHead) {}
 
@@ -111,8 +120,12 @@ public class HistoryImportService {
         List<PeriodRange> periods = checkManualPeriods(manualPeriods);
         SourceReadResult result = read(kind, file);
         Map<String, long[]> ledgers = new TreeMap<>();
+        Set<String> profitAndLoss = new HashSet<>();
         for (SourceLedger ledger : result.ledgers()) {
             ledgers.computeIfAbsent(ledger.name(), name -> new long[2])[0] += ledger.openingBalanceMinor();
+            if (ledger.profitAndLoss()) {
+                profitAndLoss.add(ledger.name());
+            }
         }
         int postable = 0;
         int cancelled = 0;
@@ -145,7 +158,8 @@ public class HistoryImportService {
         }
         List<LedgerMapping> rows = new ArrayList<>();
         ledgers.forEach((name, values) ->
-                rows.add(new LedgerMapping(name, values[0], Math.toIntExact(values[1]), null, null, null, null)));
+                rows.add(new LedgerMapping(name, values[0], Math.toIntExact(values[1]), null, null, null, null,
+                        profitAndLoss.contains(name))));
         ImportJob job = new ImportJob(
                 UUID.randomUUID(), kind, ImportStatus.PREVIEWED, 0, sha256(file), file.length, result.complete(),
                 rows.size(), postable, cancelled, result.errors().size(), result.openingBalanceDifferenceMinor(),
@@ -164,7 +178,7 @@ public class HistoryImportService {
                 skippedPage(jobId, null, limit),
                 new Plan(planning.openingDate(), planning.treatment(), planning.openingDifferences(),
                         earlierPeriodPage(job, planning, null, limit), page(planning.comparison(), null, limit),
-                        planning.blockers()));
+                        planning.earlierYearsNet(), planning.blockers(), planning.notices()));
     }
 
     @Transactional(readOnly = true)
@@ -199,7 +213,7 @@ public class HistoryImportService {
         return earlierPeriodPage(job, planning, cursor, limit);
     }
 
-    /** A later file's opening balances per account against the ledger before its opening date. */
+    /** A later file's opening balances per account against the ledger on its opening date (rule 3). */
     @Transactional(readOnly = true)
     public Page<OpeningLine> openingComparison(
             UUID tenantId, UUID jobId, LocalDate openingDate, String cursor, Integer limit) {
@@ -301,18 +315,25 @@ public class HistoryImportService {
 
         // One commit per society at a time, and no period closes meanwhile.
         postings.lockPeriods(tenantId);
-        if (postings.hasClosedPeriod(tenantId)) {
-            throw new ImportConflictException(ProblemCode.CONFLICT, CLOSED_PERIOD);
-        }
         Planning planning = planning(tenantId, job, ledgers, accountOf, openingDate);
         if (planning.openingProblem() != null) {
             throw new ImportConflictException(ProblemCode.CONFLICT, planning.openingProblem());
+        }
+        if (planning.surplusProblem() != null) {
+            throw new ImportConflictException(ProblemCode.CONFLICT, planning.surplusProblem());
         }
         if (planning.openingDifferences() > 0) {
             throw new ImportConflictException(ProblemCode.CONFLICT, differences(planning));
         }
         if (planning.periods().problem() != null) {
             throw new ImportConflictException(ProblemCode.CONFLICT, planning.periods().problem());
+        }
+        if (!planning.periods().periods().isEmpty()) {
+            Optional<PeriodEnd> closedPeriod = postings.closedPeriodEndingOnOrAfter(tenantId, null);
+            if (closedPeriod.isPresent()) {
+                throw new ImportConflictException(ProblemCode.CONFLICT,
+                        closedBeforeEarlierPeriods(closedPeriod.get(), planning.periods().periods().getFirst().startsOn()));
+            }
         }
 
         SourceReadResult result = read(job.kind(), file);
@@ -321,6 +342,27 @@ public class HistoryImportService {
             openingJournal(job, ledgers, accountOf, planning.openingDate()).ifPresent(journals::add);
         }
         journals.addAll(voucherJournals(job, result, accountOf));
+
+        // A journal posted before with the same content is skipped by post(), so only new journals need an
+        // open period and must come after every CLOSED period; a known key with different content is still a
+        // conflict.
+        TreeSet<LocalDate> dates = new TreeSet<>();
+        try {
+            for (ImportedJournal journal : journals) {
+                if (!postings.alreadyPosted(tenantId, journal)) {
+                    dates.add(journal.date());
+                }
+            }
+        } catch (ImportedJournalConflictException exception) {
+            throw new ImportConflictException(ProblemCode.CONFLICT, exception.getMessage());
+        }
+        if (!dates.isEmpty()) {
+            LocalDate firstNew = dates.first();
+            Optional<PeriodEnd> closedPeriod = postings.closedPeriodEndingOnOrAfter(tenantId, firstNew);
+            if (closedPeriod.isPresent()) {
+                throw new ImportConflictException(ProblemCode.CONFLICT, closedEntry(closedPeriod.get(), firstNew));
+            }
+        }
 
         List<EarlierPeriods.Created> created;
         try {
@@ -331,18 +373,6 @@ public class HistoryImportService {
         }
         jobs.recordCreatedPeriods(tenantId, jobId, created);
 
-        // A journal posted before with the same content is skipped by post(), so only new journals need an
-        // open period; a known key with different content is still a conflict.
-        Set<LocalDate> dates = new HashSet<>();
-        try {
-            for (ImportedJournal journal : journals) {
-                if (!postings.alreadyPosted(tenantId, journal)) {
-                    dates.add(journal.date());
-                }
-            }
-        } catch (ImportedJournalConflictException exception) {
-            throw new ImportConflictException(ProblemCode.CONFLICT, exception.getMessage());
-        }
         Optional<LocalDate> closed = postings.firstDateWithoutOpenPeriod(tenantId, dates);
         if (closed.isPresent()) {
             throw new ImportConflictException(ProblemCode.CONFLICT, "No open accounting period accepts " + closed.get()
@@ -367,35 +397,51 @@ public class HistoryImportService {
         return preview(tenantId, jobId, null, null);
     }
 
-    static final String CLOSED_PERIOD = "The society has a CLOSED accounting period, so history can no longer be "
-            + "imported: adding entries would change the balances that period was closed on. Import every file "
-            + "before the first period closes";
+    /** Rule 2: earlier periods would come before the end of a {@code CLOSED} period. */
+    static String closedBeforeEarlierPeriods(PeriodEnd closed, LocalDate from) {
+        return "The accounting period " + closed.startsOn() + " to " + closed.endsOn() + " (id " + closed.periodId()
+                + ") is CLOSED, and the import would add earlier accounting periods from " + from + ", before its "
+                + "end. A closed period's balances cannot change, so history before it can no longer be imported";
+    }
+
+    /** Rule 2: a new entry would be dated on or before the end of a {@code CLOSED} period. */
+    static String closedEntry(PeriodEnd closed, LocalDate date) {
+        return "The accounting period " + closed.startsOn() + " to " + closed.endsOn() + " (id " + closed.periodId()
+                + ") is CLOSED, and the import would post an entry dated " + date + ", on or before its end. A "
+                + "closed period's balances cannot change: entries on or before its end are accepted only when they "
+                + "are already in the ledger unchanged";
+    }
 
     /**
      * What the commit would do now: its opening date, how it treats the opening balances, the earlier periods
      * it adds and, for a later file, the comparison with the ledger.
      *
      * @param openingProblem why this file cannot be imported at all, or null
+     * @param surplusProblem why a later file's earlier years' surplus cannot be compared, or null
+     * @param earlierYearsNet for a later file, the income and expense accounts' net from before its year
      */
     record Planning(
             LocalDate openingDate,
             OpeningTreatment treatment,
             String openingProblem,
+            String surplusProblem,
             List<OpeningLine> comparison,
             int openingDifferences,
+            Long earlierYearsNet,
             EarlierPeriods periods,
-            List<String> blockers) {}
+            List<String> blockers,
+            List<String> notices) {}
 
     private Planning planning(UUID tenantId, ImportJob job, LocalDate openingDate) {
         List<LedgerMapping> ledgers = jobs.ledgers(job.id());
         if (job.status() != ImportStatus.PREVIEWED) {
             // After the commit: what it did. The comparison is read again from the ledger as it is now.
             OpeningTreatment treatment = job.openingTreatment() == null ? OpeningTreatment.NONE : job.openingTreatment();
-            List<OpeningLine> comparison = treatment == OpeningTreatment.COMPARED && job.openingDate() != null
-                    ? compare(tenantId, ledgers, accountOf(ledgers), job.openingDate()) : List.of();
-            return new Planning(job.openingDate(), treatment, null, comparison,
-                    (int) comparison.stream().filter(line -> !line.matched()).count(),
-                    new EarlierPeriods(List.of(), null), List.of());
+            Comparison comparison = treatment == OpeningTreatment.COMPARED && job.openingDate() != null
+                    ? compare(tenantId, ledgers, accountOf(ledgers), job.openingDate()) : Comparison.NONE;
+            return new Planning(job.openingDate(), treatment, null, null, comparison.lines(),
+                    (int) comparison.lines().stream().filter(line -> !line.matched()).count(),
+                    comparison.earlierYearsNet(), new EarlierPeriods(List.of(), null), List.of(), List.of());
         }
         return planning(tenantId, job, ledgers, accountOf(ledgers), openingDate);
     }
@@ -422,11 +468,9 @@ public class HistoryImportService {
             blockers.add("openingDate must not be after the first voucher date, " + job.firstDate());
             date = job.firstDate();
         }
-        if (postings.hasClosedPeriod(tenantId)) {
-            blockers.add(CLOSED_PERIOD);
-        }
 
         String openingProblem = null;
+        boolean openingAlreadyPosted = false;
         OpeningTreatment treatment;
         boolean hasOpening = hasOpeningBalances(ledgers);
         List<ImportJob> others = jobs.otherCommitted(job.id());
@@ -444,6 +488,7 @@ public class HistoryImportService {
         } else if (hasOpening && !unmapped && sameOpeningPosted(tenantId, job, ledgers, accountOf, date)) {
             // The earliest file again: its opening journal is in the ledger with the same date and lines.
             treatment = OpeningTreatment.POSTED;
+            openingAlreadyPosted = true;
         } else if (job.kind() == ImportKind.LEDGER_SHEET || date == null) {
             // A sheet states no opening balances; a file with no date has nothing to compare on.
             treatment = OpeningTreatment.NONE;
@@ -454,18 +499,42 @@ public class HistoryImportService {
             blockers.add(openingProblem);
         }
 
-        List<OpeningLine> comparison = treatment == OpeningTreatment.COMPARED && date != null && !unmapped
-                ? compare(tenantId, ledgers, accountOf, date) : List.of();
-        int differences = (int) comparison.stream().filter(line -> !line.matched()).count();
+        Comparison comparison = treatment == OpeningTreatment.COMPARED && date != null && !unmapped
+                ? compare(tenantId, ledgers, accountOf, date) : Comparison.NONE;
+        if (comparison.surplusProblem() != null) {
+            blockers.add(comparison.surplusProblem());
+        }
+        int differences = (int) comparison.lines().stream().filter(line -> !line.matched()).count();
         EarlierPeriods periods = openingProblem != null
                 ? new EarlierPeriods(List.of(), null)
                 : postings.planEarlierPeriods(tenantId, date, jobs.manualPeriods(job.id()));
-        Planning planning = new Planning(date, treatment, openingProblem, comparison, differences, periods, blockers);
+        List<String> notices = new ArrayList<>();
+        Planning planning = new Planning(date, treatment, openingProblem, comparison.surplusProblem(),
+                comparison.lines(), differences, comparison.earlierYearsNet(), periods, blockers, notices);
         if (differences > 0) {
             blockers.add(differences(planning));
         }
         if (periods.problem() != null) {
             blockers.add(periods.problem());
+        }
+
+        // Rule 2: nothing new on or before the end of a CLOSED period. The periods and the opening journal are
+        // known here; which vouchers are already in the ledger only the commit can tell, with the file.
+        if (!periods.periods().isEmpty()) {
+            postings.closedPeriodEndingOnOrAfter(tenantId, null).ifPresent(closed ->
+                    blockers.add(closedBeforeEarlierPeriods(closed, periods.periods().getFirst().startsOn())));
+        }
+        LocalDate openingOn = date;
+        if (treatment == OpeningTreatment.POSTED && hasOpening && !openingAlreadyPosted && openingOn != null) {
+            postings.closedPeriodEndingOnOrAfter(tenantId, openingOn).ifPresent(closed ->
+                    blockers.add(closedEntry(closed, openingOn)));
+        }
+        if (job.firstDate() != null) {
+            postings.closedPeriodEndingOnOrAfter(tenantId, job.firstDate()).ifPresent(closed -> notices.add(
+                    "Vouchers dated from " + job.firstDate() + " to " + closed.endsOn() + " fall on or before the "
+                            + "end of the CLOSED accounting period " + closed.startsOn() + " to " + closed.endsOn()
+                            + ". The commit accepts each of them only if it is already in the ledger unchanged (an "
+                            + "overlapping export), and is refused otherwise"));
         }
         return planning;
     }
@@ -506,10 +575,19 @@ public class HistoryImportService {
     }
 
     /**
-     * Per account: the file's opening balances, summed through the mapping, against every ledger entry dated
-     * before the opening date. Every account with either balance gets a line, so nothing is hidden.
+     * A later file's opening comparison (rule 3, {@link LaterFileOpening}).
+     *
+     * @param surplusProblem why the earlier years' surplus cannot be compared, or null
      */
-    private List<OpeningLine> compare(
+    record Comparison(List<OpeningLine> lines, Long earlierYearsNet, String surplusProblem) {
+        static final Comparison NONE = new Comparison(List.of(), null, null);
+    }
+
+    /**
+     * Per account: the file's opening balances, summed through the mapping, against the ledger on the opening
+     * date, by the account's basis. Every account with either amount gets a line, so nothing is hidden.
+     */
+    private Comparison compare(
             UUID tenantId, List<LedgerMapping> ledgers, Map<String, String> accountOf, LocalDate date) {
         Map<String, Long> source = new TreeMap<>();
         for (LedgerMapping ledger : ledgers) {
@@ -518,30 +596,69 @@ public class HistoryImportService {
                 source.merge(account, ledger.openingBalanceMinor(), Math::addExact);
             }
         }
-        Map<String, Long> ledger = ledgerReads.balancesBefore(tenantId, date);
-        Set<String> accounts = new TreeSet<>(ledger.keySet());
-        source.forEach((account, balance) -> {
-            if (balance != 0) {
-                accounts.add(account);
-            }
-        });
-        List<OpeningLine> lines = new ArrayList<>();
-        for (String account : accounts) {
-            long sourceBalance = source.getOrDefault(account, 0L);
-            long ledgerBalance = ledger.getOrDefault(account, 0L);
-            lines.add(new OpeningLine(account, sourceBalance, ledgerBalance, Math.subtractExact(ledgerBalance, sourceBalance)));
+        LocalDate yearStart = financialYearStart(date);
+        List<AccountPosition> positions = ledgerReads.accountPositions(tenantId, date, yearStart);
+        long earlierNet = LaterFileOpening.earlierYearsNet(positions);
+        Surplus surplus = surplusAccount(ledgers, positions, earlierNet, yearStart);
+        return new Comparison(LaterFileOpening.compare(source, positions, surplus.account()), earlierNet,
+                surplus.problem());
+    }
+
+    /** The account the file's Profit & Loss ledger is mapped to, or why there is none to compare with. */
+    record Surplus(String account, String problem) {}
+
+    /**
+     * The surplus account of a later file: the one {@code EQUITY} account that its Profit &amp; Loss ledgers are
+     * mapped to. Without one, an earlier years' net of zero needs nothing; any other is a problem.
+     */
+    static Surplus surplusAccount(
+            List<LedgerMapping> ledgers, List<AccountPosition> positions, long earlierNet, LocalDate yearStart) {
+        List<LedgerMapping> profitAndLoss = ledgers.stream().filter(LedgerMapping::profitAndLoss).toList();
+        Set<String> accounts = new TreeSet<>();
+        profitAndLoss.stream().filter(LedgerMapping::mapped).forEach(ledger -> accounts.add(ledger.accountCode()));
+        if (accounts.size() > 1) {
+            return new Surplus(null, "The file's Profit & Loss ledgers are mapped to more than one account " + accounts
+                    + "; map them to the society's one surplus account, so that the earlier years' surplus can be "
+                    + "compared");
         }
-        return lines;
+        if (accounts.size() == 1) {
+            String account = accounts.iterator().next();
+            String type = positions.stream().filter(position -> position.accountCode().equals(account))
+                    .map(AccountPosition::type).findFirst().orElse(null);
+            if (!"EQUITY".equals(type)) {
+                return new Surplus(null, "The file's Profit & Loss ledger is mapped to " + account + ", which is "
+                        + (type == null ? "not an account of the society" : "a " + type + " account")
+                        + "; map it to the society's surplus account, an EQUITY account, so that the earlier "
+                        + "years' surplus can be compared");
+            }
+            return new Surplus(account, null);
+        }
+        if (earlierNet == 0) {
+            return new Surplus(null, null);
+        }
+        String amount = "a net " + (earlierNet < 0 ? "surplus" : "deficit") + " of " + Math.abs(earlierNet)
+                + " paise in its income and expense accounts from before " + yearStart;
+        if (profitAndLoss.isEmpty()) {
+            return new Surplus(null, "The ledger holds " + amount + ", which a later file carries in its Profit & "
+                    + "Loss ledger, but no ledger of the file is recognised as one (Tally's reserved Profit & Loss "
+                    + "A/c, or a ledger named Profit & Loss or Income & Expenditure), so it cannot be compared");
+        }
+        return new Surplus(null, "The ledger holds " + amount + "; map the file's Profit & Loss ledger \""
+                + profitAndLoss.getFirst().sourceName() + "\" to the society's surplus account (an EQUITY account), "
+                + "so that it can be compared with that ledger's opening balance");
     }
 
     private static String differences(Planning planning) {
         List<OpeningLine> differing = planning.comparison().stream().filter(line -> !line.matched()).toList();
-        StringBuilder text = new StringBuilder("The file's opening balances differ from the ledger's balances before "
+        StringBuilder text = new StringBuilder("The file's opening balances differ from the ledger on "
                 + planning.openingDate() + " for " + differing.size() + " account(s)");
         differing.stream().limit(5).forEach(line -> text.append("; ").append(line.accountCode())
                 .append(": file ").append(line.sourceBalanceMinor()).append(", ledger ")
                 .append(line.ledgerBalanceMinor()).append(", difference ").append(line.differenceMinor()));
-        return text.append(" (paise, debit positive). Only the earliest file's opening balances are posted").toString();
+        return text.append(" (paise, debit positive; balance-sheet accounts by balance, income and expense accounts "
+                + "by movement since ").append(financialYearStart(planning.openingDate()))
+                .append(", the surplus account with the earlier years' net). Only the earliest file's opening "
+                        + "balances are posted").toString();
     }
 
     private static boolean hasOpeningBalances(List<LedgerMapping> ledgers) {
@@ -713,7 +830,7 @@ public class HistoryImportService {
     }
 
     /** The 1 April that starts the Indian financial year holding {@code date}. */
-    private static LocalDate financialYearStart(LocalDate date) {
+    static LocalDate financialYearStart(LocalDate date) {
         int year = date.getMonthValue() < Month.APRIL.getValue() ? date.getYear() - 1 : date.getYear();
         return LocalDate.of(year, Month.APRIL, 1);
     }

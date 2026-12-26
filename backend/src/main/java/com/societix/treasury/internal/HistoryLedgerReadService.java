@@ -7,14 +7,11 @@ import java.time.LocalDate;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.TreeMap;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -133,22 +130,29 @@ public class HistoryLedgerReadService implements HistoryLedgerReads {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
-    public Map<String, Long> balancesBefore(UUID tenantId, LocalDate date) {
+    public List<AccountPosition> accountPositions(UUID tenantId, LocalDate date, LocalDate yearStart) {
         tenantSql.setTenant(tenantId);
-        Map<String, Long> balances = new TreeMap<>();
-        jdbc.query(
+        return jdbc.query(
                 """
-                SELECT account.code, sum(entry.debit_minor) - sum(entry.credit_minor) AS balance
-                FROM ledger_entry entry
-                JOIN ledger_transaction txn ON txn.tenant_id = entry.tenant_id AND txn.id = entry.txn_id
-                JOIN ledger_account account ON account.tenant_id = entry.tenant_id AND account.id = entry.account_id
-                WHERE txn.txn_date < ?
-                GROUP BY account.code
-                HAVING sum(entry.debit_minor) <> sum(entry.credit_minor)
+                SELECT account.code, account.type,
+                       coalesce(sum(entry.debit_minor - entry.credit_minor), 0) AS before_date,
+                       coalesce(sum(entry.debit_minor - entry.credit_minor) FILTER (WHERE txn.txn_date < ?), 0)
+                           AS before_year
+                FROM ledger_account account
+                LEFT JOIN (ledger_entry entry
+                           JOIN ledger_transaction txn
+                             ON txn.tenant_id = entry.tenant_id AND txn.id = entry.txn_id AND txn.txn_date < ?)
+                  ON entry.tenant_id = account.tenant_id AND entry.account_id = account.id
+                GROUP BY account.code, account.type
+                ORDER BY account.code COLLATE "C"
                 """,
-                (RowCallbackHandler) row -> balances.put(row.getString("code"), row.getLong("balance")),
+                (row, number) -> new AccountPosition(
+                        row.getString("code"),
+                        row.getString("type"),
+                        row.getLong("before_date"),
+                        row.getLong("before_year")),
+                yearStart,
                 date);
-        return balances;
     }
 
     private static Set<String> refs(ImportedSource source) {

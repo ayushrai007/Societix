@@ -30,7 +30,8 @@ import javax.xml.stream.XMLStreamReader;
  * export cannot make the reader open a file or URL. Problems become {@link ReadError} rows.
  *
  * <p>Tally's sign convention: a negative {@code AMOUNT}, {@code OPENINGBALANCE} or {@code CLOSINGBALANCE}
- * is a debit. A ledger's optional {@code CLOSINGBALANCE} is read for verification (SOC-202).
+ * is a debit. A ledger's optional {@code CLOSINGBALANCE} is read for verification (SOC-202). The ledger that
+ * carries the accumulated surplus is marked ({@link ProfitAndLossLedger}).
  */
 public final class TallyXmlReader {
 
@@ -274,7 +275,8 @@ public final class TallyXmlReader {
                 errors.add(location, "the source key " + key + " appears more than once in the file");
                 return;
             }
-            ledgers.add(new SourceLedger(name, node.childText("PARENT"), openingMinor, key, closingMinor));
+            ledgers.add(new SourceLedger(name, node.childText("PARENT"), openingMinor, key, closingMinor,
+                    ProfitAndLossLedger.is(name, node.attribute("RESERVEDNAME"))));
         }
 
         private void voucher(Node node, int line) {

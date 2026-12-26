@@ -5,7 +5,8 @@
 --   the ranges listed with the upload (import_manual_period). The periods it created are recorded in
 --   import_created_period, and the usual PERIOD_CREATED events are written by the application.
 -- * A later file of a multi-file history does not post its opening balances; they are compared with the
---   ledger. import_job records how the commit treated them and on which date.
+--   ledger. import_job records how the commit treated them and on which date. The source ledger that
+--   carries the earlier years' surplus (Tally's Profit & Loss A/c) is marked in import_ledger_mapping.
 -- * Year-end closing entries and cancelled vouchers are listed in import_skipped_voucher, never posted.
 -- * Every commit is in the audit chain (IMPORT_COMMITTED); the existing allowlist is kept.
 
@@ -22,6 +23,10 @@ ALTER TABLE import_job
         AND (opening_treatment IS NULL OR status = 'COMMITTED')
         AND (opening_date IS NULL OR opening_treatment IS NOT NULL)
         AND (opening_treatment IS NULL OR opening_treatment = 'NONE' OR opening_date IS NOT NULL));
+
+-- Set when the job is created, from the reader: the ledger that carries the accumulated surplus or deficit.
+-- A later file's earlier years' net surplus is compared with its opening balance (decided 2026-12-26).
+ALTER TABLE import_ledger_mapping ADD COLUMN profit_and_loss BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- The commit's outcome is written once, with the move to COMMITTED, and never changes afterwards.
 CREATE FUNCTION guard_import_job_commit_outcome() RETURNS trigger

@@ -75,12 +75,13 @@ class ImportJobRepository {
         List<Object[]> ledgerRows = new ArrayList<>();
         for (LedgerMapping ledger : ledgers) {
             ledgerRows.add(new Object[] {
-                tenantId, job.id(), ledger.sourceName(), ledger.openingBalanceMinor(), ledger.voucherCount()
+                tenantId, job.id(), ledger.sourceName(), ledger.openingBalanceMinor(), ledger.voucherCount(),
+                ledger.profitAndLoss()
             });
         }
         jdbc.batchUpdate(
-                "INSERT INTO import_ledger_mapping(tenant_id, job_id, source_name, opening_balance_minor, voucher_count) "
-                        + "VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO import_ledger_mapping(tenant_id, job_id, source_name, opening_balance_minor, voucher_count, "
+                        + "profit_and_loss) VALUES (?, ?, ?, ?, ?, ?)",
                 ledgerRows);
         List<Object[]> errorRows = new ArrayList<>();
         for (int position = 0; position < errors.size(); position++) {
@@ -277,7 +278,8 @@ class ImportJobRepository {
                 target == null ? null : MappingTarget.valueOf(target),
                 row.getString("account_code"),
                 row.getObject("unit_id", UUID.class),
-                row.getString("bill_head"));
+                row.getString("bill_head"),
+                row.getBoolean("profit_and_loss"));
     }
 
     private static Instant instant(ResultSet row, String column) throws SQLException {

@@ -12,6 +12,7 @@ import com.societix.platform.jobs.BusinessCalendar;
 import com.societix.platform.paging.Cursors;
 import com.societix.platform.web.StaleVersionException;
 import com.societix.treasury.posting.HistoryLedgerReads;
+import com.societix.treasury.posting.HistoryLedgerReads.AccountPosition;
 import com.societix.treasury.posting.HistoryLedgerReads.ImportedSource;
 import com.societix.treasury.posting.HistoryLedgerReads.PeriodEnd;
 import com.societix.treasury.posting.PeriodCloseLock;
@@ -115,7 +116,8 @@ public class ImportVerificationService {
             }
         }
         Map<String, String> accountOf = new HashMap<>();
-        for (LedgerMapping mapping : jobs.ledgers(jobId)) {
+        List<LedgerMapping> mappings = jobs.ledgers(jobId);
+        for (LedgerMapping mapping : mappings) {
             if (mapping.mapped()) {
                 accountOf.put(mapping.sourceName(), mapping.accountCode());
             }
@@ -141,11 +143,13 @@ public class ImportVerificationService {
                     openingDate, lastDate, periodEnds, opening, stated, anyStated, accountOf, vouchers, postedBy,
                     Set.of(), List.of());
             Set<String> accounts = VerificationCalculator.accountsToCompare(draft);
+            boolean compared = job.openingTreatment() == OpeningTreatment.COMPARED;
             VerificationCalculator.Inputs inputs = new VerificationCalculator.Inputs(
                     openingDate, lastDate, periodEnds, opening, stated, anyStated, accountOf, vouchers, postedBy,
                     ledger.accountCodes(tenantId, accounts),
                     ledger.dailyTotals(tenantId, accounts, lastDate, source),
-                    job.openingTreatment() == OpeningTreatment.COMPARED);
+                    compared,
+                    compared ? carried(tenantId, mappings, openingDate) : Map.of());
             lines = VerificationCalculator.compare(inputs);
         }
 
@@ -161,6 +165,19 @@ public class ImportVerificationService {
                 lines.size(), matched, mismatched, unverifiable, actorId, null, null, null, null, true);
         runs.insert(tenantId, run, lines);
         return runs.find(jobId, run.id()).orElseThrow();
+    }
+
+    /**
+     * A later file's carried amounts per account (rule 3): its opening balances were compared with the ledger
+     * by basis, so the ledger's earlier years' income and expense balances and their net on the surplus account
+     * are added to the source's opening balances before the running balances are compared.
+     */
+    private Map<String, Long> carried(UUID tenantId, List<LedgerMapping> mappings, LocalDate openingDate) {
+        LocalDate yearStart = HistoryImportService.financialYearStart(openingDate);
+        List<AccountPosition> positions = ledger.accountPositions(tenantId, openingDate, yearStart);
+        String surplus = HistoryImportService.surplusAccount(
+                mappings, positions, LaterFileOpening.earlierYearsNet(positions), yearStart).account();
+        return LaterFileOpening.carried(positions, surplus);
     }
 
     /**

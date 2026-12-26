@@ -19,8 +19,12 @@ public interface HistoryPostings {
      */
     void lockPeriods(UUID tenantId);
 
-    /** Whether any accounting period of the society is {@code CLOSED}. */
-    boolean hasClosedPeriod(UUID tenantId);
+    /**
+     * The {@code CLOSED} period of the society that ends first on or after {@code date} (any date when it is
+     * null), if any. An import may
+     * not create periods or post entries on or before the end of a {@code CLOSED} period (decided 2026-12-26).
+     */
+    Optional<HistoryLedgerReads.PeriodEnd> closedPeriodEndingOnOrAfter(UUID tenantId, LocalDate date);
 
     /**
      * The periods that a history whose first date is {@code firstDate} needs before the society's earliest
@@ -34,7 +38,8 @@ public interface HistoryPostings {
      * {@code treasury.period.created} outbox event for each financial year. Holds the society's period lock.
      *
      * @param importId the import job, named in the events
-     * @throws EarlierPeriodsConflictException when a period is {@code CLOSED} or the plan has a problem
+     * @throws EarlierPeriodsConflictException when the plan adds a period and any period is {@code CLOSED}, or
+     *     the plan has a problem
      */
     List<EarlierPeriods.Created> createEarlierPeriods(
             UUID tenantId, UUID actorId, UUID importId, LocalDate firstDate, List<PeriodRange> manualRanges);

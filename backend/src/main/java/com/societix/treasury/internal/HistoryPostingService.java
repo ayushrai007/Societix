@@ -17,6 +17,7 @@ import com.societix.treasury.domain.PostingPeriod;
 import com.societix.treasury.domain.PostingSource;
 import com.societix.treasury.posting.EarlierPeriods;
 import com.societix.treasury.posting.EarlierPeriodsConflictException;
+import com.societix.treasury.posting.HistoryLedgerReads;
 import com.societix.treasury.posting.HistoryPostings;
 import com.societix.treasury.posting.ImportedJournal;
 import com.societix.treasury.posting.ImportedJournalConflictException;
@@ -90,9 +91,10 @@ public class HistoryPostingService implements HistoryPostings {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
-    public boolean hasClosedPeriod(UUID tenantId) {
+    public Optional<HistoryLedgerReads.PeriodEnd> closedPeriodEndingOnOrAfter(UUID tenantId, LocalDate date) {
         tenantSql.setTenant(tenantId);
-        return periodRows.hasClosed();
+        return periodRows.findFirstClosedEndingOnOrAfter(date).map(period -> new HistoryLedgerReads.PeriodEnd(
+                period.id(), period.startsOn(), period.endsOn(), period.status().name()));
     }
 
     static final String CLOSING_PERIOD = "An accounting period is CLOSING; finish or reject that close before the "
@@ -117,12 +119,17 @@ public class HistoryPostingService implements HistoryPostings {
     public List<EarlierPeriods.Created> createEarlierPeriods(
             UUID tenantId, UUID actorId, UUID importId, LocalDate firstDate, List<PeriodRange> manualRanges) {
         lockPeriods(tenantId);
-        if (periodRows.hasClosed()) {
-            throw new EarlierPeriodsConflictException("The society has a CLOSED accounting period");
-        }
         EarlierPeriods plan = planEarlierPeriods(tenantId, firstDate, manualRanges);
         if (plan.problem() != null) {
             throw new EarlierPeriodsConflictException(plan.problem());
+        }
+        if (!plan.periods().isEmpty()) {
+            Optional<HistoryLedgerReads.PeriodEnd> closed = closedPeriodEndingOnOrAfter(tenantId, null);
+            if (closed.isPresent()) {
+                // The import checks this first and explains it; this keeps the rule for any other caller.
+                throw new EarlierPeriodsConflictException("The accounting period " + closed.get().startsOn() + " to "
+                        + closed.get().endsOn() + " is CLOSED, so no earlier period can be added before it");
+            }
         }
 
         String reason = "Created by history import " + importId;

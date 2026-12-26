@@ -106,4 +106,43 @@ class VerificationCalculatorTest {
         assertThat(bank.ledgerDebitMinor()).isEqualTo(1_000);
         assertThat(bank.sourceDebitMinor()).isEqualTo(700);
     }
+
+    @Test
+    void aLaterFilesCarriedAmountsLineUpTallysRestartedIncomeWithTheLedgersRunningBalance() {
+        // Tally: income restarted at zero, the earlier 300 Cr surplus in its Profit & Loss ledger; one 100 receipt.
+        LocalDate open = LocalDate.of(2025, 4, 10);
+        LocalDate year = LocalDate.of(2025, 4, 1);
+        List<SourceVoucher> vouchers = List.of(new SourceVoucher("v-1", "Receipt", "1", open, null, false, List.of(
+                new SourceVoucherLine("Bank", 100, 0), new SourceVoucherLine("Income", 0, 100))));
+        // The ledger: last year's 300 of income before 1 April, then this file's receipt.
+        List<DailyTotal> ledger = List.of(
+                new DailyTotal("B", LocalDate.of(2025, 1, 5), 300, 0, 0, 0, 300),
+                new DailyTotal("B", open, 100, 0, 0, 0, 0),
+                new DailyTotal("I", LocalDate.of(2025, 1, 5), 0, 300, 0, 0, -300),
+                new DailyTotal("I", open, 0, 100, 0, 0, 0));
+        Map<String, Long> opening = Map.of("Bank", 300L, "Income", 0L, "P&L", -300L);
+        Map<String, String> accounts = Map.of("Bank", "B", "Income", "I", "P&L", "S");
+        Map<String, Long> carried = LaterFileOpening.carried(List.of(
+                new com.societix.treasury.posting.HistoryLedgerReads.AccountPosition("B", "ASSET", 300, 300),
+                new com.societix.treasury.posting.HistoryLedgerReads.AccountPosition("I", "INCOME", -300, -300),
+                new com.societix.treasury.posting.HistoryLedgerReads.AccountPosition("S", "EQUITY", 0, 0)), "S");
+        assertThat(year).isEqualTo(HistoryImportService.financialYearStart(open));
+
+        List<Line> without = VerificationCalculator.compare(new Inputs(open, open, List.of(), opening, Map.of(), false,
+                accounts, vouchers, Set.of("B", "I"), Set.of("B", "I", "S"), ledger, true, Map.of()));
+        List<Line> with = VerificationCalculator.compare(new Inputs(open, open, List.of(), opening, Map.of(), false,
+                accounts, vouchers, Set.of("B", "I"), Set.of("B", "I", "S"), ledger, true, carried));
+
+        // Compared as running balances alone, income and the surplus account differ at every checkpoint.
+        assertThat(without).filteredOn(line -> line.status() == LineStatus.MISMATCHED)
+                .extracting(Line::accountCode).containsOnly("I", "S");
+        assertThat(with).isNotEmpty().allSatisfy(line -> assertThat(line.status()).isEqualTo(LineStatus.MATCHED));
+        assertThat(with).filteredOn(line -> line.accountCode().equals("I")
+                        && line.checkpoint() == VerificationCalculator.Checkpoint.LAST_DATE)
+                .singleElement().satisfies(line -> {
+                    assertThat(line.sourceBalanceMinor()).isEqualTo(-400);
+                    assertThat(line.ledgerBalanceMinor()).isEqualTo(-400);
+                    assertThat(line.sourceCreditMinor()).isEqualTo(100);
+                });
+    }
 }

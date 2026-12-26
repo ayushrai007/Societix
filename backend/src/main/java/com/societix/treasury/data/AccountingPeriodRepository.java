@@ -74,9 +74,11 @@ public class AccountingPeriodRepository {
         return one("ORDER BY starts_on LIMIT 1");
     }
 
-    public boolean hasClosed() {
-        return Boolean.TRUE.equals(jdbc.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM accounting_period WHERE status = 'CLOSED')", Boolean.class));
+    /** The {@code CLOSED} period that ends first on or after {@code date}, or the first of all when it is null. */
+    public Optional<AccountingPeriod> findFirstClosedEndingOnOrAfter(LocalDate date) {
+        return date == null
+                ? one("WHERE status = 'CLOSED' ORDER BY ends_on LIMIT 1")
+                : one("WHERE status = 'CLOSED' AND ends_on >= ? ORDER BY ends_on LIMIT 1", date);
     }
 
     public boolean hasClosing() {

@@ -37,31 +37,45 @@ stacked on #85. API: [imports.md](../../api/imports.md#earlier-financial-years-s
   are insert-only, under forced fail-closed RLS, with no `UPDATE` or `DELETE` grant and guard triggers.
   `import_job` gains `closing_voucher_count` and the commit outcome: `opening_treatment`
   (`POSTED`, `COMPARED`, `NONE`), `opening_date` and `created_period_count`, written once with the move to
-  `COMMITTED` (a trigger refuses any later change). Every commit writes `IMPORT_COMMITTED` to the audit
-  chain; the allowlist keeps every earlier action.
+  `COMMITTED` (a trigger refuses any later change). `import_ledger_mapping` gains `profit_and_loss`, the
+  reader's mark for the Profit & Loss ledger. Every commit writes `IMPORT_COMMITTED` to the audit chain;
+  the allowlist keeps every earlier action.
 - **Earlier periods** are planned in treasury (`EarlierPeriodPlanner`, behind
   `HistoryPostings.planEarlierPeriods` / `createEarlierPeriods`), so the period rules stay in treasury.
   The preview lists the periods the commit would create; the commit creates them under the society's
   period lock, with a `PERIOD_CREATED` event per period (actor: the committer; reason names the import)
   and one `treasury.period.created` outbox event per financial year (`importJobId` in the payload).
   Generated-mode years get `origin` `GENERATED`, manual ones `MANUAL`.
-- **Later files** compare their opening balances with the ledger (`GET …/opening-comparison`) and post
-  no opening journal, so the shared `opening` source key no longer conflicts. Verification (SOC-202) and
-  the close guard use the job's own recorded opening date and treatment, and a later file's `OPENING`
-  checkpoint compares balances only.
+- **Later files** compare their opening balances with the ledger (`GET …/opening-comparison`, rule 3 by
+  basis: `LaterFileOpening`, with `HistoryLedgerReads.accountPositions`) and post no opening journal, so
+  the shared `opening` source key no longer conflicts. Verification (SOC-202) and the close guard use the
+  job's own recorded opening date and treatment; a later file's `OPENING` checkpoint compares balances
+  only, and its source opening balances get the ledger's carried earlier years' amounts
+  (`VerificationCalculator.Inputs.openingCarry`), so income and expense by movement does not break
+  verification.
+- **Closed periods** (rule 2): `HistoryPostings.closedPeriodEndingOnOrAfter` finds the `CLOSED` period a
+  commit would reach; the commit checks it for the earlier periods and for the earliest new journal, after
+  leaving out journals already in the ledger unchanged.
 - **Year-end closing entries** are detected by the readers (`YearEndClosing`), listed in
   `GET …/skipped-vouchers`, left out of the counts, the required ledgers and the posting, and left out of
   verification on both sides (Tally's stated closing balances are compared without them).
 - **Tests:** `HistoryImportEarlierYearsIT` (monthly, annual and manual periods without a gap or overlap and
-  their events; the `409` for a `CLOSED` period and for adding periods while one is `CLOSING`; two
-  per-year files, the second comparing instead of posting and a mismatch blocking with the difference
-  shown; an earlier file after a later one refused; a zero-balance ledger used by a voucher must be mapped;
+  their events; adding periods while one is `CLOSING` refused; with a `CLOSED` period, earlier periods and
+  entries inside it refused naming the period while history after it imports; a later per-year file after
+  a closed earlier year imports and verifies, the earlier year's unchanged export still imports, and the
+  same export with a new voucher in the closed year is refused; two per-year files as Tally writes them,
+  the second comparing instead of posting (income restarted at zero, the surplus in the Profit & Loss
+  ledger) and a mismatch blocking with the difference shown; a Profit & Loss ledger mapped to a
+  non-`EQUITY` account, or not recognised, said in the preview and refused; an earlier file after a later
+  one refused; a zero-balance ledger used by a voucher must be mapped;
   closing entries listed and not posted, from Tally and from a sheet; a repeated file posts nothing and
   creates no period twice; closing the first new period waits for verification, then goes in date order;
-  tenant isolation, roles and insert-only tables), `EarlierPeriodPlannerTest`, and reader tests for the
-  closing-entry marks. `HistoryImportIT` changes two tests: the "no open period" case now uses a date
-  after the society's latest period (earlier dates now get periods), and the overlapping export uses a
-  `CLOSING` period instead of a `CLOSED` one, which rule 2 now refuses.
+  tenant isolation, roles and insert-only tables), `EarlierPeriodPlannerTest`, `LaterFileOpeningTest`,
+  `ProfitAndLossLedgerTest`, a `VerificationCalculatorTest` case for the carried amounts, and reader tests
+  for the closing-entry and Profit & Loss marks. `HistoryImportIT` changes one test: the "no open period"
+  case now uses a date after the society's latest period (earlier dates now get periods). Its overlapping
+  export again uses a `CLOSED` period, as #85 intended (the first build of part 3 had moved it to a
+  `CLOSING` one because rule 2 then refused it).
 
 ### Part 2: import jobs, mapping and commit
 
@@ -105,8 +119,8 @@ Branch `fm/soc-200-import-jobs`, stacked on #84. API: [imports.md](../../api/imp
 
 ### Not built in part 2
 
-- Creating earlier financial years' periods through the import path, and the `409` for an existing
-  `CLOSED` period: **built in part 3**.
+- Creating earlier financial years' periods through the import path, and the `409` for a `CLOSED`
+  period: **built in part 3**.
 - Storage of the file and retained source data (SOC-52), the retention job, and the download before
   deletion.
 - A cancel command and an asynchronous commit. Later files' opening balances compared with computed
@@ -208,12 +222,18 @@ Branch `fm/soc-200-source-readers`. Plain Java in the `migration` module, packag
   upload. A generated year whose periods would not end exactly the day before the earliest period, ranges
   that leave a gap, overlap or fall outside the years added, ranges listed for a generated year, and a
   society with no period at all are shown in the preview and refused at commit.
-- **[Decided 2026-12-26]** The commit is refused with `409` if the society already has any `CLOSED`
-  period. Adding older history would change the balances that period was closed on. **Built** as written:
-  it refuses every commit once any period is `CLOSED`, including a later per-year file and an
-  overlapping export (see [Problems found in part 3](#problems-found-in-part-3)). Part 3 also refuses to
-  add earlier periods while a period is `CLOSING`, because V22 checks date order only when a close starts,
-  so that close could otherwise be confirmed before the earlier periods.
+- **[Decided 2026-12-26, revised the same day]** The commit is refused with `409`, naming the period, only
+  when it would create periods or post entries on or before the end of a `CLOSED` period. Adding older
+  history would change the balances that period was closed on. **Built**: once any period is `CLOSED`, no
+  earlier period is added (they would come before its end), and a new journal dated on or before the end
+  of a `CLOSED` period is refused; a journal already in the ledger with the same date and lines is not
+  posted, so it does not count. A later per-year file after a closed earlier year, and an overlapping
+  export that repeats unchanged vouchers from a closed period, still import. The preview shows the period
+  and opening-journal cases as blockers; it has no file, so for vouchers on or before a closed period's end
+  it shows a notice and the commit decides. The first version refused every commit once any period was
+  `CLOSED` (see [Problems found in part 3](#problems-found-in-part-3)). Part 3 also refuses to add earlier
+  periods while a period is `CLOSING`, because V22 checks date order only when a close starts, so that
+  close could otherwise be confirmed before the earlier periods.
 - **[Decided 2026-12-26]** The commit approval covers the new periods. Creating them writes the usual
   period events.
 
@@ -226,16 +246,36 @@ Branch `fm/soc-200-source-readers`. Plain Java in the `migration` module, packag
 - **[Proposed]** If the source's starting balances do not balance, the preview shows the difference and
   the commit is refused. Societix never adds a balancing line of its own.
 - **[Decided 2026-12-26]** When the history comes as several files, for example one per year, only the
-  earliest file's starting balances are posted. Each later file's starting balances are compared with the
-  computed ledger balances on its first date, and any difference blocks the commit (shown in the preview).
-  The known gap is fixed: the opening journal's source key is `opening` for every import from the same
-  system, so a later file used to conflict instead of being compared. **Built in part 3**: a file is the
-  earliest when the society has no other committed import, or when its opening journal is already in the
-  ledger with the same date and lines (the same file again). Otherwise a Tally file is a later file: it
-  posts no opening journal and its opening balances, summed per mapped account, are compared with every
-  ledger entry dated before its opening date. A ledger sheet states no opening balances, so nothing is
-  compared. A file that starts before the history already committed is refused: its opening balances
-  would come after an opening journal that is already posted and cannot be removed (DNC-03).
+  earliest file's starting balances are posted. The known gap is fixed: the opening journal's source key is
+  `opening` for every import from the same system, so a later file used to conflict instead of being
+  compared. **Built in part 3**: a file is the earliest when the society has no other committed import, or
+  when its opening journal is already in the ledger with the same date and lines (the same file again).
+  Otherwise a Tally file is a later file and posts no opening journal. A ledger sheet states no opening
+  balances, so nothing is compared. A file that starts before the history already committed is refused:
+  its opening balances would come after an opening journal that is already posted and cannot be removed
+  (DNC-03).
+- **[Decided 2026-12-26, revised the same day]** A later file's starting balances, summed per mapped
+  account, are compared with the ledger on its first date by the account's type, and any difference blocks
+  the commit (shown in the preview, per account with its `basis`):
+  - **Balance-sheet accounts** (`ASSET`, `LIABILITY`, `EQUITY`) directly against the computed ledger
+    balance from every entry before that date.
+  - **Income and expense accounts** by their movement since 1 April of that financial year (zero at a year
+    start). Tally restarts them at zero each year; Societix keeps them running and posts no closing journal
+    (R5.4).
+  - **The earlier years' net surplus** (every income and expense account's balance from before that
+    1 April) against the source's Profit & Loss / surplus ledger. That ledger is the one whose Tally
+    `RESERVEDNAME` is `Profit & Loss A/c`, or, without the attribute, one named `Profit & Loss` or
+    `Income & Expenditure` (ignoring case, punctuation, `&`/`and` and a trailing `A/c` or `Account`); the
+    preview marks it `profitAndLoss`. It is mapped like any ledger to the society's surplus account, which
+    must be an `EQUITY` account; that account is compared with its own balance plus the earlier years' net.
+    If the earlier years' net is not zero and the file has no recognised Profit & Loss ledger or it is
+    unmapped, or whenever it is mapped to more than one account or to a non-`EQUITY` account, the preview
+    says so and the commit is refused.
+
+  The first version compared every account's full balance and so refused real per-year Tally files (see
+  [Problems found in part 3](#problems-found-in-part-3)). SOC-202 verification of a later file adds what
+  the ledger carries beyond the compared amounts (earlier years' income and expense, and its negation on
+  the surplus account) to the source's opening balances, so its running balances still line up.
 
 ### The entries
 
@@ -337,26 +377,29 @@ purged on time. The original MyGate file is kept only as a copy with that data r
 
 ## Problems found in part 3
 
-The decided rules are built as written. Three of them have consequences the product owner should confirm:
+The first build of part 3 followed the decided rules as first written. Two of them blocked real histories,
+and the product owner revised both on 2026-12-26 (the rules above now say what is built):
 
-1. **A later Tally file's income and expenditure ledgers will not match (rule 3).** Tally starts each
-   financial year with income and expenditure ledgers at zero and carries the year's surplus in its
-   Profit & Loss (or Income & Expenditure) ledger. Societix posts no closing journal (R5.4), so its
-   income and expense accounts keep running across years. Compared as written, a real per-year Tally file
-   differs on every income and expense account and on the surplus ledger, and its commit is refused. That
-   is safe (nothing wrong is posted) but blocks most real per-year Tally histories; the tests' second-year
-   file carries the income ledger's running balance to pass. **Suggested alternative:** compare
-   balance-sheet accounts directly; compare an income or expense account's movement from 1 April of the
-   later file's financial year (zero at a year start); and compare the earlier years' net surplus, from the
-   ledger, with the opening balance of the source ledger that carries it, mapped to a surplus account.
-2. **No import at all once any period is CLOSED (rule 2).** As written, the rule also refuses a later
-   per-year file and an overlapping export whose dates all fall after the closed period, which part 2
-   allowed. So a society must commit every file before it closes its first period. **Suggested
-   alternative, if that is too strict:** refuse only a commit that would create periods or post entries on
-   or before the end of a `CLOSED` period.
-3. **History is imported oldest file first (from rule 3).** Once a file is committed, a file that starts
-   earlier is refused, because the committed opening journal cannot be removed (DNC-03). A society that
-   imports a later year first cannot add the earlier years afterwards.
+1. **A later Tally file's income and expenditure ledgers did not match (rule 3, first wording).** Tally
+   starts each financial year with income and expenditure ledgers at zero and carries the year's surplus in
+   its Profit & Loss (or Income & Expenditure) ledger. Societix posts no closing journal (R5.4), so its
+   income and expense accounts keep running across years. Compared by full balance, a real per-year Tally
+   file differed on every income and expense account and on the surplus ledger, and its commit was refused.
+   That was safe (nothing wrong was posted) but blocked most real per-year Tally histories; the first
+   tests' second-year file carried the income ledger's running balance to pass. **Revised:** balance-sheet
+   accounts by balance, income and expense accounts by movement since the year start, and the earlier
+   years' net surplus against the Profit & Loss ledger mapped to a surplus account. The tests' second-year
+   file is now as Tally writes it: income at zero and the surplus in the Profit & Loss ledger.
+2. **No import at all once any period was CLOSED (rule 2, first wording).** That also refused a later
+   per-year file and an overlapping export whose dates all fell after the closed period, which part 2
+   allowed, so a society had to commit every file before it closed its first period. **Revised:** only a
+   commit that would create periods or post entries on or before the end of a `CLOSED` period is refused.
+   #85's overlapping-export test uses a `CLOSED` period again.
+3. **History is imported oldest file first (from rule 3), unchanged.** Once a file is committed, a file
+   that starts earlier is refused, because the committed opening journal cannot be removed (DNC-03). A
+   society that imports a later year first cannot add the earlier years afterwards. The revised rule 3
+   does not change this: it changes how a later file is compared, not which file posts the opening journal.
+   With the revised rule 2, the earlier years also cannot be added once any period is `CLOSED`.
 
 ## Open questions
 
