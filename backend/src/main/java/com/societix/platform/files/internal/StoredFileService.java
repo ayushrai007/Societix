@@ -63,6 +63,11 @@ class StoredFileService implements StoredFiles {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (tenant_id, created_by, idempotency_key) DO NOTHING
             """;
+    private static final String INSERT_GENERATED = """
+            INSERT INTO stored_file (tenant_id, id, purpose, declared_type, sniffed_type, size_bytes, sha256, status,
+                retention_class, delete_after, object_key, created_by, owner_record_type, owner_record_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'AVAILABLE', ?, CAST(? AS timestamptz), ?, ?, ?, ?)
+            """;
     private static final String MARK_AVAILABLE = """
             UPDATE stored_file SET status = 'AVAILABLE', sniffed_type = ?, size_bytes = ?, sha256 = ?
             WHERE tenant_id = ? AND id = ? AND status = 'SCANNING'
@@ -233,6 +238,38 @@ class StoredFileService implements StoredFiles {
         accessLog.record(tenantId, actor, AccessLog.Kind.DOWNLOAD, "stored_file", fileId,
                 "Download grant for " + file.purpose().name());
         return new DownloadGrant(link.url(), link.expiresAt());
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Stored store(UUID tenantId, FilePurpose purpose, String contentType, byte[] content, OwnerRecord owner,
+                        UUID createdBy) {
+        if (!purpose.allows(contentType) || content.length == 0 || content.length > purpose.maxBytes()) {
+            throw new IllegalArgumentException("A " + purpose + " file must be of an allowed type and size");
+        }
+        tenantSql.setTenant(tenantId);
+        UUID id = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
+        String sha256 = sha256(content);
+        Instant deleteAfter = purpose.retentionClass().deleteAfter(Instant.now());
+        try {
+            storage.write(key, content);
+        } catch (IOException exception) {
+            throw new UncheckedIOException("Could not store a generated file", exception);
+        }
+        // If this transaction rolls back the object is left without a row; it holds no name and no link reaches it.
+        jdbc.update(INSERT_GENERATED, tenantId, id, purpose.name(), contentType, contentType, content.length, sha256,
+                purpose.retentionClass().name(), deleteAfter == null ? null : Timestamp.from(deleteAfter), key, createdBy,
+                owner.type(), owner.id());
+        return new Stored(id, sha256, deleteAfter);
+    }
+
+    private static String sha256(byte[] content) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
     }
 
     private Optional<StoredFile> owned(UUID tenantId, UUID fileId, OwnerRecord owner) {

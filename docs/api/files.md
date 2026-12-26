@@ -188,8 +188,9 @@ without changing any caller. Settings are in the
 
 - No record owns files yet. Ticket attachments (SOC-221), society documents (SOC-165) and bill
   documents (SOC-101) add the first owning endpoints.
-- Societix-generated files (`BILL_PDF`, `REPORT_EXPORT`) need a server-side writer, which arrives
-  with SOC-101 and SOC-25.
+- Societix-generated files are written with `StoredFiles.store(...)`, added by SOC-25 for
+  `REPORT_EXPORT` ([report runs](report-runs.md)). `BILL_PDF` will use the same writer when billing
+  (SOC-101) needs it.
 - No antivirus engine (SOC-57) and no cloud storage adapter (SOC-56).
 - Backups of the storage folder are not covered: a file deleted by retention may survive in a backup
   until that backup expires.

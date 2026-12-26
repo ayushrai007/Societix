@@ -30,6 +30,19 @@ public interface StoredFiles {
      */
     DownloadGrant grant(UUID tenantId, UUID fileId, OwnerRecord owner);
 
+    /**
+     * Stores a file Societix itself produced, such as a report export, already owned by {@code owner}
+     * and available, in the caller's transaction. Its retention period starts now.
+     *
+     * @param createdBy the membership the file was produced for
+     * @throws IllegalArgumentException if the purpose does not allow the content type or the size
+     */
+    Stored store(UUID tenantId, FilePurpose purpose, String contentType, byte[] content, OwnerRecord owner,
+                 UUID createdBy);
+
+    /** A stored file. {@code deleteAfter} is null when the file is kept until its owner removes it. */
+    record Stored(UUID fileId, String sha256, Instant deleteAfter) {}
+
     /** The owning record, for example {@code ("ticket", ticketId)}. */
     record OwnerRecord(String type, UUID id) {
         public OwnerRecord {

@@ -25,6 +25,9 @@ interface ObjectStorage {
 
     InputStream open(UUID key) throws IOException;
 
+    /** Stores {@code content} under the key, for a file Societix itself produced. */
+    void write(UUID key, byte[] content) throws IOException;
+
     /** Removes the object. Deleting a missing object succeeds. */
     void delete(UUID key) throws IOException;
 

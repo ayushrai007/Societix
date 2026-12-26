@@ -136,6 +136,10 @@ will use do not exist yet.
 | `POST /api/v1/payouts/{payoutId}/cancel` | | | yes | | | | | | | yes |
 | `POST /api/v1/payouts/{payoutId}/execute` | | | yes | | | | | | | |
 | `POST /api/v1/payouts/{payoutId}/reject` | | yes | | yes | | | | | | |
+| `POST /api/v1/report-runs` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/report-runs/types` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/report-runs/{runId}` | | yes | yes | | | | | yes | | yes |
+| `GET /api/v1/report-runs/{runId}/download` | | yes | yes | | | | | yes | | yes |
 | `POST /api/v1/societies` | yes | | | | | | | | | |
 | `GET /api/v1/societies/{societyId}/first-secretary-candidates` | yes | | | | | | | | | |
 | `POST /api/v1/societies/{societyId}/membership-requests/{membershipId}/appoint-first-secretary` | yes | | | | | | | | | |

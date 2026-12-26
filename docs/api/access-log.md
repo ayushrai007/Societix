@@ -13,8 +13,8 @@ trace ID (the `X-Trace-Id` response header, so the row can be matched with the l
 | Kind | Written by |
 |---|---|
 | `PHONE_REVEAL` | `POST /api/v1/memberships/{id}/phone-reveal` (SOC-142) |
-| `EXPORT` | an export of member or financial data (planned with the file service, SOC-52) |
-| `DOWNLOAD` | issuance of a [private file grant](files.md) or retrieval of `GET /api/v1/audit-log/checkpoint` |
+| `EXPORT` | a request for a [report run](report-runs.md), `POST /api/v1/report-runs` (SOC-25): subject `report_run`, purpose `Report run <TYPE>` |
+| `DOWNLOAD` | issuance of a [private file grant](files.md), including each report-run download, or retrieval of `GET /api/v1/audit-log/checkpoint` |
 | `COPILOT_QUERY` | a copilot question over society data (planned) |
 | `DIRECTORY_SEARCH` | `GET /api/v1/directory` (SOC-142) |
 | `RETAINED_IMPORT_READ` | a read of original import data kept for reconciliation (SOC-200) |

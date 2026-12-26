@@ -42,6 +42,7 @@ migrations. Diagrams under `archive/` are historical.
 
 ## Building or calling an API?
 
+- **[Report runs](api/report-runs.md)** prepare a report in the background as a CSV or XLSX file.
 - **[Gate operations](api/gate.md)** covers visitors and incident holds. See also the
   [vehicle register](api/vehicles.md) and [parking](api/parking.md).
 - **[API conventions](api/conventions.md)** — the one active rule set for lists, errors, versions,

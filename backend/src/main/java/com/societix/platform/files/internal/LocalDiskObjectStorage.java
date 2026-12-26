@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -72,6 +73,18 @@ class LocalDiskObjectStorage implements ObjectStorage {
     @Override
     public InputStream open(UUID key) throws IOException {
         return Files.newInputStream(location(key));
+    }
+
+    @Override
+    public void write(UUID key, byte[] content) throws IOException {
+        // Written beside its final place and moved, so a reader never sees half a file.
+        Path temporary = temporaryPath(key);
+        try {
+            Files.write(temporary, content);
+            Files.move(temporary, location(key), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
     }
 
     @Override
