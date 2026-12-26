@@ -26,6 +26,7 @@ approved resident membership. A purpose is allowed when any of the member's rela
 | `APPROVE_VISITOR` | | | yes | yes | yes | yes |
 | `RAISE_TICKET` | yes | yes | yes | yes | yes | |
 | `BOOK` | | | yes | yes | yes | |
+| `MANAGE_VEHICLES` | | | yes | yes | yes | |
 | `VOTE` | yes | | | | | |
 
 `OWNER` and `UNVERIFIED_OWNER` come from `unit_ownership`. Ownership is `UNVERIFIED_OWNER` when SOC-17's

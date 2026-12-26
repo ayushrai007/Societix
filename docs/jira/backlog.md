@@ -717,7 +717,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-109 — Manual vouchers with types, series and maker-checker
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,nbh-review`
 
 **Description:** Ledger postings come only from code paths. Bank charges, interest received, petty cash and year-end entries need a manual path, and auditors expect voucher numbers (inferred). Add voucher_type and voucher_number to ledger transactions and a draft-then-approve voucher flow under the period rules. Follow-up of SOC-100. (Review items: FIN-08.)
 
@@ -730,7 +730,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-110 — Statutory report pack and fiscal-year statements
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,reports,nbh-review`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,reports,nbh-review`
 
 **Description:** Only trial balance, P&L and balance sheet exist. Add, in order: member statement of account, general ledger with running balance, cash and bank book, receivables ageing, receipt and bill registers, TDS payable by section and PAN, GST output and input summary, and day book. Rename the user-facing P&L to Income & Expenditure (keep the path), add a fiscal-year trial balance with opening and closing per account, and comparative columns. Follow-up of SOC-105. (Review items: FIN-09, RPT-05.)
 
@@ -742,7 +742,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-111 — Finish the payout lifecycle
 
-- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,payments,nbh-review`
+- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,payments,nbh-review`
 
 **Description:** Payouts are merged but cannot complete: their events have no consumer, there is no way to reject, cancel or record a failure, and a checker cannot list payouts awaiting approval. Add REJECTED, CANCELLED, FAILED and RETURNED with reversal journals, list and detail GETs, a provider inbox keyed by (provider, merchant_ref, event_id), and a reconciliation case for a provider success in a closed period. Follow-up of SOC-106. (Review items: FIN-11.)
 
@@ -769,7 +769,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-113 — Vendor bills and payment against bills
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,treasury,vendors,nbh-review`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,treasury,vendors,nbh-review`
 
 **Description:** A payout is a standalone amount with no underlying bill, partial payment or advance. Add vendor_bill (unique per vendor invoice number) whose approval posts expense, input tax, TDS payable and vendor payable, and payout_allocation so payouts settle bills. (Review items: VEN-02.)
 
@@ -903,7 +903,7 @@ to a real society.
 
 ### SOC-126 — Vehicle register
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Gate  |  **Labels:** `phase-1,m4,gate,parking,nbh-review`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Gate  |  **Labels:** `phase-1,m4,gate,parking,nbh-review`
 
 **Description:** SOC-124 (recognise a known plate) and SOC-201 (import residents and vehicles) both assume a vehicle table that does not exist. Add vehicle per unit with a normalised registration number unique while active, vehicle_tag (RFID, FASTag, sticker) with issue and return dates, and resident and committee endpoints. Registration numbers are personal data: mask them in guard and visitor lists, and keep visitor vehicle numbers under the 30-day rule. (Review items: PRK-01.)
 
@@ -916,7 +916,7 @@ to a real society.
 
 ### SOC-127 — Parking areas, slots and dated allotments
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Gate  |  **Labels:** `phase-2,m4,parking,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Gate  |  **Labels:** `phase-2,m4,parking,nbh-review`
 
 **Description:** Parking disputes are common and history matters. Add parking areas (resident or visitor), slots unique per area label, and dated allotments to units with an exclusion constraint against overlap; retire rather than delete. Publish docs/api/parking.md with the allotment state diagram and an ER fragment. (Review items: PRK-02, PRK-05.)
 
@@ -946,7 +946,7 @@ _No ads, 30-day auto-delete of visitor data, resident consent._
 
 ### SOC-141 — 30-day automatic deletion of visitor data
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** W4  |  **Assignee:** Shree  |  **Status:** To Do  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** W4  |  **Assignee:** Shree  |  **Status:** In Progress  |  **Component:** Privacy  |  **Labels:** `phase-1,m5,privacy`
 
 **Description:** Visitor photos and phone numbers must be hard-deleted 30 days after the visit. Driven by the scheduled jobs. The deletion itself is audited (so we can prove it happened). See glossary (DPDP). Review deltas: define what the deletion keeps. At visit end + 30 days delete name, phone, photo, vehicle number and free-text notes; if no end is recorded within 24 hours of arrival (proposed default), the daily job closes the visit and the 30 days count from arrival; keep unit, category, entry point, times, decision actor and device event ids as non-personal history. A society may choose a shorter window, never longer. Each purge run is recorded in the audit chain, and a restore replays purge records before going live. The gate tablet's copies follow the same window: PR #32 keeps visitor names in the tablet's encrypted SQLite operation log, including check-ins pulled from other devices. They expire on the tablet even while it is offline, and a reconnect never restores a purged name. A check-in that expires before its first accepted upload is not deleted: it is uploaded without personal fields and kept as non-personal history.
 
@@ -1024,7 +1024,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 ### SOC-161 — Live quorum engine
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** W6  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** W6  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
 
 **Description:** During a meeting, track attendance and voting weight live (owners vs validated proxies) against the legal threshold, so the committee knows when voting can start. State laws set the weights. See glossary (quorum/proxy). Review delta: the electorate comes from dated unit ownership (SOC-17) on a record date, frozen in a voter roll when the notice is issued; proxies are validated authorisations per unit.
 
@@ -1033,7 +1033,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 - owners and proxies are weighted correctly
 - the UI shows 'quorum met' when the threshold is reached
 - a voter_roll per meeting is frozen when the notice is issued, from unit ownership valid on the record date
-- proxies are proxy_authorisation rows per unit with a validating actor and document
+- proxies are proxy_authorisation rows per unit with a validating actor and document (dropped on 2026-12-25: Kanha chose Shree's plan, where the Secretary's voter pool decides who takes part and no proxy records are kept; see docs/tasks/SOC-161.md)
 
 ### SOC-162 — Secret, verifiable e-voting (PAIR TASK)
 
@@ -1097,7 +1097,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 ### SOC-167 — Non-binding polls
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance,nbh-review`
 
 **Description:** Committees run many small opinion checks, and the SOC-162 machinery is wrong for them. Add polls with options, audience, one response per member or unit, open and close times and result visibility, each labelled non-binding in the API and UI. (Review items: GOV-05.)
 
@@ -1137,7 +1137,7 @@ _Plain-English Q&A, auto minutes, bylaw & tender help._
 
 ### SOC-180 — Set up pgvector and the knowledge index
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W5  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W5  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
 
 **Description:** Enable the pgvector extension and build the index of searchable society knowledge (bylaws, state-law rules, ledger summaries) as embeddings. This is what the AI searches. See docs/04-the-6-modules.md#m3 and glossary (RAG/embedding). Review deltas: index a HELP corpus of Societix-authored how-to articles first; list each corpus kind with its owning table, version or effective date and re-index trigger; remove deleted sources (and those under an erasure) within 24 hours and remove or flag superseded ones, and cascade DPDP erasure to embeddings. BYLAW needs the document repository (SOC-165).
 
@@ -1168,7 +1168,7 @@ _Plain-English Q&A, auto minutes, bylaw & tender help._
 
 ### SOC-182 — Safe natural-language to data queries
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W6  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W6  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
 
 **Description:** Make the NL->data path safe: never run raw AI-generated SQL on production. Use an allow-listed, parameterised, tenant-scoped query layer. Build as a pair with SOC-181. Why: an AI writing arbitrary SQL is a security hole. Review delta: all query templates are SELECT-only views run under the runtime role with RLS, filtered by role and unit scope; no tool can write.
 

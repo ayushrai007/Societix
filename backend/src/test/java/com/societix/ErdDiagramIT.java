@@ -61,20 +61,27 @@ class ErdDiagramIT {
         modules.put("platform-files", List.of("stored_file"));
         modules.put("platform-idempotency", List.of("idempotency_record"));
         modules.put("governance", List.of(
-                "governance_meeting", "governance_meeting_notice", "governance_notice_policy",
-                "governance_notice_recipient",
-                "committee_term", "committee_term_seat", "committee_handover", "committee_handover_pack",
-                "committee_handover_acknowledgement", "committee_handover_signatory_plan", "committee_access_change"));
+                "governance_meeting", "governance_meeting_notice", "governance_notice", "governance_notice_delivery",
+                "governance_notice_policy",
+                "governance_notice_recipient", "governance_voting_policy", "governance_meeting_voting",
+                "governance_voter_roll", "governance_voter_roll_entry", "governance_meeting_attendance",
+                "committee_term", "committee_term_seat", "committee_delegation", "committee_handover", "committee_handover_pack",
+                "committee_handover_acknowledgement", "committee_handover_signatory_plan", "committee_access_change",
+                "poll", "poll_response"));
         modules.put("helpdesk", List.of("ticket", "ticket_event"));
+        modules.put("copilot", List.of("copilot_query_log", "knowledge_source", "knowledge_chunk"));
         modules.put("migration", List.of("import_job", "import_ledger_mapping", "import_row_error"));
         modules.put("treasury", List.of(
                 "accounting_financial_year", "accounting_period", "accounting_period_event",
                 "accounting_period_policy", "accounting_period_request", "ledger_account", "ledger_transaction", "ledger_entry",
                 "vendor", "vendor_bank_revision", "vendor_legacy_reference", "vendor_payout", "payout_action", "vendor_contract",
-                "vendor_contract_renewal_reminder", "bank_account",
+                "vendor_contract_renewal_reminder", "bank_account", "ledger_voucher", "ledger_voucher_line",
+                "ledger_voucher_series", "payout_provider_event", "payout_reconciliation_case", "payout_provider_submission",
+                "vendor_bill", "payout_allocation",
                 "bank_signatory"));
         modules.put("gate", List.of("gate_entry_point", "gate_device", "gate_guard_shift", "gate_policy",
-                "gate_visit", "gate_operation", "gate_visit_recipient", "gate_delivery_preference", "gate_parcel"));
+                "gate_visit", "gate_operation", "gate_visit_recipient", "gate_delivery_preference", "gate_parcel",
+                "gate_visit_hold", "vehicle", "vehicle_tag", "parking_area", "parking_slot", "parking_allotment"));
         return modules;
     }
 
