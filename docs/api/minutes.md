@@ -72,9 +72,12 @@ person apart from himself as well for who can confirm the minutes of the meeting
 - **Named and on the committee.** Only a member the list names can confirm, and only while they hold
   a committee role (`SECRETARY`, `TREASURER` or `COMMITTEE_MEMBER`) in an approved membership; the
   roles are read from the society at the moment of confirming, not from the token. Anyone else is
-  refused with `403 SOC-403-GOVERNANCE`, before the state of the minutes is checked. Only committee
-  members can be named: at most 20, each once, each an approved membership holding a committee role
-  when named.
+  refused with `403 SOC-403-GOVERNANCE`, before the state of the minutes is checked.
+- **One named person is enough. [Decided 2026-12-26]** Any one member on the list confirms alone; the
+  other named members need not confirm too.
+- **Only committee members can be named. [Decided 2026-12-26]** At most 20, each once, each an approved
+  membership holding a committee role when named; not the auditor, a resident without a committee role,
+  or anyone outside the committee. Naming anyone else is `400 SOC-400-GOVERNANCE`.
 - **History.** Each change is a new numbered list in `governance_minutes_confirmers`; no list is
   changed or removed, and each one writes `MINUTES_CONFIRMERS_NAMED` to the audit log.
 - **Concurrency.** A change of the default and a confirmation never interleave: the confirmation holds
