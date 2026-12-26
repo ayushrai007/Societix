@@ -154,6 +154,8 @@ can change purchase cost, depreciation and ledger account. Auditors can read the
 | `POST /api/v1/meetings/{meetingId}/notices` | | yes | | | | | | | | |
 | `GET /api/v1/meetings/{meetingId}/notices/proof` | | yes | yes | yes | | | | yes | | |
 | `GET /api/v1/meetings/{meetingId}/quorum` | | yes | yes | yes | | | | yes | | |
+| `GET /api/v1/meetings/{meetingId}/resolutions` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `POST /api/v1/meetings/{meetingId}/resolutions` | | yes | | | | | | | | |
 | `GET /api/v1/meetings/{meetingId}/voter-roll` | | yes | yes | yes | | | | yes | | |
 | `POST /api/v1/meetings/{meetingId}/voter-roll/freeze` | | yes | | | | | | | | |
 | `GET /api/v1/meetings/{meetingId}/voting` | | yes | yes | yes | | | | yes | | |
@@ -196,6 +198,15 @@ can change purchase cost, depreciation and ledger account. Auditors can read the
 | `POST /api/v1/polls/{pollId}/responses` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/polls/{pollId}/responses/mine` | | yes | yes | yes | yes | yes | | yes | | |
 | `GET /api/v1/polls/{pollId}/results` | | yes | yes | yes | yes | yes | | yes | | |
+| `GET /api/v1/resolutions/{resolutionId}` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `GET /api/v1/resolutions/{resolutionId}/ballots` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `POST /api/v1/resolutions/{resolutionId}/ballots` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `POST /api/v1/resolutions/{resolutionId}/close` | | yes | | | | | | | | |
+| `GET /api/v1/resolutions/{resolutionId}/participation` | | yes | yes | yes | | | | yes | | |
+| `GET /api/v1/resolutions/{resolutionId}/participation/mine` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `GET /api/v1/resolutions/{resolutionId}/receipts/{commitment}` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `GET /api/v1/resolutions/{resolutionId}/rejections` | | yes | yes | yes | | | | yes | | |
+| `GET /api/v1/resolutions/{resolutionId}/tally` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | `POST /api/v1/societies` | yes | | | | | | | | | |
 | `GET /api/v1/societies/{societyId}/first-secretary-candidates` | yes | | | | | | | | | |
 | `POST /api/v1/societies/{societyId}/membership-requests/{membershipId}/appoint-first-secretary` | yes | | | | | | | | | |

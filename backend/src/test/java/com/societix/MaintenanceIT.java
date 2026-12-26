@@ -14,12 +14,14 @@ import com.societix.assets.internal.Maintenance;
 import com.societix.platform.jobs.DueWorkJob;
 import com.societix.platform.society.internal.SocietyOnboardingService;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executors;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -196,6 +198,29 @@ class MaintenanceIT {
         // A task never goes back a step.
         assertSqlState("23514", () -> fixtures.inTenant(site.tenant(), () -> jdbcTemplate.update(
                 "update maintenance_task set status = 'SCHEDULED' where id = ?", task)));
+    }
+
+    @Test
+    void taskGenerationWaitsForScheduleEdits() throws Exception {
+        Site site = site();
+        UUID schedule = id(send(post(SCHEDULES), site.secretary(), newKey(), schedule(site, DAILY, 0)));
+
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            fixtures.inTenant(site.tenant(), () -> {
+                jdbcTemplate.queryForObject("SELECT id FROM maintenance_schedule WHERE id = ? FOR NO KEY UPDATE",
+                        UUID.class, schedule);
+                var generation = executor.submit(() -> assertSqlState("55P03", () ->
+                        fixtures.inTenant(site.tenant(), () -> {
+                            jdbcTemplate.execute("SET LOCAL lock_timeout = '500ms'");
+                            return maintenance.writeDueTasks(site.tenant());
+                        })));
+                assertThat(generation).succeedsWithin(Duration.ofSeconds(10));
+                return null;
+            });
+        }
+
+        assertThat(fixtures.inTenant(site.tenant(), () -> maintenance.writeDueTasks(site.tenant()))).isZero();
+        assertThat(tasks(site)).isEqualTo(1);
     }
 
     // Acceptance: each task freezes its assignee and schedule version.

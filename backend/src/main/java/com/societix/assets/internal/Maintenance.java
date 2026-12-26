@@ -315,10 +315,11 @@ public class Maintenance {
     public int writeDueTasks(UUID tenant) {
         tenantSql.setTenant(tenant);
         int written = 0;
+        // Lock the schedules in the same transaction as task creation so edits and deactivation serialize.
         // A retired asset is no longer serviced.
         for (Schedule schedule : jdbc.query(SELECT_SCHEDULE + " AND active AND EXISTS (SELECT 1 FROM asset a"
                 + " WHERE a.tenant_id = maintenance_schedule.tenant_id AND a.id = maintenance_schedule.asset_id"
-                + " AND a.status <> 'RETIRED') ORDER BY id", scheduleRow, tenant)) {
+                + " AND a.status <> 'RETIRED') ORDER BY id FOR NO KEY UPDATE OF maintenance_schedule", scheduleRow, tenant)) {
             written += writeTasks(tenant, schedule);
         }
         jdbc.update(ADVANCE_TASKS, tenant);
