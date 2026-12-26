@@ -18,8 +18,9 @@ All endpoints act on the society in the verified token ([request tenancy](reques
 
 ## How it works
 
-1. The Secretary puts a resolution with 2 to 10 options and a voting window to a meeting. This needs the
-   meeting's roll to be frozen (its notice issued); before that the answer is `409`.
+1. The Secretary puts a resolution (a motion: for, against and optionally abstain), its pass rule and a
+   voting window to a meeting. This needs the meeting's roll to be frozen (its notice issued); before that
+   the answer is `409`. The meeting's quorum is frozen with the resolution.
 2. The voter's device draws a random 32-byte **nonce**, computes the **commitment** (below) for the chosen
    option, keeps both as its **receipt**, and sends the option, the nonce and the commitment.
 3. The server checks the commitment, then checks the caller against the frozen roll only (never their
@@ -84,11 +85,96 @@ Create:
 
 ```json
 {"title": "Repaint the building", "body": "Resolved that ...", "options": ["For", "Against", "Abstain"],
- "opensAt": "2027-01-04T04:30:00Z", "closesAt": "2027-01-04T12:30:00Z"}
+ "opensAt": "2027-01-04T04:30:00Z", "closesAt": "2027-01-04T12:30:00Z", "passRule": {"type": "SIMPLE_MAJORITY"}}
 ```
 
-`opensAt` defaults to now. `closesAt` must be after `opensAt` and in the future. The wording, options
-and window never change.
+`opensAt` defaults to now. `closesAt` must be after `opensAt` and in the future. `passRule` is required.
+The wording, options, window, pass rule and quorum never change. The answer carries `quorumRequired`, the
+meeting's frozen quorum (below), and `beforePassRules`, which is `false` for every resolution put with a rule
+(see [resolutions put before pass rules](#resolutions-put-before-pass-rules)).
+
+### Pass rules
+
+**[Decided 2026-12-26]** Kanha chose to support both a simple and a special majority.
+
+**[Decided 2026-12-26]** Kanha: every binding resolution must have a pass rule. Every resolution is binding
+(`binding: true`; polls are the non-binding kind), so `passRule` is **required**: a create without it is
+`400 SOC-400-VALIDATION` naming the `passRule` field, and the database refuses a new resolution without a
+complete rule. A resolution is therefore a motion,
+whose options are, in order, for (0), against (1) and optionally abstain (2), so it has 2 or 3 options.
+
+```json
+{"title": "Amend bye-law 5", "options": ["For", "Against", "Abstain"], "closesAt": "2027-01-04T12:30:00Z",
+ "passRule": {"type": "SPECIAL_MAJORITY", "numerator": 2, "denominator": 3, "base": "VOTES_CAST"}}
+```
+
+| `type` | The rule holds when | Fields |
+|---|---|---|
+| `SIMPLE_MAJORITY` | `FOR > AGAINST` | `base` is always `VOTES_CAST`; no fraction |
+| `SPECIAL_MAJORITY` | `base > 0` and `FOR × denominator ≥ numerator × base` | `numerator`/`denominator` default to 2/3 when both are left out (one without the other is refused); integers with `1 ≤ denominator ≤ 100`, `1 ≤ numerator ≤ denominator` and `2 × numerator > denominator`, so above 1/2 and at most 1; `base` defaults to `VOTES_CAST` |
+
+- `VOTES_CAST` = `FOR + AGAINST` (the members present and voting); `ROLL_WEIGHT` = the frozen roll's whole
+  weight. The base is stored with the rule.
+- All weights are the roll lines' weights. Abstentions are never votes cast: with `VOTES_CAST` they count
+  only toward turnout; with `ROLL_WEIGHT` they, like not voting, fall short of the fraction.
+- **A tie fails**, under either rule, and so does a resolution with no for or against votes. The chair's
+  casting vote is not modelled in a secret ballot.
+- Exactly the fraction passes ("not less than two thirds"). The comparison is in integers.
+- The API and the database accept exactly the same stored rules. `PassRule` checks the bounds before any
+  arithmetic and compares in 64-bit integers, so no value wraps; V66's `governance_resolution_pass_rule_shape`
+  names every field each rule needs (`IS NOT NULL`) and requires the whole expression to be true, so a
+  partial rule (a `SPECIAL_MAJORITY` with a `NULL` numerator, say) is refused rather than passed as UNKNOWN.
+
+The rule is frozen with the resolution: the guard trigger refuses any change to it, and the runtime role
+has no `UPDATE` on its columns. The resolution's answer carries `passRule` (`type`, `base`, `numerator`,
+`denominator`, and `formula`, the rule's test in words).
+
+### Quorum
+
+**[Decided 2026-12-26]** Kanha: a resolution must also meet quorum to pass. A resolution passes only when
+its rule holds **and** quorum is met:
+
+```
+turnout    = FOR + AGAINST + ABSTAIN            (the weight of every ballot cast; = participationWeight)
+quorumMet  = rollWeight > 0 AND turnout ≥ quorumRequired
+outcome    = PASSED if (rule holds AND quorumMet) else FAILED
+```
+
+- `quorumRequired` is the meeting's quorum from live quorum ([SOC-161](live-quorum.md)): the frozen roll's
+  `quorumRequired`, the Maharashtra default (two thirds of the roll's weight, rounded up, at most 20) or
+  the Secretary's number. It is in the roll's weight units and is copied onto the resolution when it is put,
+  so it is frozen with it; the database refuses an insert whose quorum is not the roll's, and any change.
+- **Abstentions count toward turnout** (they are not votes cast for the rule's test). Not voting does not.
+  Attendance check-ins play no part: the ballot is the presence.
+- Exactly at quorum is met. With a roll of weight 4 the default quorum is 3: two for and none against
+  fails for want of quorum; two for and one abstention passes.
+
+The database's tally trigger applies the same formula, so a stored outcome that ignores quorum is refused.
+
+### Resolutions put before pass rules
+
+E-voting shipped (V56) before pass rules (V66), so a society may hold resolutions, open or closed, that were
+put without a rule. The upgrade invents nothing for them: no rule, no quorum and no outcome.
+
+| Field | A resolution put before pass rules | Every other resolution |
+|---|---|---|
+| `beforePassRules` | `true` | `false` |
+| `passRule`, `quorumRequired` | `null`: none was set when it was put | always present |
+| tally `result` (with its `outcome`) | `null`: the vote has totals, and nothing in Societix says whether it passed | always present |
+| tally `verification.outcomeMatches` | `null`: there is no outcome to check | `true` or `false` |
+
+`null` here never means "failed" or "not yet known". A client shows the totals and says that the resolution was
+put before pass rules; what the totals decided is for the society's own minutes.
+
+- They keep their 2 to 10 options, wording, window, ballots, totals, tally digest and audit entries unchanged.
+- An open one still takes ballots and is closed as usual. Its tally gives the totals only, even when it is shaped
+  like a motion.
+- `GET /tally` re-checks them like any other: commitments, totals, Merkle root, digest and audit entry.
+  `verified` is `true` when all of those hold.
+- A close answered before the upgrade still replays under its `Idempotency-Key`, with `result` and
+  `outcomeMatches` `null`.
+- `beforePassRules` is set by the migration alone. No request can set it, and the database refuses a new
+  resolution that carries it and any change to it, so a new resolution can never leave its rule out.
 
 Cast:
 
@@ -112,10 +198,26 @@ The tally:
 {"resolutionId": "uuid", "status": "CLOSED", "rollWeight": 4, "ballotCount": 4, "ballotWeight": 4,
  "participationCount": 4, "participationWeight": 4,
  "options": [{"option": 0, "label": "For", "weight": 3, "ballots": 3}, ...],
+ "result": {"passRule": {"type": "SIMPLE_MAJORITY", "base": "VOTES_CAST", "numerator": null,
+                         "denominator": null, "formula": "FOR > AGAINST; abstentions are not counted; a tie fails"},
+            "forWeight": 3, "againstWeight": 1, "abstainWeight": 0, "baseWeight": 4, "ruleMet": true,
+            "turnoutWeight": 4, "quorumRequired": 3, "quorumMet": true, "outcome": "PASSED"},
  "merkleRoot": "hex", "tallyDigest": "hex", "auditOperationId": "uuid", "auditChainPosition": 57,
  "verification": {"ballotsMatchCommitments": true, "totalsMatch": true, "merkleRootMatches": true,
-                  "digestMatches": true, "inAuditChain": true, "verified": true}}
+                  "digestMatches": true, "outcomeMatches": true, "inAuditChain": true, "verified": true}}
 ```
+
+The outcome is applied at the close and stored; the database refuses a tally whose outcome is not what
+the frozen rule and quorum give for its totals, or whose roll weight is not the frozen roll's. Every read
+applies the rule and quorum again to the totals recomputed from the published ballots (`outcomeMatches`).
+`result` and `outcomeMatches` are `null` only for a resolution
+[put before pass rules](#resolutions-put-before-pass-rules).
+The outcome is not hashed into the tally digest: anyone recomputes it from the digest's totals, the rule
+and the quorum shown with the resolution.
+
+**Who sees results. [Decided 2026-12-26]** Kanha: any signed-in member of the society, tenants included,
+sees the tally, its rule and outcome, the published ballots and receipts. This is `isAuthenticated()`
+within the token's society; another society gets `404`.
 
 Close rules: once the window has ended, or earlier once every roll line has voted; otherwise `409`.
 Closing a closed resolution returns its tally.
@@ -129,7 +231,8 @@ proof: [{side: LEFT|RIGHT, hash}]}`. Fold the leaf with each step (`node(hash, v
 
 | Code | When |
 |---|---|
-| `400 SOC-400-VALIDATION-RESOLUTION` | bad options or window; option out of range; nonce or commitment not 32 bytes; the commitment does not open; `unitId` missing for a voter with several flats |
+| `400 SOC-400-VALIDATION` | no `passRule` (or another malformed body, such as a `numerator` or `denominator` too large for a 32-bit integer): request validation |
+| `400 SOC-400-VALIDATION-RESOLUTION` | bad options or window; a pass rule that is malformed (a fraction not above one half or above one, a numerator below 1, a denominator outside 1 to 100, a fraction with only one part, a simple majority with a fraction or another base); not 2 or 3 options; option out of range; nonce or commitment not 32 bytes; the commitment does not open; `unitId` missing for a voter with several flats |
 | `403 SOC-403-FORBIDDEN-BALLOT` | not an approved member (checked again under a lock when the ballot is written, so a suspension that commits during the cast counts), or not on the frozen roll (for that unit). Logged. |
 | `409 SOC-409-CONFLICT-BALLOT` | the roll line already voted (logged), or the commitment is already in the box (reuse of a nonce) |
 | `409 SOC-409-INVALID-TRANSITION-BALLOT` | before the window opens, after it ends, or once closed, by the server's clock or, when the ballot is written, the database's. Logged. |
@@ -158,9 +261,13 @@ proof: [{side: LEFT|RIGHT, hash}]}`. Fold the leaf with each step (`node(hash, v
   constraint refuses a ballot whose commitment does not open to its option.
 - **Balanced box.** A deferred constraint trigger checks at every commit that a resolution has as many
   ballots as participations, with the same total weight.
-- **Frozen tally.** Written once, only for a closed resolution, only with the totals its ballots give;
-  never changed.
-- **Resolutions** exist only for a frozen roll (foreign key) and change only to close, once.
+- **Frozen tally.** Written once, only for a closed resolution, only with the totals its ballots give,
+  the frozen roll's weight and the outcome its pass rule and quorum give (V66), or no outcome for a resolution
+  put before pass rules; never changed.
+- **Resolutions** exist only for a frozen roll (foreign key) and change only to close, once; every one has
+  a pass rule, and the rule and the meeting's quorum are frozen with them (V66). The only ones without are those
+  that existed when V66 ran, marked `before_pass_rules`: a trigger refuses the mark on every insert and any
+  change to it, even by the owner.
 
 ## Trust model and limits
 
@@ -171,7 +278,8 @@ query by the application's own database role, puts a choice next to its voter.
 auditors, not from someone with full database access, who can match a ballot to its voter. The server
 seeing the choice at cast time was accepted on 2026-12-26. The first two limits below are those two.
 
-- **The server sees the choice at cast time.** The request carries the option and the nonce so the
+- **The server sees the choice at cast time** (**[Decided 2026-12-26]** Kanha: enough for now, since no
+  table stores it with the voter). The request carries the option and the nonce so the
   database can check the commitment and count without a reveal phase. Someone who can watch the running
   application or its request bodies at that moment can see who chose what. The application logs no request
   bodies today, and the body of `POST /resolutions/{id}/ballots` must never be logged. The commitment is computed on the voter's device
@@ -201,7 +309,5 @@ anonymous cast.
 ## Not done yet
 
 - The resident app's voting screens, including computing the commitment on the device.
-- A pass rule per resolution (simple majority, special resolution) and whether the quorum must be met
-  when the vote closes; the tally gives totals only.
 - An event to tell members the result; cancelling or amending a resolution; adjourned meetings.
 - Capex resolutions with live fund balances (SOC-163).

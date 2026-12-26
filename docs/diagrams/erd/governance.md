@@ -217,6 +217,12 @@ erDiagram
         timestamptz closed_at
         uuid closed_by
         int8 version
+        bool before_pass_rules
+        varchar pass_rule
+        varchar pass_base
+        int4 pass_numerator
+        int4 pass_denominator
+        int4 quorum_required
     }
     governance_resolution_tally {
         uuid tenant_id PK, FK
@@ -233,6 +239,7 @@ erDiagram
         uuid audit_operation_id
         timestamptz tallied_at
         uuid tallied_by
+        varchar outcome
     }
     governance_voter_roll {
         uuid tenant_id PK, FK
