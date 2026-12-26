@@ -11,7 +11,7 @@ provider layer (SOC-181 part 1, [`../../api/copilot-models.md`](../../api/copilo
 (Mumbai and Hyderabad, through `in.` inference profiles), with Claude Haiku 5.5 as the default pending the product
 owner's choice and OpenAI GPT-5.6 Luna as the fallback, set by configuration. A startup guard refuses models or
 regions that may process outside India, and a context guard allows only `HELP` context. The user's own question text
-goes to the model (in India); whether to redact it is open. An earlier Gemini adapter is kept on branch
+goes to the model (in India) only masked for personal data ([Decided 2026-12-26], SOC-181 part 2b). An earlier Gemini adapter is kept on branch
 `fm/soc-181-gemini-adapter`. SOC-181 part 2 adds `POST /api/v1/copilot/answers`
 ([`../../api/copilot-answers.md`](../../api/copilot-answers.md)): one synchronous question, retrieval from
 the knowledge index scoped to the caller's readable kinds, at most one SOC-182 template picked by fixed
