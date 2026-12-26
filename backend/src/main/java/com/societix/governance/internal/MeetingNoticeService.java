@@ -69,6 +69,7 @@ public class MeetingNoticeService {
     private final ResidentChannelPreferences preferences;
     private final NotificationService notifications;
     private final NotificationDeliveryLog deliveryLog;
+    private final LiveQuorumService liveQuorum;
 
     public MeetingNoticeService(
             TenantSql tenantSql,
@@ -78,7 +79,8 @@ public class MeetingNoticeService {
             ApprovedResidentDirectory residents,
             ResidentChannelPreferences preferences,
             NotificationService notifications,
-            NotificationDeliveryLog deliveryLog) {
+            NotificationDeliveryLog deliveryLog,
+            LiveQuorumService liveQuorum) {
         this.tenantSql = tenantSql;
         this.meetings = meetings;
         this.notices = notices;
@@ -87,6 +89,7 @@ public class MeetingNoticeService {
         this.preferences = preferences;
         this.notifications = notifications;
         this.deliveryLog = deliveryLog;
+        this.liveQuorum = liveQuorum;
     }
 
     /** A scheduling result; {@code created} is false when an idempotent retry returned the stored meeting. */
@@ -225,6 +228,8 @@ public class MeetingNoticeService {
                     .orElseThrow(() -> new MeetingConflictException("The meeting notice could not be issued"));
             return new Issued(meeting, concurrent, false, deliveryTotals(tenantId, concurrent));
         }
+        // SOC-161: the voter roll is frozen with the notice, on the notice's date.
+        liveQuorum.freeze(tenantId, meeting, actorId, now);
         int rerouted = 0;
         for (UUID residentId : recipients) {
             ResidentDelivery delivery = channels.get(residentId);

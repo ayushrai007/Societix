@@ -13,8 +13,9 @@ is complete only when it is done. See [Not built yet](#not-built-yet).
 - **Residents add their own help; the committee approves.** A resident adds household help for a
   unit they live in, and the worker waits as `PENDING_APPROVAL`. The committee adds any kind of
   worker, active at once.
-- **Assignments are per unit and dated.** Removing one leaves the worker's other assignments alone.
-  Nothing is deleted: an assignment is ended, and a worker is made inactive.
+- **Assignments are per unit and dated.** Residents can add only household help they already employ
+  to another unit they live in. Only the committee can assign society staff, vendor staff or another
+  household's worker. Removing one leaves other assignments alone; nothing is deleted.
 - **A passcode entry admits and informs.** It creates one admitted `DAILY_HELP` visit for each unit
   the worker is assigned to today, and tells those residents the worker has arrived. It never asks
   for approval.
@@ -75,7 +76,7 @@ Errors use `application/problem+json`. "Committee" is `SECRETARY`, `TREASURER` o
 | `POST` | `/api/v1/workers/{workerId}/assignments` | Resident (own unit), committee | `200` and the assignment |
 | `DELETE` | `/api/v1/workers/{workerId}/assignments/{assignmentId}` | Resident (own unit), committee | `204` |
 | `POST` | `/api/v1/workers/{workerId}/passcode` | Committee | A new passcode, shown once |
-| `GET` | `/api/v1/workers/{workerId}/entries?from&to` | Committee, Auditor | `{items}`: up to 500 entries, newest first |
+| `GET` | `/api/v1/workers/{workerId}/entries?from&to&limit&cursor` | Committee, Auditor | {items, nextCursor}: newest first |
 | `PUT` | `/api/v1/gate/worker-entries/{entryId}` | Guard | The entry and the visits it created |
 | `POST` | `/api/v1/gate/worker-entries/{entryId}/exit` | Guard | The entry with its exit time |
 
@@ -91,8 +92,9 @@ Errors use `application/problem+json`. "Committee" is `SECRETARY`, `TREASURER` o
 - The committee may leave `unitId` out, for example for a gardener.
 - `phone` is optional. It must be an Indian mobile number in the form `+91` and ten digits.
 - No worker response carries the full number, only `phoneLast4`.
-- Two residents who employ the same person each add them, which creates two workers. The committee
-  can instead assign the first worker to the second unit. Workers are not matched by phone number.
+- Two residents who employ the same person each add them, which creates two workers. Workers are
+  not matched by phone number. The committee can assign any worker to a unit; a resident can only
+  add another unit assignment for household help whose existing assignment names them as employer.
 
 ### Reveal a phone number
 
@@ -111,8 +113,9 @@ nothing; the opposite decision answers `409`.
 
 `POST .../assignments` with `{ "unitId": "…" }` assigns the worker from today. If the assignment
 already holds, it is returned unchanged. `DELETE` ends it today, and repeating it changes nothing.
-A resident may assign or remove only for a unit they live in. After an assignment is removed, the
-same worker and unit can be assigned again from the next day.
+A resident may add an assignment only for DAILY_HELP they already employ and a unit they live in.
+The committee may assign any active or pending worker. A resident may remove an assignment only for
+a unit they live in. After removal, the worker and unit can be assigned again from the next day.
 
 ### Passcode
 
@@ -178,13 +181,19 @@ A passcode has six digits, so wrong ones are limited. Failed attempts are counte
   their own limit stops counting towards it.
 - If Redis cannot be reached, passcode entry answers `503` and no passcode is checked.
 
+### Entries list
+
+GET /api/v1/workers/{workerId}/entries accepts optional from and to instants and the shared
+limit and opaque cursor parameters. The response is {items, nextCursor}; nextCursor is null on
+the last page. An invalid cursor answers 400 SOC-400-VALIDATION.
+
 ### Missed checkout
 
 An entry with no exit recorded within 24 hours is closed as expired: `expiredAt` is set and
 `exitedAt` stays empty, because nobody saw the worker leave. Its admitted visits become `EXPIRED`.
-This happens in the gate maintenance job and at the worker's next passcode entry, so that arrival
-is recorded as a new entry with its own visits and notices. An expired entry cannot be given an
-exit afterwards; `POST .../exit` on it answers `409`. Attendance shows three cases: a recorded
+This happens in the gate maintenance job and before a worker exit or next passcode entry, so a late
+checkout cannot be recorded as a physical exit and the next arrival gets its own entry, visits and
+notices. An expired entry cannot be given an exit afterwards; `POST .../exit` on it answers `409`. Attendance shows three cases: a recorded
 exit, an expiry, or still inside.
 
 ## Not built yet

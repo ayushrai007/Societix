@@ -94,6 +94,8 @@ class AccountingPeriodMigrationRoleIT {
     private static String databaseAtV12(String name) throws SQLException {
         execute(POSTGRES.getDatabaseName(), "CREATE DATABASE " + name);
         flyway(name, POSTGRES.getUsername(), POSTGRES.getPassword(), "12").migrate();
+        // An administrator provisions pgvector before V50, as in every environment (SOC-180).
+        execute(name, "CREATE EXTENSION IF NOT EXISTS vector");
         execute(name, "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '" + DEPLOYER + "') THEN "
                 + "CREATE ROLE " + DEPLOYER + " LOGIN PASSWORD 'deployer' NOSUPERUSER NOBYPASSRLS; "
                 + "GRANT societix_outbox_queue_reader TO " + DEPLOYER + "; END IF; END $$");

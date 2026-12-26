@@ -742,7 +742,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-111 — Finish the payout lifecycle
 
-- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,payments,nbh-review`
+- **Points:** 5  |  **Priority:** High  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-1,m1,treasury,payments,nbh-review`
 
 **Description:** Payouts are merged but cannot complete: their events have no consumer, there is no way to reject, cancel or record a failure, and a checker cannot list payouts awaiting approval. Add REJECTED, CANCELLED, FAILED and RETURNED with reversal journals, list and detail GETs, a provider inbox keyed by (provider, merchant_ref, event_id), and a reconciliation case for a provider success in a closed period. Follow-up of SOC-106. (Review items: FIN-11.)
 
@@ -769,7 +769,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-113 — Vendor bills and payment against bills
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,treasury,vendors,nbh-review`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,treasury,vendors,nbh-review`
 
 **Description:** A payout is a standalone amount with no underlying bill, partial payment or advance. Add vendor_bill (unique per vendor invoice number) whose approval posts expense, input tax, TDS payable and vendor payable, and payout_allocation so payouts settle bills. (Review items: VEN-02.)
 
@@ -781,7 +781,7 @@ _Billing, auto payment collection, defaulter chasing, ledger._
 
 ### SOC-114 — Reusable approval chains and an approvals inbox
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,approvals,nbh-review`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Treasury  |  **Labels:** `phase-2,m1,approvals,nbh-review`
 
 **Description:** Approvals are hard-coded per workflow. Add versioned approval policies with levels, thresholds and required approvals; pin the policy version on each approval round; reject stale decisions; and give committee members one inbox of everything waiting for them. Migrate SOC-106 payouts to it first with the same default behaviour. (Review items: VEN-03.)
 
@@ -1036,7 +1036,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 ### SOC-161 — Live quorum engine
 
-- **Points:** 3  |  **Priority:** High  |  **Sprint:** W6  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
+- **Points:** 3  |  **Priority:** High  |  **Sprint:** W6  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance`
 
 **Description:** During a meeting, track attendance and voting weight live (owners vs validated proxies) against the legal threshold, so the committee knows when voting can start. State laws set the weights. See glossary (quorum/proxy). Review delta: the electorate comes from dated unit ownership (SOC-17) on a record date, frozen in a voter roll when the notice is issued; proxies are validated authorisations per unit.
 
@@ -1045,7 +1045,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 - owners and proxies are weighted correctly
 - the UI shows 'quorum met' when the threshold is reached
 - a voter_roll per meeting is frozen when the notice is issued, from unit ownership valid on the record date
-- proxies are proxy_authorisation rows per unit with a validating actor and document
+- proxies are proxy_authorisation rows per unit with a validating actor and document (dropped on 2026-12-25: Kanha chose Shree's plan, where the Secretary's voter pool decides who takes part and no proxy records are kept; see docs/tasks/SOC-161.md)
 
 ### SOC-162 — Secret, verifiable e-voting (PAIR TASK)
 
@@ -1085,7 +1085,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 ### SOC-165 — Society document repository
 
-- **Points:** 3  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance,nbh-review`
+- **Points:** 3  |  **Priority:** Highest  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance,nbh-review`
 
 **Description:** SOC-180 indexes bylaws and the archived copilot design has a bylaw-conflict advisor, but there is nowhere to upload a bylaw. Add folders with visibility (all members, owners, committee, auditor) and versioned documents (bylaw, registration, audit report, minutes, contract, policy) with effective_from so the copilot can cite the version in force. Members have a right to inspect society records (inferred). (Review items: GOV-04.)
 
@@ -1109,7 +1109,7 @@ _Meeting notices, live quorum, secret verifiable voting._
 
 ### SOC-167 — Non-binding polls
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance,nbh-review`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** Backlog  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Governance  |  **Labels:** `phase-2,m2,governance,nbh-review`
 
 **Description:** Committees run many small opinion checks, and the SOC-162 machinery is wrong for them. Add polls with options, audience, one response per member or unit, open and close times and result visibility, each labelled non-binding in the API and UI. (Review items: GOV-05.)
 
@@ -1149,7 +1149,7 @@ _Plain-English Q&A, auto minutes, bylaw & tender help._
 
 ### SOC-180 — Set up pgvector and the knowledge index
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W5  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W5  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
 
 **Description:** Enable the pgvector extension and build the index of searchable society knowledge (bylaws, state-law rules, ledger summaries) as embeddings. This is what the AI searches. See docs/04-the-6-modules.md#m3 and glossary (RAG/embedding). Review deltas: index a HELP corpus of Societix-authored how-to articles first; list each corpus kind with its owning table, version or effective date and re-index trigger; remove deleted sources (and those under an erasure) within 24 hours and remove or flag superseded ones, and cascade DPDP erasure to embeddings. BYLAW needs the document repository (SOC-165).
 
@@ -1163,7 +1163,7 @@ _Plain-English Q&A, auto minutes, bylaw & tender help._
 
 ### SOC-181 — Natural-language financial Q&A (RAG)
 
-- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** W5  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
+- **Points:** 5  |  **Priority:** Medium  |  **Sprint:** W5  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
 
 **Description:** Let a committee member ask plain-English questions and get grounded answers with citations, built on retrieval (find relevant data) + generation (AI writes the answer). Must stay within the user's society and answer in under 2.5s (cache repeats). See the archived RAG deep-dive. Review deltas: the first slice answers how-to questions from the HELP corpus with links to screens; financial Q&A follows once billing data exists. Answers cite sources with versions or abstain with an 'ask the committee' handoff; turns are deduplicated by client message id; retrieval is filtered by role and unit; a ticket is created only from a draft the user confirms.
 
@@ -1180,7 +1180,7 @@ _Plain-English Q&A, auto minutes, bylaw & tender help._
 
 ### SOC-182 — Safe natural-language to data queries
 
-- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W6  |  **Assignee:** Aditya  |  **Status:** To Do  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
+- **Points:** 3  |  **Priority:** Medium  |  **Sprint:** W6  |  **Assignee:** Aditya  |  **Status:** In Progress  |  **Component:** Copilot  |  **Labels:** `phase-2,m3,copilot,ai`
 
 **Description:** Make the NL->data path safe: never run raw AI-generated SQL on production. Use an allow-listed, parameterised, tenant-scoped query layer. Build as a pair with SOC-181. Why: an AI writing arbitrary SQL is a security hole. Review delta: all query templates are SELECT-only views run under the runtime role with RLS, filtered by role and unit scope; no tool can write.
 

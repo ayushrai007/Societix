@@ -47,12 +47,16 @@ public class VendorService {
     private final VendorPayoutRepository payouts;
     private final VendorSecretProtector protector;
 
+    private final PayoutApprovals approvals;
+
     public VendorService(
             TenantSql tenantSql,
             VendorRepository vendors,
             VendorBankRevisionRepository revisions,
             VendorPayoutRepository payouts,
-            VendorSecretProtector protector) {
+            VendorSecretProtector protector,
+            PayoutApprovals approvals) {
+        this.approvals = approvals;
         this.tenantSql = tenantSql;
         this.vendors = vendors;
         this.revisions = revisions;
@@ -292,6 +296,12 @@ public class VendorService {
         List<VendorPayout> revoked = payouts.revokeApprovals(vendorId);
         for (VendorPayout payout : revoked) {
             payouts.appendAction(payout, "APPROVAL_REVOKED", approverId, "bank-revision:" + revisionId, at);
+        }
+        // SOC-114: approval rounds are pinned to the bank account. Every requested payout of the vendor,
+        // revoked just now or still collecting approvals, gets a round for the new account, and the
+        // approvals given for the old one stop counting.
+        for (VendorPayout payout : payouts.requestedForVendor(vendorId)) {
+            approvals.open(payout);
         }
         VendorBankRevision approved = revisions.find(vendorId, revisionId)
                 .orElseThrow(VendorException::revisionNotFound);

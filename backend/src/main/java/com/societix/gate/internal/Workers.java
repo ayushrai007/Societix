@@ -11,12 +11,15 @@ import com.societix.platform.identity.resident.ResidentDirectory;
 import com.societix.platform.notification.NotificationChannel;
 import com.societix.platform.notification.NotificationRequest;
 import com.societix.platform.notification.NotificationService;
+import com.societix.platform.paging.CursorPage;
+import com.societix.platform.paging.Cursors;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -131,7 +134,11 @@ public class Workers {
      * recorded: the worker left unseen. At most one of the two is set.
      */
     public record Entry(UUID id, UUID workerId, UUID entryPointId, Instant arrivedAt, Instant exitedAt,
-                        Instant expiredAt) {}
+                        Instant expiredAt) {
+        String cursorKey() {
+            return arrivedAt + "/" + id;
+        }
+    }
 
     public record RevealedPhone(UUID workerId, String phoneNumber) {}
 
@@ -240,6 +247,9 @@ public class Workers {
         } else {
             unitAccess.require(tenant, member, unit, UnitPurpose.APPROVE_VISITOR);
         }
+        if (!committee && !residentEmploys(tenant, member, worker, unitAccess.today(tenant))) {
+            throw notFound();
+        }
         Status current = status(tenant, worker);
         if (current != Status.ACTIVE && current != Status.PENDING_APPROVAL) {
             throw conflict("A rejected or inactive worker cannot be assigned");
@@ -263,6 +273,18 @@ public class Workers {
             throw exception;
         }
         return jdbc.queryForObject(SELECT_ASSIGNMENT + " AND assignment.id = ?", ASSIGNMENT, tenant, id);
+    }
+
+    /** A resident can extend only household help they already employ. */
+    private boolean residentEmploys(UUID tenant, UUID member, UUID worker, LocalDate today) {
+        if (kind(tenant, worker) != Kind.DAILY_HELP) {
+            return false;
+        }
+        return jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM worker_assignment
+                    WHERE tenant_id = ? AND worker_id = ? AND employer_membership_id = ?
+                        AND valid_during @> CAST(? AS date) AND ended_by IS NULL)
+                """, Boolean.class, tenant, worker, member, today);
     }
 
     /** Ends one assignment today. The worker's other assignments are untouched. */
@@ -468,10 +490,13 @@ public class Workers {
     public EntryResult exit(UUID tenant, UUID guard, UUID entryId) {
         tenantSql.setTenant(tenant);
         GateOperations.serializeWrites(jdbc, tenant);
+        visits.advanceDue(tenant, Instant.now());
         Entry entry = jdbc.query(SELECT_ENTRY + BY_ID, ENTRY, tenant, entryId).stream().findFirst()
                 .orElseThrow(Workers::notFound);
         if (entry.expiredAt() != null) {
-            throw conflict("This entry expired without a recorded exit");
+            // Return normally so advanceDue commits. The controller reports the 409 after this
+            // transaction ends, preserving the distinction between a missed checkout and an exit.
+            return result(tenant, entryId);
         }
         if (entry.exitedAt() == null) {
             jdbc.update("UPDATE worker_entry SET exited_at = greatest(clock_timestamp(), arrived_at), exit_recorded_by = ?"
@@ -487,12 +512,38 @@ public class Workers {
 
     /** A worker's gate entries and exits, newest first: the record attendance is read from. */
     @Transactional(readOnly = true)
-    public List<Entry> entries(UUID tenant, UUID worker, Instant from, Instant to) {
+    public CursorPage<Entry> entries(UUID tenant, UUID worker, Instant from, Instant to, String cursor, int limit) {
         tenantSql.setTenant(tenant);
         kind(tenant, worker);
-        return jdbc.query(SELECT_ENTRY + " AND worker_id = ? AND arrived_at >= coalesce(?, '-infinity'::timestamptz)"
-                + " AND arrived_at < coalesce(?, 'infinity'::timestamptz) ORDER BY arrived_at DESC, id LIMIT 500", ENTRY,
-                tenant, worker, GateVisits.stamp(from), GateVisits.stamp(to));
+        Instant beforeAt = null;
+        UUID beforeId = null;
+        if (cursor != null) {
+            String key = Cursors.decode(cursor);
+            int separator = key.lastIndexOf('/');
+            if (separator <= 0 || separator == key.length() - 1) {
+                throw Cursors.invalidCursor();
+            }
+            try {
+                beforeAt = Instant.parse(key.substring(0, separator));
+                beforeId = UUID.fromString(key.substring(separator + 1));
+            } catch (RuntimeException exception) {
+                throw Cursors.invalidCursor();
+            }
+        }
+        String cursorFilter = beforeAt == null ? "" : " AND (arrived_at, id) < (?, ?)";
+        List<Object> args = new ArrayList<>(List.of(tenant, worker));
+        args.add(GateVisits.stamp(from));
+        args.add(GateVisits.stamp(to));
+        if (beforeAt != null) {
+            args.add(GateVisits.stamp(beforeAt));
+            args.add(beforeId);
+        }
+        args.add(limit + 1);
+        List<Entry> rows = jdbc.query(SELECT_ENTRY
+                + " AND worker_id = ? AND arrived_at >= coalesce(CAST(? AS timestamptz), '-infinity'::timestamptz)"
+                + " AND arrived_at < coalesce(CAST(? AS timestamptz), 'infinity'::timestamptz)"
+                + cursorFilter + " ORDER BY arrived_at DESC, id DESC LIMIT ?", ENTRY, args.toArray());
+        return CursorPage.of(rows, limit, Entry::cursorKey);
     }
 
     private EntryResult result(UUID tenant, UUID entryId) {

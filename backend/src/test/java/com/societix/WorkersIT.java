@@ -213,9 +213,9 @@ class WorkersIT {
         UUID help = approvedHelp(owner, secretary, flat);
 
         String second = perform(post("/api/v1/workers/{id}/assignments", help)
-                .content(fixtures.json(Map.of("unitId", otherFlat))), neighbour)
+                .content(fixtures.json(Map.of("unitId", otherFlat))), secretary)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.employerMembershipId").value(neighbour.membershipId().toString()))
+                .andExpect(jsonPath("$.employerMembershipId").isEmpty())
                 .andReturn().getResponse().getContentAsString();
         // Assigning again returns the assignment that already holds.
         perform(post("/api/v1/workers/{id}/assignments", help).content(fixtures.json(Map.of("unitId", otherFlat))), secretary)
@@ -343,6 +343,78 @@ class WorkersIT {
     }
 
     @Test
+    void aResidentCanAssignOnlyHouseholdHelpTheyEmploy() throws Exception {
+        UUID tenant = fixtures.society();
+        Member owner = fixtures.member(tenant, "OWNER");
+        Member neighbour = fixtures.member(tenant, "OWNER");
+        Member secretary = fixtures.member(tenant, "SECRETARY");
+        UUID ownerUnit = unit(tenant, owner);
+        UUID ownerOtherUnit = unit(tenant, owner);
+        UUID neighbourUnit = unit(tenant, neighbour);
+        UUID ownHelp = approvedHelp(owner, secretary, ownerUnit);
+        UUID neighbourHelp = approvedHelp(neighbour, secretary, neighbourUnit);
+        UUID societyStaff = id(add(secretary, UUID.randomUUID().toString(), "SOCIETY_STAFF", "Raju", null, null)
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+
+        perform(post("/api/v1/workers/{id}/assignments", societyStaff)
+                        .content(fixtures.json(Map.of("unitId", ownerUnit))), owner)
+                .andExpect(status().isNotFound());
+        perform(post("/api/v1/workers/{id}/assignments", neighbourHelp)
+                        .content(fixtures.json(Map.of("unitId", ownerUnit))), owner)
+                .andExpect(status().isNotFound());
+        assertThat(fixtures.count(tenant, "worker_assignment", "worker_id = ?", societyStaff)).isZero();
+        assertThat(fixtures.count(tenant, "worker_assignment", "worker_id = ?", neighbourHelp)).isEqualTo(1);
+
+        perform(post("/api/v1/workers/{id}/assignments", ownHelp)
+                        .content(fixtures.json(Map.of("unitId", ownerOtherUnit))), owner)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.workerId").value(ownHelp.toString()))
+                .andExpect(jsonPath("$.unitId").value(ownerOtherUnit.toString()))
+                .andExpect(jsonPath("$.employerMembershipId").value(owner.membershipId().toString()));
+        assertThat(fixtures.count(tenant, "worker_assignment", "worker_id = ?", ownHelp)).isEqualTo(2);
+    }
+
+    @Test
+    void workerEntriesUseCursorPaging() throws Exception {
+        UUID tenant = fixtures.society();
+        Member owner = fixtures.member(tenant, "OWNER");
+        Member secretary = fixtures.member(tenant, "SECRETARY");
+        Member guard = fixtures.member(tenant, "GUARD");
+        UUID help = approvedHelp(owner, secretary, unit(tenant, owner));
+        String code = passcode(secretary, help);
+        UUID device = UUID.randomUUID();
+        List<UUID> ids = new java.util.ArrayList<>();
+        for (int index = 0; index < 3; index++) {
+            UUID entry = UUID.randomUUID();
+            ids.add(entry);
+            enter(guard, entry, device, code).andExpect(status().isOk());
+            perform(post("/api/v1/gate/worker-entries/{id}/exit", entry), guard).andExpect(status().isOk());
+        }
+
+        String firstBody = perform(get("/api/v1/workers/{id}/entries", help).param("limit", "2"), secretary)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.nextCursor").isNotEmpty())
+                .andReturn().getResponse().getContentAsString();
+        var first = fixtures.read(firstBody);
+        String cursor = first.get("nextCursor").asString();
+        String secondBody = perform(get("/api/v1/workers/{id}/entries", help)
+                        .param("limit", "2").param("cursor", cursor), secretary)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.nextCursor").isEmpty())
+                .andReturn().getResponse().getContentAsString();
+        var second = fixtures.read(secondBody);
+        List<String> pageIds = new java.util.ArrayList<>();
+        first.get("items").forEach(item -> pageIds.add(item.get("id").asString()));
+        second.get("items").forEach(item -> pageIds.add(item.get("id").asString()));
+        assertThat(pageIds).containsExactly(ids.get(2).toString(), ids.get(1).toString(), ids.get(0).toString())
+                .doesNotHaveDuplicates();
+        perform(get("/api/v1/workers/{id}/entries", help).param("cursor", "bad-cursor"), secretary)
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("SOC-400-VALIDATION"));
+    }
+
+    @Test
     void workerVisitsStayOutOfTabletSyncThroughExitAndExpiry(@Autowired GateOperations gate) throws Exception {
         UUID tenant = fixtures.society();
         Member owner = fixtures.member(tenant, "OWNER");
@@ -404,6 +476,12 @@ class WorkersIT {
         UUID missed = UUID.randomUUID();
         enter(guard, missed, device, passcode).andExpect(status().isOk());
         ageWorkerEntry(tenant, missed);
+        // A direct checkout after 24 hours runs expiry first and cannot fabricate an exit.
+        perform(post("/api/v1/gate/worker-entries/{id}/exit", missed), guard)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SOC-409-CONFLICT"));
+        assertThat(fixtures.count(tenant, "worker_entry", "id = ? AND expired_at IS NOT NULL"
+                + " AND exited_at IS NULL AND exit_recorded_by IS NULL", missed)).isOne();
 
         UUID next = UUID.randomUUID();
         enter(guard, next, device, passcode)

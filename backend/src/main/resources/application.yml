@@ -21,6 +21,11 @@ spring:
     placeholders:
       # Role that the migrations grant table privileges to.
       app_runtime_role: ${spring.datasource.username}
+  servlet:
+    multipart:
+      # SOC-200 imports: just above societix.imports.max-file-bytes (20 MiB), which answers 413 itself.
+      max-file-size: 21MB
+      max-request-size: 22MB
   jpa:
     hibernate:
       ddl-auto: validate
@@ -122,6 +127,10 @@ societix:
         verify-token: ${SOCIETIX_WHATSAPP_WEBHOOK_VERIFY_TOKEN:}
         # Meta App Secret; used to authenticate raw webhook payloads via X-Hub-Signature-256.
         app-secret: ${SOCIETIX_WHATSAPP_WEBHOOK_APP_SECRET:}
+  payouts:
+    test-provider:
+      # SOC-111 stand-in payment aggregator; enabled only when this callback secret (16+ characters) is set.
+      webhook-secret: ${SOCIETIX_PAYOUT_TEST_PROVIDER_SECRET:}
   files:
     # Where file bytes are kept. `local` is the only adapter today (SOC-52).
     storage: ${SOCIETIX_FILES_STORAGE:local}
@@ -153,6 +162,26 @@ societix:
     daily-cron: ${SOCIETIX_JOBS_DAILY_CRON:0 0 2 * * *}
     zone: ${SOCIETIX_JOBS_ZONE:Asia/Kolkata}
   copilot:
+    # POST /api/v1/copilot/answers (SOC-181, docs/api/copilot-answers.md). The context kinds that may reach
+    # the model are not set here but by models.allowed-context-kinds below (HELP only by default). Named qa,
+    # not answers, so that the SOCIETIX_COPILOT_ANSWERS_* variables of the model use case below cannot bind
+    # here through relaxed binding.
+    qa:
+      # The most time one answer may take, measured in the server from the moment the request reaches the
+      # answer service until its response is built. Retrieval, the safe query and the model share it; when
+      # it runs out the caller gets the retrieved passages instead of model text.
+      deadline: ${SOCIETIX_COPILOT_QA_DEADLINE:PT2.5S}
+      # Time kept back from the model to build and record the response.
+      response-reserve: ${SOCIETIX_COPILOT_QA_RESPONSE_RESERVE:PT0.1S}
+      # With less time than this left for the model, the answer falls back without calling it.
+      min-model-time: ${SOCIETIX_COPILOT_QA_MIN_MODEL_TIME:PT0.2S}
+      # Knowledge chunks retrieved per question (1 to 20).
+      retrieval-limit: ${SOCIETIX_COPILOT_QA_RETRIEVAL_LIMIT:4}
+      # Retrieved chunks less similar than this are not used. 0.1 suits the local hashing embedder; a real
+      # embedder needs its own value.
+      min-score: ${SOCIETIX_COPILOT_QA_MIN_SCORE:0.1}
+      # Questions one person may ask per minute (Redis counter); more get 429.
+      requests-per-user-per-minute: ${SOCIETIX_COPILOT_QA_REQUESTS_PER_USER_PER_MINUTE:20}
     models:
       # Amazon Bedrock in India (SOC-181, docs/api/copilot-models.md). AWS credentials come only from the
       # AWS default provider chain (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, or an IAM role or instance

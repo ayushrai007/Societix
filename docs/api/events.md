@@ -34,6 +34,10 @@ collects them, and:
 | `governance.committee.handover.pack-generated` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
 | `governance.committee.handover.transferred` | 1 | `governance` | `CommitteeHandoverService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
 | `governance.committee.term.recorded` | 1 | `governance` | `CommitteeTermService` | `GovernanceEventHandlers` (`governance-committee-history-v1`), acknowledge only | `CONSUMED` |
+| `governance.document.published` | 1 | `governance` | `DocumentService` | The SOC-180 knowledge index (not built yet) | `AWAITING_CONSUMER` |
+| `governance.document.superseded` | 1 | `governance` | `DocumentService` | The SOC-180 knowledge index (not built yet) | `AWAITING_CONSUMER` |
+| `governance.poll.closed` | 1 | `governance` | `PollService` | None; the poll row is the record | `AUDIT_ONLY` |
+| `governance.poll.created` | 1 | `governance` | `PollService` | None; the poll row is the record | `AUDIT_ONLY` |
 | `helpdesk.ticket.assigned` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
 | `helpdesk.ticket.raised` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
 | `helpdesk.ticket.status-changed` | 1 | `helpdesk` | `TicketService` | `HelpdeskEventHandlers` (`helpdesk-ticket-history-v1`), acknowledge only | `CONSUMED` |
@@ -55,10 +59,17 @@ collects them, and:
 | `treasury.period.mode-changed` | 1 | `treasury` | `AccountingPeriodRequestService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
 | `treasury.period.request-decided` | 1 | `treasury` | `AccountingPeriodRequestService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
 | `treasury.period.request-raised` | 1 | `treasury` | `AccountingPeriodRequestService` | `AccountingPeriodEventHandlers` (`treasury-period-history-v1`), acknowledge only | `CONSUMED` |
-| `treasury.payout.approved` | 1 | `treasury` | `PayoutService` | None until SOC-111 | `AUDIT_ONLY` |
-| `treasury.payout.executed` | 1 | `treasury` | `PayoutService` | None until SOC-111 | `AUDIT_ONLY` |
-| `treasury.payout.requested` | 1 | `treasury` | `PayoutService` | None until SOC-111 | `AUDIT_ONLY` |
-| `treasury.payout.submitted` | 1 | `treasury` | `PayoutService` | The payment aggregator payout adapter (SOC-111) | `AWAITING_CONSUMER` |
+| `treasury.payout.approved` | 1 | `treasury` | `PayoutService` | None; the payout and audit rows are the record | `AUDIT_ONLY` |
+| `treasury.payout.cancelled` | 1 | `treasury` | `PayoutLifecycleService` | None | `AUDIT_ONLY` |
+| `treasury.payout.executed` | 1 | `treasury` | `PayoutService` | None | `AUDIT_ONLY` |
+| `treasury.payout.failed` | 1 | `treasury` | `PayoutLifecycleService` | None | `AUDIT_ONLY` |
+| `treasury.payout.rejected` | 1 | `treasury` | `PayoutLifecycleService` | None | `AUDIT_ONLY` |
+| `treasury.payout.requested` | 1 | `treasury` | `PayoutService` | None | `AUDIT_ONLY` |
+| `treasury.payout.returned` | 1 | `treasury` | `PayoutLifecycleService` | None | `AUDIT_ONLY` |
+| `treasury.payout.submitted` | 1 | `treasury` | `PayoutService` | The hand-off to the payment aggregator, SOC-111 (`treasury-payout-provider-v1`) | `CONSUMED` |
+| `treasury.vendor-bill.approved` | 1 | `treasury` | `VendorBillService` | None; the bill and its journal are the record | `AUDIT_ONLY` |
+| `treasury.vendor-bill.cancelled` | 1 | `treasury` | `VendorBillService` | None | `AUDIT_ONLY` |
+| `treasury.vendor-bill.recorded` | 1 | `treasury` | `VendorBillService` | None | `AUDIT_ONLY` |
 
 What each delivery means:
 
@@ -69,9 +80,9 @@ What each delivery means:
 | `AWAITING_CONSUMER` | One, not built yet | Retried, then parked for replay |
 
 `treasury.payout.submitted` is never `AUDIT_ONLY`: it is the hand-off to the payment aggregator, so
-acknowledging it without a handler would lose the payout. It keeps retrying, is then parked, and
-SOC-111 replays parked or `SUBMITTED` payouts when it adds the handler. When SOC-111 adds consumers
-for the other payout events, their delivery changes to `CONSUMED` in `TreasuryEventTypes` and here.
+acknowledging it without a handler would lose the payout. SOC-111's hand-off consumes it; when no
+provider is enabled it retries and is parked, and the daily `treasury.payout-hand-off-replay` job hands
+off every `SUBMITTED` payout that has no hand-off yet.
 
 **Adding an event type:** declare it in the owner module's `EventTypeDeclarations` with schema
 version 1, add a row here in the same change, and give it a section below with its payload. Bump the
@@ -279,10 +290,9 @@ so no claims-sync event is written that could never be delivered.
 
 **Producer:** `treasury.internal.PayoutService`
 
-**Handler key:** none yet. `requested`, `approved` and `executed` are `AUDIT_ONLY` until SOC-111
-adds consumers, so the processor acknowledges them at once. `submitted` is `AWAITING_CONSUMER`: it is
-the hand-off to the payment aggregator, so it keeps retrying, is then parked, and SOC-111 replays
-parked or `SUBMITTED` payouts when it adds the handler.
+**Handler key:** `treasury-payout-provider-v1` for `submitted`, which hands the payout to the payment
+aggregator (SOC-111). The other payout events are `AUDIT_ONLY`; the payout, its history and the audit
+chain are the record.
 
 **Purpose:** record each SOC-106 vendor payout state change. See [`payouts.md`](payouts.md).
 
@@ -292,11 +302,18 @@ parked or `SUBMITTED` payouts when it adds the handler.
 | `treasury.payout.approved` | A different committee member approves it. |
 | `treasury.payout.submitted` | A treasurer submits the approved payout for PA execution. No money has moved yet. |
 | `treasury.payout.executed` | The PA confirmed the transfer and the ledger journal was posted. |
+| `treasury.payout.rejected` | A checker declined the request with a reason (SOC-111). |
+| `treasury.payout.cancelled` | The maker withdrew the request before approval (SOC-111). |
+| `treasury.payout.failed` | The PA reported a failure; a posted journal was reversed (SOC-111). |
+| `treasury.payout.returned` | The money came back after execution; the journal was reversed (SOC-111). |
 
-Until a handler exists, the outbox retries each of these events ten times and then parks it
-(`failed_at` is set). Parked events are not delivered when a handler is added, and there is no replay
-yet. The PA adapter task must add one for `treasury.payout.submitted`, or start from payouts in status
-`SUBMITTED`.
+Vendor bills (SOC-113) write `treasury.vendor-bill.recorded`, `.approved` (the accrual journal was
+posted) and `.cancelled` (with `reversalTransactionId` when an approved bill was reversed). See
+[vendor bills](vendor-bills.md).
+
+A parked `treasury.payout.submitted` is not redelivered; the replay job works from payouts in status
+`SUBMITTED` without a hand-off instead. The closing events also carry `reversalTransactionId` (or
+`null`) and `netAmountMinor`.
 
 Payload:
 
@@ -349,6 +366,18 @@ An event may schedule a future effective date. Current signatories are resolved 
 `effectiveFrom <= date < effectiveTo` (or no `effectiveTo`), while scheduled changes remain visible
 through the bank-account API and handover pack.
 
+## `governance.poll.*` (SOC-167)
+
+**Producer:** `governance.internal.PollService`. Both events are `AUDIT_ONLY`. A response writes no
+event, so who chose what never leaves the poll tables. Both payloads carry `binding: false`.
+
+| Event type | Written when | Payload |
+|---|---|---|
+| `governance.poll.created` | The committee creates a poll. | `pollId`, `binding`, `audience`, `opensAt`, `closesAt` |
+| `governance.poll.closed` | The committee closes a poll early. | `pollId`, `binding` |
+
+See [polls](polls.md).
+
 ## `governance.committee.*` and `helpdesk.ticket.*` (SOC-164)
 
 **Producers:** `governance.internal.CommitteeTermService` and `CommitteeHandoverService`; the ticket events
@@ -371,6 +400,28 @@ changed, so Firebase claims follow the new committee. Ticket titles, description
 appear in events. No feature consumes these events yet. `GovernanceEventHandlers` and
 `HelpdeskEventHandlers` acknowledge each type on its first delivery so it is not parked (PLT-08); a
 feature that starts consuming one adds its own idempotent handler.
+
+## `governance.document.*` (SOC-165)
+
+**Producer:** `governance.internal.DocumentService`, in the same transaction as the version it
+describes ([society documents](documents.md))
+
+| Event | When | Payload |
+|---|---|---|
+| `governance.document.published` | A document is created (version 1) or a later version is published. | `documentId`, `folderId`, `visibility`, `kind`, `versionId`, `version`, `effectiveFrom`, `publishedAt`, `supersedesVersionId` and `supersedesVersion` (both `null` for version 1) |
+| `governance.document.superseded` | Publishing a version supersedes the one before it. Written together with the `published` event. | `documentId`, `folderId`, `visibility`, `kind`, `versionId` and `version` of the superseded version, its own `effectiveFrom`, `effectiveUntil` (the successor's `effectiveFrom`), `supersededByVersionId`, `supersededByVersion`, `supersededAt` |
+
+`effectiveFrom` and `effectiveUntil` are society-local dates. A superseded version stays in force
+until `effectiveUntil`, which may be in the future, so a consumer flags it by that date rather than
+on receipt. `visibility` is the folder's (`ALL_MEMBERS`, `OWNERS`, `COMMITTEE`, `AUDITOR`) so the
+index can filter retrieval by role. Titles, notes and file contents never appear in events; the
+consumer reads the version's file through `StoredFiles` with the version as owner
+(`society_document_version`).
+
+Both types are `AWAITING_CONSUMER`: the consumer belongs to SOC-180's knowledge index and is not
+built yet. Until it is, each event is retried and then parked, so SOC-180 can replay parked events
+when it adds its handler instead of losing documents published before it. When it does, the delivery
+changes to `CONSUMED` in `GovernanceEventTypes` and here.
 
 ## `treasury.period.*` and `treasury.financial-year.closed`
 
