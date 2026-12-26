@@ -29,7 +29,8 @@ LANGUAGE sql SET search_path = pg_catalog, public AS $$
     FROM unnest(ARRAY['MAINTENANCE', 'SECURITY', 'BILLING', 'AMENITIES', 'GOVERNANCE', 'OTHER']) AS code
     WHERE NOT EXISTS (SELECT 1 FROM public.ticket_category
         WHERE tenant_id = society_id AND legacy_code = code)
-    ON CONFLICT (tenant_id, legacy_code) DO NOTHING;
+    -- Concurrent first reads can also collide on the unique category name.
+    ON CONFLICT DO NOTHING;
 $$;
 
 -- Read the existing societies as schema owner while backfilling in this transaction.
@@ -136,6 +137,7 @@ END $$;
 CREATE TRIGGER ticket_event_legacy_projection BEFORE INSERT ON ticket_event
     FOR EACH ROW EXECUTE FUNCTION project_ticket_event();
 
+CREATE INDEX ix_ticket_workflow_status ON ticket(tenant_id, workflow_status, created_at, id);
 CREATE INDEX ix_ticket_community ON ticket(tenant_id, created_at, id) WHERE visibility = 'COMMUNITY';
 
 -- What the reporter and the committee write on a ticket. Never changed or removed.

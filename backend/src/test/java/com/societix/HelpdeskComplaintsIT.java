@@ -14,10 +14,16 @@ import com.societix.SocietyFixtures.Member;
 import com.societix.platform.society.internal.SocietyOnboardingService;
 import java.net.URI;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -123,6 +129,66 @@ class HelpdeskComplaintsIT {
                 .andExpect(jsonPath("$.items[0].id").value(lift.toString()))
                 .andExpect(jsonPath("$.items[0].description").isEmpty());
         perform(get("/api/v1/tickets/mine"), owner).andExpect(jsonPath("$.items.length()").value(2));
+    }
+
+    @Test
+    void concurrentFirstCategoryReadsAllSeeTheSameSixDefaults() throws Exception {
+        UUID tenant = fixtures.society();
+        Member owner = fixtures.member(tenant, "OWNER");
+        assertThat(fixtures.count(tenant, "ticket_category", "true")).isZero();
+
+        int readers = 8;
+        CountDownLatch ready = new CountDownLatch(readers);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(readers);
+        try {
+            List<Future<String>> results = new ArrayList<>();
+            for (int index = 0; index < readers; index++) {
+                results.add(executor.submit(() -> {
+                    var request = get("/api/v1/ticket-categories").with(fixtures.as(owner));
+                    ready.countDown();
+                    assertThat(start.await(10, TimeUnit.SECONDS)).isTrue();
+                    return mockMvc.perform(request)
+                            .andExpect(status().isOk())
+                            .andExpect(jsonPath("$.items.length()").value(6))
+                            .andReturn().getResponse().getContentAsString();
+                }));
+            }
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            String categories = results.getFirst().get(20, TimeUnit.SECONDS);
+            for (Future<String> result : results) {
+                assertThat(result.get(20, TimeUnit.SECONDS)).isEqualTo(categories);
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+        assertThat(fixtures.count(tenant, "ticket_category", "true")).isEqualTo(6);
+        assertThat(fixtures.count(tenant, "ticket_category", "legacy_code is not null")).isEqualTo(6);
+    }
+
+    @Test
+    void ticketCreationAcceptsALegacyCategoryCodeAfterRenaming() throws Exception {
+        UUID tenant = fixtures.society();
+        Member owner = fixtures.member(tenant, "OWNER");
+        Member secretary = fixtures.member(tenant, "SECRETARY");
+        UUID maintenance = category(owner, "Maintenance");
+        perform(patch("/api/v1/ticket-categories/{id}", maintenance), secretary, Map.of("name", "Repairs"))
+                .andExpect(status().isOk());
+
+        for (String category : List.of("MAINTENANCE", "repairs")) {
+            perform(post("/api/v1/tickets"), owner, Map.of(
+                    "title", "Lobby light", "description", "The light is out",
+                    "locationLabel", "Lobby", "category", category))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.categoryId").value(maintenance.toString()))
+                    .andExpect(jsonPath("$.category").value("Repairs"));
+        }
+        perform(patch("/api/v1/ticket-categories/{id}", maintenance), secretary, Map.of("active", false))
+                .andExpect(status().isOk());
+        refused(perform(post("/api/v1/tickets"), owner, Map.of(
+                "title", "Another light", "description", "The other light is out",
+                "locationLabel", "Lobby", "category", "MAINTENANCE")));
     }
 
     // Acceptance: categories are rows, not a CHECK enum; foreign keys include tenant_id.

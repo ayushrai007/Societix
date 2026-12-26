@@ -80,6 +80,10 @@ public class TicketRepository {
         return jdbcTemplate.query(SELECT_CATEGORY + " WHERE id = ?", CATEGORY, categoryId).stream().findFirst();
     }
 
+    public Optional<Category> categoryByLegacyCode(String legacyCode) {
+        return jdbcTemplate.query(SELECT_CATEGORY + " WHERE legacy_code = ?", CATEGORY, legacyCode).stream().findFirst();
+    }
+
     /** False when the level already has a category of this name; the unique constraint decides. */
     public boolean insertCategory(UUID tenantId, UUID id, UUID parentId, String name) {
         return jdbcTemplate.update("INSERT INTO ticket_category (tenant_id, id, parent_id, name) VALUES (?, ?, ?, ?)"

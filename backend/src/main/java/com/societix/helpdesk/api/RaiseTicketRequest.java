@@ -9,9 +9,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * A new ticket. Give {@code categoryId}; {@code category}, the name of a top-level category, is still
- * accepted from clients written before categories became rows. Give {@code unitId} for a unit or
- * {@code locationLabel} for a common area.
+ * A new ticket. Give {@code categoryId}; earlier clients can send a top-level category name or
+ * legacy code in {@code category}. Give {@code unitId} for a unit or {@code locationLabel} for a common area.
  */
 public record RaiseTicketRequest(
         @NotBlank @Size(max = 200) String title,

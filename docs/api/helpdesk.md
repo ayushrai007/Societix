@@ -101,8 +101,9 @@ attachments.
 ```
 
 - `categoryId` must be an active top-level category; `subcategoryId`, if given, an active
-  subcategory of it. A client written before categories became rows may still send `category` with
-  the name of a top-level category, such as `"MAINTENANCE"`.
+  subcategory of it. When a client sends `category` without `categoryId`, the API looks for a
+  top-level name first, then a legacy code such as `"MAINTENANCE"`. That code still works after the
+  default category is renamed, as long as the category is active.
 - Give `unitId`, `locationLabel`, or both. Neither answers `400`. **This is new:** a request with
   only a title, description and category was accepted before SOC-221.
 - `priority` is `LOW`, `MEDIUM` (the default), `HIGH` or `URGENT`.

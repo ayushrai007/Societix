@@ -135,7 +135,8 @@ The app reads the count again after each check-in, or polls it during the meetin
 
 ## Not done yet
 
-- Ballots and the vote itself are SOC-162; the frozen roll is what it checks eligibility against.
+- Ballots and the vote itself are SOC-162 ([e-voting](e-voting.md)), which checks eligibility against
+  the frozen roll only.
 - The resident app's AGM screens show sample data. They need the meeting type picker, the pool picker
   with its warning, and the "Tenants included" label once they call these endpoints.
 - The record date follows Asia/Kolkata like the ownership dates. It moves to each society's calendar

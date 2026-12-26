@@ -5,6 +5,7 @@ import com.societix.helpdesk.domain.Category;
 import com.societix.helpdesk.domain.HelpdeskException;
 import com.societix.platform.identity.domain.TenantSql;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -74,16 +75,14 @@ public class TicketCategories {
     }
 
     /**
-     * The category of a new ticket, in the caller's transaction: by id, or by the name of a top-level
-     * category for clients that still send one. It must be an active top-level category.
+     * The category of a new ticket, in the caller's transaction: by id, or by top-level name with
+     * a fallback to the legacy code. It must be an active top-level category.
      */
     Category forNewTicket(UUID societyId, UUID categoryId, String categoryName) {
         tickets.seedDefaultCategories(societyId);
         Category category = categoryId != null
                 ? tickets.category(categoryId).orElse(null)
-                : tickets.categories().stream()
-                        .filter(candidate -> candidate.parentId() == null && candidate.name().equalsIgnoreCase(categoryName))
-                        .findFirst().orElse(null);
+                : findByNameOrLegacyCode(categoryName);
         if (category == null || !category.active() || category.parentId() != null) {
             throw HelpdeskException.invalid("The category must be an active top-level category of this society");
         }
@@ -100,6 +99,17 @@ public class TicketCategories {
             throw HelpdeskException.invalid("subcategoryId must be an active subcategory of the category");
         }
         return subcategory;
+    }
+
+    private Category findByNameOrLegacyCode(String name) {
+        if (name == null) {
+            return null;
+        }
+        return tickets.categories().stream()
+                .filter(category -> category.parentId() == null && category.name().equalsIgnoreCase(name))
+                .findFirst()
+                .or(() -> tickets.categoryByLegacyCode(name.toUpperCase(Locale.ROOT)))
+                .orElse(null);
     }
 
     private Category find(UUID categoryId) {
