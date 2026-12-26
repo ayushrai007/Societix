@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.apache.commons.compress.archivers.zip.Zip64Mode;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
@@ -92,6 +93,8 @@ final class ReportRenderer {
 
     private static byte[] xlsx(List<List<Object>> rows) {
         try (SXSSFWorkbook workbook = new SXSSFWorkbook(100); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            // Report files are capped at 50 MiB. Use standard ZIP entries so the private-file scanner can read them.
+            workbook.setZip64Mode(Zip64Mode.Never);
             Sheet sheet = workbook.createSheet("Report");
             for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
                 Row row = sheet.createRow(rowIndex);

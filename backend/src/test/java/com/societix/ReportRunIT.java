@@ -167,6 +167,10 @@ class ReportRunIT {
         assertThat(count(f, "access_log", "kind = 'DOWNLOAD'")).isEqualTo(2);
         assertThat(count(f, "stored_file", "purpose = 'REPORT_EXPORT' and owner_record_type = 'report_run'"
                 + " and owner_record_id = ? and status = 'AVAILABLE'", id)).isEqualTo(1);
+        assertThat(count(f, "report_run", """
+                id = ? and expires_at = (select delete_after from stored_file
+                    where stored_file.tenant_id = report_run.tenant_id and stored_file.id = report_run.file_id)
+                """, id)).isEqualTo(1);
     }
 
     // Acceptance: the download rechecks the caller's role. A run is visible only to its requester.

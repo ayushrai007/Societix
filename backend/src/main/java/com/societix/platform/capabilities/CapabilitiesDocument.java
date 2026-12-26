@@ -19,8 +19,8 @@ public final class CapabilitiesDocument {
                 .append("method and path, and `GET /api/v1/me/capabilities` returns the keys the caller may use.\n\n")
                 .append("Role rules that the table shows: an `ACCOUNTANT` drafts money commands (requests a payout,\n")
                 .append("creates or edits a vendor, proposes bank details) but never approves or executes one. A\n")
-                .append("`FACILITY_MANAGER` has no finance access; the helpdesk, amenity, asset and gate endpoints it\n")
-                .append("will use do not exist yet.\n\n");
+                .append("`FACILITY_MANAGER` manages assets and categories without finance access. Only the committee\n")
+                .append("can change purchase cost, depreciation and ledger account. Auditors can read these fields.\n\n");
         List<Role> roles = List.of(Role.values());
         out.append("| Action |");
         roles.forEach(role -> out.append(' ').append(role.name()).append(" |"));

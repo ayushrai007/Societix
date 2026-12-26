@@ -205,9 +205,11 @@ public class ReportRuns {
                 return;
             }
             StoredFiles.Stored stored = files.store(tenant, FilePurpose.REPORT_EXPORT, row.run().format().contentType(),
-                    content, new OwnerRecord(OWNER_TYPE, runId), row.requestedBy());
+                    content, row.requestedBy());
+            Instant expiresAt = files.attach(tenant, stored.fileId(), FilePurpose.REPORT_EXPORT,
+                    new OwnerRecord(OWNER_TYPE, runId), row.requestedBy());
             jdbc.update(MARK_READY, Timestamp.from(produced.stamp().asOf()), stored.fileId(), stored.sha256(),
-                    Timestamp.from(stored.deleteAfter()), tenant, runId);
+                    Timestamp.from(expiresAt), tenant, runId);
         } catch (BadRequestException _) {
             // The stored parameters cannot be run, for example a range that is too long. Trying again cannot help.
             fail(tenant, runId, "INVALID_PARAMETERS");

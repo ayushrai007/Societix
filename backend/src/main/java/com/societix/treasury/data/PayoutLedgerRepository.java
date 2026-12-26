@@ -4,6 +4,7 @@ import com.societix.treasury.domain.PayoutConflictException;
 import com.societix.treasury.domain.PostingPeriod;
 import com.societix.treasury.domain.VendorPayout;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -14,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class PayoutLedgerRepository {
 
-    private static final String[] ACCOUNT_CODES = {"1000", "1300", "2100", "5000"};
+    private static final String[] ACCOUNT_CODES = {"1000", "1300", "2000", "2100", "5000"};
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -57,6 +58,23 @@ public class PayoutLedgerRepository {
                 throw new com.societix.treasury.domain.PayoutPeriodClosedException("No open accounting period contains the payout date");
             }
             throw exception;
+        }
+        // SOC-113: a payout against bills settles what the bills booked as payable.
+        List<Map.Entry<Long, Long>> settled = jdbcTemplate.query(
+                """
+                SELECT bill.payable_account_id, SUM(allocation.amount_minor)
+                FROM payout_allocation allocation
+                JOIN vendor_bill bill ON bill.tenant_id = allocation.tenant_id AND bill.id = allocation.bill_id
+                WHERE allocation.payout_id = ? GROUP BY bill.payable_account_id ORDER BY bill.payable_account_id
+                """,
+                (result, row) -> Map.entry(result.getLong(1), result.getLong(2)),
+                payout.id());
+        if (!settled.isEmpty()) {
+            for (Map.Entry<Long, Long> payable : settled) {
+                debit(transactionId, payout.tenantId(), payable.getKey(), payable.getValue());
+            }
+            credit(transactionId, payout.tenantId(), accounts.get("1000"), payout.netAmountMinor());
+            return transactionId;
         }
         debit(transactionId, payout.tenantId(), accounts.get("5000"), payout.baseAmountMinor());
         if (payout.gstInputTaxMinor() > 0) {
@@ -109,7 +127,8 @@ public class PayoutLedgerRepository {
         return transactionId;
     }
 
-    private boolean isPostingPeriodRejection(DataAccessException exception) {
+    /** True when the database refused the journal because no open period accepts its date. */
+    public static boolean isPostingPeriodRejection(DataAccessException exception) {
         Throwable cause = exception;
         while (cause != null) {
             if (cause instanceof SQLException sqlException) {

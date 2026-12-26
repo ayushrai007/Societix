@@ -186,11 +186,13 @@ without changing any caller. Settings are in the
 
 ## Not built yet
 
-- No record owns files yet. Ticket attachments (SOC-221), society documents (SOC-165) and bill
-  documents (SOC-101) add the first owning endpoints.
-- Societix-generated files are written with `StoredFiles.store(...)`, added by SOC-25 for
-  `REPORT_EXPORT` ([report runs](report-runs.md)). `BILL_PDF` will use the same writer when billing
-  (SOC-101) needs it.
+- Society document versions (SOC-165) are the first owner: each version owns one `DOCUMENT` file as
+  `("society_document_version", versionId)`, and `GET /api/v1/documents/{id}/download` issues its
+  grants ([society documents](documents.md)). Ticket attachments (SOC-221) and bill documents
+  (SOC-101) add the next owning endpoints.
+- [Report runs](report-runs.md) use the shared `StoredFiles.store` API to validate and write generated
+  bytes, then attach the file in the same transaction to start its retention period. On rollback the
+  stored bytes are removed. Confirmed minutes also use this API in SOC-168.
 - No antivirus engine (SOC-57) and no cloud storage adapter (SOC-56).
 - Backups of the storage folder are not covered: a file deleted by retention may survive in a backup
   until that backup expires.

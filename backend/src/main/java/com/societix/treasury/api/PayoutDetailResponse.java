@@ -10,7 +10,11 @@ public record PayoutDetailResponse(
         PayoutResponse payout,
         Closure closure,
         List<HistoryEntry> history,
-        List<ReconciliationCase> reconciliationCases) {
+        List<ReconciliationCase> reconciliationCases,
+        List<BillPayment> bills) {
+
+    /** SOC-113: the vendor bills this payout pays, and how much of each. */
+    public record BillPayment(UUID billId, long amountMinor) {}
 
     /** Who closed it (null when the payment aggregator did), when, why, and the reversal journal. */
     public record Closure(UUID closedBy, Instant closedAt, String reason, UUID reversalTransactionId) {}
@@ -21,7 +25,9 @@ public record PayoutDetailResponse(
     public record ReconciliationCase(
             UUID id, String providerReference, long amountMinor, String reason, String status, Instant openedAt) {}
 
-    static PayoutDetailResponse from(PayoutLifecycleService.PayoutView view) {
+    static PayoutDetailResponse from(
+            PayoutLifecycleService.PayoutView view,
+            List<com.societix.treasury.data.VendorBillRepository.Allocation> allocations) {
         return new PayoutDetailResponse(
                 PayoutResponse.from(view.payout()),
                 view.closure().map(closure -> new Closure(
@@ -29,6 +35,7 @@ public record PayoutDetailResponse(
                         .orElse(null),
                 view.history().stream().map(row -> new HistoryEntry(row.action(), row.actorId(), row.actedAt())).toList(),
                 view.cases().stream().map(found -> new ReconciliationCase(found.id(), found.providerReference(),
-                        found.amountMinor(), found.reason(), found.status(), found.openedAt())).toList());
+                        found.amountMinor(), found.reason(), found.status(), found.openedAt())).toList(),
+                allocations.stream().map(row -> new BillPayment(row.billId(), row.amountMinor())).toList());
     }
 }

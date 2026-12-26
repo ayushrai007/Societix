@@ -5,7 +5,7 @@ Merge state: **Open**, not merged. API: [report runs](../api/report-runs.md); th
 
 ## What was built
 
-- `V57__create_report_run.sql`: `report_run` with forced tenant RLS and a guard that lets a run
+- `V70__create_report_run.sql`: `report_run` with forced tenant RLS and a guard that lets a run
   only move forward.
 - `platform.reports`: the `ReportDefinition` interface a module implements to make a report
   runnable, `ReportRuns` (request, status, download, the worker's work), `ReportRunWorker` (outbox
@@ -13,7 +13,7 @@ Merge state: **Open**, not merged. API: [report runs](../api/report-runs.md); th
 - `treasury`: `LedgerReportExports`, nine `ReportDefinition` beans over the existing report
   services. No report logic was duplicated.
 - `platform.files`: `StoredFiles.store(...)`, a server-side writer for files Societix produces, and
-  `ObjectStorage.write(...)` behind it.
+  `ObjectStorage.put(...)` behind it.
 - One outbox event, `platform.report-run.requested`.
 
 ## Decisions (Shree, 26 Dec 2026)
@@ -66,8 +66,6 @@ Also covered: a run whose parameters cannot be run fails without a file
 - **Some parameters are checked only when the run starts**, such as whether the account exists or
   the range is within 366 days. The run then ends `FAILED` with `INVALID_PARAMETERS`.
 - **TDS payable includes vendor PANs**, as its endpoint does. The file is limited to the same roles.
-- **A stored object can be orphaned.** If the worker's transaction rolls back after the bytes are
-  written, the object stays in storage with no row. It has no name and no link reaches it.
 - **The endpoint's role list is fixed in code.** A report for a role outside Treasurer, Secretary,
   Auditor and Accountant needs `ReportRunController` widened.
 - **No list of runs**, and no PDF.

@@ -11,6 +11,7 @@ import com.societix.platform.files.internal.ObjectStorage.SignedUrl;
 import com.societix.platform.identity.access.MembershipAccess;
 import com.societix.platform.identity.domain.TenantSql;
 import com.societix.platform.tenancy.RequestTenantContext;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -34,6 +35,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -62,11 +65,6 @@ class StoredFileService implements StoredFiles {
                 delete_after, object_key, created_by, idempotency_key)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (tenant_id, created_by, idempotency_key) DO NOTHING
-            """;
-    private static final String INSERT_GENERATED = """
-            INSERT INTO stored_file (tenant_id, id, purpose, declared_type, sniffed_type, size_bytes, sha256, status,
-                retention_class, delete_after, object_key, created_by, owner_record_type, owner_record_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'AVAILABLE', ?, CAST(? AS timestamptz), ?, ?, ?, ?)
             """;
     private static final String MARK_AVAILABLE = """
             UPDATE stored_file SET status = 'AVAILABLE', sniffed_type = ?, size_bytes = ?, sha256 = ?
@@ -206,7 +204,7 @@ class StoredFileService implements StoredFiles {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public void attach(UUID tenantId, UUID fileId, FilePurpose purpose, OwnerRecord owner, UUID uploadedBy) {
+    public Instant attach(UUID tenantId, UUID fileId, FilePurpose purpose, OwnerRecord owner, UUID uploadedBy) {
         tenantSql.setTenant(tenantId);
         Instant deleteAfter = purpose.retentionClass().deleteAfter(Instant.now());
         int attached = jdbc.update("""
@@ -216,10 +214,61 @@ class StoredFileService implements StoredFiles {
                     AND owner_record_id IS NULL
                 """, owner.type(), owner.id(), deleteAfter == null ? null : Timestamp.from(deleteAfter),
                 tenantId, fileId, purpose.name(), uploadedBy);
-        if (attached == 0 && owned(tenantId, fileId, owner).isEmpty()) {
-            throw new BadRequestException("Validation failed",
-                    "The file cannot be attached: it must be an available " + purpose + " file you uploaded", null);
+        if (attached != 0) {
+            return deleteAfter;
         }
+        return owned(tenantId, fileId, owner).orElseThrow(() -> new BadRequestException("Validation failed",
+                "The file cannot be attached: it must be an available " + purpose + " file you uploaded", null))
+                .deleteAfter();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Stored store(UUID tenantId, FilePurpose purpose, String contentType, byte[] content, UUID createdBy) {
+        if (!purpose.allows(contentType)) {
+            throw new IllegalArgumentException("Content type " + contentType + " is not allowed for " + purpose);
+        }
+        if (content.length < 1 || content.length > purpose.maxBytes()) {
+            throw new IllegalArgumentException(
+                    "A " + purpose + " file must be between 1 and " + purpose.maxBytes() + " bytes");
+        }
+        try {
+            Verdict verdict = scanner.scan(() -> new ByteArrayInputStream(content), contentType);
+            if (!verdict.clean() || !contentType.equals(verdict.sniffedType())) {
+                throw new IllegalArgumentException("The content is not a " + contentType + " file");
+            }
+        } catch (IOException exception) {
+            throw new UncheckedIOException("The content could not be scanned", exception);
+        }
+        tenantSql.setTenant(tenantId);
+        UUID id = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
+        String sha256 = sha256(content);
+        jdbc.update("""
+                INSERT INTO stored_file (tenant_id, id, purpose, declared_type, sniffed_type, size_bytes, sha256,
+                    status, retention_class, delete_after, object_key, created_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'AVAILABLE', ?, ?, ?, ?)
+                """, tenantId, id, purpose.name(), contentType, contentType, content.length, sha256,
+                purpose.retentionClass().name(), Timestamp.from(Instant.now().plus(UNOWNED)), key, createdBy);
+        try {
+            storage.put(key, content);
+        } catch (IOException exception) {
+            throw new UncheckedIOException("File storage could not be written", exception);
+        }
+        // The bytes land before the row commits, so a rollback must not leave an object no row names.
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status != STATUS_COMMITTED) {
+                    try {
+                        storage.delete(key);
+                    } catch (IOException exception) {
+                        throw new UncheckedIOException("A rolled-back file could not be removed", exception);
+                    }
+                }
+            }
+        });
+        return new Stored(id, sha256, content.length);
     }
 
     @Override
@@ -238,38 +287,6 @@ class StoredFileService implements StoredFiles {
         accessLog.record(tenantId, actor, AccessLog.Kind.DOWNLOAD, "stored_file", fileId,
                 "Download grant for " + file.purpose().name());
         return new DownloadGrant(link.url(), link.expiresAt());
-    }
-
-    @Override
-    @Transactional(propagation = Propagation.MANDATORY)
-    public Stored store(UUID tenantId, FilePurpose purpose, String contentType, byte[] content, OwnerRecord owner,
-                        UUID createdBy) {
-        if (!purpose.allows(contentType) || content.length == 0 || content.length > purpose.maxBytes()) {
-            throw new IllegalArgumentException("A " + purpose + " file must be of an allowed type and size");
-        }
-        tenantSql.setTenant(tenantId);
-        UUID id = UUID.randomUUID();
-        UUID key = UUID.randomUUID();
-        String sha256 = sha256(content);
-        Instant deleteAfter = purpose.retentionClass().deleteAfter(Instant.now());
-        try {
-            storage.write(key, content);
-        } catch (IOException exception) {
-            throw new UncheckedIOException("Could not store a generated file", exception);
-        }
-        // If this transaction rolls back the object is left without a row; it holds no name and no link reaches it.
-        jdbc.update(INSERT_GENERATED, tenantId, id, purpose.name(), contentType, contentType, content.length, sha256,
-                purpose.retentionClass().name(), deleteAfter == null ? null : Timestamp.from(deleteAfter), key, createdBy,
-                owner.type(), owner.id());
-        return new Stored(id, sha256, deleteAfter);
-    }
-
-    private static String sha256(byte[] content) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("SHA-256 is unavailable", exception);
-        }
     }
 
     private Optional<StoredFile> owned(UUID tenantId, UUID fileId, OwnerRecord owner) {
@@ -320,6 +337,14 @@ class StoredFileService implements StoredFiles {
             return storage.size(file.objectKey());
         } catch (IOException exception) {
             throw new UncheckedIOException("File storage could not be read", exception);
+        }
+    }
+
+    private static String sha256(byte[] content) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException(exception);
         }
     }
 
